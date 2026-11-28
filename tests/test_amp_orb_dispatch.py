@@ -153,7 +153,10 @@ elif args[0] != 'exec':
                      'commit failure', 'create failure', 'unplug during create',
                      'interrupted rename', 'fresh target', 'fresh unrelated', 'fresh absent',
                      'missing export')
-        for scope, scenario in product(('note4c', 'dji-capture'), scenarios):
+        cases = list(product(('note4c', 'dji-capture'), scenarios)) + [
+            ('note4c', scenario) for scenario in
+            ('fresh second target', 'fresh no policy', 'fresh unknown type')]
+        for scope, scenario in cases:
             with self.subTest(scope=scope, scenario=scenario), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 tools = root / 'bin'
@@ -166,6 +169,8 @@ elif args[0] != 'exec':
                 }
                 fresh = scenario.startswith('fresh')
                 target = 'amp-other' if scenario in ('other orb', 'fresh unrelated') else scoped_orb
+                if scenario == 'fresh second target':
+                    target = 'amp-another-note4c-thread'
                 if fresh:
                     containers = {}
                 state = root / 'containers.json'
@@ -175,7 +180,17 @@ elif args[0] != 'exec':
                     'getconf': f'#!{sys.executable}\nprint(8)\n',
                     'df': f"#!{sys.executable}\nprint('fixture 99999999 0 99999999 0% /')\n",
                     'awk': f"#!{sys.executable}\nimport sys\nprint(99999999 if sys.argv[-1] == '/proc/meminfo' else sys.stdin.read().split()[3])\n",
-                    'cat': f"#!{sys.executable}\nimport sys\nprint({{'/etc/amp-orbs/note4c-orb': 'amp-note4c', '/etc/amp-orbs/dji-capture-orb': 'amp-dji-capture'}}[sys.argv[1]])\n",
+                    'cat': f"#!{sys.executable}\n" + """
+import os, sys
+if sys.argv[1] == '/etc/amp-orbs/note4c-type':
+    if os.environ['SCENARIO'] == 'fresh no policy':
+        sys.exit(1)
+    print('note4c')
+elif sys.argv[1] == '/etc/amp-orbs/dji-capture-orb':
+    print('amp-dji-capture')
+else:
+    sys.exit(1)
+""",
                     'podman': f'#!{sys.executable}\n' + """
 import copy, json, os, sys
 from pathlib import Path
@@ -241,13 +256,15 @@ path.write_text(json.dumps(containers))
                 environment = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}",
                     HOME=str(root), XDG_STATE_HOME=str(root / 'state'),
                     FIXTURE_ROOT=str(root), SCENARIO=scenario, ORB_ID=target,
+                    ORB_TYPE=('note4c-invalid' if scenario == 'fresh unknown type' else
+                        'note4c' if scope == 'note4c' and scenario not in ('other orb', 'fresh unrelated') else 'small'),
                     ORB_OPERATION='spawn' if fresh else ('serial-enable' if scope == 'note4c' else 'dji-capture-enable'),
                     ORB_IMAGE='clean-base', ORB_TOKEN='non-secret-fixture')
                 result = subprocess.run(['bash', str(DISPATCH)], env=environment,
                     capture_output=True, text=True, timeout=5)
                 after = json.loads(state.read_text())
                 accepted = scenario in ('migrate', 'fresh target', 'fresh unrelated',
-                    'absent', 'fresh absent', 'unplug during create')
+                    'fresh second target', 'absent', 'fresh absent', 'unplug during create')
                 self.assertEqual(result.returncode == 0, accepted, result.stderr)
                 if accepted:
                     self.assertEqual(after[target]['devices'], [])
@@ -283,6 +300,26 @@ path.write_text(json.dumps(containers))
                         self.assertEqual(after[name], original)
                     if scenario == 'fresh absent':
                         self.assertEqual(after, {})
+
+    def test_serial_migration_requires_explicit_safe_target_before_host_writes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            hostname = root / 'hostname'
+            hostname.write_text('#!/bin/sh\nprintf "nuc\\n"\n')
+            hostname.chmod(0o755)
+            sudo = root / 'sudo'
+            sudo.write_text(f'#!{sys.executable}\nfrom pathlib import Path\n'
+                f'Path({str(root / "host-write")!r}).touch()\n')
+            sudo.chmod(0o755)
+            for target in ([], [''], ['amp-bad;touch /tmp/forbidden'], ['other-thread']):
+                with self.subTest(target=target):
+                    result = subprocess.run(['bash', str(DISPATCH.parents[2] / 'scripts/amp-orb-pilot.sh'),
+                        'serial-enable', 'a' * 40, *target],
+                        env=dict(os.environ, PATH=f"{root}:{os.environ['PATH']}"),
+                        capture_output=True, text=True, timeout=5)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('Name the exact approved existing orb', result.stderr)
+                    self.assertFalse((root / 'host-write').exists())
 
     def test_dji_capture_identity_excludes_controls_playback_other_ports_and_products(self):
         source = DISPATCH.with_name('dji-capture-broker.py')
@@ -999,7 +1036,7 @@ else:
                     patch.object(socket, 'gethostname', return_value='nuc'), \
                     patch.object(pwd, 'getpwnam', return_value=SimpleNamespace(pw_uid=985, pw_dir=str(home))), \
                     patch.object(Path, 'read_text', lambda path, *args, **kwargs:
-                        controller['OWNER'] if str(path) == '/etc/amp-orbs/note4c-orb'
+                        'note4c' if str(path) == '/etc/amp-orbs/note4c-type'
                         else read_text(path, *args, **kwargs)):
                 with tempfile.TemporaryFile() as caller_input:
                     caller_input.write(b'caller readback and failure checks\n')

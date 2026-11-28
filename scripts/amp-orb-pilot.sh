@@ -102,12 +102,16 @@ SMOKE
   serial-enable)
     # This operation is separate from deployment and needs explicit approval.
     [[ ${2:-} =~ ^[0-9a-f]{40}$ ]]
+    [[ ${3:-} =~ ^amp-[a-zA-Z0-9_.-]+$ ]] || {
+      echo 'Name the exact approved existing orb for serial migration' >&2
+      exit 1
+    }
     [[ $(nixos-version --configuration-revision) == "dotfiles=$2;"* ]] || {
       echo 'Deploy the exact approved revision before serial migration' >&2
       exit 1
     }
-    test -r /etc/amp-orbs/note4c-orb || {
-      echo 'Missing readable Note 4C orb pin' >&2
+    [[ $(cat /etc/amp-orbs/note4c-type) == note4c ]] || {
+      echo 'Note 4C admission is not enabled on this host' >&2
       exit 1
     }
     # Live NixOS switches exclude /dev from tmpfiles setup. Create only this
@@ -135,16 +139,16 @@ SMOKE
     uid=$(id -u amp-orbs)
     sudo -n -u amp-orbs env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" \
       DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-      CONTAINERS_STORAGE_CONF=/etc/amp-orbs/storage.conf bash -s <<'SERIAL'
+      CONTAINERS_STORAGE_CONF=/etc/amp-orbs/storage.conf ORB_ID="$3" \
+      ORB_TYPE=note4c bash -s <<'SERIAL'
     set -euo pipefail
     cd "$HOME"
-    ORB_ID=$(cat /etc/amp-orbs/note4c-orb)
-    export ORB_ID ORB_OPERATION=serial-enable
+    export ORB_OPERATION=serial-enable
     exec /etc/amp-orbs/dispatch
 SERIAL
     ;;
   dji-capture-enable)
-    # Separate grant and paused-orb migration; never touch the Note4C pin/export.
+    # Separate grant and paused-orb migration; never touch Note4C admission/export.
     [[ ${2:-} =~ ^[0-9a-f]{40}$ ]]
     [[ $(nixos-version --configuration-revision) == "dotfiles=$2;"* ]] || {
       echo 'Deploy the exact approved revision before DJI capture migration' >&2
@@ -222,5 +226,5 @@ DIAGNOSTICS
       _UID="$uid" _SYSTEMD_USER_UNIT=amp-orb-provider.service |
       sudo -n -u amp-orbs env HOME="$home" bash -c 'cd "$HOME"; exec .amp/bin/amp orb redact-output'
     ;;
-  *) echo 'Usage: amp-orb-pilot.sh preflight|recover|verify|diagnostics|serial-enable|dji-capture-enable SHA' >&2; exit 2 ;;
+  *) echo 'Usage: amp-orb-pilot.sh preflight|recover|verify|diagnostics|serial-enable|dji-capture-enable SHA [approved-orb-id for serial-enable]' >&2; exit 2 ;;
 esac

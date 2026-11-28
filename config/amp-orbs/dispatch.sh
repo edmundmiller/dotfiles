@@ -52,8 +52,8 @@ check_space() {
 
 note4c_orb() {
   local authorized
-  authorized=$(cat /etc/amp-orbs/note4c-orb 2>/dev/null) || return 1
-  [[ $ORB_ID == "$authorized" ]]
+  authorized=$(cat /etc/amp-orbs/note4c-type 2>/dev/null) || return 1
+  [[ $authorized == note4c && ${ORB_TYPE:-} == "$authorized" ]]
 }
 
 dji_capture_orb() {
@@ -119,7 +119,11 @@ check_capacity() {
 case "$ORB_OPERATION" in
   spawn)
     : "${ORB_TOKEN:?missing ORB_TOKEN}" "${ORB_IMAGE:?missing ORB_IMAGE}"
-    [[ -z ${ORB_TYPE:-} || $ORB_TYPE == small ]] || fail "only the small type is supported"
+    case "${ORB_TYPE:-small}" in
+      small) ;;
+      note4c) note4c_orb || fail "Note 4C type is not enabled on this host" ;;
+      *) fail "unsupported orb type" ;;
+    esac
     target_running=false
     if [[ $exists == true ]]; then
       target_running=$(podman inspect --format '{{.State.Running}}' "$ORB_ID")

@@ -179,8 +179,8 @@ management; never run a blanket container/image prune to recover space.
 
 ## Note 4C serial access
 
-NUC alone grants the household agent thread
-`T-01a1f05a-2cb2-73dc-ab1d-7f51b1b4f508` one serial device. Its udev rule matches
+NUC grants one serial device only to orbs explicitly created with type `note4c`.
+The provider's default stays `small`, without device access. Its udev rule matches
 Espressif `303a:1001` and individual USB serial `80:45:6B:37:55:E8`, then creates
 `/dev/amp-note4c` owned by `amp-orbs:amp-orbs` with mode `0660`. A root-only udev
 helper checks that same identity against live sysfs before exporting a second
@@ -188,8 +188,56 @@ node at `/dev/amp-note4c-port/serial`, owned by `root:amp-orbs`, mode `0660`.
 It does not depend on a tty number or USB port. The Nabu Casa ZBT-2 is
 `303a:831a` and cannot match.
 There is no `dialout` grant, world-writable node, USB bus mount or privileged
-container. `/etc/amp-orbs/note4c-orb` pins the permitted container name. Other
-threads, including clones of project snapshots, receive no device mapping.
+container. `/etc/amp-orbs/note4c-type` enables `note4c` admission on NUC only.
+The dispatcher compares Amp's `ORB_TYPE` to that host-owned policy before
+container creation. Ordinary `small` or unset types receive no serial mapping,
+including clones of a device-enabled project's disk snapshot. Unknown types
+and `note4c` on a host without the policy fail closed.
+
+### Set up automatic placement and admission
+
+In Amp Settings, edit `nuc-orbs` and add orb type `note4c`. Keep `small` as the
+provider default. Both types retain the same CPU, memory and capacity limits.
+Do not delete `small`, because existing threads keep their type for life.
+
+Create a dedicated Note 4C project pointing to the Family Ops repository. In its
+Orb settings, set Default Orb to `nuc-orbs` and type `note4c`. Start physical-device
+threads in that project. Leave the workspace and ordinary Family Ops project
+defaults unchanged. The project default is a convenience, not an enforcement
+boundary: Amp lets a new thread override it and remembers that selection.
+Check the composer shows `nuc-orbs` / `note4c` before starting a device thread.
+For explicit agent-created threads, set `orb_provider: "nuc-orbs"` and
+`orb_size: "note4c"`; CLI users select `--orb-provider nuc-orbs --orb-size note4c`.
+The dispatcher cannot infer a project, title or thread label from its documented
+job environment. Project environment variables arrive too late for mounting.
+
+See Amp's [orb types and dispatch contract](https://ampcode.com/docs/orbs/self-hosted)
+and [project Orb settings](https://ampcode.com/docs/projects#orb) for the supported
+placement controls and their limits.
+
+Provider type editing requires the provider owner or workspace admin in Amp
+Settings. Project defaults require the project creator or workspace admin.
+Changing these settings is separate from deploying dotfiles. This provider's
+dispatcher rejects a `note4c` request until the host policy has been deployed.
+
+### Hold exclusive access for each operation
+
+Several admitted orbs can have the same narrow directory bind. Device operations
+must pass the existing preflight, use the USB bridge's `pyserial exclusive=True`
+open, and hold that descriptor throughout the test, cancellation and cleanup,
+then close it. Pyserial's nonblocking `flock` applies to the shared exported node inode
+across these containers. A competing bridge fails before arming or sending a
+capture command. The dispatcher's lifecycle lock only serializes container
+operations; it is not an audio-test lock. Never run a raw serial monitor or
+bypass exclusive mode. This is cooperative locking, not a boundary against
+malicious code in an admitted orb.
+
+After disconnect, fail the operation and close the old descriptor before a fresh
+identity check and open. The helper may replace the exported inode on hotplug;
+an old descriptor is not a lease on a newly enumerated device. Keep existing
+identity, mount-isolation, fresh-boot and cleanup gates. Other host serial actors
+still require the existing no-competing-open check because a different host tty
+inode does not share this advisory lock.
 
 The permitted container binds only `/dev/amp-note4c-port` read-only at
 `/dev/note4c`. This root-owned directory exists even while USB is absent; only
@@ -202,15 +250,16 @@ The orb starts with an empty directory while the device sleeps. Plug/unplug and
 changed tty numbers appear in the running orb without recreating its disk.
 Do not replace the host directory itself; that would leave a stale bind mount.
 
-Changing the pin does not revoke an existing container's bind. During the
-handoff from firmware thread `T-01a1e7c4-98e1-76f3-a326-18609825b5a3`, confirm
-that its container is stopped and keep it paused. Preserve its current disk,
-both rollback containers and every image/snapshot. Its current disk holds the
-newest flash backup, which postdates the rollback snapshots. Do not run
-`serial-enable` against that mounted container or delete/recreate it from a
-project snapshot. Waking it would restore its existing USB access despite the
-new pin. Removing that retained bind requires a separately approved,
-disk-preserving recreation before it can run again without USB access.
+### Preserve legacy containers during rollout
+
+Changing admission does not revoke an existing container's bind. Keep the old
+granted firmware containers `amp-01a1e7c4-98e1-76f3-a326-18609825b5a3` and
+`amp-01a1f05a-2cb2-73dc-ab1d-7f51b1b4f508` stopped. Preserve their current disks,
+rollback containers and every image/snapshot. Do not run `serial-enable` against
+an already mounted container or recreate it from a project snapshot. Removing a
+retained bind needs separately approved disk-preserving recreation. The legacy
+independent acoustic-path coordinator still targets its fixed original owner;
+reusable admission does not authorize waking that owner or running that bench.
 
 Publication, NUC deployment and stopping/recreating the new orb each need
 specific approval. Coordinate the pause with the household agent thread and
@@ -226,10 +275,14 @@ approval to publish, deploy and migrate this orb:
    container, rather than stopping it behind Amp's back. Do not wake it during
    migration. Processes stop, but all disk state must remain.
 3. Dispatch `Deploy NUC` at that same exact main SHA with
-   `operation=orb-note4c-serial`. This is a separate approved host write, never
+   `operation=orb-note4c-serial` and `note4c_orb_id=amp-<approved-thread-UUID>`.
+   This is a separate approved host write, never
    part of diagnostic-only requests or ordinary deployments. The workflow checks
    exact-main CI and the deployed revision, then streams
-   `scripts/amp-orb-pilot.sh serial-enable SHA` over the existing OIDC route.
+   `scripts/amp-orb-pilot.sh serial-enable SHA amp-<approved-thread-UUID>` over
+   the existing OIDC route. The exact target is validated before host writes.
+   This explicit legacy opt-in preserves an existing thread whose immutable
+   Amp type is still `small`; future threads use `note4c` at creation instead.
 4. The helper creates the export directory from the deployed tmpfiles rule with
    `systemd-tmpfiles --create --prefix=/dev/amp-note4c-port`. Live NixOS switches
    skip `/dev` during tmpfiles setup, so this also works before a reboot while
@@ -429,7 +482,7 @@ unmapped original. The current hotplug orb is
 
 Container renames do not revoke the deployed grant for future containers. To
 remove future Note 4C access, separately authorize a source change removing the
-NUC pin/udev/export wiring and publish it through the [main-first workflow](candidate-ci.md), followed by the separately approved exact green-main deployment. Review running containers too; removing a create flag does not change
+NUC type-policy/udev/export wiring and publish it through the [main-first workflow](candidate-ci.md), followed by the separately approved exact green-main deployment. Review running containers too; removing a create flag does not change
 an existing mapping. Do not revoke access merely to restore device firmware.
 
 ## Approval and installation boundary

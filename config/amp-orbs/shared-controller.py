@@ -246,8 +246,10 @@ def actor():
 def coordinate():
     if os.geteuid() != 0 or socket.gethostname() != "nuc":
         raise ValueError("Coordinator requires root on the NUC")
-    if Path("/etc/amp-orbs/note4c-orb").read_text().strip() != OWNER:
-        raise ValueError("Serial custody pin changed")
+    # This separately approved acoustic workflow still targets only OWNER.
+    # Reusable serial admission does not authorize it to wake another orb.
+    if Path("/etc/amp-orbs/note4c-type").read_text().strip() != "note4c":
+        raise ValueError("Note 4C admission is not enabled")
     import pwd
     account = pwd.getpwnam("amp-orbs")
     uid, home = account.pw_uid, account.pw_dir

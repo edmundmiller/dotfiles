@@ -45,6 +45,9 @@ on:
         description: Independent paths only; verify host/source/fixture pins without starting the bench or touching the board
         default: false
         type: boolean
+      note4c_orb_id:
+        description: Serial migration only; exact approved existing amp-UUID container, paused with disk preserved
+        type: string
       email_test_family_revision:
         description: Email operations only; exact deployed Family SHA requires separately verified readiness
         type: string
@@ -963,9 +966,12 @@ jobs:
       - name: Enable approved Note 4C serial access preserving its paused orb disk
         if: inputs.operation == 'orb-note4c-serial'
         shell: bash
+        env:
+          NOTE4C_ORB_ID: ${{ inputs.note4c_orb_id }}
         run: |
           set -euo pipefail
-          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "bash -s -- serial-enable '$DEPLOY_SHA'" < scripts/amp-orb-pilot.sh
+          [[ "$NOTE4C_ORB_ID" =~ ^amp-[a-zA-Z0-9_.-]+$ ]]
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "bash -s -- serial-enable '$DEPLOY_SHA' '$NOTE4C_ORB_ID'" < scripts/amp-orb-pilot.sh
       - name: Enable approved DJI capture-only access preserving its paused orb disk
         if: inputs.operation == 'orb-dji-capture'
         shell: bash
