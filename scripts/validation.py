@@ -40,6 +40,8 @@ CHECKS = {
         ".agents/mise-binary.nix",
         "scripts/validation.py",
         "scripts/run_validation_tests.py",
+        "scripts/check_jscpd.py",
+        "tests/test_jscpd.py",
         "scripts/nuc_shipping.py",
         "tests/test_nuc_shipping.py",
         "config/amp-orbs/*",
