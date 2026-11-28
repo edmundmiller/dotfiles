@@ -88,13 +88,13 @@ Keymapp (ZSA's official tool) has proper entitlements to handle this.
 
 Primary typing layer with home-row modifiers and thumb cluster optimizations.
 
-| Feature           | Keys                           | Notes                                        |
-| ----------------- | ------------------------------ | -------------------------------------------- |
-| **Home-row Ctrl** | Caps Lock position             | Escape on tap, Control on hold               |
-| **Thumb Hyper**   | Inner bottom key on each thumb | Ctrl+Option+Command while held               |
-| **Layer access**  | Thumb clusters                 | TT(L2), TT(L3) on left; LT(L1) on both sides |
-| **Thumb Space**   | Left thumb                     | Space key for primary typing                 |
-| **Thumb Enter**   | Right thumb                    | Enter key with Backspace on LT(L1)           |
+| Feature            | Keys                           | Notes                                        |
+| ------------------ | ------------------------------ | -------------------------------------------- |
+| **Home-row Hyper** | Caps Lock position             | Escape on tap, Ctrl+Option+Command on hold   |
+| **Thumb Hyper**    | Inner bottom key on each thumb | Ctrl+Option+Command while held               |
+| **Layer access**   | Thumb clusters                 | TT(L2), TT(L3) on left; LT(L1) on both sides |
+| **Thumb Space**    | Left thumb                     | Space key for primary typing                 |
+| **Thumb Enter**    | Right thumb                    | Enter key with Backspace on LT(L1)           |
 
 The bottom-left key between Alt and Home holds Spaceman's Hyper preset,
 Control+Option+Command. Hold it with `1` through `0` to switch workspaces or
@@ -104,9 +104,11 @@ The two inner-bottom thumb keys use the same Hyper combination, replacing left
 Alt/Escape and right Command. Left-thumb Command and the dedicated Alt and Ctrl
 keys remain available. Mouse-layer thumb overrides are unchanged.
 
-The Caps Lock-position key keeps Escape on tap and Control on hold, so ordinary
-Control shortcuts remain available. The existing 140 ms tapping term and
-hold-on-other-key-press setting still apply.
+The Caps Lock-position key taps Escape and holds Control+Option+Command,
+matching Raycast's Hyper settings with Include Shift off. QMK handles this
+directly without sending Caps Lock or depending on Raycast. The dedicated Ctrl
+keys remain available for ordinary Control shortcuts. The existing 140 ms
+tapping term and hold-on-other-key-press setting still apply.
 
 ### Layer 1: Symbols & Navigation
 
@@ -145,7 +147,7 @@ Activated via TT (tap-toggle) on left thumb.
 
 Hold for modifier, tap for key:
 
-- `Esc/Ctrl` - Tap for Escape, hold for Control
+- `Esc/Hyper` - Tap for Escape, hold for Control+Option+Command
 - `Tab/Gui` - Tap for Tab, hold for Gui (Cmd)
 
 ### Layer-Tap (LT)
