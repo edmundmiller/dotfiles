@@ -273,7 +273,9 @@
             nix
             jq
             nix-prefetch-github
+            nix-prefetch-git
             perl
+            python3
           ];
           text = ''
             set -euo pipefail
@@ -305,6 +307,11 @@
               if [[ "$file" == "flake.nix" ]]; then
                 echo "Refreshing flake lock for Hunk ($file)"
                 nix --accept-flake-config flake update hunk
+                continue
+              fi
+              if [[ "$file" == "packages/hex/default.nix" ]]; then
+                echo "Refreshing Hex source, release bundle, Cargo Git hashes and patch harness"
+                python3 packages/hex/update.py
                 continue
               fi
               attr=$(attr_for_file "$file")

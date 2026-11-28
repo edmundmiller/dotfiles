@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/anomalyco/hex.git",
-  "ref": "8766d096eb3c98a5b1a54cb966a6daa717bc839d",
+  "ref": "v3.4.0",
   "patches": [
     "patches/0001-lazy-microphone-close.patch",
     "patches/0003-nix-swift-macro-build.patch"

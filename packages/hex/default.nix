@@ -25,7 +25,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   src = fetchFromGitHub {
     owner = "anomalyco";
     repo = "hex";
-    rev = "8766d096eb3c98a5b1a54cb966a6daa717bc839d"; # v3.4.0
+    rev = "v${finalAttrs.version}";
     hash = "sha256-SF0ZHokSzko63aoa3VvFtLhsQBg5XqZoqaG3TjMdqdw=";
   };
 
@@ -34,13 +34,13 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     ./patches/0003-nix-swift-macro-build.patch
   ];
 
-  # Same lock and git dependency hashes as upstream's Nix package at this revision.
+  # Refreshed from this release's Cargo.lock by update.py.
   cargoDeps = rustPlatform.importCargoLock {
     lockFile = "${finalAttrs.src}/Cargo.lock";
     outputHashes = {
+      "procwatch-0.1.0" = "sha256-D0zeghVhWooVKQtxObxQDnGdMO0Zgo6uKrCWi7tVHEo=";
+      "transcribe-cpp-0.4.1" = "sha256-1VztJ0VhPTjAuk4J0NT9KapDOqplegpHOqHsTpfHXWc=";
       "transcribe-rs-0.3.11" = "sha256-MJJiug3LfbKsuHcL2+LJk95+j5kk/MWzb5ihdBlHLmE=";
-      "rune-0.0.1" = "sha256-D0zeghVhWooVKQtxObxQDnGdMO0Zgo6uKrCWi7tVHEo=";
-      "transcribe-cpp-sys-0.4.1" = "sha256-1VztJ0VhPTjAuk4J0NT9KapDOqplegpHOqHsTpfHXWc=";
     };
   };
 

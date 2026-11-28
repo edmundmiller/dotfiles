@@ -29,6 +29,23 @@ a second runner would duplicate PRs.
 - Hunk uses `.github/workflows/renovate-patch-repair.yml` for patch
   validation and repair. That workflow does not merge or enable GitHub automerge.
 
+## Hex voice updates
+
+`packages/hex` is the `anomalyco/hex` dictation app. The existing GitHub-tag
+manager updates its `version`. Its source revision follows that version's tag.
+The hash-refresh command routes Hex to `packages/hex/update.py` before trying
+package evaluation, so it can run on Linux without building the Darwin app.
+It fetches the tagged source and matching macOS ARM64 release ZIP, recomputes
+every Cargo Git dependency hash from that release's `Cargo.lock`, including
+submodules, and aligns `package-harness.json` with the tag. Registry dependencies
+keep their upstream lockfile checksums. Fetch failures stop before files change.
+
+Hex retains normal Dashboard approval, release age, scheduling and grouping.
+It is not added to unattended candidate admission or patch repair. A generated
+proposal is not evidence that its local patches still apply or its Mac build
+works. Before landing a version bump, run `pkg-check hex` and the native package
+build described in `packages/hex/README.md`. Host activation is separate.
+
 ## Expected PR shape
 
 Only the allowlisted callstack-diff proposals can land automatically.

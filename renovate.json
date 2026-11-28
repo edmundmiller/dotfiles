@@ -14,7 +14,13 @@
   },
   "postUpgradeTasks": {
     "commands": ["nix run --accept-flake-config .#renovate-update-nix-hashes"],
-    "fileFilters": ["packages/**/*.nix", "packages/*.nix", "flake.nix", "flake.lock"],
+    "fileFilters": [
+      "packages/**/*.nix",
+      "packages/*.nix",
+      "packages/hex/package-harness.json",
+      "flake.nix",
+      "flake.lock"
+    ],
     "executionMode": "branch"
   },
   "customManagers": [

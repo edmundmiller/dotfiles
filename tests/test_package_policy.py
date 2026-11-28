@@ -1,15 +1,79 @@
 import json
+import re
+import runpy
+import shutil
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class PackagePolicyTest(unittest.TestCase):
+    def test_hex_refresh_keeps_release_and_cargo_pins_together(self):
+        with TemporaryDirectory() as temporary:
+            package = Path(temporary) / "hex"
+            package.mkdir()
+            for name in ("default.nix", "package-harness.json", "update.py"):
+                shutil.copyfile(ROOT / "packages/hex" / name, package / name)
+            definition = package / "default.nix"
+            original = re.sub(r'  version = "[^"]+";', '  version = "3.5.2";', definition.read_text())
+            definition.write_text(original)
+            harness = package / "package-harness.json"
+            original_harness = harness.read_text()
+            upstream = Path(temporary) / "upstream"
+            upstream.mkdir()
+            (upstream / "Cargo.toml").write_text('[package]\nversion = "3.5.2"\n')
+            (upstream / "Cargo.lock").write_text(
+                '[[package]]\nname = "first"\nversion = "2.1.0"\n'
+                'source = "git+https://example.test/one?branch=release#abc"\n'
+                '[[package]]\nname = "workspace-sibling"\nversion = "2.1.0"\n'
+                'source = "git+https://example.test/one?branch=release#abc"\n'
+                '[[package]]\nname = "second"\nversion = "0.9.0"\n'
+                'source = "git+https://example.test/two?rev=def#def"\n'
+                '[[package]]\nname = "registry"\nversion = "1.0.0"\n'
+                'source = "registry+https://example.test/index"\n'
+            )
+
+            def fetch(args, **kwargs):
+                if "--unpack" in args:
+                    self.assertTrue(args[-1].endswith("/v3.5.2.tar.gz"))
+                    return json.dumps({"hash": "sha256-source", "storePath": str(upstream)})
+                if args[0] == "nix-prefetch-git":
+                    self.assertIn("--fetch-submodules", args)
+                    self.assertIn(args[2], ["https://example.test/one", "https://example.test/two"])
+                    return json.dumps({"sha256": args[4]})
+                if "convert" in args:
+                    return f"sha256-{args[-1]}\n"
+                self.assertTrue(args[-1].endswith("/v3.5.2/hex-3.5.2-macos-arm64.zip"))
+                if fail_release:
+                    raise subprocess.CalledProcessError(1, args)
+                return json.dumps({"hash": "sha256-release"})
+
+            with patch("subprocess.check_output", side_effect=fetch):
+                fail_release = True
+                with self.assertRaises(subprocess.CalledProcessError):
+                    runpy.run_path(str(package / "update.py"), run_name="__main__")
+                self.assertEqual(definition.read_text(), original)
+                self.assertEqual(harness.read_text(), original_harness)
+                fail_release = False
+                runpy.run_path(str(package / "update.py"), run_name="__main__")
+                updated = definition.read_text()
+                self.assertIn('hash = "sha256-source";', updated)
+                self.assertIn('hash = "sha256-release";', updated)
+                self.assertIn('"first-2.1.0" = "sha256-abc";', updated)
+                self.assertIn('"second-0.9.0" = "sha256-def";', updated)
+                self.assertNotIn('"workspace-sibling-2.1.0"', updated)
+                self.assertNotIn('"registry-1.0.0"', updated)
+                self.assertNotIn('"transcribe-rs-', updated)
+                self.assertEqual(json.loads(harness.read_text())["ref"], "v3.5.2")
+                runpy.run_path(str(package / "update.py"), run_name="__main__")
+                self.assertEqual(definition.read_text(), updated)
+
     def test_packages_do_not_fetch_git_during_evaluation(self):
         offenders = [
             str(path.relative_to(ROOT))
