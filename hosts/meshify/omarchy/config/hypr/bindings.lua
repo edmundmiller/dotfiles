@@ -31,3 +31,33 @@
 -- Open Omarchy Spotify instead of the stock Music app.
 hl.unbind("SUPER + SHIFT + M")
 o.bind("SUPER + SHIFT + M", "Music", "omarchy shell -q quickshell.spotify.player togglePlayer")
+
+-- Keep Super+Space as the stock menu while trying omacast.
+o.bind("ALT + SPACE", "omacast launcher", hl.dsp.global("omacast:toggle"), { submap_universal = true })
+hl.define_submap("omacast", function()
+  hl.bind("SUPER + F24", hl.dsp.no_op())
+end)
+hl.layer_rule({ match = { namespace = "^omacast$" }, blur = true, ignore_alpha = 0.3 })
+
+o.bind("SUPER + SHIFT + R", "Omastorm radar", "omarchy shell shell toggle com.omastorm.radar '{}'")
+o.bind("SUPER + D", "Infomarchy dashboard", "omarchy-shell shell toggle nixfred.infomarchy '{}'")
+o.bind("SUPER + I", "Toggle desktop dashboard", "omarchy-shell infomarchy toggleDashboard")
+o.bind("SUPER + SHIFT + I", "Infomarchy privacy", "omarchy-shell infomarchy togglePrivacy")
+
+-- Load only this pinned plugin's bindings, never every installed plugin's code.
+local omalt_tab = os.getenv("HOME") .. "/.config/omarchy/plugins/io.github.codesmith28.omalt-tab/hypr/bindings.lua"
+local omalt_tab_file = io.open(omalt_tab, "r")
+if omalt_tab_file then
+  omalt_tab_file:close()
+  -- Read desired enablement even when the shell has not started yet.
+  local config = os.getenv("HOME") .. "/.config/omarchy/shell.json"
+  local enabled = io.popen([[jq -e '
+    any(.plugins[]?; .id == "io.github.codesmith28.omalt-tab")
+    and all(.disabledPlugins[]?; . != "io.github.codesmith28.omalt-tab")
+  ' ']] .. config:gsub("'", "'\\''") .. "' 2>/dev/null")
+  if enabled then
+    local active = enabled:read("*l") == "true"
+    enabled:close()
+    if active then dofile(omalt_tab) end
+  end
+end

@@ -19,6 +19,9 @@
           "id": "omarchy.weather"
         },
         {
+          "id": "com.omastorm.radar"
+        },
+        {
           "id": "io.github.sspaeti.timezones",
           "zones": [
             {
@@ -54,6 +57,17 @@
         },
         {
           "id": "omarchy.workspaces"
+        },
+        {
+          "id": "io.github.simonschubert.omalauncher"
+        },
+        {
+          "id": "io.github.qempexe.plume",
+          "trail": "none",
+          "halo": "none",
+          "shake": true,
+          "fullscreen": "hide",
+          "wheelLooks": false
         },
         {
           "id": "quickshell.spotify",
@@ -137,13 +151,27 @@
   },
   "plugins": [
     {
-      "id": "edmundmiller.lock"
+      "id": "io.github.sirjul1337.lock-explorer",
+      "design": "classic",
+      "blankMs": 30000,
+      "wakeGraceMs": 1000,
+      "unlock": "none",
+      "reduceMotion": "on"
     },
     {
       "id": "anagrius.resume"
+    },
+    {
+      "id": "typecraft.omacast"
+    },
+    {
+      "id": "nixfred.infomarchy"
+    },
+    {
+      "id": "io.github.codesmith28.omalt-tab"
     }
   ],
   "version": 1,
-  "disabledPlugins": ["omarchy.lock"],
-  "cloneSourceRestores": ["edmundmiller.lock"]
+  "disabledPlugins": ["omarchy.lock", "omarchy.background", "edmundmiller.lock"],
+  "cloneSourceRestores": ["io.github.sirjul1337.lock-explorer", "nixfred.infomarchy"]
 }

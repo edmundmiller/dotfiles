@@ -84,6 +84,55 @@
       "revision": "bf6c64bd7ed4d6653c11651a6efa4ffbc225b5af",
       "enabled": true,
       "setup": "none"
+    },
+    {
+      "id": "typecraft.omacast",
+      "url": "https://github.com/typecraft-dev/oma-cast.git",
+      "revision": "283fee52e37e20ae9a1dc4920b441e2a873a1bfb",
+      "enabled": true,
+      "setup": "none"
+    },
+    {
+      "id": "com.omastorm.radar",
+      "url": "https://github.com/wesleygrimes/omastorm.git",
+      "revision": "3d6a15955ee83305a64a1ab7f5bd8216784f66cc",
+      "enabled": true,
+      "setup": "none"
+    },
+    {
+      "id": "nixfred.infomarchy",
+      "url": "https://github.com/nixfred/infomarchy.git",
+      "revision": "6898b14b9e09ddda051c7b41ef3f63c6fb29a891",
+      "enabled": true,
+      "setup": "infomarchy"
+    },
+    {
+      "id": "io.github.sirjul1337.lock-explorer",
+      "url": "https://github.com/SirJul1337/omarchy-lock-explorer.git",
+      "revision": "74d73c84e0ab8ee877eb8a68c10db3772588e9c7",
+      "enabled": true,
+      "setup": "none"
+    },
+    {
+      "id": "io.github.codesmith28.omalt-tab",
+      "url": "https://github.com/Codesmith28/omalt-tab.git",
+      "revision": "86e195eecfbd30e089d93bc8313374ee7e3fc093",
+      "enabled": true,
+      "setup": "none"
+    },
+    {
+      "id": "io.github.qempexe.plume",
+      "url": "https://github.com/qempexe/omarchy-plume.git",
+      "revision": "20563d977ec6f99ea31e9f10e2a7e7f4d6949ec7",
+      "enabled": true,
+      "setup": "none"
+    },
+    {
+      "id": "io.github.simonschubert.omalauncher",
+      "url": "https://github.com/SimonSchubert/omalauncher-omarchy-plugin.git",
+      "revision": "17545a643ff418ded48658a1acd8335235309867",
+      "enabled": true,
+      "setup": "none"
     }
   ]
 }

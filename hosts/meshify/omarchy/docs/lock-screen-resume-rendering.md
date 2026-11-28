@@ -13,6 +13,12 @@ the leading explanation, not a confirmed diagnosis on meshify. A post-resume
 renderer reload was installed on 2026-10-19 with the user's approval. On
 2026-10-21, the user reported that the symptom persisted with it installed.
 
+The managed configuration now prepares Lock Screen Explorer in place of the
+custom fork, with the same 30-second blanking delay. This change has not been
+deployed or tested through suspend/resume on Meshify. The observations below
+describe the earlier lock implementation, not evidence that Explorer fixes the
+symptom. See the [migration and fallback policy](../README.md#lock-screen-wake-window).
+
 ## What happened on meshify
 
 The user could type into a freshly opened lock screen without clicking. After

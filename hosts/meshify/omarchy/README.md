@@ -153,21 +153,91 @@ pgrep -a wlsunset
 
 ## Lock screen wake window
 
-`config/omarchy/plugins/edmundmiller.lock` is a supported clone of Omarchy's
-built-in lock service. It keeps the password prompt and displays awake for 30
-seconds after the last keyboard or pointer event instead of the stock five
-seconds. This prevents the prompt from blanking again while typing after
-resume. `shell.json` enables the clone and disables `omarchy.lock`.
+Lock Screen Explorer replaces the former `edmundmiller.lock` fork. Its exact
+revision lives in `plugins.lock.json`; `shell.json` selects the static `classic`
+design, a 30-second blanking delay, a one-second wake-input grace period, reduced
+motion, and no unlock animation. Both `omarchy.lock` and the old fork are
+explicitly disabled so an old installed copy cannot compete for the lock.
 
-When updating Omarchy, compare the clone with the new built-in `omarchy.lock`
-before carrying the timeout customization forward.
+Restore leaves any old fork files on disk, disabled. It does not delete live
+plugin data. The new settings preserve the intended timeout, but suspend/resume
+behavior still requires a test on Meshify. This migration does not establish a
+fix for the [recorded resume rendering issue](docs/lock-screen-resume-rendering.md).
+
+Restore clones and validates the locked plugins and completes setup before
+copying managed files. It copies `shell.json` last. A failed clone, validation,
+or setup therefore leaves the previous shell configuration in place, including
+its lock enablement. Already installed packages and plugin checkouts are not
+rolled back. Keep the session unlocked throughout restore, as described in the
+[plugin reload warning](docs/plugin-reload-lock-crash.md).
 
 Verify the active implementation without locking the session:
 
 ```bash
 omarchy plugin list --json \
-  | jq '.[] | select(.id == "omarchy.lock" or .id == "edmundmiller.lock")'
+  | jq '.[] | select(.id == "omarchy.lock" or .id == "edmundmiller.lock" or .id == "io.github.sirjul1337.lock-explorer")'
+omarchy-shell lock status
 ```
+
+`lock status` must report `blankMs: 30000`. Preview with
+`omarchy-shell lock explore` before an authorized lock/unlock and suspend/resume
+trial. Do not install additional PAM methods or a boot screen as part of this
+migration.
+
+If the new lock fails, recover from a TTY by disabling
+`io.github.sirjul1337.lock-explorer`, explicitly enabling `omarchy.lock`, and
+restarting the shell. Upstream warns that removing its plugin alone can leave
+the stock lock disabled. This fallback has the stock timeout; restore the
+previous Git revision and its managed files if the old 30-second fork is needed.
+
+## Plugin contest additions
+
+Seven winners are pinned in `plugins.lock.json`, with enablement and placement
+in `config/omarchy/shell.json`. These are prepared configuration changes, not a
+record of deployment or live compatibility testing.
+
+| Plugin               | Initial behavior                                                                                                                                                     |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| omacast              | `Alt+Space`; stock `Super+Space` stays available. Clipboard recording is off in `config/omacast/config.json`.                                                        |
+| Omastorm             | Beside the weather widget. Uses the existing weather location; its engine downloads a checksum-pinned release on first use.                                          |
+| Infomarchy           | Replaces the stock background service. `Super+D` opens the overlay, `Super+I` toggles desktop cards, `Super+Shift+I` controls privacy.                               |
+| Lock Screen Explorer | Replaces the custom lock as described above.                                                                                                                         |
+| omalt-tab            | `Alt+Tab`, with the explicit loader for its pinned `hypr/bindings.lua`. The client runs directly from the plugin; no PATH symlink or global plugin loader is needed. |
+| Plume                | Left bar, shake-to-find enabled, trails and halos off, hidden over fullscreen windows. Scrolling does not change looks.                                              |
+| Omalauncher          | Left bar widget board. The plugin uses its bundled CLI, so the separate AUR application is not needed.                                                               |
+
+The omalt-tab binding loader checks `shell.json` on each Hyprland reload. After
+enabling or disabling that plugin, run `hyprctl reload` to install or remove its
+Alt+Tab override. A disabled plugin, missing configuration, or invalid JSON
+leaves the default Alt+Tab bindings unchanged.
+
+The manifest declares the added dependencies. Restore applies
+`config/infomarchy/preferences.json` through the pinned plugin's
+`dashboard-state.ts` helper before activating the new shell configuration on
+every system restore. This enables privacy and disables Web Mode without
+replacing the rest of its private dashboard state.
+Check reports drift in those two preferences. `--no-system` skips this adapter
+and its runtime check. Snapshot copies only the safe preferences file, never
+Infomarchy's prompts, viewer credentials, or session history.
+
+For the current home, run restore and check from the desktop session's
+environment. Both use its `XDG_STATE_HOME`, falling back to `~/.local/state`.
+An explicit `--home` pointing to another home uses that home's `.local/state`
+instead, so recovery does not modify the caller's dashboard state.
+
+Plume's interactive settings override its initial shell settings and stay under
+`~/.local/state/omarchy-plume/`. Omalauncher keeps user widgets under
+`~/.config/omarchy-widgets/`. Neither directory is snapshotted by this module;
+review and declare any custom widgets separately before relying on their recovery.
+Omastorm caches and binaries, omacast histories, and Infomarchy runtime state
+also stay outside Git.
+
+After a future authorized restore, keep the session unlocked, restart the shell
+once so services and engine pins are fresh, then run `./manage check`. Exercise
+the launcher, Alt release and Escape in the switcher, the widget board, radar,
+and shake-to-find before testing the lock. Verify fullscreen Rocket League keeps
+normal input and does not show pointer effects. Native rendering and these
+interactions cannot be verified by the temporary-home recovery drill.
 
 ## Custom plugin log watch
 

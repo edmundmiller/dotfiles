@@ -66,21 +66,16 @@
       "format": "json"
     },
     {
-      "source": "config/omarchy/plugins/edmundmiller.lock/LockView.qml",
-      "target": ".config/omarchy/plugins/edmundmiller.lock/LockView.qml",
-      "mode": "0644",
-      "sourceMode": "0644"
+      "source": "config/omacast/config.json",
+      "target": ".config/omacast/config.json",
+      "mode": "0600",
+      "sourceMode": "0644",
+      "format": "json"
     },
     {
-      "source": "config/omarchy/plugins/edmundmiller.lock/Service.qml",
-      "target": ".config/omarchy/plugins/edmundmiller.lock/Service.qml",
-      "mode": "0644",
-      "sourceMode": "0644"
-    },
-    {
-      "source": "config/omarchy/plugins/edmundmiller.lock/manifest.json",
-      "target": ".config/omarchy/plugins/edmundmiller.lock/manifest.json",
-      "mode": "0644",
+      "source": "config/infomarchy/preferences.json",
+      "target": ".config/infomarchy/preferences.json",
+      "mode": "0600",
       "sourceMode": "0644",
       "format": "json"
     },
@@ -164,14 +159,29 @@
       "command": "ai-usagebar"
     },
     {
+      "name": "bun",
+      "manager": "repo",
+      "command": "bun"
+    },
+    {
       "name": "cmake",
       "manager": "repo",
       "command": "cmake"
     },
     {
+      "name": "curl",
+      "manager": "repo",
+      "command": "curl"
+    },
+    {
       "name": "git",
       "manager": "repo",
       "command": "git"
+    },
+    {
+      "name": "github-cli",
+      "manager": "repo",
+      "command": "gh"
     },
     {
       "name": "grokbot-linux-port-bin",
@@ -198,6 +208,21 @@
       "name": "hypridle",
       "manager": "repo",
       "command": "hypridle"
+    },
+    {
+      "name": "iproute2",
+      "manager": "repo",
+      "command": "ip"
+    },
+    {
+      "name": "iputils",
+      "manager": "repo",
+      "command": "ping"
+    },
+    {
+      "name": "iw",
+      "manager": "repo",
+      "command": "iw"
     },
     {
       "name": "jq",
@@ -230,6 +255,11 @@
       "command": "nmcli"
     },
     {
+      "name": "perl",
+      "manager": "repo",
+      "command": "perl"
+    },
+    {
       "name": "playerctl",
       "manager": "repo",
       "command": "playerctl"
@@ -250,6 +280,11 @@
       "command": "python3"
     },
     {
+      "name": "qrencode",
+      "manager": "repo",
+      "command": "qrencode"
+    },
+    {
       "name": "qt6-connectivity",
       "manager": "repo",
       "command": "qml6"
@@ -260,9 +295,19 @@
       "command": "qml6"
     },
     {
+      "name": "qt6-imageformats",
+      "manager": "repo",
+      "command": "qml6"
+    },
+    {
       "name": "qt6-tools",
       "manager": "repo",
       "command": "lrelease6"
+    },
+    {
+      "name": "socat",
+      "manager": "repo",
+      "command": "socat"
     },
     {
       "name": "syncthing",
