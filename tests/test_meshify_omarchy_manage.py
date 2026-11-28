@@ -356,6 +356,48 @@ class ManageCliTest(unittest.TestCase):
         self.assertNotEqual(checked.returncode, 0)
         self.assertIn("plugin revision drift: example.plugin", checked.stderr)
 
+    def test_failed_plugin_preparation_preserves_live_lock_configuration(self) -> None:
+        self.write_minimal_module()
+        remote, revision, _ = self.create_plugin_remote()
+        live_config = self.home / ".config/omarchy/shell.json"
+        live_config.parent.mkdir(parents=True)
+        previous = '{"plugins":[{"id":"edmundmiller.lock"}]}\n'
+        live_config.write_text(previous)
+        self.write_json(
+            "config/omarchy/shell.json",
+            {"disabledPlugins": ["omarchy.lock", "edmundmiller.lock"]},
+        )
+        env = self.locked_install_environment()
+        # Reject an otherwise valid local checkout without contacting the host.
+        validator = self.root / "bin/omarchy"
+        validator.write_text(
+            '#!/usr/bin/env bash\necho "fixture validation failed" >&2\nexit 42\n'
+        )
+        for url, diagnostic in (
+            ((self.root / "missing.git").as_uri(), str(self.root / "missing.git")),
+            (remote.as_uri(), "fixture validation failed"),
+        ):
+            with self.subTest(url=url):
+                self.write_json(
+                    "plugins.lock.json",
+                    {
+                        "schemaVersion": 1,
+                        "plugins": [
+                            {
+                                "id": "example.plugin",
+                                "url": url,
+                                "revision": revision,
+                                "enabled": True,
+                                "setup": "none",
+                            }
+                        ],
+                    },
+                )
+                restored = self.run_manage("restore", "--no-secrets", env=env)
+                self.assertNotEqual(restored.returncode, 0)
+                self.assertIn(diagnostic, restored.stderr)
+                self.assertEqual(live_config.read_text(), previous)
+
     def test_snapshot_refuses_unknown_paths_and_copies_only_allowlisted_state(
         self,
     ) -> None:
@@ -773,6 +815,119 @@ class ManageCliTest(unittest.TestCase):
         self.assertEqual(actions.count("setup"), 1)
         self.assertEqual(actions.count("--user enable --now fixture.service"), 2)
         self.assertEqual(actions.count("--user enable --now generic.service"), 2)
+
+    def test_infomarchy_preferences_preserve_history_and_detect_drift(self) -> None:
+        self.write_minimal_module()
+        remote, _, _ = self.create_plugin_remote("nixfred.infomarchy")
+        work = self.root / "plugin-work"
+        # Fixture for the upstream stdin-patch interface, not a full state restore.
+        (work / "dashboard-state.ts").write_text(
+            "import json, os, sys\n"
+            "from pathlib import Path\n"
+            'path = Path(os.environ["XDG_STATE_HOME"]) / "infomarchy/dashboard.json"\n'
+            "state = json.loads(path.read_text()) if path.exists() else {}\n"
+            "state.update(json.loads(sys.stdin.readline()))\n"
+            "path.parent.mkdir(parents=True, exist_ok=True)\n"
+            "path.write_text(json.dumps(state))\n"
+        )
+        self.git(work, "add", ".")
+        self.git(work, "commit", "-m", "settings helper")
+        self.git(work, "push", str(remote), "HEAD:main")
+        revision = self.git(work, "rev-parse", "HEAD")
+        preferences = {"privacyMode": True, "webEnabled": False}
+        self.write_json("config/infomarchy/preferences.json", preferences)
+        manifest = json.loads((self.module / "manifest.json").read_text())
+        manifest["files"].append(
+            {
+                "source": "config/infomarchy/preferences.json",
+                "target": ".config/infomarchy/preferences.json",
+                "mode": "0600",
+                "sourceMode": "0644",
+                "format": "json",
+            }
+        )
+        manifest["inventory"]["generated"] = [".config/omarchy/plugins/*"]
+        self.write_json("manifest.json", manifest)
+        self.write_json(
+            "plugins.lock.json",
+            {
+                "schemaVersion": 1,
+                "plugins": [
+                    {
+                        "id": "nixfred.infomarchy",
+                        "url": remote.as_uri(),
+                        "revision": revision,
+                        "enabled": True,
+                        "setup": "infomarchy",
+                    }
+                ],
+            },
+        )
+        env = self.locked_install_environment()
+        env["XDG_STATE_HOME"] = str(self.root / "unrelated-state")
+        fake_bin = self.root / "bin"
+        for name, body in {
+            "bun": 'exec python3 "$@"',
+            "systemctl": "exit 0",
+            "omarchy": (
+                "if [[ $1 == version ]]; then echo 4.0.0-1; fi\n"
+                "if [[ $1 == plugin && $2 == list ]]; then\n"
+                '  echo \'[{"id":"nixfred.infomarchy","enabled":true}]\'\n'
+                "fi"
+            ),
+        }.items():
+            path = fake_bin / name
+            path.write_text(f"#!/usr/bin/env bash\n{body}\n")
+            path.chmod(0o755)
+        state_path = Path(env["XDG_STATE_HOME"]) / "infomarchy/dashboard.json"
+        state_path.parent.mkdir(parents=True)
+        history = {"pinnedPrompts": {"private-session:123": True}}
+        state_path.write_text(json.dumps({**history, "webEnabled": True}))
+
+        live_config = self.home / ".config/omarchy/shell.json"
+        live_config.parent.mkdir(parents=True)
+        previous = '{"plugins":[{"id":"omarchy.background"}]}\n'
+        live_config.write_text(previous)
+        bun = fake_bin / "bun"
+        bun.write_text(
+            '#!/usr/bin/env bash\necho "fixture preference patch failed" >&2\nexit 31\n'
+        )
+        failed = self.run_manage("restore", "--no-secrets", env=env)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("fixture preference patch failed", failed.stderr)
+        self.assertEqual(live_config.read_text(), previous)
+        bun.write_text('#!/usr/bin/env bash\nexec python3 "$@"\n')
+
+        for _ in range(2):
+            restored = self.run_manage("restore", "--no-secrets", env=env)
+            self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
+            self.assertEqual(json.loads(state_path.read_text()), history | preferences)
+        self.assertFalse((self.home / ".local/state/infomarchy").exists())
+
+        for key in preferences:
+            with self.subTest(preference=key):
+                state_path.write_text(
+                    json.dumps(history | preferences | {key: not preferences[key]})
+                )
+                checked = self.run_manage("check", "--no-secrets", env=env)
+                self.assertNotEqual(checked.returncode, 0)
+                self.assertIn("Infomarchy privacy or Web Mode", checked.stderr)
+        repaired = self.run_manage("restore", "--no-secrets", env=env)
+        self.assertEqual(repaired.returncode, 0, repaired.stdout + repaired.stderr)
+        self.assertEqual(json.loads(state_path.read_text()), history | preferences)
+
+        # --home recovery must not patch the caller's session state directory.
+        alternate_home = self.root / "recovery-home"
+        alternate_state = alternate_home / ".local/state/infomarchy/dashboard.json"
+        alternate_state.parent.mkdir(parents=True)
+        alternate_state.write_text(json.dumps({**history, "webEnabled": True}))
+        session_state = state_path.read_bytes()
+        alternate = self.run_manage(
+            "restore", "--home", str(alternate_home), "--no-secrets", env=env
+        )
+        self.assertEqual(alternate.returncode, 0, alternate.stdout + alternate.stderr)
+        self.assertEqual(json.loads(alternate_state.read_text()), history | preferences)
+        self.assertEqual(state_path.read_bytes(), session_state)
 
     def test_restore_configures_and_restarts_voxtype_service(self) -> None:
         self.write_minimal_module()

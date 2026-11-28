@@ -10,6 +10,7 @@ readonly OP_TIMEOUT="${MESHIFY_OMARCHY_OP_TIMEOUT:-5s}"
 
 COMMAND=""
 TARGET_HOME="$HOME"
+INFOMARCHY_STATE_HOME=""
 NO_SYSTEM=0
 NO_SECRETS=0
 ASSUME_YES=0
@@ -109,6 +110,11 @@ parse_arguments() {
     || fail "invalid MESHIFY_OMARCHY_OP_TIMEOUT: $OP_TIMEOUT"
   TARGET_HOME="$(realpath -m -- "$TARGET_HOME")"
   [[ -n $TARGET_HOME && $TARGET_HOME != / ]] || fail "refusing unsafe target home: $TARGET_HOME"
+  INFOMARCHY_STATE_HOME="$TARGET_HOME/.local/state"
+  if [[ $TARGET_HOME == "$(realpath -m -- "$HOME")" ]]; then
+    INFOMARCHY_STATE_HOME="${XDG_STATE_HOME:-$INFOMARCHY_STATE_HOME}"
+  fi
+  [[ $INFOMARCHY_STATE_HOME == /* ]] || fail "XDG_STATE_HOME must be an absolute path"
 }
 
 acquire_mutation_lock() {
@@ -212,7 +218,7 @@ validate_metadata() {
       and (.url | type == "string" and test("^(https|file)://"))
       and (.revision | type == "string" and test("^[0-9a-f]{40}$"))
       and (.enabled | type == "boolean")
-      and (.setup == "none" or .setup == "omapods")))
+      and (.setup == "none" or .setup == "omapods" or .setup == "infomarchy")))
     and (([.plugins[].id] | length) == ([.plugins[].id] | unique | length))
   ' "$LOCKFILE" >/dev/null 2>&1; then
     report_error "plugin lock schema validation failed"
@@ -614,6 +620,14 @@ check_system_state() {
     report_error "cannot inspect Omarchy shell plugins"
   fi
 
+  if jq -e 'any(.plugins[]; .setup == "infomarchy")' "$LOCKFILE" >/dev/null; then
+    if ! jq -e --slurpfile desired "$TARGET_HOME/.config/infomarchy/preferences.json" '
+      .privacyMode == $desired[0].privacyMode and .webEnabled == $desired[0].webEnabled
+    ' "$INFOMARCHY_STATE_HOME/infomarchy/dashboard.json" >/dev/null 2>&1; then
+      report_error "Infomarchy privacy or Web Mode preferences drifted"
+    fi
+  fi
+
   if ! errors="$(hyprctl configerrors 2>&1)"; then
     report_error "hyprctl configerrors failed"
   elif [[ -n $errors ]]; then
@@ -628,6 +642,17 @@ run_setup_adapters() {
   while IFS=$'\t' read -r id revision setup; do
     [[ $setup != none ]] || continue
     case "$setup" in
+    infomarchy)
+      [[ $id == nixfred.infomarchy ]] \
+        || fail "infomarchy setup adapter assigned to unexpected plugin: $id"
+      checkout="$TARGET_HOME/.config/omarchy/plugins/$id"
+      [[ -f $checkout/dashboard-state.ts && ! -L $checkout/dashboard-state.ts ]] \
+        || fail "trusted settings helper is missing or unsafe: $id/dashboard-state.ts"
+      jq -c . "$SCRIPT_DIR/config/infomarchy/preferences.json" \
+        | HOME="$TARGET_HOME" XDG_STATE_HOME="$INFOMARCHY_STATE_HOME" \
+          bun "$checkout/dashboard-state.ts"
+      printf 'restore: applied Infomarchy privacy and Web Mode preferences\n'
+      ;;
     omapods)
       [[ $id == io.github.thisisgm.omapods ]] \
         || fail "omapods setup adapter assigned to unexpected plugin: $id"
@@ -851,7 +876,7 @@ restore_files() {
     install -m "$expected_mode" -- "$SCRIPT_DIR/$source" "$target_path"
     printf 'restore: installed %s\n' "$target"
     changed=$((changed + 1))
-  done < <(jq -r '.files[] | [.source, .target, .mode] | @tsv' "$MANIFEST")
+  done < <(jq -r '.files | sort_by(.target == ".config/omarchy/shell.json")[] | [.source, .target, .mode] | @tsv' "$MANIFEST")
 
   if (( changed == 0 )); then
     printf 'restore: unchanged\n'
@@ -1073,10 +1098,10 @@ run_restore() {
   cleanup_stale_secret_temps
   restore_packages
   restore_hermes_agent
-  restore_files
   restore_plugins
   run_setup_adapters
   run_service_setup_adapters
+  restore_files
   restore_services
   restore_private_state
   restore_keyring_secrets
