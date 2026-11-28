@@ -286,6 +286,13 @@ in
 
     # The Amp Mac app owns the runner. See workload-placement.md for setup.
 
+    # Reject the NUC's overlapping home-LAN subnet route without changing DNS.
+    # The standalone app reads policy from this explicit preferences path.
+    system.defaults.CustomUserPreferences."${config.user.home}/Library/Preferences/io.tailscale.ipn.macsys.plist" =
+      {
+        UseTailscaleSubnets = "never";
+      };
+
     # Mirror LookAway's meeting detection to the USB busylight. LookAway's built-in
     # automations only cover break start/end, so this tails its debug log for
     # meeting start/end transitions and calls bin/busylight-status.py.

@@ -15,6 +15,9 @@ let
   mac = darwinConfig.config;
   casks = mac.homebrew.casks or [ ];
   brews = mac.homebrew.brews or [ ];
+  tailscalePolicies =
+    mac.system.defaults.CustomUserPreferences."${mac.user.home}/Library/Preferences/io.tailscale.ipn.macsys.plist"
+      or { };
   itemName = item: if isAttrs item then (item.name or "") else item;
   hasCask = name: any (cask: itemName cask == name) casks;
   hasBrew = name: any (brew: itemName brew == name) brews;
@@ -47,6 +50,14 @@ let
     {
       test = !(elem mac.services.tailscale.package (mac.environment.systemPackages or [ ]));
       msg = "MacTraitor-Pro must use the GUI app's CLI instead of the Nix package";
+    }
+    {
+      test = (tailscalePolicies.UseTailscaleSubnets or null) == "never";
+      msg = "MacTraitor-Pro must reject subnet routes that overlap its home LAN";
+    }
+    {
+      test = !(tailscalePolicies ? UseTailscaleDNSSettings);
+      msg = "MacTraitor-Pro must leave the existing Tailscale DNS preference unmanaged";
     }
   ];
 
