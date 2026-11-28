@@ -242,9 +242,12 @@ interactions cannot be verified by the temporary-home recovery drill.
 ## Custom plugin log watch
 
 `omarchy-plugin-watch.timer` scans new journal entries every two hours for
-`edmundmiller.lock`, `io.github.edmundmiller.obsishell`, and
+`io.github.edmundmiller.obsishell` and
 `obsishell.service`. Its persistent calendar trigger catches up after resume
 when meshify slept through a scheduled run.
+
+The retired lock fork is no longer monitored. The third-party contest plugins
+are not added to agent-assisted log sharing or automatic repair targeting.
 
 The scanner advances a journal cursor without calling a model when no relevant
 warning or error exists. When it finds one, a read-only Pi invocation classifies

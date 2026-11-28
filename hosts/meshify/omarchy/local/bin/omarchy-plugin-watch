@@ -21,8 +21,6 @@ notify_report() {
 
   if grep -Fqi 'obsishell' "$report"; then
     workdir="$HOME/src/obsishell"
-  elif grep -Fqi 'edmundmiller.lock' "$report"; then
-    workdir="$HOME/.config/dotfiles"
   fi
   [[ -d $workdir ]] || {
     notify-send --app-name="Omarchy Plugin Watch" --urgency=critical \
@@ -82,7 +80,7 @@ jq -c '
   def monitored:
     (._SYSTEMD_USER_UNIT // "") == "obsishell.service"
     or (message | test(
-      "(io\\.github\\.edmundmiller\\.obsishell|edmundmiller\\.lock|/omarchy/plugins/(io\\.github\\.edmundmiller\\.obsishell|edmundmiller\\.lock)/)";
+      "io\\.github\\.edmundmiller\\.obsishell";
       "i"
     ));
   def suspicious:

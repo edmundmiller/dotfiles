@@ -35,6 +35,8 @@ if [[ " $* " == *" --after-cursor "* ]]; then
 else
   printf '%s\n' \\
     '{"__CURSOR":"cursor-1","PRIORITY":"6","MESSAGE":"unrelated event"}' \\
+    '{"__CURSOR":"cursor-retired","PRIORITY":"4","MESSAGE":"edmundmiller.lock: retired lock error"}' \\
+    '{"__CURSOR":"cursor-third-party","PRIORITY":"4","MESSAGE":"io.github.sirjul1337.lock-explorer: third-party lock error"}' \\
     '{"__CURSOR":"cursor-stop","PRIORITY":"6","_SYSTEMD_USER_UNIT":"obsishell.service","MESSAGE":"Stopping Obsidian Headless continuous sync..."}' \\
     '{"__CURSOR":"cursor-2","PRIORITY":"4","_COMM":"omarchy-shell","MESSAGE":"file:///home/test/.config/omarchy/plugins/io.github.edmundmiller.obsishell/Panel.qml: TypeError: broken"}'
 fi
@@ -48,6 +50,7 @@ for argument in "$@"; do
   if [[ $argument == @* ]]; then
     grep -Fq 'TypeError: broken' "${argument#@}"
     grep -Fq 'Stopping Obsidian Headless' "${argument#@}"
+    if grep -Eq 'retired lock error|third-party lock error' "${argument#@}"; then exit 1; fi
   fi
 done
 printf '# Plugin log report\n\nVerdict: actionable\nAffected: obsishell.service\n'

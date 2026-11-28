@@ -112,8 +112,11 @@ the deterministic gate finds a candidate.
 The allowlist currently includes:
 
 - `io.github.edmundmiller.obsishell`
-- `edmundmiller.lock`
 - `obsishell.service`
+
+The retired `edmundmiller.lock` fork is no longer monitored. Its third-party
+replacement and the other contest plugins are not added to external log triage
+or automatic repair targeting.
 
 To add another plugin, update both boundaries in the watcher:
 
