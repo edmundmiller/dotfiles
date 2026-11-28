@@ -5,7 +5,7 @@ inside the `qb` NixOS container. It replaces the old Gluetun configuration.
 The NUC keeps its current Tailscale identity and Internet routes.
 
 The NUC configuration enables the container with dedicated encrypted credentials
-and the `us-dal-wg-601.mullvad.ts.net` exit. Activation requires the guarded NUC
+and the `us-dal-wg-707.mullvad.ts.net` exit. Activation requires the guarded NUC
 deployment workflow. A local configuration edit does not start the downloader.
 
 ## Network and storage boundaries

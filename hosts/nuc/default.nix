@@ -2687,7 +2687,7 @@ in
         enable = true;
         authKeyFile = "/run/agenix/qb-tailscale-auth";
         webuiCredentialsFile = "/run/agenix/qb-webui";
-        mullvadExitNode = "us-dal-wg-601.mullvad.ts.net";
+        mullvadExitNode = "us-dal-wg-707.mullvad.ts.net";
       };
       radarr = {
         enable = true;
