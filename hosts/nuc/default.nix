@@ -1574,6 +1574,7 @@ in
     ./disko.nix
     ./backups.nix
     ./audiobookshelf.nix
+    ./radarr.nix
     ./ups.nix
     ./hermes-cadu.nix
     ./amp-orbs.nix
