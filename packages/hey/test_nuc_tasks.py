@@ -67,7 +67,9 @@ class NativeNucTaskTests(unittest.TestCase):
         cls.binaries = {}
         for family in ("nuc", "snapshot"):
             binary = cls.build_root / family
-            subprocess.run(["bash", str(native / "build"), str(binary), "/unused/mise", f"{family}-main.bend"], check=True)
+            # The build must set Bend's JS stack budget, not just the OS limit.
+            subprocess.run(["bash", str(native / "build"), str(binary), "/unused/mise", f"{family}-main.bend"],
+                           env=os.environ | {"BUN_JSC_maxPerThreadStackUsage": "4194304"}, check=True)
             cls.binaries[family] = binary
 
     def setUp(self):
