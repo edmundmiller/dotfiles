@@ -26,6 +26,13 @@ Use `hey check hosts/nuc` for portable routing, `hey check --platform nixos` for
 full Linux evaluation, and `hey nuc-wt build` for an isolated snapshot build.
 Only the last of those contacts the NUC; none deploys or activates it.
 
+## Note 4C development approval
+
+- Edmund's [standing approval](https://ampcode.com/threads/T-4e877316-5cb5-44cc-ba14-e63fca9cd190) covers routine Note 4C development, NUC orb maintenance and the non-production PTT/household-agent connection: implementation, tests, fixes, publication and guarded HA-preserving NUC deployments. Development breakage is acceptable; diagnose and repair it without asking for approval for each iteration.
+- Deploy current green main, including intervening main changes such as Sonarr and tooling updates, without repeating the approval question. Bind each deployment to an exact SHA and its CI, retain the HA-preservation guard, serialize activation and verify live readback. If main advances before activation, refresh the target and CI rather than asking again solely because the revision changed.
+- Routine board tests and test-build flashes retain the existing backup, identity, exclusive-serial-access and app-only-write safeguards. A historical custodian thread is not an approval requirement; coordinate active access through the device lock.
+- This approval does not cover HA restarts, deleting retained containers/snapshots/rollback assets, enabling speech providers or camera capture, sending private audio to cloud services, or production gateway enablement. Those remain separate decisions.
+
 ## Runtime ownership
 
 - Hermes uses `pkgs.llm-agents."hermes-agent"` plus `overlays/hermes-agent/`,
