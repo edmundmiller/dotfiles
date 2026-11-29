@@ -1,0 +1,20 @@
+{
+  "source": "https://github.com/halfwhey/nix-apple-container.git",
+  "ref": "ea4430f133a0d9499e98a9ed6aa4e6712171b78b",
+  "patches": ["patches/0001-user-scoped-launch-agents.patch"],
+  "checks": [
+    [
+      "nix",
+      "eval",
+      "--json",
+      "--impure",
+      "--expr",
+      "let common = import ./module/common.nix { config = { services.containerization.user = \"fixture\"; users.users.fixture.home = \"/Volumes/Users/fixture\"; }; }; in assert common.launchAgentsDir == \"/Volumes/Users/fixture/Library/LaunchAgents\"; true"
+    ],
+    [
+      "bash",
+      "-c",
+      "for path in module/{common,compat,default}.nix; do nix-instantiate --parse \"$path\" >/dev/null || exit; done"
+    ]
+  ]
+}

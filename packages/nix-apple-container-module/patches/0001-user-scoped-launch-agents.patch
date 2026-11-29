@@ -1,0 +1,81 @@
+--- a/module/common.nix
++++ b/module/common.nix
+@@ -9,7 +9,7 @@
+     else
+       "/Users/${cfg.user}";
+ 
+-  launchAgentsDir = "/Library/LaunchAgents";
++  launchAgentsDir = "${userHome}/Library/LaunchAgents";
+   runtimeLabel = "nix-apple-container.runtime";
+   userBuilderKey = "${userHome}/.ssh/nix-builder_ed25519";
+   userBuilderPubKey = "${userHome}/.ssh/nix-builder_ed25519.pub";
+--- a/module/compat.nix
++++ b/module/compat.nix
+@@ -8,14 +8,13 @@
+   common = import ./common.nix { inherit config; };
+   cfg = config.services.containerization;
+   inherit (common)
+-    launchAgentsDir
+     resolverRelativePath
+     runtimeLabel
+     userHome
+     ;
+ 
+   userAgentDir = "${userHome}/Library/LaunchAgents";
+-  systemAgentDir = launchAgentsDir;
++  systemAgentDir = "/Library/LaunchAgents";
+   systemDaemonDir = "/Library/LaunchDaemons";
+ 
+   mkLegacyLaunchdCleanup =
+@@ -72,7 +71,17 @@
+       "${systemAgentDir}/dev.apple.container.*.plist"
+     ];
+     message = "system launch agent";
+-    preRemove = userDomainBootout;
++    preRemove = ''
++      # Stop new user domains from loading the job before unloading existing
++      # copies, including failed KeepAlive jobs in Nix build-user domains.
++      rm -f "$plist"
++      ${userDomainBootout}
++      launchctl print system \
++        | awk '/^[[:space:]]*user\/[0-9]+[[:space:]]*$/ { print $1 }' \
++        | while IFS= read -r domain; do
++            launchctl bootout "$domain/$agent_name" 2>/dev/null || true
++          done
++    '';
+   };
+ 
+   # Another broken revision moved the runtime and container jobs into system
+@@ -132,10 +141,9 @@
+       ];
+ 
+       system.activationScripts.preActivation.text = lib.mkBefore ''
+-        # Older broken revisions placed Apple container jobs in legacy user
+-        # LaunchAgents or in system LaunchDaemons. Remove those before the
+-        # current launchd setup takes over cleanly.
+-        ${legacyUserAgentCleanup}
++        # Global agents run for every user, including Nix build accounts.
++        # Remove them before installing the primary user's agents.
++        ${legacySystemAgentCleanup}
+         ${legacySystemDaemonCleanup}
+       '';
+ 
+--- a/module/default.nix
++++ b/module/default.nix
+@@ -592,14 +592,14 @@
+       local track_changes="$4"
+ 
+       if [ ! -f "$dest" ] || ! cmp -s "$src" "$dest"; then
+-        install -o root -g wheel -m 644 "$src" "$dest"
++        install -o "${cfg.user}" -m 644 "$src" "$dest"
+         if [ "$track_changes" = 1 ]; then
+           printf '%s\n' "$label" >> "$changed_labels_file"
+         fi
+       fi
+     }
+ 
+-    install -d -m 755 -o root -g wheel "${managedAgentDir}"
++    install -d -m 755 -o "${cfg.user}" "${managedAgentDir}"
+     install -d -m 1777 "${launchdStateDir}"
+     changed_labels_file="${changedManagedLabelsPath}"
+     touch "$changed_labels_file"

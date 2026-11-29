@@ -206,6 +206,10 @@
         })
       ] darwinSystem;
 
+      # Global Background agents also load for Nix build users and restart on
+      # inaccessible per-user logs. Keep the runtime in its owner's domain.
+      appleContainerSource = darwinPkgs.my.nix-apple-container-module;
+
       mkDarwinHost =
         {
           hostName,
@@ -233,7 +237,7 @@
             inputs.darwin-login-items.darwinModules.default
 
             # Manage Apple's native container runtime declaratively.
-            inputs.nix-apple-container.darwinModules.default
+            (appleContainerSource + "/module")
 
             # Add nix-homebrew module for proper homebrew management
             inputs.nix-homebrew.darwinModules.nix-homebrew
@@ -1647,7 +1651,7 @@
               apple-container-pilot-assertions = import ./hosts/mactraitorpro/_tests/apple-container-pilot.nix {
                 macTraitorConfig = self.darwinConfigurations."MacTraitor-Pro";
                 seqeratopConfig = self.darwinConfigurations.Seqeratop;
-                inherit pkgs;
+                inherit pkgs appleContainerSource;
               };
 
               audio-priority-bar-regressions = import ./hosts/mactraitorpro/_tests/audio-priority-bar.nix {

@@ -3,6 +3,7 @@
   macTraitorConfig,
   seqeratopConfig,
   pkgs,
+  appleContainerSource,
 }:
 let
   inherit (builtins) filter isAttrs length;
@@ -23,6 +24,22 @@ let
     {
       test = personal.services.containerization.enable or false;
       msg = "MacTraitor-Pro must enable the upstream Apple Container runtime";
+    }
+    {
+      test =
+        (import (appleContainerSource + "/module/common.nix") { config = personal; }).launchAgentsDir
+        == "/Users/emiller/Library/LaunchAgents";
+      msg = "Apple Container agents must not load globally for system and Nix build users";
+    }
+    {
+      test =
+        (import (appleContainerSource + "/module/common.nix") {
+          config = {
+            services.containerization.user = "container-owner";
+            users.users.container-owner.home = "/Volumes/Users/container-owner";
+          };
+        }).launchAgentsDir == "/Volumes/Users/container-owner/Library/LaunchAgents";
+      msg = "Apple Container agents must follow the configured owner's home directory";
     }
     {
       test = hasCask "orchard" personal;
