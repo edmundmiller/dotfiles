@@ -5,14 +5,14 @@
   makeWrapper,
   jujutsu,
 }:
-rustPlatform.buildRustPackage {
+rustPlatform.buildRustPackage (finalAttrs: {
   pname = "jj-hunk";
   version = "0.4.1";
 
   src = fetchFromGitHub {
     owner = "laulauland";
     repo = "jj-hunk";
-    rev = "v0.4.1";
+    rev = "v${finalAttrs.version}";
     hash = "sha256-lFuYTg6TW/Lsz4wwaaWFi37F2aGKpLwQgq40VTdDUKE=";
   };
 
@@ -36,4 +36,4 @@ rustPlatform.buildRustPackage {
     mainProgram = "jj-hunk";
     platforms = platforms.unix;
   };
-}
+})

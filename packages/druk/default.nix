@@ -12,10 +12,6 @@ let
       archive = "druk-darwin-arm64.zip";
       hash = "sha256-O4Crt+TOjg3Ro/ZFjRNEpfp8NGOD6IUHevKPxQHI8VI=";
     };
-    x86_64-darwin = {
-      archive = "druk-darwin-x64.zip";
-      hash = "sha256-vDeFDHfSAML2psGw5iPGGLCpHnzXcPX5b4rlESYaYTY=";
-    };
     x86_64-linux = {
       archive = "druk-linux-x64.tar.gz";
       hash = "sha256-6XSaG7D/kOmvPstFXFeNJCGGm7IM8g1uAtUUnV505eA=";
