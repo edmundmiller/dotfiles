@@ -94,6 +94,7 @@ stdenvNoCC.mkDerivation {
     python3 -B test_posix.py
     python3 -B test_gateway_status.py
     HEY_TEST_TASK_BINARY=$PWD/hey-task python3 -B test_tasks.py
+    HEY_TEST_PREPARE_BINARY=$PWD/hey-prepare python3 -B test_sup_tasks.py
     python3 -B test_task_text.py
     python3 -B test_desktop_tasks.py
     python3 -B test_macos_tasks.py

@@ -42,6 +42,9 @@ build on the NUC or activate a host. Publication follows candidate CI and requir
 separate authority, as does deployment. See the
 [NUC runbook](../../docs/runbooks/deploy-nuc.md).
 
+`hey sup` inspects which installed packages on a Darwin or NixOS host have newer
+upstream versions across flake inputs (`hey sup [-H HOST] [-a] [INPUT...]`). It
+writes a temporary lockfile outside the repository and never changes `flake.lock`.
 `hey update` (aliases `u` and `pull`) accepts literal input names, shell globs
 with `!` exclusions (`hey update 'nixpkgs*' '!*anti*'`), and `-o`/`--override`
 specs (`INPUT@REV` or `INPUT=FLAKE_URI`). When `flake.nix` pins `<type>:<owner>/<repo>/<rev>`

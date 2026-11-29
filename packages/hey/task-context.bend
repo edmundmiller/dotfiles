@@ -18,6 +18,10 @@ def host_alias(host: String) -> String:
       "MacTraitor-Pro"
     case "mactraitor-pro":
       "MacTraitor-Pro"
+    case "mactraitorpro":
+      "MacTraitor-Pro"
+    case "seqeratop":
+      "Seqeratop"
     case "L19W56QXR4":
       "Seqeratop"
     case host:

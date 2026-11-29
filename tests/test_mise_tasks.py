@@ -204,6 +204,7 @@ class MiseTasksTests(unittest.TestCase):
             'skills:cleanup-local-leaks': ['skills-cleanup-local-leaks'],
             'skills:sync': ['skills-sync'],
             'skills:update': ['skills-update'],
+            'sup': [],
             'test': [],
             'tinytouch-setup': [],
             'unas': [],
@@ -501,6 +502,7 @@ class MiseTasksTests(unittest.TestCase):
             ("unas-recover", "root"),
             ("u", "inputs"),
             ("pull", "--override"),
+            ("sup", "--host"),
         ]:
             with self.subTest(task=task):
                 result = self.run_command("mise", "run", task, "--help")
