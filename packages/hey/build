@@ -40,8 +40,16 @@ ulimit -s "$stack_kib"
 # Match Bend 2.0.40's own gates/test.ts compiler stack budget.
 export BUN_JSC_maxPerThreadStackUsage=33554432
 
-bend "$source_dir/PROOF.bend"
-bend "$source_dir/$entrypoint" -o "$build_dir/generated.c"
+generated_c="${HEY_GENERATED_C:-}"
+if [[ -z $generated_c ]]; then
+  if [[ $entrypoint == main.bend ]]; then
+    bend "$source_dir/PROOF.bend"
+  fi
+  generated_c="$build_dir/generated.c"
+  bend "$source_dir/$entrypoint" -o "$generated_c"
+else
+  cp "$generated_c" "$build_dir/generated.c"
+fi
 stack_words=4096
 if [[ $entrypoint != main.bend ]]; then
   stack_words=1048576 # 8 MiB for bounded OS text inputs in the task engine.

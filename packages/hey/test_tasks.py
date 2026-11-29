@@ -15,6 +15,10 @@ SOURCE = Path(__file__).resolve().parent
 class NativeTaskTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        existing = os.environ.get("HEY_TEST_TASK_BINARY")
+        if existing:
+            cls.binary = Path(existing)
+            return
         cls.build = tempfile.TemporaryDirectory(prefix="hey task build ")
         cls.addClassCleanup(cls.build.cleanup)
         cls.binary = Path(cls.build.name) / "hey-task"

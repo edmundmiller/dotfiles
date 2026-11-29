@@ -1,6 +1,7 @@
 {
   clang,
   coreutils,
+  doCheck ? false,
   git,
   jq,
   lib,
@@ -12,17 +13,54 @@
   stdenvNoCC,
 }:
 
+let
+  # Compile Bend sources to C once so mise overrides, check overrides and
+  # Python/doc edits reuse the generated C instead of rerunning Bend.
+  generated = stdenvNoCC.mkDerivation {
+    pname = "hey-generated-c";
+    version = "2.1.0";
+
+    src = lib.fileset.toSource {
+      root = ./.;
+      fileset = lib.fileset.fileFilter (
+        file: file.hasExt "bend" || file.hasExt "c" || file.hasExt "h"
+      ) ./.;
+    };
+
+    nativeBuildInputs = [ my.bend ];
+    dontConfigure = true;
+
+    buildPhase = ''
+      runHook preBuild
+      export BEND_NO_TELEMETRY=1
+      stack_kib=$(ulimit -Hs)
+      if [[ $stack_kib == unlimited ]] || ((stack_kib > 65536)); then
+        stack_kib=65536
+      fi
+      ulimit -s "$stack_kib"
+      export BUN_JSC_maxPerThreadStackUsage=33554432
+
+      mkdir -p "$out"
+      bend PROOF.bend
+      bend main.bend -o "$out/hey.c"
+      for family in task desktop macos hermes login prepare nuc snapshot; do
+        bend "''${family}-main.bend" -o "$out/''${family}.c"
+      done
+      runHook postBuild
+    '';
+
+    dontInstall = true;
+  };
+in
 stdenvNoCC.mkDerivation {
   pname = "hey";
   version = "2.1.0";
 
   src = ./.;
 
-  nativeBuildInputs = [
-    clang
-    my.bend
-  ];
+  nativeBuildInputs = [ clang ];
   nativeCheckInputs = [
+    my.bend
     git
     jq
     python3
@@ -31,20 +69,22 @@ stdenvNoCC.mkDerivation {
 
   buildPhase = ''
     runHook preBuild
-    HEY_BUILD_PYTHON=${lib.getExe python3} HEY_BUILD_FRESHNESS=${./freshness.py} \
-    bash build hey ${misePath}
-    bash build hey-task ${misePath} task-main.bend
-    bash build hey-desktop ${misePath} desktop-main.bend
-    bash build hey-macos ${misePath} macos-main.bend ${lib.getExe' coreutils "mv"}
-    bash build hey-hermes ${misePath} hermes-main.bend
-    bash build hey-login ${misePath} login-main.bend
-    bash build hey-prepare ${misePath} prepare-main.bend
-    bash build hey-nuc ${misePath} nuc-main.bend
-    bash build hey-snapshot ${misePath} snapshot-main.bend
+    HEY_GENERATED_C=${generated}/hey.c \
+      HEY_BUILD_PYTHON=${lib.getExe python3} \
+      HEY_BUILD_FRESHNESS=${./freshness.py} \
+      bash build hey ${misePath}
+    HEY_GENERATED_C=${generated}/task.c bash build hey-task ${misePath} task-main.bend
+    HEY_GENERATED_C=${generated}/desktop.c bash build hey-desktop ${misePath} desktop-main.bend
+    HEY_GENERATED_C=${generated}/macos.c bash build hey-macos ${misePath} macos-main.bend ${lib.getExe' coreutils "mv"}
+    HEY_GENERATED_C=${generated}/hermes.c bash build hey-hermes ${misePath} hermes-main.bend
+    HEY_GENERATED_C=${generated}/login.c bash build hey-login ${misePath} login-main.bend
+    HEY_GENERATED_C=${generated}/prepare.c bash build hey-prepare ${misePath} prepare-main.bend
+    HEY_GENERATED_C=${generated}/nuc.c bash build hey-nuc ${misePath} nuc-main.bend
+    HEY_GENERATED_C=${generated}/snapshot.c bash build hey-snapshot ${misePath} snapshot-main.bend
     runHook postBuild
   '';
 
-  doCheck = true;
+  inherit doCheck;
   checkPhase = ''
     runHook preCheck
     # Exercise the same native boundary with a disposable mise executable.
@@ -53,13 +93,13 @@ stdenvNoCC.mkDerivation {
     python3 -B test_process.py
     python3 -B test_posix.py
     python3 -B test_gateway_status.py
-    python3 -B test_tasks.py
+    HEY_TEST_TASK_BINARY=$PWD/hey-task python3 -B test_tasks.py
     python3 -B test_task_text.py
     python3 -B test_desktop_tasks.py
     python3 -B test_macos_tasks.py
     python3 -B test_hermes_tasks.py
     python3 -B test_login_tasks.py
-    python3 -B test_prepare_tasks.py
+    HEY_TEST_PREPARE_BINARY=$PWD/hey-prepare python3 -B test_prepare_tasks.py
     python3 -B test_nuc_workers.py
     HEY_TEST_NUC_PRUNER=${../../bin/prune-nuc-deploy-snapshots} \
       HEY_TEST_NUC_REVISION_WRITER=${../../bin/write-nuc-deploy-revision} \
@@ -102,6 +142,8 @@ stdenvNoCC.mkDerivation {
 
     runHook postInstall
   '';
+
+  passthru = { inherit generated; };
 
   meta = with lib; {
     description = "Compatibility spelling for project-local mise tasks";

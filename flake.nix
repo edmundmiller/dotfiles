@@ -1169,7 +1169,7 @@
             # deploy-rs checks - validates deployment configurations (merge attrset)
             (lib.optionalAttrs (system == "x86_64-linux") (deploy-rs.lib.${system}.deployChecks self.deploy))
             // {
-              hey-native = toolingHey;
+              hey-native = toolingHey.override { doCheck = true; };
 
               callstack-diff = self.packages.${system}.callstack-diff.overrideAttrs (old: {
                 pname = "callstack-diff-checks";
@@ -1300,7 +1300,7 @@
               validation-tests =
                 pkgs.runCommand "validation-tests"
                   {
-                    HEY_TEST_TASK_BINARY = "${self.packages.${system}.hey}/libexec/hey/task";
+                    HEY_TEST_TASK_BINARY = "${toolingHey}/libexec/hey/task";
                     PI_SELF_UPDATE_TEST_LAUNCHER =
                       (import ./modules/agents/pi/lib/_runtime-wrapper.nix {
                         inherit lib;
