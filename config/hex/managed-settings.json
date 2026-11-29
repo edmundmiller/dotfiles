@@ -3,6 +3,20 @@
   "microphone": null,
   "avoid_bluetooth_microphone": true,
   "dictation_hotkey": "right-option",
+  "second_dictation_hotkey": "f13",
+  "extra_dictation_hotkeys": [
+    {
+      "binding": {
+        "keys": [
+          { "modifier": "control", "side": "left" },
+          { "modifier": "option", "side": "left" },
+          { "modifier": "command", "side": "left" },
+          { "code": 46, "label": "M" }
+        ]
+      },
+      "mode": "hold_or_double_tap"
+    }
+  ],
   "shortcut_mode": "hold",
   "double_tap_lock": true,
   "double_tap_only": false,
@@ -18,6 +32,8 @@
   "history_retention": "week",
   "indicator_position": "top",
   "labs.live_text": true,
+  "labs.second_dictation_shortcut": true,
+  "labs.more_dictation_shortcuts": true,
   "labs.failure_notices": true,
   "labs.vocabulary_biasing": true,
   "labs.unload_idle": true,
