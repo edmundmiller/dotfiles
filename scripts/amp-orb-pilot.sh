@@ -186,6 +186,8 @@ CAPTURE
       cat "/proc/pressure/$resource"
     done
     df -Pk /var/lib "$home"
+    sudo -n zpool list -Hp -o name,size,allocated,free,capacity,health zroot
+    sudo -n zfs get -Hp -o name,property,value available,quota,reservation,refreservation zroot zroot/system
     sudo -n zfs get -Hp -o name,property,value quota,used,available zroot/system/amp-orbs
     systemctl show home-assistant.service -p ActiveState -p MainPID -p ActiveEnterTimestamp
     sha256sum /etc/amp-orbs/dispatch
