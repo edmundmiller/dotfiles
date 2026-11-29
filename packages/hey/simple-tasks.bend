@@ -5,19 +5,27 @@ import ./task-context.bend as Context
 import ./host-tasks.bend as Host
 import ./remote-arguments.bend as Remote
 import ./system-rebuild.bend as System
+import ./flake-inputs.bend as FlakeInputs
 
 type TaskRequest is Data:
   ExternalCommand{argv: List<&2, String>}
   CommandSequence{commands: List<&2, List<&2, String>>}
   ProjectCommands{commands: List<&2, List<&2, String>>}
   ProjectScript{prefix: List<&2, String>, path: String, args: List<&2, String>}
-  UpdateInputs{inputs: List<&2, String>}
+  UpdateInputs{request: FlakeInputs.UpdateRequest}
   UpdateSkills{after: List<&2, List<&2, String>>}
   UpdatePi{version: String}
   BenchmarkFile{directory: String, extension: String, missing: String}
   HostOperation{task: Host.HostTask}
   SystemOperation{task: System.SystemTask}
   InvalidArguments{}
+
+def update_task_from_request(request: FlakeInputs.UpdateRequest) -> TaskRequest:
+  match request:
+    case FlakeInputs.InvalidUpdateRequest{}:
+      InvalidArguments{}
+    case request:
+      UpdateInputs{request}
 
 def nuc_logs_request(unit: String, count: Maybe<&2, U32>) -> TaskRequest:
   match count:
@@ -52,8 +60,8 @@ def task_request(name: String, args: List<&2, String>) -> TaskRequest:
       ExternalCommand{["nix", "shell", "nixpkgs#" ++ package]}
     case "show" Nil{}:
       ProjectCommands{[["nix", "flake", "show"]]}
-    case "update" inputs:
-      UpdateInputs{inputs}
+    case "update" args:
+      update_task_from_request(FlakeInputs.parse_update_request(args))
     case "upgrade" Nil{}:
       CommandSequence{[["mise", "run", "update"], ["mise", "run", "rebuild"]]}
     case "skills:update" Nil{}:
@@ -164,12 +172,22 @@ def update_inputs(inputs: List<&2, String>) -> IO(Unit):
         OS.checked(["nix", "flake", "update", input])
         update_remaining_inputs(rest)
 
-def update_project_inputs(ctx: Context.TaskContext, inputs: List<&2, String>) -> IO(Unit):
-  match ctx:
-    case Context.TaskContext{root, host, platform}:
+def execute_update_request(ctx: Context.TaskContext, request: FlakeInputs.UpdateRequest) -> IO(Unit):
+  match ctx request:
+    case Context.TaskContext{root, host, platform} FlakeInputs.UpdateAllInputs{}:
+      do IO<Unit>:
+        Posix.change_directory(root)
+        OS.checked(["nix", "flake", "update"])
+    case Context.TaskContext{root, host, platform} FlakeInputs.UpdateLiteralInputs{inputs}:
       do IO<Unit>:
         Posix.change_directory(root)
         update_inputs(inputs)
+    case Context.TaskContext{root, host, platform} FlakeInputs.UpdateMatchingInputs{patterns}:
+      FlakeInputs.update_matched_inputs(root, patterns)
+    case Context.TaskContext{root, host, platform} FlakeInputs.OverrideInputs{specs}:
+      FlakeInputs.execute_override_inputs(root, specs)
+    case ctx FlakeInputs.InvalidUpdateRequest{}:
+      IO.die(Unit, 2, "hey: invalid task arguments; use --help for usage")
 
 def update_skills_inputs(ctx: Context.TaskContext, after: List<&2, List<&2, String>>) -> IO(Unit):
   match ctx:
@@ -218,10 +236,10 @@ def execute_request(request: TaskRequest) -> IO(Unit):
       do IO<Unit>:
         ctx : Context.TaskContext <- Context.task_context()
         run_project_script(ctx, prefix, path, args)
-    case UpdateInputs{inputs}:
+    case UpdateInputs{request}:
       do IO<Unit>:
         ctx : Context.TaskContext <- Context.task_context()
-        update_project_inputs(ctx, inputs)
+        execute_update_request(ctx, request)
     case UpdatePi{version}:
       do IO<Unit>:
         ctx : Context.TaskContext <- Context.task_context()

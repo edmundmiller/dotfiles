@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-#MISE description="Update selected or all flake inputs"
+#MISE description="Update selected or all flake inputs, with glob and override support"
 #MISE raw=true
 #MISE raw_args=true
-#MISE alias='u'
+#MISE alias=["u", "pull"]
 exec hey-task update "$@"

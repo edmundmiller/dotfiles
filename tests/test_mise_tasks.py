@@ -209,7 +209,7 @@ class MiseTasksTests(unittest.TestCase):
             'unas': [],
             'unas:recover': ['unas-recover'],
             'unas:ssh': ['unas-ssh'],
-            'update': ['u'],
+            'update': ['u', 'pull'],
             'upgrade': [],
             'xcode:setup': ['xcode-setup'],
             'zbench': [],
@@ -500,6 +500,7 @@ class MiseTasksTests(unittest.TestCase):
             ("unas:recover", "root"),
             ("unas-recover", "root"),
             ("u", "inputs"),
+            ("pull", "--override"),
         ]:
             with self.subTest(task=task):
                 result = self.run_command("mise", "run", task, "--help")

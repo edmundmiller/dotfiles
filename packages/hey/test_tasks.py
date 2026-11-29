@@ -268,6 +268,200 @@ class NativeTaskTests(unittest.TestCase):
         self.assertEqual(result.stdout, data)
         self.assertEqual(self.operations(), [])
 
+    def write_lock_fixture(self):
+        subprocess.run(["git", "-C", str(self.root), "init", "--quiet"], check=True)
+        self.initial_flake = (
+            '{\n'
+            '  inputs = {\n'
+            '    nixpkgs.url = "nixpkgs/nixos-unstable";\n'
+            '    nixpkgs-jj.url = "github:NixOS/nixpkgs/1111111111111111111111111111111111111111";\n'
+            '    nixpkgs-hass.url = "github:NixOS/nixpkgs/1111111111111111111111111111111111111111";\n'
+            '    home-manager.url = "github:nix-community/home-manager/master";\n'
+            '    ghostty.url = "github:ghostty-org/ghostty";\n'
+            '    wezterm.url = "github:wez/wezterm?dir=nix";\n'
+            '    hunk = {\n'
+            '      url = "github:modem-dev/hunk/v0.25.0";\n'
+            '    };\n'
+            '  };\n'
+            '}\n'
+        )
+        (self.root / "flake.nix").write_text(self.initial_flake)
+        lock = {
+            "root": "root",
+            "nodes": {
+                "root": {
+                    "inputs": {
+                        "agents-workspace": "agents-workspace",
+                        "ghostty": "ghostty",
+                        "home-manager": "home-manager",
+                        "hunk": "hunk",
+                        "nixpkgs": "nixpkgs",
+                        "nixpkgs-anti-slop": "nixpkgs-anti-slop",
+                        "nixpkgs-hass": "nixpkgs-hass",
+                        "nixpkgs-jj": "nixpkgs-jj",
+                        "nixpkgs-unstable": "nixpkgs-unstable",
+                        "wezterm": "wezterm",
+                    }
+                },
+                "agents-workspace": {
+                    "original": {"type": "github", "owner": "edmundmiller", "repo": "agents-workspace"}
+                },
+                "ghostty": {
+                    "original": {"type": "github", "owner": "ghostty-org", "repo": "ghostty"}
+                },
+                "home-manager": {
+                    "original": {
+                        "type": "github",
+                        "owner": "nix-community",
+                        "repo": "home-manager",
+                        "ref": "master",
+                    }
+                },
+                "hunk": {
+                    "original": {
+                        "type": "github",
+                        "owner": "modem-dev",
+                        "repo": "hunk",
+                        "ref": "v0.25.0",
+                    }
+                },
+                "nixpkgs": {
+                    "original": {"type": "indirect", "id": "nixpkgs", "ref": "nixos-unstable"},
+                    "locked": {"type": "tarball", "url": "https://releases.nixos.org/example"},
+                },
+                "nixpkgs-anti-slop": {
+                    "original": {"type": "github", "owner": "NixOS", "repo": "nixpkgs"}
+                },
+                "nixpkgs-hass": {
+                    "original": {
+                        "type": "github",
+                        "owner": "NixOS",
+                        "repo": "nixpkgs",
+                        "rev": "1111111111111111111111111111111111111111",
+                    }
+                },
+                "nixpkgs-jj": {
+                    "original": {
+                        "type": "github",
+                        "owner": "NixOS",
+                        "repo": "nixpkgs",
+                        "rev": "1111111111111111111111111111111111111111",
+                    }
+                },
+                "nixpkgs-unstable": {
+                    "original": {"type": "indirect", "id": "nixpkgs", "ref": "nixos-unstable"}
+                },
+                "wezterm": {
+                    "original": {
+                        "type": "github",
+                        "owner": "wez",
+                        "repo": "wezterm",
+                        "dir": "nix",
+                    }
+                },
+            },
+        }
+        (self.root / "flake.lock").write_text(json.dumps(lock, indent=2) + "\n")
+        # Stub gh so authenticated_nix_config stays deterministic offline.
+        gh = self.tools / "gh"
+        gh.write_text(f"#!{sys.executable}\nraise SystemExit(1)\n")
+        gh.chmod(0o755)
+        self.env.pop("NIX_CONFIG", None)
+
+    def test_update_glob_and_negation_select_matching_root_inputs(self):
+        self.write_lock_fixture()
+        result = self.run_task("update", "nixpkgs*", "!*anti*", "!*-hass", "!*-jj")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("  - nixpkgs\n  - nixpkgs-unstable\n", result.stdout)
+        self.assertNotIn("nixpkgs-anti-slop", result.stdout)
+        self.assertEqual(
+            self.operations(),
+            [["nix", ["flake", "update", "nixpkgs", "nixpkgs-unstable"], str(self.root)]],
+        )
+
+        self.log.unlink()
+        result = self.run_task("update", "!agents-*", "!nixpkgs*", "!home-manager", "!wezterm")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.operations(),
+            [["nix", ["flake", "update", "ghostty", "hunk"], str(self.root)]],
+        )
+
+        self.log.unlink()
+        for bad_pattern in (("nonexistent*",), ("ghosty", "nixpkgs*")):
+            with self.subTest(bad_pattern=bad_pattern):
+                missing = self.run_task("update", *bad_pattern)
+                self.assertEqual(missing.returncode, 1)
+                self.assertIn("no matching flake inputs", missing.stderr)
+                self.assertEqual(self.operations(), [])
+
+    def test_update_override_repins_lock_and_inline_flake_pins(self):
+        self.write_lock_fixture()
+        new_jj = "2222222222222222222222222222222222222222"
+        result = self.run_task(
+            "update",
+            "-o",
+            "nixpkgs@abc1234",
+            "wezterm@def5678",
+            "home-manager@9876543",
+            f"nixpkgs-jj@{new_jj}",
+            "hunk@v0.26.0",
+            "ghostty=github:fork/ghostty/custom",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        flake_after = (self.root / "flake.nix").read_text()
+        self.assertIn(f'nixpkgs-jj.url = "github:NixOS/nixpkgs/{new_jj}";', flake_after)
+        # Sibling input sharing the old SHA and branch/indirect inputs stay untouched in flake.nix.
+        self.assertIn(
+            'nixpkgs-hass.url = "github:NixOS/nixpkgs/1111111111111111111111111111111111111111";',
+            flake_after,
+        )
+        self.assertIn('nixpkgs.url = "nixpkgs/nixos-unstable";', flake_after)
+        self.assertIn('home-manager.url = "github:nix-community/home-manager/master";', flake_after)
+        self.assertIn('url = "github:modem-dev/hunk/v0.26.0";', flake_after)
+        self.assertEqual(
+            self.operations(),
+            [[
+                "nix",
+                [
+                    "flake",
+                    "update",
+                    "--refresh",
+                    "--override-input",
+                    "nixpkgs",
+                    "nixpkgs/abc1234",
+                    "--override-input",
+                    "wezterm",
+                    "github:wez/wezterm/def5678?dir=nix",
+                    "--override-input",
+                    "home-manager",
+                    "github:nix-community/home-manager/9876543",
+                    "nixpkgs-jj",
+                    "hunk",
+                    "--override-input",
+                    "ghostty",
+                    "github:fork/ghostty/custom",
+                ],
+                str(self.root),
+            ]],
+        )
+
+        # Failed nix flake update must roll flake.nix back to its pre-command contents.
+        (self.root / "flake.nix").write_text(self.initial_flake)
+        self.log.unlink()
+        self.env["HEY_TEST_EXIT"] = "29"
+        failed = self.run_task("update", "-o", "hunk@v0.27.0")
+        self.assertEqual(failed.returncode, 29)
+        self.assertEqual((self.root / "flake.nix").read_text(), self.initial_flake)
+        self.env.pop("HEY_TEST_EXIT")
+
+        self.log.unlink()
+        for bad_args in (("-o",), ("!",), ("--", "!"), ("--unknown-flag",), ("-o", "missing-delimiter")):
+            with self.subTest(bad_args=bad_args):
+                bad = self.run_task("update", *bad_args)
+                self.assertEqual(bad.returncode, 2)
+                self.assertEqual(self.operations(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

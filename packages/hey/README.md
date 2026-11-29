@@ -42,6 +42,11 @@ build on the NUC or activate a host. Publication follows candidate CI and requir
 separate authority, as does deployment. See the
 [NUC runbook](../../docs/runbooks/deploy-nuc.md).
 
+`hey update` (aliases `u` and `pull`) accepts literal input names, shell globs
+with `!` exclusions (`hey update 'nixpkgs*' '!*anti*'`), and `-o`/`--override`
+specs (`INPUT@REV` or `INPUT=FLAKE_URI`). When `flake.nix` pins `<type>:<owner>/<repo>/<rev>`
+inline, `-o INPUT@REV` updates both `flake.nix` and `flake.lock`.
+
 ## Checkout freshness
 
 Before dispatch, `hey` checks the caller's dotfiles checkout against `origin/main`.

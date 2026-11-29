@@ -28,7 +28,7 @@ def task_parameters(name: String) -> String:
     case "shell":
       "  package  nixpkgs package"
     case "update":
-      "  inputs  Optional flake inputs"
+      "  inputs  Optional flake inputs or globs (prefix ! excludes)\n  -o, --override  Repin INPUT@REV or INPUT=FLAKE_URI"
     case "rebuild":
       "  action  Rebuild action, default switch\n  args  Rebuild arguments"
     case "deploy":
