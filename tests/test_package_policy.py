@@ -360,16 +360,26 @@ class PackagePolicyTest(unittest.TestCase):
         self.assertNotIn("allowedCommands", config)
         self.assertIn("RENOVATE_ALLOWED_COMMANDS", workflow)
         self.assertEqual(config["postUpgradeTasks"]["commands"], [command])
+        for pattern in (
+            "packages/**/*.nix",
+            "packages/**/package-harness.json",
+            "packages/**/package-lock.json",
+            "packages/**/bun.nix",
+        ):
+            self.assertIn(pattern, config["postUpgradeTasks"]["fileFilters"])
         self.assertIn("nix run --accept-flake-config", workflow)
         self.assertIn("renovate-update-nix-hashes", workflow)
         self.assertIn("accept-flake-config = true", workflow)
-        hash_script = (ROOT / "flake.nix").read_text()
-        self.assertIn("nix-update --flake --version=skip", hash_script)
-        self.assertNotIn("nix-update --flake --version=skip --build", hash_script)
+        flake_text = (ROOT / "flake.nix").read_text()
+        self.assertIn('exec python3 "$root/scripts/renovate_update_nix_hashes.py"', flake_text)
+        hash_script = (ROOT / "scripts/renovate_update_nix_hashes.py").read_text()
+        self.assertIn('"nix-update", "--flake", "--version=skip"', hash_script)
+        self.assertNotIn('"--build"', hash_script)
 
         descriptions = {manager["description"] for manager in config["customManagers"]}
-        self.assertGreaterEqual(len(config["customManagers"]), 3)
+        self.assertGreaterEqual(len(config["customManagers"]), 6)
         self.assertTrue(any("packages/" in description for description in descriptions))
+        self.assertTrue(any("GitHub Release" in description for description in descriptions))
         self.assertTrue(any("Hunk's flake input" in description for description in descriptions))
 
         grouped_without_name = [
@@ -456,6 +466,251 @@ class PackagePolicyTest(unittest.TestCase):
         self.assertFalse(majors["automerge"])
         self.assertTrue(config["separateMajorMinor"])
         self.assertFalse(config["separateMultipleMajor"])
+
+    def test_renovate_regex_managers_cover_release_packages_and_skip_commit_pins(self):
+        config = json.loads((ROOT / "renovate.json").read_text())
+        matched = {}
+        for nix_file in sorted(
+            list((ROOT / "packages").glob("*.nix"))
+            + list((ROOT / "packages").glob("*/*.nix"))
+        ):
+            if nix_file.name == "bun.nix":
+                continue
+            rel = nix_file.relative_to(ROOT).as_posix()
+            text = nix_file.read_text()
+            for manager in config["customManagers"]:
+                patterns = manager["managerFilePatterns"]
+                positives = [p[1:-1] for p in patterns if not p.startswith("!")]
+                negatives = [p[2:-1] for p in patterns if p.startswith("!")]
+                if not any(re.search(p, rel) for p in positives):
+                    continue
+                if any(re.search(p, rel) for p in negatives):
+                    continue
+                for raw in manager["matchStrings"]:
+                    for hit in re.finditer(raw.replace("(?<", "(?P<"), text, flags=re.M):
+                        matched.setdefault(rel, []).append(
+                            (manager["datasourceTemplate"], hit.groupdict()["currentValue"])
+                        )
+
+        for expected_file, expected_ds in (
+            ("packages/bend/default.nix", "github-releases"),
+            ("packages/druk/default.nix", "github-releases"),
+            ("packages/vale/default.nix", "github-releases"),
+            ("packages/vale-ls/default.nix", "github-releases"),
+            ("packages/audio-priority-bar/default.nix", "github-releases"),
+            ("packages/chip-ota-provider-app/default.nix", "github-releases"),
+            ("packages/hex/default.nix", "github-tags"),
+            ("packages/jj-hunk/default.nix", "github-tags"),
+            ("packages/buzz/default.nix", "github-tags"),
+            ("packages/nf-core.nix", "github-tags"),
+            ("packages/ntn/default.nix", "npm"),
+            ("packages/slop-scan.nix", "npm"),
+            ("packages/opencode-browse/default.nix", "npm"),
+        ):
+            with self.subTest(expected_file=expected_file):
+                self.assertEqual(
+                    [ds for ds, _ in matched.get(expected_file, [])],
+                    [expected_ds],
+                )
+
+        # Commit-pinned, unexposed, and custom-lockfile packages must not get broken bumps.
+        for excluded_file in (
+            "packages/llama-fs.nix",
+            "packages/openwiki/default.nix",
+            "packages/pistack/default.nix",
+            "packages/critique/default.nix",
+            "packages/claude-max-api-proxy.nix",
+            "packages/zele/default.nix",
+            "packages/zsh-bench/default.nix",
+            "packages/acpx/default.nix",
+            "packages/vercel/default.nix",
+            "packages/stack/default.nix",
+            "packages/inspect.nix",
+        ):
+            with self.subTest(excluded_file=excluded_file):
+                self.assertNotIn(excluded_file, matched)
+
+    def test_tag_tracked_package_harnesses_match_default_nix_versions(self):
+        for harness_path in sorted((ROOT / "packages").glob("*/package-harness.json")):
+            definition = harness_path.with_name("default.nix")
+            if not definition.is_file():
+                continue
+            ref = json.loads(harness_path.read_text())["ref"]
+            if re.fullmatch(r"[0-9a-f]{40}", ref):
+                continue
+            text = definition.read_text()
+            version_match = re.search(r'\bversion\s*=\s*"([^"]+)";', text)
+            self.assertIsNotNone(version_match, f"Missing version in {definition}")
+            version = version_match[1]
+            self.assertIn(ref, {version, f"v{version}"}, f"{harness_path} ref {ref} != {version}")
+
+    def test_renovate_nix_hash_refresh_handles_urls_locks_bun_and_darwin_packages(self):
+        from scripts import renovate_update_nix_hashes as refresh
+
+        with TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+
+            # 1. Multi-platform SHA-512 URL package (including swapped hashes to test single-pass sub)
+            url_pkg = repo / "packages/browse"
+            url_pkg.mkdir(parents=True)
+            url_def = url_pkg / "default.nix"
+            url_def.write_text(
+                '{\n  version = "0.0.15";\n  src = fetchurl {\n'
+                '    url = "https://example.test/${version}";\n'
+                '    linux = "sha512-oldlinux";\n'
+                '    darwin = "sha512-olddarwin";\n  };\n}\n'
+            )
+
+            # 2. Nested npm lockfile (tinytype/engine/package-lock.json -> tinytype/default.nix)
+            npm_pkg = repo / "packages/tinytype"
+            (npm_pkg / "engine").mkdir(parents=True)
+            (npm_pkg / "default.nix").write_text(
+                '{\n  npmDepsHash = "sha256-oldnpm";\n  npmDepsFetcherVersion = 2;\n}\n'
+            )
+            (npm_pkg / "engine/package-lock.json").write_text('{"lockfileVersion": 3}\n')
+
+            # 3. Bun lockfile package with bun.nix
+            bun_pkg = repo / "packages/csd"
+            bun_pkg.mkdir(parents=True)
+            (bun_pkg / "bun.lock").write_text("old-bun-lock\n")
+            (bun_pkg / "bun.nix").write_text("# old bun.nix\n")
+
+            # 4. Darwin-only fetchFromGitHub package with tag-tracked harness (and decoy string matching old ref)
+            darwin_pkg = repo / "packages/darwin-tool"
+            darwin_pkg.mkdir(parents=True)
+            (darwin_pkg / "default.nix").write_text(
+                '{\n  version = "1.0.0";\n  src = fetchFromGitHub {\n'
+                '    owner = "o";\n    repo = "r";\n    rev = "v${version}";\n'
+                '    hash = "sha256-oldsrc";\n  };\n}\n'
+            )
+            (darwin_pkg / "package-harness.json").write_text(
+                '{\n  "note": "v1.0.0",\n  "source": "https://github.com/o/r.git",\n  "ref": "v1.0.0"\n}\n'
+            )
+
+            # Simulate Renovate edits across all four targets.
+            url_bumped = url_def.read_text().replace('"0.0.15"', '"0.0.16"')
+            url_def.write_text(url_bumped)
+            (npm_pkg / "engine/package-lock.json").write_text('{"lockfileVersion": 3, "updated": true}\n')
+            (bun_pkg / "bun.lock").write_text("new-bun-lock\n")
+            (darwin_pkg / "default.nix").write_text(
+                (darwin_pkg / "default.nix").read_text().replace('"1.0.0"', '"1.1.0"')
+            )
+
+            recorded = []
+            fail_darwin_prefetch = True
+
+            def fake_eval_specs(_root, rel_path, _probe="x86_64-linux"):
+                self.assertEqual(rel_path, "packages/browse/default.nix")
+                return [
+                    {
+                        "system": "x86_64-linux",
+                        "url": "https://example.test/linux-0.0.16.tgz",
+                        "oldHash": "sha512-oldlinux",
+                        "algo": "sha256",
+                        "mode": "flat",
+                    },
+                    {
+                        "system": "aarch64-darwin",
+                        "url": "https://example.test/darwin-0.0.16.tgz",
+                        "oldHash": "sha512-olddarwin",
+                        "algo": "sha256",
+                        "mode": "flat",
+                    },
+                ]
+
+            def fake_system(_root, attr):
+                if attr == "unexposed":
+                    return None
+                return "aarch64-darwin" if attr == "darwin-tool" else "x86_64-linux"
+
+            def fake_subprocess_run(args, *, cwd=None, env=None, text=None, stdout=None, stderr=None, check=False):
+                cmd = [str(a) for a in args]
+                if cmd[:2] == ["git", "diff"]:
+                    return subprocess.CompletedProcess(
+                        args,
+                        0,
+                        stdout=(
+                            "packages/browse/default.nix\n"
+                            "packages/tinytype/engine/package-lock.json\n"
+                            "packages/csd/bun.lock\n"
+                            "packages/darwin-tool/default.nix\n"
+                        ),
+                    )
+                recorded.append((cmd, (env or {}).get("NPM_FETCHER_VERSION")))
+                if cmd[:3] == ["nix", "store", "prefetch-file"]:
+                    if "--unpack" in cmd:
+                        self.assertEqual(cmd[-1], "https://github.com/o/r/archive/v1.1.0.tar.gz")
+                        return subprocess.CompletedProcess(
+                            args, 0, stdout=json.dumps({"hash": "sha256-newdarwinsrc"})
+                        )
+                    self.assertIn("sha512", cmd)
+                    if fail_darwin_prefetch and cmd[-1].endswith("darwin-0.0.16.tgz"):
+                        raise subprocess.CalledProcessError(1, cmd)
+                    # Linux new hash deliberately equals Darwin's old hash to verify single-pass substitution.
+                    new_hash = "sha512-olddarwin" if "linux" in cmd[-1] else "sha512-newdarwin"
+                    return subprocess.CompletedProcess(args, 0, stdout=json.dumps({"hash": new_hash}))
+                if cmd[:4] == ["nix", "--accept-flake-config", "eval", "--json"]:
+                    return subprocess.CompletedProcess(
+                        args,
+                        0,
+                        stdout=json.dumps({
+                            "owner": "o",
+                            "repo": "r",
+                            "rev": "v1.1.0",
+                            "oldHash": "sha256-oldsrc",
+                        }),
+                    )
+                if cmd[:4] == ["nix", "--accept-flake-config", "eval", "--raw"]:
+                    return subprocess.CompletedProcess(args, 0, stdout="v1.1.0\n")
+                if cmd[0] == "prefetch-npm-deps":
+                    return subprocess.CompletedProcess(args, 0, stdout="sha256-newnpm\n")
+                if cmd[0] == "bun2nix":
+                    out_file = Path(cmd[cmd.index("-o") + 1])
+                    out_file.write_text("# generated bun.nix\n")
+                    return subprocess.CompletedProcess(args, 0, stdout="")
+                if cmd[0] in ("deadnix", "nixfmt"):
+                    return subprocess.CompletedProcess(args, 0, stdout="")
+                raise AssertionError(f"Unexpected command: {cmd}")
+
+            with (
+                patch.object(refresh, "eval_url_package_specs", side_effect=fake_eval_specs),
+                patch.object(refresh, "flake_package_system", side_effect=fake_system),
+                patch("scripts.renovate_update_nix_hashes.subprocess.run", side_effect=fake_subprocess_run),
+            ):
+                # Partial URL failure must leave browse/default.nix untouched.
+                with self.assertRaises(subprocess.CalledProcessError):
+                    refresh.main(repo)
+                self.assertEqual(url_def.read_text(), url_bumped)
+
+                recorded.clear()
+                fail_darwin_prefetch = False
+                self.assertEqual(refresh.main(repo), 0)
+
+                # Unexposed flake package changes must fail closed instead of silently skipping.
+                unexposed = repo / "packages/unexposed/default.nix"
+                unexposed.parent.mkdir(parents=True)
+                unexposed.write_text('{ version = "1.0"; }\n')
+                with self.assertRaisesRegex(RuntimeError, "not exposed"):
+                    refresh.refresh_nix_package(repo, "packages/unexposed/default.nix")
+
+                # Darwin-only packages with dependency FODs and no update.py must fail closed on Linux.
+                (darwin_pkg / "default.nix").write_text(
+                    '{\n  version = "1.1.0";\n  cargoHash = "sha256-x";\n}\n'
+                )
+                with self.assertRaisesRegex(RuntimeError, "dependency FODs"):
+                    refresh.refresh_nix_package(repo, "packages/darwin-tool/default.nix")
+
+            self.assertIn('linux = "sha512-olddarwin";', url_def.read_text())
+            self.assertIn('darwin = "sha512-newdarwin";', url_def.read_text())
+            self.assertIn('npmDepsHash = "sha256-newnpm";', (npm_pkg / "default.nix").read_text())
+            self.assertEqual((bun_pkg / "bun.nix").read_text(), "# generated bun.nix\n")
+            harness_after = json.loads((darwin_pkg / "package-harness.json").read_text())
+            self.assertEqual(harness_after["note"], "v1.0.0")
+            self.assertEqual(harness_after["ref"], "v1.1.0")
+            # Darwin-only package used pure archive prefetch, never nix-update --system aarch64-darwin.
+            self.assertFalse(any(cmd[0] == "nix-update" for cmd, _ in recorded))
+            npm_calls = [ver for cmd, ver in recorded if cmd[0] == "prefetch-npm-deps"]
+            self.assertEqual(npm_calls, ["2"])
 
 
 if __name__ == "__main__":

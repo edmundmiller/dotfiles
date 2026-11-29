@@ -17,7 +17,9 @@
     "fileFilters": [
       "packages/**/*.nix",
       "packages/*.nix",
-      "packages/hex/package-harness.json",
+      "packages/**/package-harness.json",
+      "packages/**/package-lock.json",
+      "packages/**/bun.nix",
       "flake.nix",
       "flake.lock"
     ],
@@ -26,15 +28,56 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Update repo-local Nix packages in packages/ that fetch GitHub tags/releases via fetchFromGitHub.",
-      "managerFilePatterns": ["/(^|/)packages/.*\\.nix$/"],
+      "description": "Update repo-local Nix packages in packages/ that fetch version-tagged GitHub sources via fetchFromGitHub.",
+      "managerFilePatterns": [
+        "/(^|/)packages/.*\\.nix$/",
+        "!/packages/stack/default\\.nix$/",
+        "!/packages/inspect\\.nix$/"
+      ],
       "matchStrings": [
-        "version\\s*=\\s*\"(?<currentValue>[^\"]+)\";[\\s\\S]*?src\\s*=\\s*fetchFromGitHub\\s*\\{[\\s\\S]*?owner\\s*=\\s*\"(?<owner>[^\"]+)\";[\\s\\S]*?repo\\s*=\\s*\"(?<repo>[^\"]+)\";"
+        "version\\s*=\\s*\"(?<currentValue>[^\"]+)\";[^{}]*?src\\s*=\\s*fetchFromGitHub\\s*\\{[^}]*?owner\\s*=\\s*\"(?<owner>[^\"]+)\";[^}]*?repo\\s*=\\s*\"(?<repo>[^\"]+)\";[^}]*?(?:rev|tag)\\s*=\\s*(?:\"[^\"]*\\$\\{(?:finalAttrs\\.|final\\.)?version\\}[^\"]*\"|(?:finalAttrs\\.|final\\.)?version);",
+        "^\\{[^}]*?\\}:\\s*let\\s+pname\\s*=\\s*\"[^\"]+\";\\s*version\\s*=\\s*\"(?<currentValue>[^\"]+)\";[\\s\\S]*?inherit\\s+pname\\s+version;[^{}]*?src\\s*=\\s*fetchFromGitHub\\s*\\{[^}]*?owner\\s*=\\s*\"(?<owner>[^\"]+)\";[^}]*?repo\\s*=\\s*\"(?<repo>[^\"]+)\";[^}]*?(?:rev|tag)\\s*=\\s*(?:\"[^\"]*\\$\\{(?:finalAttrs\\.|final\\.)?version\\}[^\"]*\"|(?:finalAttrs\\.|final\\.)?version);"
       ],
       "datasourceTemplate": "github-tags",
       "packageNameTemplate": "{{{owner}}}/{{{repo}}}",
       "depNameTemplate": "{{{owner}}}/{{{repo}}}",
       "versioningTemplate": "loose"
+    },
+    {
+      "customType": "regex",
+      "description": "Update repo-local Nix packages in packages/ that download GitHub Release archives or binaries.",
+      "managerFilePatterns": ["/(^|/)packages/.*\\.nix$/", "!/packages/hex/default\\.nix$/"],
+      "matchStrings": [
+        "version\\s*=\\s*\"(?<currentValue>[^\"]+)\";[^{}]*?src\\s*=\\s*(?:fetchurl|fetchzip)\\s*\\{[^}]*?url\\s*=\\s*\"https://github\\.com/(?<owner>[A-Za-z0-9_.-]+)/(?<repo>[A-Za-z0-9_.-]+)/releases/download/v?\\$\\{(?:finalAttrs\\.|final\\.)?version\\}/",
+        "let\\s+version\\s*=\\s*\"(?<currentValue>[^\"]+)\";\\s*sources\\s*=\\s*\\{[\\s\\S]*?url\\s*=\\s*\"https://github\\.com/(?<owner>[A-Za-z0-9_.-]+)/(?<repo>[A-Za-z0-9_.-]+)/releases/download/v?\\$\\{version\\}/",
+        "let\\s+version\\s*=\\s*\"(?<currentValue>[^\"]+)\";\\s*owner\\s*=\\s*\"(?<owner>[A-Za-z0-9_.-]+)\";\\s*repo\\s*=\\s*\"(?<repo>[A-Za-z0-9_.-]+)\";[^{}]*?src\\s*=\\s*fetchurl\\s*\\{[^}]*?url\\s*=\\s*\"https://github\\.com/\\$\\{owner\\}/\\$\\{repo\\}/releases/download/v?\\$\\{version\\}/"
+      ],
+      "datasourceTemplate": "github-releases",
+      "packageNameTemplate": "{{{owner}}}/{{{repo}}}",
+      "depNameTemplate": "{{{owner}}}/{{{repo}}}",
+      "extractVersionTemplate": "^v?(?<version>.*)$",
+      "versioningTemplate": "loose"
+    },
+    {
+      "customType": "regex",
+      "description": "Update self-contained npm-tarball Nix packages in packages/ without local npm lockfiles.",
+      "managerFilePatterns": ["/(^|/)packages/.*\\.nix$/"],
+      "matchStrings": [
+        "stdenvNoCC\\.mkDerivation\\s+(?:rec\\s+)?\\{[^{}]*?pname\\s*=\\s*\"(?<depName>[a-z0-9._-]+)\";\\s*version\\s*=\\s*\"(?<currentValue>[^\"]+)\";[^{}]*?src\\s*=\\s*(?:fetchurl|fetchzip)\\s*\\{[^}]*?url\\s*=\\s*\"https://registry\\.npmjs\\.org/\\$\\{pname\\}/-/\\$\\{pname\\}-\\$\\{version\\}\\.tgz\"",
+        "let\\s+version\\s*=\\s*\"(?<currentValue>[^\"]+)\";\\s*platforms\\s*=\\s*\\{[^}]*?\\};\\s*in\\s+stdenvNoCC\\.mkDerivation\\s*\\{[^{}]*?src\\s*=\\s*fetchurl\\s*\\{[^}]*?url\\s*=\\s*\"https://registry\\.npmjs\\.org/(?<depName>[a-z0-9._-]+|@[a-z0-9._-]+/[a-z0-9._-]+)/-/[a-z0-9._-]+-\\$\\{version\\}\\.tgz\""
+      ],
+      "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "description": "Update multi-platform scoped npm-tarball Nix packages in packages/ without local npm lockfiles.",
+      "managerFilePatterns": ["/(^|/)packages/.*\\.nix$/"],
+      "matchStrings": [
+        "let\\s+version\\s*=\\s*\"(?<currentValue>[^\"]+)\";\\s*targets\\s*=\\s*\\{\\s*[a-z0-9_-]+\\s*=\\s*\\{\\s*name\\s*=\\s*\"(?<targetSuffix>[a-z0-9-]+)\";[\\s\\S]*?url\\s*=\\s*\"https://registry\\.npmjs\\.org/(?<scope>@[a-z0-9._-]+)/(?<pkgPrefix>[a-z0-9._-]+-)\\$\\{target\\.name\\}/-/"
+      ],
+      "datasourceTemplate": "npm",
+      "packageNameTemplate": "{{{scope}}}/{{{pkgPrefix}}}{{{targetSuffix}}}",
+      "depNameTemplate": "{{{scope}}}/{{{pkgPrefix}}}{{{targetSuffix}}}"
     },
     {
       "customType": "regex",

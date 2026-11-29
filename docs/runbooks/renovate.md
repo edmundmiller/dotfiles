@@ -23,11 +23,43 @@ a second runner would duplicate PRs.
   and the Dependency Dashboard issue are authored as that token's user
   (`edmundmiller` today), **not** `app/renovate`.
 - Hash refresh: `postUpgradeTasks` runs
-  `nix run --accept-flake-config .#renovate-update-nix-hashes`.
+  `nix run --accept-flake-config .#renovate-update-nix-hashes`, which invokes
+  `scripts/renovate_update_nix_hashes.py` with a pinned Nix toolchain.
   Only the runner's `RENOVATE_ALLOWED_COMMANDS` authorizes execution. The
   repository config cannot grant that permission.
 - Hunk uses `.github/workflows/renovate-patch-repair.yml` for patch
   validation and repair. That workflow does not merge or enable GitHub automerge.
+
+## Nix package refresh rules
+
+`renovate.json` tracks three repo-local Nix package shapes under `packages/`:
+
+- `fetchFromGitHub` packages whose `rev` or `tag` interpolates `version`. Fixed
+  40-character commit pins are excluded so Renovate never bumps `version` while
+  leaving `src.rev` on an older commit.
+- `fetchurl` and `fetchzip` packages that download GitHub Release archives or
+  binaries, including multi-platform `sources` tables such as `packages/bend`.
+- Self-contained npm-tarball packages built with `stdenvNoCC.mkDerivation` and
+  no local `package-lock.json`, such as `ntn`, `slop-scan` and `opencode-browse`.
+
+`scripts/renovate_update_nix_hashes.py` dispatches each changed path on Linux:
+
+- If `packages/<name>/update.py` exists, it runs that updater before package
+  evaluation.
+- For pure URL packages, it evaluates `src` across supported platforms against
+  locked `nixpkgs`, prefetches every unique archive before editing, and replaces
+  each hash literal atomically.
+- For `fetchFromGitHub` packages exposed on Linux, it runs
+  `nix-update --flake --version=skip` and aligns tag-pinned
+  `package-harness.json` `ref` fields. Darwin-only `fetchFromGitHub` packages
+  without dependency fixed-output derivations prefetch the tagged GitHub archive
+  directly via `nix store prefetch-file --unpack`; Darwin-only packages with
+  dependency fixed-output derivations require a package `update.py`.
+- When `packages/**/**/package-lock.json` changes alongside a parent `default.nix`
+  declaring `npmDepsHash`, it recomputes `npmDepsHash` with `prefetch-npm-deps`,
+  setting `NPM_FETCHER_VERSION=2` when `npmDepsFetcherVersion = 2` is present.
+- When `packages/<name>/bun.lock` changes alongside `bun.nix`, it regenerates
+  `bun.nix` with `bun2nix`, `deadnix` and `nixfmt`.
 
 ## Hex voice updates
 
@@ -103,12 +135,12 @@ that admission step. GitHub PR squash/rebase/merge methods create or rewrite
 commits rather than normally fast-forwarding main to the tested candidate SHA.
 They are not substitutes for exact-candidate admission.
 
-There is also a package evidence gap. The hash-refresh command detects changed
-Nix files, not JavaScript-only manifest or lock changes. It neither regenerates
-all `bun.nix` files nor refreshes every `npmDepsHash` after lock-only updates.
-The portable validation selector does not build every affected Nix package.
+There is still a build evidence boundary. `scripts/renovate_update_nix_hashes.py`
+refreshes `npmDepsHash` after `packages/*/package-lock.json` updates and
+regenerates `bun.nix` after `packages/*/bun.lock` updates, but the portable
+validation selector does not build every affected Nix package.
 An artifact error or manifest-only green PR must not be admitted unchanged.
-Package integration must regenerate the owner's locks, generated Nix dependencies
+Package integration must verify locks, generated Nix dependencies
 and hashes, run focused tests and build the affected package before publication.
 
 ## Callstack candidate admission
@@ -169,10 +201,9 @@ must be verified in the separately authorized hosted rollout. Default
 admission; do not broaden credentials or change repository rules automatically.
 
 Pi, acpx, runtime changes and all-owner lock maintenance stay outside the pilot.
-The generic refresh still misses JS-only hashes for other owners. Acpx needs
-`npmDepsHash` refresh and Pi's legacy npm `workspace:*` artifact failure needs
-repair before either can be admitted. No backlog cleanup, token/settings change,
-Darwin activation or deployment is included.
+Pi's legacy npm `workspace:*` artifact failure still needs repair before Pi
+workspace updates can be admitted unattended. No backlog cleanup, token/settings
+change, Darwin activation or deployment is included.
 
 ## Verify
 

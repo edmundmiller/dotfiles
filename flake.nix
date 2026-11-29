@@ -271,61 +271,25 @@
         pkgsFor.writeShellApplication {
           name = "renovate-update-nix-hashes";
           runtimeInputs = with pkgsFor; [
+            pkgsFor.bun2nix
             coreutils
+            deadnix
             git
-            nix-update
-            nix
+            gnutar
             jq
-            nix-prefetch-github
+            nix
             nix-prefetch-git
+            nix-prefetch-github
+            nix-update
+            nixfmt
             perl
+            prefetch-npm-deps
             python3
+            unzip
           ];
           text = ''
-            set -euo pipefail
-
-            changed_files=$(git diff --name-only -- 'packages/**/*.nix' 'packages/*.nix' 'flake.nix' || true)
-            if [[ -z "''${changed_files}" ]]; then
-              echo "No changed Nix package files or Hunk input; skipping refresh."
-              exit 0
-            fi
-
-            attr_for_file() {
-              local file="$1"
-              local rel="''${file#packages/}"
-              if [[ "$rel" == */default.nix ]]; then
-                basename "$(dirname "$rel")"
-              else
-                basename "$rel" .nix
-              fi
-            }
-
-            flake_package_exists() {
-              local attr="$1"
-              nix --accept-flake-config eval --raw ".#packages.x86_64-linux.''${attr}.name" >/dev/null 2>&1 \
-                || nix --accept-flake-config eval --raw ".#packages.aarch64-darwin.''${attr}.name" >/dev/null 2>&1
-            }
-
-            while IFS= read -r file; do
-              [[ -f "$file" ]] || continue
-              if [[ "$file" == "flake.nix" ]]; then
-                echo "Refreshing flake lock for Hunk ($file)"
-                nix --accept-flake-config flake update hunk
-                continue
-              fi
-              if [[ "$file" == "packages/hex/default.nix" ]]; then
-                echo "Refreshing Hex source, release bundle, Cargo Git hashes and patch harness"
-                python3 packages/hex/update.py
-                continue
-              fi
-              attr=$(attr_for_file "$file")
-              if ! flake_package_exists "$attr"; then
-                echo "Skipping Nix hash refresh for ''${attr} (''${file}); not a flake package output."
-                continue
-              fi
-              echo "Refreshing Nix hashes for .#''${attr} (''${file}) with nix-update"
-              nix-update --flake --version=skip "''${attr}"
-            done <<< "$changed_files"
+            root=$(git rev-parse --show-toplevel)
+            exec python3 "$root/scripts/renovate_update_nix_hashes.py" "$@"
           '';
         };
 

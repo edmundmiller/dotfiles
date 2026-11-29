@@ -99,6 +99,7 @@ CHECKS = {
     ],
     "package-policy-tests": [
         "renovate.json",
+        "scripts/renovate_update_nix_hashes.py",
         "packages/*",
         "bin/check-package-layout",
         "bin/check-patch-locality",
