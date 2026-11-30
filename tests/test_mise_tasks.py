@@ -159,6 +159,7 @@ class MiseTasksTests(unittest.TestCase):
             'agent:complete': ['agent-complete'],
             'agent:start': ['agent-start'],
             'agent:sweep': ['agent-sweep'],
+            'bench': [],
             'check': [],
             'deploy': [],
             'agents:prepare': [],

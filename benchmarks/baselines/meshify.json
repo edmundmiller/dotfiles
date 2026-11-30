@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "timestamp": "2026-11-29T15:43:20.273858+00:00",
+  "machine": {
+    "host": "meshify",
+    "system": "Linux",
+    "machine": "x86_64"
+  },
+  "release": "7.2.15-1-omarchy",
+  "python": "3.14.8",
+  "cpu_count": 16,
+  "load_average": [0.6943359375, 0.71435546875, 1.98974609375],
+  "git_rev": "ff23073aa18128f12536d3cc15c149ab1c27ba92",
+  "dirty": true,
+  "warmups": 2,
+  "runs": 10,
+  "cache_policy": "existing caches retained; first sample is not a cold start",
+  "cases": {
+    "git-status": {
+      "command": ["git", "status", "--porcelain"],
+      "first_ms": 10.958169,
+      "samples_ms": [
+        11.32529, 10.872813, 10.357369, 10.175636, 11.781774, 10.824259, 12.102934, 11.068308,
+        12.236233, 10.450629
+      ],
+      "median_ms": 10.970560500000001,
+      "min_ms": 10.175636,
+      "max_ms": 12.236233,
+      "violations": []
+    },
+    "mise-tasks": {
+      "command": ["mise", "tasks", "--json"],
+      "first_ms": 13.187406,
+      "samples_ms": [
+        12.649442, 12.581355, 12.441916, 12.797107, 12.626533, 13.680282, 13.499472, 12.662845,
+        12.369212, 14.037505
+      ],
+      "median_ms": 12.6561435,
+      "min_ms": 12.369212,
+      "max_ms": 14.037505,
+      "violations": []
+    }
+  }
+}

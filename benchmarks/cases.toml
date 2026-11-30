@@ -1,0 +1,20 @@
+# Commands run from the checkout root, without an implicit shell.
+# Add budget_ms after deciding what latency is acceptable on your machine.
+[cases.git-status]
+description = "Git status, including untracked files, in this checkout"
+command = ["git", "status", "--porcelain"]
+
+[cases.mise-tasks]
+description = "Discover the dotfiles task catalog"
+command = ["mise", "tasks", "--json"]
+
+[cases.jj-status]
+description = "jj status in this checkout, requires an initialized jj repository"
+command = ["jj", "status"]
+default = false
+
+[cases.nix-shell]
+description = "Enter the default dev shell with existing caches; may fetch or build"
+command = ["nix", "develop", ".#default", "--no-update-lock-file", "--command", "true"]
+default = false
+timeout_s = 300

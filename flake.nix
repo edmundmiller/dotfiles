@@ -1302,6 +1302,7 @@
                     PYTHONDONTWRITEBYTECODE=1 python3 scripts/run_validation_tests.py \
                       tests/test_renovate_admission.py \
                       tests/test_mise_tasks.py \
+                      tests/test_bench.py \
                       tests/test_nuc_shipping.py \
                       tests/test_amp_orb_dispatch.py \
                       tests/test_candidate_ci.py \
