@@ -131,6 +131,14 @@
       desktop = {
         apps.audioPriorityBar.enable = true;
         apps.handy.enable = true;
+        apps.hex = {
+          enable = true;
+          vocabularySecrets = [
+            "personal"
+            "work"
+          ];
+          settings = lib.importJSON ../../config/hex/managed-settings.json;
+        };
         apps.spaceman.enable = true;
         apps.tinybar.enable = true;
         apps.tldraw.enable = true;
