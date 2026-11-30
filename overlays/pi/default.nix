@@ -67,7 +67,7 @@ in
         };
       }
       // final.lib.optionalAttrs fromSource {
-        # PR #12614 at prHead, merged onto the release tag at sourceRev.
+        # PR #12614 at prHead, applied to its base at sourceRev.
         patches = [ ./patches/0001-google-ai-plan.patch ];
         postPatch = (old.postPatch or "") + ''
           cp ${clientIdentity} packages/coding-agent/src/core/client-identity.ts

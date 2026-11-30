@@ -5,12 +5,12 @@ import { pathToFileURL } from "node:url";
 // The pinned public catalog predates the PR. Build only its static Google
 // models locally, keeping every other provider on the immutable catalog.
 const { buildCatalog } = await import(pathToFileURL(resolve("packages/ai/catalog/build.ts")));
-const { default: googleAiPlan } = await import(
-  pathToFileURL(resolve("packages/ai/catalog/providers/google-ai-plan.ts"))
+const { default: googleAiUltra } = await import(
+  pathToFileURL(resolve("packages/ai/catalog/providers/google-ai-ultra.ts"))
 );
 const catalog = JSON.parse(readFileSync(process.argv[2], "utf8"));
-catalog["google-ai-plan"] = buildCatalog(
-  [googleAiPlan],
+catalog["google-ai-ultra"] = buildCatalog(
+  [googleAiUltra],
   {
     modelsDev: {},
     modelsDevDecisions: {},
@@ -20,5 +20,5 @@ catalog["google-ai-plan"] = buildCatalog(
     radius: { chat: [], images: [], classifiers: [] },
   },
   true
-)["google-ai-plan"].chat;
+)["google-ai-ultra"].chat;
 writeFileSync("model-catalog.json", `${JSON.stringify(catalog)}\n`);

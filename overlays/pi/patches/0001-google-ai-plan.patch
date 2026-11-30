@@ -1,5 +1,5 @@
 diff --git a/README.md b/README.md
-index 1cc6a371e..2a6c0dd07 100644
+index 1cc6a371e..54775a545 100644
 --- a/README.md
 +++ b/README.md
 @@ -199,6 +199,10 @@ I regularly publish my own `pi-mono` work sessions here:
@@ -8,13 +8,13 @@ index 1cc6a371e..2a6c0dd07 100644
  
 +### Forks and the Google AI Ultra plan sign-in
 +
-+pi's Google AI Ultra plan sign-in uses a Google OAuth client that Google approved for pi only (`PI_GOOGLE_AI_PLAN_CLIENT` in [`packages/coding-agent/src/core/client-identity.ts`](packages/coding-agent/src/core/client-identity.ts)). Forks and other apps built on pi's packages must register their own Google OAuth client and replace pi's. `@earendil-works/pi-ai` ships no client; see "OAuth Providers" in [`packages/ai/README.md`](packages/ai/README.md#oauth-providers).
++pi's Google AI Ultra plan sign-in uses a Google OAuth client that Google approved for pi only (`PI_GOOGLE_AI_ULTRA_CLIENT` in [`packages/coding-agent/src/core/client-identity.ts`](packages/coding-agent/src/core/client-identity.ts)). Forks and other apps built on pi's packages must register their own Google OAuth client and replace pi's. `@earendil-works/pi-ai` ships no client; see "OAuth Providers" in [`packages/ai/README.md`](packages/ai/README.md#oauth-providers).
 +
  <p align="center">
    <a href="https://pi.dev">pi.dev</a> domain graciously donated by
    <br /><br />
 diff --git a/packages/ai/README.md b/packages/ai/README.md
-index 52774b5ca..a83b19748 100644
+index 52774b5ca..c671a96e3 100644
 --- a/packages/ai/README.md
 +++ b/packages/ai/README.md
 @@ -1884,6 +1884,7 @@ Several providers support OAuth authentication instead of static API keys:
@@ -32,19 +32,19 @@ index 52774b5ca..a83b19748 100644
 +The Google AI Ultra plan provider is not part of `builtinProviders()`. Google approves each app's OAuth client separately and does not allow apps to share one, so pi-ai ships none. Register a `Desktop app` client in your own Google Cloud project, have Google approve it, and add the provider with it. Google also identifies apps by `User-Agent` (`<app>/<version>`), so set your app's identity (see [Client identity](#client-identity)):
 +
 +```typescript
-+import { googleAiPlanProvider } from '@earendil-works/pi-ai/providers/google-ai-plan';
++import { googleAiUltraProvider } from '@earendil-works/pi-ai/providers/google-ai-ultra';
 +
-+models.setProvider(googleAiPlanProvider({ clientId: '<your client id>', clientSecret: '<your client secret>' }));
++models.setProvider(googleAiUltraProvider({ clientId: '<your client id>', clientSecret: '<your client secret>' }));
 +```
 +
  ### Vertex AI
  
  Vertex AI models support either a Google Cloud API key or Application Default Credentials (ADC). Its provider-owned API-key login flow can configure either method:
-diff --git a/packages/ai/catalog/providers/google-ai-plan.ts b/packages/ai/catalog/providers/google-ai-plan.ts
+diff --git a/packages/ai/catalog/providers/google-ai-ultra.ts b/packages/ai/catalog/providers/google-ai-ultra.ts
 new file mode 100644
-index 000000000..87eafdfc8
+index 000000000..aba4a4e4f
 --- /dev/null
-+++ b/packages/ai/catalog/providers/google-ai-plan.ts
++++ b/packages/ai/catalog/providers/google-ai-ultra.ts
 @@ -0,0 +1,65 @@
 +import type { Model, ThinkingLevelMap } from "../../src/types.ts";
 +import { defineProvider, withInputLimits } from "../define.ts";
@@ -88,14 +88,14 @@ index 000000000..87eafdfc8
 +];
 +
 +export default defineProvider({
-+	id: "google-ai-plan",
++	id: "google-ai-ultra",
 +	models: () =>
 +		MODELS.map(
 +			({ id, name, thinkingLevelMap }): Model<"google-interactions"> => ({
 +				id,
 +				name,
 +				api: "google-interactions",
-+				provider: "google-ai-plan",
++				provider: "google-ai-ultra",
 +				baseUrl: "https://generativelanguage.googleapis.com/v1beta",
 +				reasoning: true,
 +				thinkingLevelMap,
@@ -112,14 +112,14 @@ index 000000000..87eafdfc8
 +	finalize: (model) => withInputLimits(model, { maxRequestBytes: 100 * 1024 * 1024, images: { maxPerRequest: 3600 } }),
 +});
 diff --git a/packages/ai/catalog/providers/index.ts b/packages/ai/catalog/providers/index.ts
-index e76299b78..8d7105763 100644
+index e76299b78..af8dd2ae6 100644
 --- a/packages/ai/catalog/providers/index.ts
 +++ b/packages/ai/catalog/providers/index.ts
 @@ -13,6 +13,7 @@ import deepseek from "./deepseek.ts";
  import fireworks from "./fireworks.ts";
  import githubCopilot from "./github-copilot.ts";
  import google from "./google.ts";
-+import googleAiPlan from "./google-ai-plan.ts";
++import googleAiUltra from "./google-ai-ultra.ts";
  import googleVertex from "./google-vertex.ts";
  import groq from "./groq.ts";
  import huggingface from "./huggingface.ts";
@@ -127,7 +127,7 @@ index e76299b78..8d7105763 100644
  	githubCopilot,
  	googleVertex,
  	google,
-+	googleAiPlan,
++	googleAiUltra,
  	groq,
  	huggingface,
  	kimiCoding,
@@ -778,12 +778,32 @@ index 9170973cb..b37f1ecfc 100644
  
  /**
   * Thinking level for Gemini models that use `thinkingLevel` instead of `thinkingBudget`.
-diff --git a/packages/ai/src/auth/oauth/google-ai-plan.ts b/packages/ai/src/auth/oauth/google-ai-plan.ts
+diff --git a/packages/ai/src/auth/helpers.ts b/packages/ai/src/auth/helpers.ts
+index 980963e79..bf9e167f3 100644
+--- a/packages/ai/src/auth/helpers.ts
++++ b/packages/ai/src/auth/helpers.ts
+@@ -41,6 +41,7 @@ export function lazyOAuth(input: {
+ 	name: string;
+ 	isSubscription?: boolean;
+ 	loginLabel?: string;
++	signedInLabel?: string;
+ 	load: () => Promise<OAuthAuth>;
+ }): OAuthAuth {
+ 	let promise: Promise<OAuthAuth> | undefined;
+@@ -52,6 +53,7 @@ export function lazyOAuth(input: {
+ 		name: input.name,
+ 		isSubscription: input.isSubscription,
+ 		loginLabel: input.loginLabel,
++		signedInLabel: input.signedInLabel,
+ 		login: async (interaction, options) => (await loaded()).login(interaction, options),
+ 		refresh: async (credential, signal) => (await loaded()).refresh(credential, signal),
+ 		toAuth: async (credential) => (await loaded()).toAuth(credential),
+diff --git a/packages/ai/src/auth/oauth/google-ai-ultra.ts b/packages/ai/src/auth/oauth/google-ai-ultra.ts
 new file mode 100644
-index 000000000..583a8e709
+index 000000000..3d9c52536
 --- /dev/null
-+++ b/packages/ai/src/auth/oauth/google-ai-plan.ts
-@@ -0,0 +1,319 @@
++++ b/packages/ai/src/auth/oauth/google-ai-ultra.ts
+@@ -0,0 +1,320 @@
 +/**
 + * Google AI Ultra plan sign-in: Google OAuth for a `Desktop app` client with a loopback redirect, PKCE, and
 + * DPoP (RFC 9449). Google binds the refresh token to a key pair created on this machine; every call to the
@@ -802,7 +822,7 @@ index 000000000..583a8e709
 + * An app's own Google `Desktop app` OAuth client, approved by Google for the AI Ultra plan. Google approves each
 + * app's client separately and does not allow one app to use another's, so pi-ai ships none.
 + */
-+export interface GoogleAiPlanClient {
++export interface GoogleAiUltraClient {
 +	clientId: string;
 +	clientSecret: string;
 +}
@@ -829,7 +849,7 @@ index 000000000..583a8e709
 +}
 +
 +/** The OAuth credential with the fields this flow stores next to `access`, `refresh` and `expires`. */
-+type GoogleAiPlanCredential = OAuthCredential & {
++type GoogleAiUltraCredential = OAuthCredential & {
 +	dpopKey: EcPrivateJwk;
 +	/** Latest `DPoP-Nonce` from a refresh response; saves a `use_dpop_nonce` round trip. */
 +	dpopNonce?: string;
@@ -883,7 +903,7 @@ index 000000000..583a8e709
 +}
 +
 +async function postToken(
-+	client: GoogleAiPlanClient,
++	client: GoogleAiUltraClient,
 +	params: Record<string, string>,
 +	dpop: string,
 +	signal: AbortSignal,
@@ -933,7 +953,7 @@ index 000000000..583a8e709
 +	}
 +}
 +
-+async function login(client: GoogleAiPlanClient, interaction: ProviderAuthInteraction): Promise<OAuthCredential> {
++async function login(client: GoogleAiUltraClient, interaction: ProviderAuthInteraction): Promise<OAuthCredential> {
 +	const { verifier, challenge } = await generatePKCE();
 +	const state = randomToken(32);
 +	const nonce = randomToken(32);
@@ -943,7 +963,7 @@ index 000000000..583a8e709
 +
 +	// Loopback only, on a free port: Desktop app clients accept any port, and 0.0.0.0 is not allowed.
 +	const callback = await startOAuthCallbackServer({
-+		providerName: "Google",
++		providerName: "Google AI Ultra plan",
 +		host: "127.0.0.1",
 +		port: 0,
 +		path: CALLBACK_PATH,
@@ -991,7 +1011,7 @@ index 000000000..583a8e709
 +
 +/** Exchange the authorization code for tokens, check the result, and build the credential. */
 +async function finishSignIn(
-+	client: GoogleAiPlanClient,
++	client: GoogleAiUltraClient,
 +	code: string,
 +	session: { verifier: string; nonce: string; dpopKey: EcPrivateJwk; redirectUri: string },
 +	interaction: ProviderAuthInteraction,
@@ -1018,7 +1038,7 @@ index 000000000..583a8e709
 +		throw new Error("Google did not grant access to the Google AI Ultra plan. Try signing in again.");
 +	}
 +	checkIdToken(body.id_token, session.nonce, client.clientId);
-+	const credential: GoogleAiPlanCredential = {
++	const credential: GoogleAiUltraCredential = {
 +		type: "oauth",
 +		access: body.access_token,
 +		refresh: body.refresh_token,
@@ -1029,7 +1049,7 @@ index 000000000..583a8e709
 +}
 +
 +async function refresh(
-+	client: GoogleAiPlanClient,
++	client: GoogleAiUltraClient,
 +	credential: OAuthCredential,
 +	signal: AbortSignal,
 +): Promise<OAuthCredential> {
@@ -1072,7 +1092,7 @@ index 000000000..583a8e709
 +}
 +
 +async function postRefresh(
-+	client: GoogleAiPlanClient,
++	client: GoogleAiUltraClient,
 +	refreshToken: string,
 +	dpopKey: EcPrivateJwk,
 +	claims: { nonce?: string; iat?: number },
@@ -1091,11 +1111,12 @@ index 000000000..583a8e709
 +}
 +
 +/** The Google AI Ultra plan sign-in for the app's own Google client. */
-+export function createGoogleAiPlanOAuth(client: GoogleAiPlanClient): OAuthAuth {
++export function createGoogleAiUltraOAuth(client: GoogleAiUltraClient): OAuthAuth {
 +	return {
 +		name: "Google AI Ultra plan",
 +		isSubscription: true,
 +		loginLabel: "Sign in with Google (AI Ultra)",
++		signedInLabel: "Google AI Ultra plan connected",
 +		login: (interaction) => login(client, interaction),
 +		refresh: (credential, signal) => refresh(client, credential, signal),
 +		async toAuth(credential) {
@@ -1104,12 +1125,12 @@ index 000000000..583a8e709
 +	};
 +}
 diff --git a/packages/ai/src/auth/oauth/load.ts b/packages/ai/src/auth/oauth/load.ts
-index be63e8acf..99fb6d721 100644
+index be63e8acf..933ad18ab 100644
 --- a/packages/ai/src/auth/oauth/load.ts
 +++ b/packages/ai/src/auth/oauth/load.ts
 @@ -1,4 +1,5 @@
  import type { OAuthAuth } from "../types.ts";
-+import type { GoogleAiPlanClient } from "./google-ai-plan.ts";
++import type { GoogleAiUltraClient } from "./google-ai-ultra.ts";
  
  /**
   * Loads an OAuth flow module through a variable specifier so bundlers cannot
@@ -1117,7 +1138,7 @@ index be63e8acf..99fb6d721 100644
  	openaiCodex: () => OAuthAuth | Promise<OAuthAuth>;
  	openaiChatGPT: () => OAuthAuth | Promise<OAuthAuth>;
  	githubCopilot: () => OAuthAuth | Promise<OAuthAuth>;
-+	googleAiPlan: (client: GoogleAiPlanClient) => OAuthAuth | Promise<OAuthAuth>;
++	googleAiUltra: (client: GoogleAiUltraClient) => OAuthAuth | Promise<OAuthAuth>;
  	openrouter: () => OAuthAuth | Promise<OAuthAuth>;
  	kimiCoding: () => OAuthAuth | Promise<OAuthAuth>;
  	meta: () => OAuthAuth | Promise<OAuthAuth>;
@@ -1125,26 +1146,40 @@ index be63e8acf..99fb6d721 100644
  	return ((await importOAuthModule("./github-copilot.ts")) as { githubCopilotOAuth: OAuthAuth }).githubCopilotOAuth;
  };
  
-+export const loadGoogleAiPlanOAuth = async (client: GoogleAiPlanClient): Promise<OAuthAuth> => {
-+	if (bundledLoaders) return bundledLoaders.googleAiPlan(client);
++export const loadGoogleAiUltraOAuth = async (client: GoogleAiUltraClient): Promise<OAuthAuth> => {
++	if (bundledLoaders) return bundledLoaders.googleAiUltra(client);
 +	return (
-+		(await importOAuthModule("./google-ai-plan.ts")) as {
-+			createGoogleAiPlanOAuth: (client: GoogleAiPlanClient) => OAuthAuth;
++		(await importOAuthModule("./google-ai-ultra.ts")) as {
++			createGoogleAiUltraOAuth: (client: GoogleAiUltraClient) => OAuthAuth;
 +		}
-+	).createGoogleAiPlanOAuth(client);
++	).createGoogleAiUltraOAuth(client);
 +};
 +
  export const loadOpenRouterOAuth = async (): Promise<OAuthAuth> => {
  	if (bundledLoaders) return bundledLoaders.openrouter();
  	return ((await importOAuthModule("./openrouter.ts")) as { openRouterOAuth: OAuthAuth }).openRouterOAuth;
+diff --git a/packages/ai/src/auth/types.ts b/packages/ai/src/auth/types.ts
+index 86a926809..cb343ec3a 100644
+--- a/packages/ai/src/auth/types.ts
++++ b/packages/ai/src/auth/types.ts
+@@ -232,6 +232,9 @@ export interface OAuthAuth {
+ 	/** Selector label for the OAuth login option, e.g. "Sign in with SuperGrok or X Premium". */
+ 	loginLabel?: string;
+ 
++	/** Text shown after a successful sign-in, e.g. "Google AI Ultra plan connected". Default: "Logged in to <provider>". */
++	signedInLabel?: string;
++
+ 	login(interaction: ProviderAuthInteraction, options?: LoginOptions): Promise<OAuthCredential>;
+ 
+ 	/**
 diff --git a/packages/ai/src/bun-oauth.ts b/packages/ai/src/bun-oauth.ts
-index 5e77cf1b6..be411b30d 100644
+index 5e77cf1b6..951dc8c18 100644
 --- a/packages/ai/src/bun-oauth.ts
 +++ b/packages/ai/src/bun-oauth.ts
 @@ -1,5 +1,6 @@
  import { anthropicOAuth } from "./auth/oauth/anthropic.ts";
  import { githubCopilotOAuth } from "./auth/oauth/github-copilot.ts";
-+import { createGoogleAiPlanOAuth } from "./auth/oauth/google-ai-plan.ts";
++import { createGoogleAiUltraOAuth } from "./auth/oauth/google-ai-ultra.ts";
  import { kimiCodingOAuth } from "./auth/oauth/kimi-coding.ts";
  import { registerBundledOAuthFlowLoaders } from "./auth/oauth/load.ts";
  import { metaOAuth } from "./auth/oauth/meta.ts";
@@ -1152,7 +1187,7 @@ index 5e77cf1b6..be411b30d 100644
  		openaiCodex: () => openaiCodexOAuth,
  		openaiChatGPT: () => openaiChatGPTOAuth,
  		githubCopilot: () => githubCopilotOAuth,
-+		googleAiPlan: createGoogleAiPlanOAuth,
++		googleAiUltra: createGoogleAiUltraOAuth,
  		openrouter: () => openRouterOAuth,
  		kimiCoding: () => kimiCodingOAuth,
  		meta: () => metaOAuth,
@@ -1197,26 +1232,27 @@ index e3cedecc4..ebff33ebc 100644
  export type { GoogleVertexOptions } from "./api/google-vertex.ts";
  export * from "./api/lazy.ts";
 diff --git a/packages/ai/src/lazy-oauth.ts b/packages/ai/src/lazy-oauth.ts
-index e05bd3bc2..2fc1f17b4 100644
+index e05bd3bc2..70fd74318 100644
 --- a/packages/ai/src/lazy-oauth.ts
 +++ b/packages/ai/src/lazy-oauth.ts
-@@ -14,6 +14,7 @@ export function registerLazyOAuthFlows(): void {
+@@ -14,6 +14,8 @@ export function registerLazyOAuthFlows(): void {
  		openaiCodex: async () => (await import("./auth/oauth/openai-codex.ts")).openaiCodexOAuth,
  		openaiChatGPT: async () => (await import("./auth/oauth/openai-chatgpt.ts")).openaiChatGPTOAuth,
  		githubCopilot: async () => (await import("./auth/oauth/github-copilot.ts")).githubCopilotOAuth,
-+		googleAiPlan: async (client) => (await import("./auth/oauth/google-ai-plan.ts")).createGoogleAiPlanOAuth(client),
++		googleAiUltra: async (client) =>
++			(await import("./auth/oauth/google-ai-ultra.ts")).createGoogleAiUltraOAuth(client),
  		openrouter: async () => (await import("./auth/oauth/openrouter.ts")).openRouterOAuth,
  		kimiCoding: async () => (await import("./auth/oauth/kimi-coding.ts")).kimiCodingOAuth,
  		meta: async () => (await import("./auth/oauth/meta.ts")).metaOAuth,
 diff --git a/packages/ai/src/models.generated.ts b/packages/ai/src/models.generated.ts
-index cdb407555..06afe3dbe 100644
+index cdb407555..afb110ba6 100644
 --- a/packages/ai/src/models.generated.ts
 +++ b/packages/ai/src/models.generated.ts
 @@ -13,6 +13,7 @@ import { DEEPSEEK_CLASSIFIER_MODELS, DEEPSEEK_IMAGE_MODELS, DEEPSEEK_MODELS } fr
  import { FIREWORKS_CLASSIFIER_MODELS, FIREWORKS_IMAGE_MODELS, FIREWORKS_MODELS } from "./providers/fireworks.models.ts";
  import { GITHUB_COPILOT_CLASSIFIER_MODELS, GITHUB_COPILOT_IMAGE_MODELS, GITHUB_COPILOT_MODELS } from "./providers/github-copilot.models.ts";
  import { GOOGLE_CLASSIFIER_MODELS, GOOGLE_IMAGE_MODELS, GOOGLE_MODELS } from "./providers/google.models.ts";
-+import { GOOGLE_AI_PLAN_CLASSIFIER_MODELS, GOOGLE_AI_PLAN_IMAGE_MODELS, GOOGLE_AI_PLAN_MODELS } from "./providers/google-ai-plan.models.ts";
++import { GOOGLE_AI_ULTRA_CLASSIFIER_MODELS, GOOGLE_AI_ULTRA_IMAGE_MODELS, GOOGLE_AI_ULTRA_MODELS } from "./providers/google-ai-ultra.models.ts";
  import { GOOGLE_VERTEX_CLASSIFIER_MODELS, GOOGLE_VERTEX_IMAGE_MODELS, GOOGLE_VERTEX_MODELS } from "./providers/google-vertex.models.ts";
  import { GROQ_CLASSIFIER_MODELS, GROQ_IMAGE_MODELS, GROQ_MODELS } from "./providers/groq.models.ts";
  import { HUGGINGFACE_CLASSIFIER_MODELS, HUGGINGFACE_IMAGE_MODELS, HUGGINGFACE_MODELS } from "./providers/huggingface.models.ts";
@@ -1224,7 +1260,7 @@ index cdb407555..06afe3dbe 100644
  	readonly "fireworks": typeof FIREWORKS_MODELS;
  	readonly "github-copilot": typeof GITHUB_COPILOT_MODELS;
  	readonly "google": typeof GOOGLE_MODELS;
-+	readonly "google-ai-plan": typeof GOOGLE_AI_PLAN_MODELS;
++	readonly "google-ai-ultra": typeof GOOGLE_AI_ULTRA_MODELS;
  	readonly "google-vertex": typeof GOOGLE_VERTEX_MODELS;
  	readonly "groq": typeof GROQ_MODELS;
  	readonly "huggingface": typeof HUGGINGFACE_MODELS;
@@ -1232,7 +1268,7 @@ index cdb407555..06afe3dbe 100644
  	"fireworks": FIREWORKS_MODELS,
  	"github-copilot": GITHUB_COPILOT_MODELS,
  	"google": GOOGLE_MODELS,
-+	"google-ai-plan": GOOGLE_AI_PLAN_MODELS,
++	"google-ai-ultra": GOOGLE_AI_ULTRA_MODELS,
  	"google-vertex": GOOGLE_VERTEX_MODELS,
  	"groq": GROQ_MODELS,
  	"huggingface": HUGGINGFACE_MODELS,
@@ -1240,7 +1276,7 @@ index cdb407555..06afe3dbe 100644
  	readonly "fireworks": typeof FIREWORKS_IMAGE_MODELS;
  	readonly "github-copilot": typeof GITHUB_COPILOT_IMAGE_MODELS;
  	readonly "google": typeof GOOGLE_IMAGE_MODELS;
-+	readonly "google-ai-plan": typeof GOOGLE_AI_PLAN_IMAGE_MODELS;
++	readonly "google-ai-ultra": typeof GOOGLE_AI_ULTRA_IMAGE_MODELS;
  	readonly "google-vertex": typeof GOOGLE_VERTEX_IMAGE_MODELS;
  	readonly "groq": typeof GROQ_IMAGE_MODELS;
  	readonly "huggingface": typeof HUGGINGFACE_IMAGE_MODELS;
@@ -1248,7 +1284,7 @@ index cdb407555..06afe3dbe 100644
  	"fireworks": FIREWORKS_IMAGE_MODELS,
  	"github-copilot": GITHUB_COPILOT_IMAGE_MODELS,
  	"google": GOOGLE_IMAGE_MODELS,
-+	"google-ai-plan": GOOGLE_AI_PLAN_IMAGE_MODELS,
++	"google-ai-ultra": GOOGLE_AI_ULTRA_IMAGE_MODELS,
  	"google-vertex": GOOGLE_VERTEX_IMAGE_MODELS,
  	"groq": GROQ_IMAGE_MODELS,
  	"huggingface": HUGGINGFACE_IMAGE_MODELS,
@@ -1256,7 +1292,7 @@ index cdb407555..06afe3dbe 100644
  	readonly "fireworks": typeof FIREWORKS_CLASSIFIER_MODELS;
  	readonly "github-copilot": typeof GITHUB_COPILOT_CLASSIFIER_MODELS;
  	readonly "google": typeof GOOGLE_CLASSIFIER_MODELS;
-+	readonly "google-ai-plan": typeof GOOGLE_AI_PLAN_CLASSIFIER_MODELS;
++	readonly "google-ai-ultra": typeof GOOGLE_AI_ULTRA_CLASSIFIER_MODELS;
  	readonly "google-vertex": typeof GOOGLE_VERTEX_CLASSIFIER_MODELS;
  	readonly "groq": typeof GROQ_CLASSIFIER_MODELS;
  	readonly "huggingface": typeof HUGGINGFACE_CLASSIFIER_MODELS;
@@ -1264,19 +1300,19 @@ index cdb407555..06afe3dbe 100644
  	"fireworks": FIREWORKS_CLASSIFIER_MODELS,
  	"github-copilot": GITHUB_COPILOT_CLASSIFIER_MODELS,
  	"google": GOOGLE_CLASSIFIER_MODELS,
-+	"google-ai-plan": GOOGLE_AI_PLAN_CLASSIFIER_MODELS,
++	"google-ai-ultra": GOOGLE_AI_ULTRA_CLASSIFIER_MODELS,
  	"google-vertex": GOOGLE_VERTEX_CLASSIFIER_MODELS,
  	"groq": GROQ_CLASSIFIER_MODELS,
  	"huggingface": HUGGINGFACE_CLASSIFIER_MODELS,
 diff --git a/packages/ai/src/providers/all.ts b/packages/ai/src/providers/all.ts
-index ed872eb81..5aa13c310 100644
+index ed872eb81..299339142 100644
 --- a/packages/ai/src/providers/all.ts
 +++ b/packages/ai/src/providers/all.ts
 @@ -14,6 +14,7 @@ import { deepseekProvider } from "./deepseek.ts";
  import { fireworksProvider } from "./fireworks.ts";
  import { githubCopilotProvider } from "./github-copilot.ts";
  import { googleProvider } from "./google.ts";
-+import { googleAiPlanProvider } from "./google-ai-plan.ts";
++import { googleAiUltraProvider } from "./google-ai-ultra.ts";
  import { googleVertexProvider } from "./google-vertex.ts";
  import { groqProvider } from "./groq.ts";
  import { huggingfaceProvider } from "./huggingface.ts";
@@ -1285,7 +1321,7 @@ index ed872eb81..5aa13c310 100644
  import { zaiCodingCnProvider } from "./zai-coding-cn.ts";
  
 -export { radiusProvider };
-+export { googleAiPlanProvider, radiusProvider };
++export { googleAiUltraProvider, radiusProvider };
  
  /** Providers present in the generated catalog. `KnownProvider` additionally
   * includes purely dynamic providers (e.g. "radius") that have no static
@@ -1295,54 +1331,54 @@ index ed872eb81..5aa13c310 100644
  
 -/** All built-in providers, freshly constructed. */
 +/**
-+ * All built-in providers, freshly constructed, except `google-ai-plan`, which needs the app's own Google client
-+ * (see `googleAiPlanProvider`).
++ * All built-in providers, freshly constructed, except `google-ai-ultra`, which needs the app's own Google client
++ * (see `googleAiUltraProvider`).
 + */
  export function builtinProviders(): Provider[] {
  	return [
  		amazonBedrockProvider(),
-diff --git a/packages/ai/src/providers/google-ai-plan.models.ts b/packages/ai/src/providers/google-ai-plan.models.ts
+diff --git a/packages/ai/src/providers/google-ai-ultra.models.ts b/packages/ai/src/providers/google-ai-ultra.models.ts
 new file mode 100644
-index 000000000..2f57967e5
+index 000000000..2469d03aa
 --- /dev/null
-+++ b/packages/ai/src/providers/google-ai-plan.models.ts
++++ b/packages/ai/src/providers/google-ai-ultra.models.ts
 @@ -0,0 +1,14 @@
 +// This file is auto-generated by catalog/generate.ts
 +// Do not edit manually - run 'npm run generate-models' to update
 +
-+import values from "./data/google-ai-plan.json" with { type: "json" };
++import values from "./data/google-ai-ultra.json" with { type: "json" };
 +import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";
 +
-+export const GOOGLE_AI_PLAN_MODELS: ChatModelCatalog<typeof values, "google-ai-plan"> =
-+	flattenChatModelCatalog("google-ai-plan", values);
++export const GOOGLE_AI_ULTRA_MODELS: ChatModelCatalog<typeof values, "google-ai-ultra"> =
++	flattenChatModelCatalog("google-ai-ultra", values);
 +
-+export const GOOGLE_AI_PLAN_IMAGE_MODELS: ImageModelCatalog<typeof values, "google-ai-plan"> =
-+	flattenImageModelCatalog("google-ai-plan", values);
++export const GOOGLE_AI_ULTRA_IMAGE_MODELS: ImageModelCatalog<typeof values, "google-ai-ultra"> =
++	flattenImageModelCatalog("google-ai-ultra", values);
 +
-+export const GOOGLE_AI_PLAN_CLASSIFIER_MODELS: ClassifierModelCatalog<typeof values, "google-ai-plan"> =
-+	flattenClassifierModelCatalog("google-ai-plan", values);
-diff --git a/packages/ai/src/providers/google-ai-plan.ts b/packages/ai/src/providers/google-ai-plan.ts
++export const GOOGLE_AI_ULTRA_CLASSIFIER_MODELS: ClassifierModelCatalog<typeof values, "google-ai-ultra"> =
++	flattenClassifierModelCatalog("google-ai-ultra", values);
+diff --git a/packages/ai/src/providers/google-ai-ultra.ts b/packages/ai/src/providers/google-ai-ultra.ts
 new file mode 100644
-index 000000000..4fa2758b0
+index 000000000..13dc0ecda
 --- /dev/null
-+++ b/packages/ai/src/providers/google-ai-plan.ts
-@@ -0,0 +1,30 @@
++++ b/packages/ai/src/providers/google-ai-ultra.ts
+@@ -0,0 +1,31 @@
 +import { googleInteractionsApi } from "../api/google-interactions.lazy.ts";
 +import { lazyOAuth } from "../auth/helpers.ts";
-+import type { GoogleAiPlanClient } from "../auth/oauth/google-ai-plan.ts";
-+import { loadGoogleAiPlanOAuth } from "../auth/oauth/load.ts";
++import type { GoogleAiUltraClient } from "../auth/oauth/google-ai-ultra.ts";
++import { loadGoogleAiUltraOAuth } from "../auth/oauth/load.ts";
 +import { createProvider, type Provider } from "../models.ts";
-+import { GOOGLE_AI_PLAN_MODELS } from "./google-ai-plan.models.ts";
++import { GOOGLE_AI_ULTRA_MODELS } from "./google-ai-ultra.models.ts";
 +
-+export type { GoogleAiPlanClient };
++export type { GoogleAiUltraClient };
 +
 +/**
 + * Google AI Ultra plan provider, signing in with the app's own Google client. Not part of `builtinProviders()`:
 + * Google approves each app's client separately, so an app must register its own and add this provider itself.
 + */
-+export function googleAiPlanProvider(client: GoogleAiPlanClient): Provider<"google-interactions"> {
++export function googleAiUltraProvider(client: GoogleAiUltraClient): Provider<"google-interactions"> {
 +	return createProvider({
-+		id: "google-ai-plan",
++		id: "google-ai-ultra",
 +		name: "Google AI Ultra plan",
 +		baseUrl: "https://generativelanguage.googleapis.com/v1beta",
 +		auth: {
@@ -1350,15 +1386,16 @@ index 000000000..4fa2758b0
 +				name: "Google AI Ultra plan",
 +				isSubscription: true,
 +				loginLabel: "Sign in with Google (AI Ultra)",
-+				load: () => loadGoogleAiPlanOAuth(client),
++				signedInLabel: "Google AI Ultra plan connected",
++				load: () => loadGoogleAiUltraOAuth(client),
 +			}),
 +		},
-+		models: Object.values(GOOGLE_AI_PLAN_MODELS),
++		models: Object.values(GOOGLE_AI_ULTRA_MODELS),
 +		api: googleInteractionsApi(),
 +	});
 +}
 diff --git a/packages/ai/src/types.ts b/packages/ai/src/types.ts
-index 87d582711..cb7a08286 100644
+index 08644acc2..9e755543b 100644
 --- a/packages/ai/src/types.ts
 +++ b/packages/ai/src/types.ts
 @@ -3,6 +3,7 @@ import type { AnthropicOptions } from "./api/anthropic-messages.ts";
@@ -1381,7 +1418,7 @@ index 87d582711..cb7a08286 100644
  	| "ant-ling"
  	| "anthropic"
  	| "google"
-+	| "google-ai-plan"
++	| "google-ai-ultra"
  	| "google-vertex"
  	| "openai"
  	| "azure"
@@ -1410,18 +1447,18 @@ index 829996e8f..3e7c26d30 100644
  ]);
  
  const RETRYABLE_PROVIDER_ERROR_PATTERN = buildProviderErrorPattern([
-diff --git a/packages/ai/test/google-ai-plan-oauth.test.ts b/packages/ai/test/google-ai-plan-oauth.test.ts
+diff --git a/packages/ai/test/google-ai-ultra-oauth.test.ts b/packages/ai/test/google-ai-ultra-oauth.test.ts
 new file mode 100644
-index 000000000..f4fca1590
+index 000000000..c9ee12af5
 --- /dev/null
-+++ b/packages/ai/test/google-ai-plan-oauth.test.ts
++++ b/packages/ai/test/google-ai-ultra-oauth.test.ts
 @@ -0,0 +1,151 @@
 +import { afterEach, describe, expect, it, vi } from "vitest";
-+import { createGoogleAiPlanOAuth } from "../src/auth/oauth/google-ai-plan.ts";
++import { createGoogleAiUltraOAuth } from "../src/auth/oauth/google-ai-ultra.ts";
 +import type { OAuthCredential } from "../src/auth/types.ts";
 +
 +const signal = new AbortController().signal;
-+const googleAiPlanOAuth = createGoogleAiPlanOAuth({ clientId: "app-client", clientSecret: "app-secret" });
++const googleAiUltraOAuth = createGoogleAiUltraOAuth({ clientId: "app-client", clientSecret: "app-secret" });
 +
 +async function credential(): Promise<OAuthCredential> {
 +	const { privateKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
@@ -1444,7 +1481,7 @@ index 000000000..f4fca1590
 +/** Run `login` with the user pasting a URL built from the sign-in link's `state`. */
 +async function loginWithPastedUrl(buildUrl: (redirectUri: string, state: string) => string) {
 +	let authUrl = "";
-+	return googleAiPlanOAuth.login({
++	return googleAiUltraOAuth.login({
 +		signal,
 +		notify: (event) => {
 +			if (event.type === "auth_url") authUrl = event.url;
@@ -1507,7 +1544,7 @@ index 000000000..f4fca1590
 +			return responses.shift()!;
 +		});
 +
-+		const next = await googleAiPlanOAuth.refresh(await credential(), signal);
++		const next = await googleAiUltraOAuth.refresh(await credential(), signal);
 +
 +		expect(proofs).toHaveLength(2);
 +		expect(proofs[1].iat).toBe(Date.parse(serverDate) / 1000);
@@ -1529,7 +1566,7 @@ index 000000000..f4fca1590
 +			return responses.shift()!;
 +		});
 +
-+		const next = await googleAiPlanOAuth.refresh(await credential(), signal);
++		const next = await googleAiUltraOAuth.refresh(await credential(), signal);
 +
 +		expect(proofs.map((p) => p.nonce)).toEqual([undefined, "n1", "n1"]);
 +		expect(proofs[2].iat).toBe(Date.parse(serverDate) / 1000);
@@ -1540,7 +1577,7 @@ index 000000000..f4fca1590
 +		const responses = [tokenError("use_dpop_nonce", { "dpop-nonce": "n2" }), new Response(TOKENS)];
 +		vi.stubGlobal("fetch", async () => responses.shift()!);
 +
-+		const next = await googleAiPlanOAuth.refresh({ ...(await credential()), dpopNonce: "n1" }, signal);
++		const next = await googleAiUltraOAuth.refresh({ ...(await credential()), dpopNonce: "n1" }, signal);
 +
 +		expect(next.dpopNonce).toBe("n2");
 +	});
@@ -1548,7 +1585,7 @@ index 000000000..f4fca1590
 +	it.each(["invalid_grant", "unauthorized_client"])("asks to sign in again on %s", async (error) => {
 +		vi.stubGlobal("fetch", async () => tokenError(error, {}));
 +
-+		await expect(googleAiPlanOAuth.refresh(await credential(), signal)).rejects.toThrow(
++		await expect(googleAiUltraOAuth.refresh(await credential(), signal)).rejects.toThrow(
 +			"Run /login to sign in again.",
 +		);
 +	});
@@ -1561,7 +1598,7 @@ index 000000000..f4fca1590
 +			return tokenError("invalid_dpop_proof", { date: serverDate });
 +		});
 +
-+		await expect(googleAiPlanOAuth.refresh(await credential(), signal)).rejects.toThrow(
++		await expect(googleAiUltraOAuth.refresh(await credential(), signal)).rejects.toThrow(
 +			"Google token refresh failed: 400 invalid_dpop_proof",
 +		);
 +		expect(calls).toBe(2);
@@ -1569,14 +1606,14 @@ index 000000000..f4fca1590
 +});
 diff --git a/packages/ai/test/google-interactions-errors.test.ts b/packages/ai/test/google-interactions-errors.test.ts
 new file mode 100644
-index 000000000..5d0d84a4b
+index 000000000..4fdd8a5a1
 --- /dev/null
 +++ b/packages/ai/test/google-interactions-errors.test.ts
 @@ -0,0 +1,200 @@
 +import { describe, expect, it } from "vitest";
 +import { stream } from "../src/api/google-interactions.ts";
 +import { classifyGoogleInteractionsError } from "../src/api/google-interactions-errors.ts";
-+import { GOOGLE_AI_PLAN_MODELS } from "../src/providers/google-ai-plan.models.ts";
++import { GOOGLE_AI_ULTRA_MODELS } from "../src/providers/google-ai-ultra.models.ts";
 +import type { FetchFunction } from "../src/types.ts";
 +import { isRetryableAssistantError } from "../src/utils/retry.ts";
 +import { normalizeContext } from "../src/utils/transcript.ts";
@@ -1718,7 +1755,7 @@ index 000000000..5d0d84a4b
 +});
 +
 +describe("google-interactions stream errors", () => {
-+	const model = GOOGLE_AI_PLAN_MODELS["gemini-4-hydrogen"];
++	const model = GOOGLE_AI_ULTRA_MODELS["gemini-4-hydrogen"];
 +	const context = normalizeContext({ messages: [{ role: "user", content: "hi", timestamp: 0 }] });
 +
 +	async function run(responses: Response[]) {
@@ -1775,17 +1812,17 @@ index 000000000..5d0d84a4b
 +});
 diff --git a/packages/ai/test/google-interactions-replay.test.ts b/packages/ai/test/google-interactions-replay.test.ts
 new file mode 100644
-index 000000000..229173a12
+index 000000000..9f94eb04c
 --- /dev/null
 +++ b/packages/ai/test/google-interactions-replay.test.ts
 @@ -0,0 +1,77 @@
 +import { describe, expect, it } from "vitest";
 +import { stream } from "../src/api/google-interactions.ts";
-+import { GOOGLE_AI_PLAN_MODELS } from "../src/providers/google-ai-plan.models.ts";
++import { GOOGLE_AI_ULTRA_MODELS } from "../src/providers/google-ai-ultra.models.ts";
 +import type { AssistantMessage, FetchFunction, Message } from "../src/types.ts";
 +import { normalizeContext } from "../src/utils/transcript.ts";
 +
-+const model = GOOGLE_AI_PLAN_MODELS["gemini-4-hydrogen"];
++const model = GOOGLE_AI_ULTRA_MODELS["gemini-4-hydrogen"];
 +const usage = {
 +	input: 0,
 +	output: 0,
@@ -1858,18 +1895,18 @@ index 000000000..229173a12
 +});
 diff --git a/packages/ai/test/google-interactions.test.ts b/packages/ai/test/google-interactions.test.ts
 new file mode 100644
-index 000000000..c5188ff92
+index 000000000..a01ac02a9
 --- /dev/null
 +++ b/packages/ai/test/google-interactions.test.ts
 @@ -0,0 +1,158 @@
 +import { Type } from "typebox";
 +import { describe, expect, it } from "vitest";
 +import { stream, streamSimple } from "../src/api/google-interactions.ts";
-+import { GOOGLE_AI_PLAN_MODELS } from "../src/providers/google-ai-plan.models.ts";
++import { GOOGLE_AI_ULTRA_MODELS } from "../src/providers/google-ai-ultra.models.ts";
 +import type { FetchFunction } from "../src/types.ts";
 +import { normalizeContext } from "../src/utils/transcript.ts";
 +
-+const model = GOOGLE_AI_PLAN_MODELS["gemini-4-hydrogen"];
++const model = GOOGLE_AI_ULTRA_MODELS["gemini-4-hydrogen"];
 +const context = normalizeContext({ messages: [{ role: "user", content: "Hi", timestamp: 0 }] });
 +const headers = { Authorization: "Bearer token" };
 +const encoder = new TextEncoder();
@@ -2021,7 +2058,7 @@ index 000000000..c5188ff92
 +	});
 +});
 diff --git a/packages/coding-agent/README.md b/packages/coding-agent/README.md
-index db40c5e12..ff0e71089 100644
+index db40c5e12..90609b610 100644
 --- a/packages/coding-agent/README.md
 +++ b/packages/coding-agent/README.md
 @@ -93,3 +93,7 @@ Read [CONTRIBUTING.md](https://github.com/earendil-works/pi/blob/main/CONTRIBUTI
@@ -2031,28 +2068,58 @@ index db40c5e12..ff0e71089 100644
 +
 +### Forks and the Google AI Ultra plan sign-in
 +
-+pi's Google AI Ultra plan sign-in uses a Google OAuth client that Google approved for pi only (`PI_GOOGLE_AI_PLAN_CLIENT` in [`packages/coding-agent/src/core/client-identity.ts`](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/src/core/client-identity.ts)). Forks and other apps built on pi's packages must register their own Google OAuth client and replace pi's. `@earendil-works/pi-ai` ships no client; see [OAuth Providers](https://github.com/earendil-works/pi/blob/main/packages/ai/README.md#oauth-providers) in its README.
++pi's Google AI Ultra plan sign-in uses a Google OAuth client that Google approved for pi only (`PI_GOOGLE_AI_ULTRA_CLIENT` in [`packages/coding-agent/src/core/client-identity.ts`](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/src/core/client-identity.ts)). Forks and other apps built on pi's packages must register their own Google OAuth client and replace pi's. `@earendil-works/pi-ai` ships no client; see [OAuth Providers](https://github.com/earendil-works/pi/blob/main/packages/ai/README.md#oauth-providers) in its README.
+diff --git a/packages/coding-agent/src/cli/auth-login.ts b/packages/coding-agent/src/cli/auth-login.ts
+index d0729be5d..3a36f16d4 100644
+--- a/packages/coding-agent/src/cli/auth-login.ts
++++ b/packages/coding-agent/src/cli/auth-login.ts
+@@ -64,6 +64,7 @@ export async function runAuthLogin(args: string[], options: AuthLoginOptions): P
+ 		terminal.error(authType.message);
+ 		return 1;
+ 	}
++	const signedInLabel = provider.auth.oauth?.signedInLabel ?? `Logged in to ${provider.name}`;
+ 	try {
+ 		await modelRuntime.login(
+ 			provider.id,
+@@ -74,7 +75,7 @@ export async function runAuthLogin(args: string[], options: AuthLoginOptions): P
+ 	} catch (error: unknown) {
+ 		const message = error instanceof Error ? error.message : String(error);
+ 		if (error instanceof CredentialSynchronizationError) {
+-			terminal.error(`Logged in to ${provider.name}, but local model state could not be synchronized: ${message}`);
++			terminal.error(`${signedInLabel}, but local model state could not be synchronized: ${message}`);
+ 		} else if (signal.aborted || message === "Login cancelled") {
+ 			terminal.error("Login cancelled.");
+ 		} else {
+@@ -84,7 +85,7 @@ export async function runAuthLogin(args: string[], options: AuthLoginOptions): P
+ 	}
+ 
+ 	terminal.write(
+-		`${authType.type === "oauth" ? `Logged in to ${provider.name}` : `Saved API key for ${provider.name}`}. Credentials saved to ${getAuthPath()}`,
++		`${authType.type === "oauth" ? signedInLabel : `Saved API key for ${provider.name}`}. Credentials saved to ${getAuthPath()}`,
+ 	);
+ 	await refreshProviderCatalog(provider, modelRuntime, terminal, signal);
+ 	if (provider.id === RADIUS_PROVIDER_ID) configureRadiusMcpServer(provider, options);
 diff --git a/packages/coding-agent/src/core/model-resolver.ts b/packages/coding-agent/src/core/model-resolver.ts
-index 33d2bd218..6737a45a2 100644
+index 33d2bd218..c5dd918e9 100644
 --- a/packages/coding-agent/src/core/model-resolver.ts
 +++ b/packages/coding-agent/src/core/model-resolver.ts
 @@ -28,6 +28,7 @@ export const defaultModelPerProvider: Partial<Record<KnownProvider, string>> = {
  	deepseek: "deepseek-v4-pro",
  	google: "gemini-4-argon",
  	"google-vertex": "gemini-4-argon",
-+	"google-ai-plan": "gemini-4-hydrogen",
++	"google-ai-ultra": "gemini-4-hydrogen",
  	"github-copilot": "gpt-6.1-sol",
  	openrouter: "moonshotai/kimi-k2.7-code",
  	"vercel-ai-gateway": "zai/glm-5.3",
 diff --git a/packages/coding-agent/src/core/model-runtime.ts b/packages/coding-agent/src/core/model-runtime.ts
-index 7ac69992d..efd47d583 100644
+index 7ac69992d..08d6474f7 100644
 --- a/packages/coding-agent/src/core/model-runtime.ts
 +++ b/packages/coding-agent/src/core/model-runtime.ts
 @@ -70,6 +70,7 @@ import {
  import { getAgentDir } from "../config.ts";
  import { operationSignal, raceWithAbortSignal } from "../utils/abort.ts";
  import { AuthStorage as DefaultAuthStorage } from "./auth-storage.ts";
-+import { PI_GOOGLE_AI_PLAN_CLIENT } from "./client-identity.ts";
++import { PI_GOOGLE_AI_ULTRA_CLIENT } from "./client-identity.ts";
  import { ModelConfig } from "./model-config.ts";
  import { FileModelsStore, InMemoryCodingAgentModelsStore } from "./models-store.ts";
  import {
@@ -2063,20 +2130,76 @@ index 7ac69992d..efd47d583 100644
 -		const providers = builtinProviderCatalog.builtinProviders().map((provider) => {
 +		const providers = [
 +			...builtinProviderCatalog.builtinProviders(),
-+			builtinProviderCatalog.googleAiPlanProvider(PI_GOOGLE_AI_PLAN_CLIENT),
++			builtinProviderCatalog.googleAiUltraProvider(PI_GOOGLE_AI_ULTRA_CLIENT),
 +		].map((provider) => {
  			if (provider.id === "radius") return provider;
  			// OpenRouter narrows the catalog to the models, limits and prices of the user's key.
  			if (provider.id === "openrouter") {
+diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
+index e5432b0dd..27ee4652c 100644
+--- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
++++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
+@@ -6365,7 +6365,11 @@ export class InteractiveMode {
+ 		authType: "oauth" | "api_key",
+ 		previousModel: Model<any> | undefined,
+ 	): Promise<void> {
+-		const actionLabel = authType === "oauth" ? `Logged in to ${providerName}` : `Saved API key for ${providerName}`;
++		const actionLabel =
++			authType === "oauth"
++				? (this.session.modelRuntime.getProvider(providerId)?.auth.oauth?.signedInLabel ??
++					`Logged in to ${providerName}`)
++				: `Saved API key for ${providerName}`;
+ 
+ 		const session = this.session;
+ 		// Dynamic catalogs may be empty until the first authenticated network refresh.
+@@ -6633,7 +6637,15 @@ export class InteractiveMode {
+ 
+ 	private async showLoginDialog(providerId: string, providerName: string, onBack?: () => void): Promise<void> {
+ 		const previousModel = this.session.model;
+-		const dialog = new LoginDialogComponent(this.ui, providerId, (_success, _message) => {}, providerName);
++		// A provider's own sign-in wording (e.g. "Sign in with ChatGPT") replaces the generic "Login to <provider>".
++		const loginLabel = this.session.modelRuntime.getProvider(providerId)?.auth.oauth?.loginLabel;
++		const dialog = new LoginDialogComponent(
++			this.ui,
++			providerId,
++			(_success, _message) => {},
++			providerName,
++			loginLabel,
++		);
+ 		this.editorContainer.clear();
+ 		this.editorContainer.addChild(dialog);
+ 		this.ui.setFocus(dialog);
+diff --git a/packages/coding-agent/test/auth-login.test.ts b/packages/coding-agent/test/auth-login.test.ts
+index 77d73f324..0fafd6fd5 100644
+--- a/packages/coding-agent/test/auth-login.test.ts
++++ b/packages/coding-agent/test/auth-login.test.ts
+@@ -195,6 +195,17 @@ describe("pi auth login", () => {
+ 		expect(terminal.lines.some((line) => line.startsWith("Logged in to Login Test."))).toBe(true);
+ 	});
+ 
++	test("reports the sign-in with the provider's own text", async () => {
++		const { modelRuntime } = await setup({
++			oauth: { ...bothMethods.oauth!, signedInLabel: "Login Test plan connected" },
++		});
++		const terminal = scriptedTerminal(["the-code"]);
++		expect(await run([PROVIDER_ID], modelRuntime, terminal)).toBe(0);
++		expect(terminal.lines.some((line) => line.startsWith("Login Test plan connected. Credentials saved to"))).toBe(
++			true,
++		);
++	});
++
+ 	test("lists several other sign-in methods", async () => {
+ 		const { modelRuntime } = await setup({
+ 			oauth: {
 diff --git a/scripts/build-coding-agent-bundle.mjs b/scripts/build-coding-agent-bundle.mjs
-index d2f622d6b..7502ae80e 100644
+index d2f622d6b..cf5580c2b 100644
 --- a/scripts/build-coding-agent-bundle.mjs
 +++ b/scripts/build-coding-agent-bundle.mjs
 @@ -182,6 +182,7 @@ const lazyEntryPoints = {
  	anthropic: join(aiDistDir, "auth", "oauth", "anthropic.js"),
  	"bedrock-converse-stream": join(aiDistDir, "api", "bedrock-converse-stream.js"),
  	"github-copilot": join(aiDistDir, "auth", "oauth", "github-copilot.js"),
-+	"google-ai-plan": join(aiDistDir, "auth", "oauth", "google-ai-plan.js"),
++	"google-ai-ultra": join(aiDistDir, "auth", "oauth", "google-ai-ultra.js"),
  	"image-resize-worker": join(codingAgentDistDir, "utils", "image-resize-worker.js"),
  	"kimi-coding": join(aiDistDir, "auth", "oauth", "kimi-coding.js"),
  	meta: join(aiDistDir, "auth", "oauth", "meta.js"),
