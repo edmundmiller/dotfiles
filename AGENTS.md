@@ -1,9 +1,12 @@
 # Dotfiles
 
-Nix-managed macOS and NixOS configuration. Complete the requested local work,
-including resolving failures caused by the change. Make routine decisions
-autonomously; ask when an unresolved choice changes the outcome or authority.
+macOS and NixOS configuration managed with Nix, plus Arch/Omarchy on Meshify.
+Complete the requested local work, including resolving failures caused by the
+change. Make routine decisions autonomously; ask when an unresolved choice
+changes the outcome or authority.
 Preserve unrelated work in the assigned checkout.
+
+- At session start, run `mise run agent:context` once from the repository root. If mise is unavailable, run `./bin/hey.d/agent/context` directly. Read the reported host guide before host operations. The command is read-only and needs neither Nix nor credentials; `FLAKE_HOST` selects a deployment target, never the executor.
 
 Apply explicit user instructions first, then the nearest scoped `AGENTS.md`,
 then its parents. Scope follows the behavior's owner, not only the edited path:

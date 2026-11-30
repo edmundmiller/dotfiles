@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+#MISE description="Report the actual executor and its host guidance without Nix or credentials"
+#MISE raw=true
+set -euo pipefail
+
+actual_hostname=$(uname -n)
+kernel=$(uname -s)
+architecture=$(uname -m)
+os_name=$kernel
+os_id=
+if [[ "$kernel" == Linux && -r /etc/os-release ]]; then
+  # shellcheck disable=SC1091
+  source /etc/os-release
+  os_name=${PRETTY_NAME:-Linux}
+  os_id=${ID:-}
+elif [[ "$kernel" == Darwin ]]; then
+  os_name="$(sw_vers -productName) $(sw_vers -productVersion)"
+fi
+
+short_hostname=$(printf '%s' "${actual_hostname%%.*}" | tr '[:upper:]' '[:lower:]')
+executor=unknown
+host=unknown
+guide=AGENTS.md
+management="Unknown; inspect the host before choosing a management command. Do not assume NixOS."
+
+# An Orb can run on a managed host or inherit its hostname. It is not that host.
+if [[ "${AMP_ORB:-}" == 1 ]]; then
+  executor="Amp Orb"
+  guide="docs/validation.md#orb-lifecycle-checks"
+  management="Orb-only tooling via .agents/setup and .agents/resume"
+else
+  # Require the observed OS as well as a known hostname. A target override is
+  # deliberately absent here; FLAKE_HOST belongs to deployment, not detection.
+  case "$kernel:$os_id:$short_hostname" in
+    Linux:omarchy:meshify | Linux:arch:meshify)
+      host=meshify
+      guide=hosts/meshify/omarchy/README.md
+      management="Arch/Omarchy via hosts/meshify/omarchy/manage; not NixOS; do not provision Nix"
+      ;;
+    Darwin::mac | Darwin::mactraitor-pro | Darwin::mactraitorpro)
+      host=mactraitorpro
+      guide=hosts/mactraitorpro/AGENTS.md
+      management="nix-darwin via hey re (activation requires authorization)"
+      ;;
+    Darwin::seqeratop | Darwin::l19w56qxr4)
+      host=seqeratop
+      guide=hosts/seqeratop/AGENTS.md
+      management="nix-darwin via hey re (activation requires authorization)"
+      ;;
+    Linux:nixos:nuc)
+      host=nuc
+      guide=hosts/nuc/AGENTS.md
+      management="NixOS via hey nuc (deployment requires authorization)"
+      ;;
+    Linux:nixos:unas)
+      host=unas
+      guide=hosts/unas/AGENTS.md
+      management="NixOS via hey unas (deployment requires authorization)"
+      ;;
+  esac
+  if [[ "$host" != unknown ]]; then
+    executor="managed host"
+  fi
+fi
+
+printf 'Hostname: %s\nOS: %s (%s)\nArchitecture: %s\n' "$actual_hostname" "$os_name" "$kernel" "$architecture"
+printf 'Executor: %s\nManaged host: %s\nGuide: %s\nManagement: %s\n' "$executor" "$host" "$guide" "$management"
+printf 'Deployment target override: FLAKE_HOST=%s (target only, not executor identity)\n' "${FLAKE_HOST:-(unset)}"

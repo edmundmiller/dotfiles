@@ -164,6 +164,7 @@ CHECKS = {
     "agent-instruction-tests": [
         "AGENTS.md",
         "bin/check-agent-context-layout",
+        "bin/hey.d/agent/context",
         "tests/test_agent_context_layout.py",
         "config/agents/AGENTS.md",
         "docs/agents/unslop.md",

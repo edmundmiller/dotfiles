@@ -14,6 +14,44 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@unittest.skipUnless(shutil.which("mise"), "installed mise required")
+class AgentContextTaskTests(unittest.TestCase):
+    def test_context_task_matches_direct_fallback_without_nix(self):
+        with tempfile.TemporaryDirectory(prefix="agent context task ") as directory:
+            root = Path(directory)
+            tools = root / "tools"
+            tools.mkdir()
+            for name in ("bash", "uname", "tr", "sw_vers"):
+                if command := shutil.which(name):
+                    (tools / name).symlink_to(command)
+            command = root / "bin/hey.d/agent/context"
+            command.parent.mkdir(parents=True)
+            shutil.copy2(ROOT / "bin/hey.d/agent/context", command)
+            shutil.copy2(ROOT / "mise.toml", root / "mise.toml")
+            env = {
+                "PATH": str(tools),
+                "HOME": str(root),
+                "FLAKE_HOST": "context-test-target",
+                "MISE_TRUSTED_CONFIG_PATHS": str(root),
+                "MISE_CONFIG_DIR": str(root / "mise-config"),
+                "MISE_STATE_DIR": str(root / "mise-state"),
+                "MISE_DATA_DIR": str(root / "mise-data"),
+                "MISE_CACHE_DIR": str(root / "mise-cache"),
+            }
+            self.assertIsNone(shutil.which("nix", path=str(tools)))
+            direct = subprocess.run([str(command)], env=env, capture_output=True, text=True)
+            nested = root / "nested"
+            nested.mkdir()
+            task = subprocess.run(
+                [shutil.which("mise"), "run", "agent:context"],
+                cwd=nested, env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(direct.returncode, 0, direct.stderr)
+            self.assertIn("FLAKE_HOST=context-test-target (target only, not executor identity)", direct.stdout)
+            self.assertEqual(task.returncode, 0, task.stderr)
+            self.assertEqual(task.stdout, direct.stdout)
+
+
 def compile_native_tasks(destination, boundaries, *, fake_platform=False):
     source = destination.parent / "native-task-source"
     shutil.copytree(ROOT / "packages/hey", source)
@@ -157,6 +195,7 @@ class MiseTasksTests(unittest.TestCase):
             'agent:adopt': ['agent-adopt'],
             'agent:checkpoint': ['agent-checkpoint'],
             'agent:complete': ['agent-complete'],
+            'agent:context': [],
             'agent:start': ['agent-start'],
             'agent:sweep': ['agent-sweep'],
             'bench': [],
