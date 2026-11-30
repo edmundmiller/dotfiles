@@ -61,3 +61,7 @@ if omalt_tab_file then
     if active then dofile(omalt_tab) end
   end
 end
+
+-- F13's physical keycode is 191; the default XKB map names it XF86Tools.
+-- Bind the pedal by keycode so that mapping cannot swallow dictation.
+o.bind_hold("code:191", "Start dictation (F13 foot pedal)", "omarchy-dictation start", "Stop dictation (F13 foot pedal)", "omarchy-dictation stop")

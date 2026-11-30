@@ -294,38 +294,61 @@ systemctl --user is-active syncthing.service
 
 ## Dictation
 
-Voxtype uses the Antlion USB microphone regardless of Bluetooth audio routing.
-Hold `F9` for push-to-talk or press `Super+Ctrl+X` to toggle recording. The
-restore installs the English `base.en` model, enables the user service, and
-keeps media-pausing support through `playerctl`.
+Hex is the default dictation backend. Hold `F13` on the iKKEGOL foot pedal
+to record; release it to transcribe and paste. Omarchy's `Right Alt` hold
+and `Alt+Space` toggle also use Hex. Existing live `F9` and `Super+Ctrl+X`
+bindings continue through the same backend adapter.
 
-Use the CPU AVX2 backend on Meshify. The RTX 2070 SUPER has only 256 MiB of
-BAR1 mapping space. GPU isolation reduced idle usage from 186 to 44 MiB, but
-transcription still reached 245 MiB. The CPU backend transcribed an 11-second
-speech sample in about 1.4 seconds without increasing BAR1 usage. This avoids
-GPU inference pressure; it does not establish that the NVIDIA hang is fixed.
-
-`whisper.gpu_isolation = true` keeps transcription in a short-lived child
-process. It also releases GPU mappings between recordings if the backend is
-later switched back to Vulkan.
-
-The user service starts `/usr/lib/voxtype/voxtype-avx2` directly, so restore
-selects CPU inference without changing the privileged `/usr/bin/voxtype`
-symlink. Compositor bindings still use `voxtype record` to signal that daemon.
-The system-wide CLI can therefore report Vulkan while the daemon uses CPU;
-inspect the running variant rather than `voxtype setup gpu --status`:
+Hex's signed direct installer owns the binary, launcher, autostart entry,
+and updates. The recovery manifest owns the service, default selection, and
+`omarchy-dictation-hex` adapter. On a fresh host, inspect and run the official
+installer before restore, then download the model and configure Hex:
 
 ```bash
-voxtype info variants
-systemctl --user show voxtype.service -p ExecStart
+curl -fsSL https://anoma.ly/hex/install-linux.sh -o /tmp/install-hex.sh
+less /tmp/install-hex.sh
+HEX_INSTALL_CHANNEL=stable sh /tmp/install-hex.sh
+hex start
+hex settings set transcription_device auto
+hex settings set dictation_hotkey f13
+hex settings set paste_with_shift on
+hex model install parakeet_unified_en
+systemctl --user disable --now voxtype.service
+./manage restore --no-secrets
 ```
 
-The running variant must be `Whisper (AVX2)`. Verify the remaining setup with
-`voxtype setup check` and `systemctl --user is-active voxtype.service`.
+The first model download is about 731 MB. Hex follows the system's default
+input, currently the Antlion USB microphone. Settings and models live under
+`~/.local/share/hex` and are application state, not files to snapshot into Git.
+The `F13` compositor binding starts and stops Hex directly through Omarchy's
+adapter; setting a shortcut only inside Hex is insufficient on Hyprland.
+It binds physical `code:191` because Meshify's XKB map calls that key
+`XF86Tools`, not `F13`.
 
-To roll back with authorization, restore the service's `ExecStart` to
-`/usr/bin/voxtype daemon`, install it, reload the user manager, and restart
-Voxtype. GPU isolation remains enabled in the configuration.
+Meshify currently uses Auto speech inference, which selects the NVIDIA GPU.
+F13 recording and automatic terminal paste were verified with this setting.
+Terminal paste sends `Ctrl+Shift+V`; turn `paste_with_shift` off for targets
+that require `Ctrl+V` instead.
+
+The RTX 2070 SUPER has only 256 MiB of BAR1 mapping space, and earlier
+Voxtype GPU transcription nearly exhausted it. If GPU pressure causes trouble,
+use `hex settings set transcription_device cpu`. Hex still uses Vulkan to draw
+its window; CPU inference does not remove that graphics requirement or
+establish that the NVIDIA hang is fixed.
+
+Verify the active backend and model after the download finishes:
+
+```bash
+omarchy default dictation
+hex status --json
+systemctl --user is-enabled hex.service
+systemctl --user is-active hex.service
+hyprctl configerrors
+```
+
+The backend must be `hex`, the listener enabled, and the model installed.
+Voxtype remains installed with its CPU AVX2 service and `base.en` model as a
+disabled fallback. Restore no longer enables it.
 
 ## Amp runner
 

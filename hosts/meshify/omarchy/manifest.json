@@ -52,6 +52,12 @@
       "sourceMode": "0644"
     },
     {
+      "source": "config/omarchy/defaults/dictation",
+      "target": ".config/omarchy/defaults/dictation",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/omarchy/ilyazar.syncthing/settings.toml",
       "target": ".config/omarchy/ilyazar.syncthing/settings.toml",
       "mode": "0644",
@@ -82,6 +88,12 @@
     {
       "source": "config/systemd/user/voxtype.service",
       "target": ".config/systemd/user/voxtype.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/systemd/user/hex.service",
+      "target": ".config/systemd/user/hex.service",
       "mode": "0644",
       "sourceMode": "0644"
     },
@@ -136,6 +148,12 @@
     {
       "source": "local/bin/omamail-doctor",
       "target": ".local/bin/omamail-doctor",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "local/bin/omarchy-dictation-hex",
+      "target": ".local/bin/omarchy-dictation-hex",
       "mode": "0755",
       "sourceMode": "0755"
     },
@@ -341,8 +359,9 @@
       "setup": "none"
     },
     {
-      "name": "voxtype.service",
-      "setup": "voxtype"
+      "name": "hex.service",
+      "setup": "none",
+      "commands": ["hex"]
     },
     {
       "name": "amp-runner.service",
@@ -417,6 +436,10 @@
   ],
   "manualRecovery": [
     {
+      "id": "hex-install",
+      "message": "Install Hex's signed Linux build and speech model before restore; see README.md#dictation. Voxtype remains installed as a stopped fallback."
+    },
+    {
       "id": "onepassword-bootstrap",
       "message": "Sign in to 1Password before restoring private state on a fresh host."
     },
@@ -441,6 +464,7 @@
     ],
     "generated": [
       ".config/omarchy/plugins/*",
+      ".config/omarchy/defaults/dictation.lock",
       ".config/omarchy/shell.json.bak.*",
       ".config/ai-usagebar/credentials.json.lock"
     ],

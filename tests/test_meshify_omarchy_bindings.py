@@ -35,7 +35,10 @@ class PluginBindingsTest(unittest.TestCase):
                 "  define_submap = function(_, body) body() end,\n"
                 "  dsp = {global = function() end, no_op = function() end}\n"
                 "}\n"
-                "o = {bind = function(key, _, command) bindings[key] = command end}\n"
+                "o = {\n"
+                "  bind = function(key, _, command) bindings[key] = command end,\n"
+                "  bind_hold = function() end\n"
+                "}\n"
                 "dofile(arg[1])\n"
                 'print(bindings["ALT + TAB"] or "unbound")\n'
             )
