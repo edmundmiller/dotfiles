@@ -120,17 +120,6 @@ export function createContextEventHandler(options: ContextEventHandlerOptions) {
 }
 
 /**
- * Check if an assistant message contains thinking or redacted_thinking blocks.
- * The Anthropic API forbids modifying these in the latest assistant message.
- */
-function hasThinkingBlocks(msg: AgentMessage): boolean {
-  if (msg.role !== "assistant" || !Array.isArray(msg.content)) return false;
-  return msg.content.some(
-    (block: any) => block && (block.type === "thinking" || block.type === "redacted_thinking")
-  );
-}
-
-/**
  * Apply LLM-driven pruning decisions to messages.
  * Handles prune (remove/stub), distill (replace), and compress (summarize range).
  */
@@ -143,10 +132,6 @@ function applyLlmDrivenPruning(
   if (state.prunedIds.size === 0 && compressSummaries.length === 0) {
     return messages;
   }
-
-  // Find the last assistant message — Anthropic requires thinking blocks in
-  // the latest assistant message to remain completely unmodified.
-  const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant") ?? null;
 
   // Build anchor map for compress summaries
   const summaryByAnchor = new Map<string, string>();
