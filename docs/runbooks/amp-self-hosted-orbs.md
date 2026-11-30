@@ -1,7 +1,7 @@
 ---
-purpose: Choose and stage a self-hosted Amp orb provider without disrupting home services.
-applies_to: NUC and UNAS rootless providers, storage safety, and Meshify execution choices.
-entrypoint: Submit the authorized exact-revision NUC deployment with --orb-pilot.
+purpose: Provision and operate self-hosted Amp orb providers without disrupting home services.
+applies_to: NUC, UNAS and Meshify rootless providers, storage safety, and execution choices.
+entrypoint: Follow the target host's provisioning and verification section below.
 verification: Exercise spawn, pause, resume, snapshots, and delete in the approved account.
 update_when: Amp's dispatch contract or the selected host and isolation policy changes.
 ---
@@ -27,6 +27,31 @@ wiring is not proof that the host adopted it. See the task checkpoint for curren
 authorization and delivery evidence.
 
 ## Meshify awake-only provider
+
+`meshify-orbs` was registered in `the-millers` and its controller verified
+running on 2026-11-30 UTC. The existing personal `meshify` runner remains
+enabled. Choose the runner for existing host checkouts and host tools; choose
+the provider for isolated per-thread checkouts. Disabling the runner would
+remove the former access, not migrate its threads into orbs.
+
+Live verification covered two rootless containers with enforced 2-CPU and
+2-GiB cgroup limits, rejection of a third active orb, disk-preserving restart,
+snapshot cloning and repeatable deletion. A
+[disposable Amp thread](https://ampcode.com/threads/T-01a22ab2-77f9-70ee-a70e-f3f477ea0890)
+connected through the provider, confirmed both limits and the absence of the
+host checkout, then archived. The controller completed its spawn and pause
+jobs. The default provider and sleep policy were unchanged.
+
+To start a thread, choose **Orb → Self-Hosted → meshify-orbs**. The provider
+controller runs as `amp-orbs`, not the personal account. Its unit is
+`/etc/systemd/user/amp-orb-provider.service`, with Meshify's mount condition
+and concurrency setting in the adjacent `amp-orb-provider.service.d/meshify.conf`.
+Inspect its journal without reading credentials:
+
+```bash
+journalctl --no-pager -n 50 _UID="$(id -u amp-orbs)" _SYSTEMD_USER_UNIT=amp-orb-provider.service | amp orb redact-output
+findmnt --mountpoint /var/lib/amp-orbs
+```
 
 `hosts/meshify/omarchy/setup-amp-orbs` prepares the Omarchy host after explicit
 provisioning approval. Run it as root on Meshify. It installs rootless Podman,

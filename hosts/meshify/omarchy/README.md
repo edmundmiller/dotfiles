@@ -384,6 +384,15 @@ journalctl --user -u amp-runner.service -n 30
 The service starts with the user session. It is unavailable while meshify sleeps;
 user lingering is not enabled by this configuration.
 
+## Amp self-hosted orbs
+
+Keep the runner for existing host checkouts and host tools. The separate
+`meshify-orbs` provider runs isolated per-thread checkouts under the dedicated
+`amp-orbs` account. It does not replace the runner or prevent Meshify from
+sleeping. Provisioning, limits, live verification and diagnostics are documented
+in the [self-hosted orb runbook](../../../docs/runbooks/amp-self-hosted-orbs.md#meshify-awake-only-provider).
+Its host-level setup is separate from this directory's user-state restore.
+
 ## Rocket League autostart
 
 `local/bin/rocket-league-autostart` starts Rocket League at login. Steam can
