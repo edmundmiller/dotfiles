@@ -19,4 +19,13 @@ in
   "agent-traces-r2-write-token.age".publicKeys = [ mactraitor ];
 
   "agent-traces-r2-read-token.age".publicKeys = [ mactraitor ];
+
+  # Hex dictation vocabulary; modules/desktop/apps/hex.nix `vocabularySecrets`.
+  "hex-vocabulary-personal.age".publicKeys = [
+    mactraitor
+    seqeratop
+  ];
+
+  # Work terms never decrypt on the personal Mac.
+  "hex-vocabulary-work.age".publicKeys = [ seqeratop ];
 }
