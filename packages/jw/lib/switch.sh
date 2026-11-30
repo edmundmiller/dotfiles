@@ -130,12 +130,9 @@ cmd_create() {
         return 1
     fi
 
-    # Trust mise/direnv if present
+    # Trust mise if present
     if [[ -f "$workspace_path/.mise.toml" ]]; then
         mise trust "$workspace_path" 2>/dev/null || true
-    fi
-    if [[ -f "$workspace_path/.envrc" ]]; then
-        direnv allow "$workspace_path" 2>/dev/null || true
     fi
 
     _success "Created workspace at $workspace_path"

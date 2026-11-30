@@ -91,13 +91,6 @@
         "@mariozechner/pi-coding-agent": "*",
       },
     },
-    "pi-direnv": {
-      "name": "pi-direnv",
-      "version": "0.1.0",
-      "peerDependencies": {
-        "@mariozechner/pi-coding-agent": "*",
-      },
-    },
     "pi-dumb-zone": {
       "name": "pi-dumb-zone",
       "version": "0.1.0",
@@ -1113,8 +1106,6 @@
     "pi-context-repo": ["pi-context-repo@workspace:pi-context-repo"],
 
     "pi-dcp": ["pi-dcp@workspace:pi-dcp"],
-
-    "pi-direnv": ["pi-direnv@workspace:pi-direnv"],
 
     "pi-dumb-zone": ["pi-dumb-zone@workspace:pi-dumb-zone"],
 

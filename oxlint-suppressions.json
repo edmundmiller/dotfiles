@@ -23,14 +23,6 @@
       "count": 3
     }
   },
-  "config/pi/extensions/direnv.ts": {
-    "anti-slop/no-runtime-typeof": {
-      "count": 1
-    },
-    "anti-slop/require-safety-comment-for-type-assertion": {
-      "count": 2
-    }
-  },
   "config/pi/extensions/lazy-extensions.test.ts": {
     "anti-slop/no-unknown-parameters": {
       "count": 5
@@ -394,11 +386,6 @@
   },
   "packages/pi-packages/pi-dcp/tests/tool-pairing.test.ts": {
     "anti-slop/no-unsafe-dictionary-type": {
-      "count": 1
-    }
-  },
-  "packages/pi-packages/pi-direnv/index.test.ts": {
-    "anti-slop/no-unknown-parameters": {
       "count": 1
     }
   },

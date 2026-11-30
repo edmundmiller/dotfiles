@@ -68,9 +68,9 @@ session before running agents adopt them.
 
 ## Project environment
 
-Pi inherits its launch environment. The `pi-direnv` package is disabled by
-default, so Pi does not automatically import mise or direnv exports on session
-start or switch. Normal shell mise integration is unchanged. Launch with
+Pi inherits its launch environment. The former direnv loader and `pi-direnv`
+package are removed. Pi does not automatically import project exports on session
+start or switch. Mise owns project environments. Launch with
 `mise exec -- pi` when a project needs its mise environment. Restart Pi from a
 fresh shell to discard exports an earlier loader may already have injected.
 

@@ -3,7 +3,7 @@
 #
 # Features:
 # - Left: dir + prompt_char (λ with vim mode awareness)
-# - Right: jj/git status, nix-shell, direnv only
+# - Right: jj/git status and nix-shell only
 # - No clutter, no icons, just essential info
 
 'builtin' 'local' '-a' 'p10k_config_opts'
@@ -29,7 +29,6 @@
     vcs                       # git status
     jj                        # jj status (async)
     nix_shell                 # nix shell indicator
-    direnv                    # direnv status
   )
 
   # ==========================================================================
@@ -272,11 +271,10 @@
   }
 
   # ==========================================================================
-  # NIX SHELL & DIRENV - Simple indicators
+  # NIX SHELL - Simple indicator
   # ==========================================================================
 
   typeset -g POWERLEVEL9K_NIX_SHELL_FOREGROUND=74
-  typeset -g POWERLEVEL9K_DIRENV_FOREGROUND=178
 
   # ==========================================================================
   # BEHAVIOR - No instant prompt, no transient

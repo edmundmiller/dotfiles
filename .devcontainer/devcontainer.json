@@ -10,7 +10,7 @@
   "postCreateCommand": "nix develop --command echo 'Dev environment ready'",
   "customizations": {
     "vscode": {
-      "extensions": ["jnoortheen.nix-ide", "mkhl.direnv"]
+      "extensions": ["jnoortheen.nix-ide"]
     }
   }
 }

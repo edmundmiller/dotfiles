@@ -68,23 +68,21 @@ SSH and interactive commands. A task name is not permission to run it. Rebuilds,
 deployment, cleanup and publication still require authorization under
 [the command policy](adr/0001-agent-command-policy.md).
 
-# Replacing direnv
+# Project environments
 
-This repo's `mise.toml` replaces `.envrc`. Entering the directory sets the
+This repo's `mise.toml` owns its project environment. Entering the directory sets the
 Beads variable and adds `bin` to PATH. It does not evaluate the flake or install
 Git hooks. Enter `mise run dev` when you need the Nix shell and
 its hook setup. `dev` resolves GitHub credentials for the Nix child without
 changing the caller's `NIX_CONFIG`.
 
 Move `.envrc.local` values into an ignored `mise.local.toml` `[env]` table.
-`DOTFILES_DIRENV_MODE` is retired; `dev` and `dev full` replace its shell modes.
 No private local files are migrated automatically.
 
-After an authorized host rebuild, open a new terminal. Hosts with mise enabled
-no longer load the direnv hook, because running both environment hooks is
-unsupported upstream. Other projects still using `.envrc` must be migrated
-before relying on their automatic environments. Hosts without mise enabled
-can still use the legacy direnv module.
+Direnv and nix-direnv are no longer installed or configured by this repository.
+After an authorized host rebuild, open a new terminal to discard any environment
+from the old shell hook. Migrate other projects' `.envrc` files to mise before
+relying on their automatic environments.
 
 For another project, put its environment in its own `mise.toml` and its commands
 in its own `bin/hey.d/`, with `[task_config].includes = ["bin/hey.d"]`.

@@ -32,7 +32,7 @@ in
     example = "amp";
     description = ''
       Host-wide default coding agent command. Exported as `DEFAULT_CODING_AGENT`
-      (a repo can override it with direnv or mise) and launched by `coding-agent`.
+      (a repo can override it with mise) and launched by `coding-agent`.
     '';
   };
 

@@ -79,8 +79,6 @@ in
         atuin.package = pkgs.my.atuin;
         carapace.enable = true;
         carapace.enableNushellIntegration = true;
-        # TODO if direnv
-        direnv.enableNushellIntegration = true;
         skim.enable = true;
 
         starship = {

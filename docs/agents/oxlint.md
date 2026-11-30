@@ -133,7 +133,8 @@ wire it into an ordinary hook, editor command or CI gate.
 No new credential is needed for installation or deterministic validation. For
 explicit semantic use, the fork accepts `TYPESAFE_API_KEY` or
 `TYPESAFE_AI_API_KEY`, Factory credentials, or AI Gateway credentials. Never put
-their values in Nix, Git or command arguments. `.envrc.local` is gitignored;
+their values in Nix, Git or command arguments. Use the `[env]` table in gitignored
+`mise.local.toml` and run `mise exec -- oxlint-jev` from that project.
 `op run -- oxlint-jev` and `op://Vault/TypeSafe/credential` are existing local
 secret routes. `TYPESAFE_API_KEY_FILE` remains supported by the Jev wrapper.
 

@@ -107,7 +107,6 @@ in
         "1password".enable = true;
         amoxide.enable = true;
         agentBrowser.enable = true;
-        direnv.enable = true;
         druk.enable = true;
         mise.enable = true;
         notion.enable = true;

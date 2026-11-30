@@ -33,7 +33,6 @@
         agentBrowser.enable = true;
         druk.enable = true;
         skillkit.enable = true;
-        direnv.enable = true;
         mise = {
           enable = true;
           # Frontier's min_version is ahead of nixpkgs' mise.

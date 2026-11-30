@@ -64,7 +64,7 @@ All configuration lives under `modules/`, organized by domain:
 
 ```
 modules/
-├── shell/          # zsh, git, jj, native Herdr, 1password, ssh, direnv
+├── shell/          # zsh, git, jj, native Herdr, 1password, ssh, mise
 ├── editors/        # emacs, vim, helix, VS Code, file associations
 ├── dev/            # node, python, rust, R, lua, nix, shell, nextflow
 ├── desktop/        # apps, browsers, terminals (ghostty), media, macos

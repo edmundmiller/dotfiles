@@ -26,8 +26,8 @@ in
     ];
 
     environment.shellAliases = {
-      devenv-init = "nix flake init --template github:cachix/devenv && ${pkgs.direnv}/bin/direnv allow";
-      devenv-parts = "nix flake init --template github:cachix/devenv#flake-parts && ${pkgs.direnv}/bin/direnv allow";
+      devenv-init = "nix flake init --template github:cachix/devenv && nix develop";
+      devenv-parts = "nix flake init --template github:cachix/devenv#flake-parts && nix develop";
       manfzf = "manix \"\" | grep '^# ' | sed 's/^# \(.*\) (.*/\1/;s/ (.*//;s/^# //' | fzf --preview=\"manix '{}'\" | xargs manix";
     };
   };

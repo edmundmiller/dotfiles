@@ -76,7 +76,7 @@ This kills the repair capability for good.
 - `/etc/synthetic.conf` `nix` entry (mounts the store volume at boot)
 - nixbld users (the daemon builds with them)
 - `/etc/nix/nix.conf` and all `org.nixos.*` launchd plists (nix-darwin-owned)
-- `~/.nix-profile` (user profile: antidote, nix-direnv — separate from root)
+- `~/.nix-profile` (user profile, separate from root)
 
 ## Verify
 

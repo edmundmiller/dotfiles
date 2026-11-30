@@ -60,7 +60,8 @@ and records the requirements for any future runtime handover.
 
 ## Management
 
-Mise discovers this checkout's executable tasks in `bin/hey.d/`. `hey` is a
+Mise replaces direnv for project environments and discovers this checkout's
+executable tasks in `bin/hey.d/`. `hey` is a
 small compatibility spelling for `mise run`, so `hey re` still works inside the
 repo. Run `mise tasks` to list commands and `mise run <task> --help` for arguments.
 Related tasks use subdirectories and namespaces, such as `nuc:status` and
