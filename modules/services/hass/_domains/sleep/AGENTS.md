@@ -1,7 +1,7 @@
 # Sleep lifecycle
 
-`default.nix` owns helpers/scenes/wake tracking; `wake_up_at.nix` owns alarm-relative
-scheduling. [README.md](README.md) and the
+`default.nix` owns scenes/wake tracking; `focus.nix` owns shared Sleep Focus
+readiness; `wake_up_at.nix` owns alarm-relative scheduling. [README.md](README.md) and the
 [ADR](../../docs/adr/0001-alarm-driven-circadian-sleep-lifecycle.md) explain the flow.
 
 - Owns `input_boolean.goodnight`, `edmund_awake`, and `monica_awake`.
@@ -12,14 +12,18 @@ scheduling. [README.md](README.md) and the
   60 minutes; Good Night is Sleep minus 15 minutes; Get Ready for Bed is ten
   minutes before Good Night.
 - Homeostasis checks every five minutes from 8 PM to midnight, once per phase
-  per night. `sleep_homeostasis_test_tick` with ISO8601 `now` exercises the same
-  actions, so firing it is not read-only verification.
+  per night. Shared-room phases require everyone home to be Sleep-ready for two
+  minutes. `sleep_homeostasis_test_tick` with ISO8601 `now` exercises real actions,
+  so firing it is not read-only verification.
 - iOS next-alarm sync is disabled pending a helper/Shortcut bridge. Eight Sleep
   refreshes every two minutes from 7:30 to 11 PM while Edmund is home. Edmund's
-  named Sleep Focus exit stops his Eight Sleep side from 6 to 9 AM; Monica retains
-  generic focus-off handling.
-- Wake signals set per-person booleans for other consumers. Good Morning is
-  manual/voice only so inferred wake signals cannot interrupt someone sleeping in.
+  named Sleep Focus exit stops his Eight Sleep side from 6 to 9 AM; Monica uses
+  her own named Sleep exit for the same independent side handling.
+- Wake signals set per-person booleans for other consumers, never shared routines.
+  Shared Sleep and Good Morning require everyone at home to transition named
+  Sleep Focus, with debounce, time windows and recent phone reports. Runtime-only
+  Focus phase helpers discard session evidence after an HA restart. Manual/voice
+  controls remain unrestricted. See the README for offline and restart behavior.
 
 Consumers include ambient presence, `modes.nix`/`everything_off`, lighting,
 climate, vacation, and the GoodMorning voice intent. Preserve their helper

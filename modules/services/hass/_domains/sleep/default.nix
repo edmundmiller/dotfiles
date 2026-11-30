@@ -1,4 +1,4 @@
-# Sleep domain — alarm-driven circadian sleep lifecycle, wake detection, manual Good Morning
+# Sleep domain — circadian cues, shared Sleep Focus routines, manual/voice controls
 #
 # Owns the full sleep/wake lifecycle:
 #   - input_boolean.goodnight (night mode toggle)
@@ -18,7 +18,8 @@
 #
 # Apple / 8Sleep integration:
 #   iOS next-alarm sensor sync is declaratively disabled; no passive iPhone alarm entity exists.
-#   Edmund's named Sleep Focus exit stops 8Sleep but does not signal Good Morning
+#   Named Sleep Focus exits stop each person's 8Sleep side independently.
+#   focus.nix owns shared routines after everyone at home changes Sleep Focus.
 #
 # Entity name notes (verify in HA dev tools > States if IDs change):
 #   8Sleep service target: sensor.edmund_s_eight_sleep_side_sleep_stage
@@ -26,8 +27,8 @@
 #   8Sleep next alarm switch: switch.edmund_s_eight_sleep_side_next_alarm
 #   iPhone focus name: sensor.edmunds_iphone_focus_name (Sleep / Work)
 #
-# Good Morning is manual/voice only. Wake heuristics cannot tell whether someone
-# intends to sleep in, so they must not open the shade or power on the desk.
+# Wake heuristics cannot tell whether someone intends to sleep in. Only explicit
+# named Sleep Focus transitions or manual/voice requests can run Good Morning.
 {
   config,
   lib,
@@ -64,10 +65,14 @@ let
     heartRate = "sensor.edmund_s_eight_sleep_side_heart_rate";
 
     # Named Focus reporting distinguishes Sleep from Work for Eight Sleep shutoff.
-    # Leaving Sleep must not supply a wake signal.
+    # Keep heuristic wake flags separate from shared Focus readiness.
     sleepFocusExit = {
       entity_id = "sensor.edmunds_iphone_focus_name";
       from = "Sleep";
+      not_to = [
+        "unknown"
+        "unavailable"
+      ];
     };
     battery = "sensor.edmunds_iphone_battery_state";
     activity = "sensor.edmunds_iphone_activity";
@@ -94,11 +99,14 @@ let
     bedStateType = "sensor.monica_s_eight_sleep_side_bed_state_type";
     heartRate = "sensor.monica_s_eight_sleep_side_heart_rate";
 
-    # Monica has not configured named Focus reporting yet, so retain her generic
-    # focus-off behavior until sensor.monicas_iphone_focus_name exists.
+    # Both phones now have a named Sleep Focus filter.
     sleepFocusExit = {
-      entity_id = "binary_sensor.monicas_iphone_focus";
-      to = "off";
+      entity_id = "sensor.monicas_iphone_focus_name";
+      from = "Sleep";
+      not_to = [
+        "unknown"
+        "unavailable"
+      ];
     };
     battery = "sensor.monicas_iphone_battery_state";
     activity = "sensor.monicas_iphone_activity";
@@ -258,7 +266,10 @@ let
 
 in
 {
-  imports = [ ./wake_up_at.nix ];
+  imports = [
+    ./wake_up_at.nix
+    ./focus.nix
+  ];
 
   services.home-assistant.config = {
     # ── Template sensors (reliable bed presence) ─────────────────────────

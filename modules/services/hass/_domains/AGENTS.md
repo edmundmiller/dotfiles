@@ -13,8 +13,9 @@ and simple timed toggles need not be forced into scenes.
 ## Cross-domain contracts
 
 - `sleep/` owns `goodnight` and per-person awake booleans. Ambient presence, TV,
-  lighting, modes, climate, and voice intents consume them. Good Morning is
-  manual/voice only; unreliable bed presence cannot trigger it.
+  lighting, modes, climate, and voice intents consume them. Shared named Sleep
+  Focus readiness or manual/voice requests can run Good Morning; bed-presence
+  heuristics cannot. `sleep/focus.nix` owns readiness and freshness rules.
 - `vacation.nix` owns `vacation_mode`; ambient skips ordinary leave-home behavior
   during vacation. `modes.nix` owns guest/DND state and `everything_off`.
 - Cleaning remains fail-closed: saved-map IDs are required before enablement;

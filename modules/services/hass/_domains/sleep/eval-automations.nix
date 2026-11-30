@@ -3,7 +3,7 @@
 # No VM needed — evaluates merged NixOS config and checks:
 #   - Every automation has initial_state = true
 #   - Wake detection automations exist and keep morning guards
-#   - Good Morning requires a manual/voice request
+#   - Inferred wake heuristics cannot run Good Morning
 #   - Core sleep + cross-domain safety automations exist
 { nixosConfig, pkgs }:
 let

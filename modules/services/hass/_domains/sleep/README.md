@@ -8,7 +8,8 @@ update_when: Sleep timing, owned entities, integrations, or debug events change.
 
 # Sleep Domain
 
-Alarm-driven circadian sleep lifecycle + 8Sleep wake scheduling + wake detection, with **manual/voice Good Morning**.
+Alarm-driven circadian cues, Eight Sleep scheduling, and shared Sleep Focus routines.
+Manual/voice controls remain available independently of phone reporting.
 
 Owns: `input_boolean.goodnight`, `input_boolean.edmund_awake`, `input_boolean.monica_awake`
 
@@ -17,6 +18,11 @@ Decision record: [`../../docs/adr/0001-alarm-driven-circadian-sleep-lifecycle.md
 ## Alarm-Driven Circadian Flow
 
 The sleep lifecycle is currently driven by Edmund's next Eight Sleep smart alarm when Edmund is home. A five-minute homeostasis check runs between 8 PM and midnight, targets six 90-minute sleep cycles ending at the **start** of the smart-wake window, and applies each phase once per night.
+
+Alarm times remain targets, not permission to shut down the shared room. Scheduled
+Get Ready for Bed, Good Night and Sleep now require everyone at home to have
+verified Sleep Focus readiness for two minutes, and cannot regress after Sleep.
+Winding Down remains a soft cue. Deliberate manual/voice/NFC actions remain overrides.
 
 For a 7:45 AM latest wake time with the default 30-minute smart-alarm window:
 
@@ -224,8 +230,8 @@ Wake detection automations still update:
 - `input_boolean.monica_awake`
 
 These booleans combine bed presence, charging, activity, explicit phone updates,
-and Monica's generic Focus-off signal. Edmund's Focus transitions never mark him
-awake, so leaving Sleep Focus cannot indirectly start Good Morning.
+and Monica's named Sleep Focus exit. They cannot run Good Morning. Shared routines
+use separate Focus-session helpers, never these inferred awake booleans.
 
 ## Good Morning
 
@@ -234,9 +240,9 @@ Focus report is stale `Sleep`, `unknown`, unavailable, or missing. An explicit
 request takes precedence over phone telemetry. HomeKit, Assist, the dashboard,
 and the voice webhook continue to use this same script.
 
-Good Morning is manual/voice only. Wake signals do not establish that everyone
-is ready to wake up, especially when someone plans to sleep in. Neither awake
-booleans nor Focus changes activate the routine.
+Good Morning also runs after everyone at home explicitly leaves named Sleep Focus.
+Bed-presence and other inferred wake signals cannot activate it. See the shared
+Focus policy below for time windows, offline behavior and restart limits.
 
 Until someone runs Good Morning or otherwise clears `input_boolean.goodnight`,
 night mode remains active. Scheduled cleaning stays blocked, mid-morning lighting
@@ -260,14 +266,45 @@ Export the domain without evaluating the NUC host:
 nix-instantiate --eval --strict --json --expr '
   let lib = {
     mkAfter = x: x;
+    mkIf = b: x: if b then x else {};
     optional = b: x: if b then [x] else [];
   }; in (import ./modules/services/hass/_domains/sleep/default.nix {
     inherit lib;
+    config = {};
     pkgs.systemd = "/unused";
   }).services.home-assistant.config
 ' > /tmp/good-morning-config.json
 python modules/services/hass/_tests/test_good_morning.py /tmp/good-morning-config.json -v
 ```
+
+### Shared Sleep Focus policy
+
+`focus.nix` waits for everyone at home, not the first person. It runs `script.sleep`
+between 8 PM and 4 AM after named Sleep entries, or `script.good_morning` between
+6 AM and noon after verified Sleep exits while Goodnight is active. Both paths
+debounce for two minutes and record one attempt per night, using noon as the
+night boundary. Scheduled Sleep exits on the phones count as deliberate exits.
+Keep Sleep active if you intend to sleep in.
+
+Anyone with a known away presence does not block the person at home. Nobody home,
+uncertain presence, missing/unavailable Focus, or no phone report within fifteen
+minutes blocks the routine. The report can be the named Focus state or a valid
+Companion Last Update Trigger report. An offline phone can retain its last state,
+so this bounds stale-report acceptance; it cannot prove continuous connectivity.
+If partners change Focus more than fifteen minutes apart and the first phone has
+not reported again, use the manual routine rather than assuming readiness.
+
+Presence changes cancel pending actions and never start one. A refresh alone does
+not initiate the shared routine. Unknown/reconnected Focus reports do not certify
+a Sleep session. The per-person phase helpers start `unverified` after HA restarts;
+automatic morning then waits for a newly observed Sleep entry and exit. Manual
+Good Morning remains available on that first morning. A short Sleep reversal
+cancels a pending routine, and non-Sleep switches after a verified exit retain
+awake readiness for that night.
+
+The isolated `test_sleep_focus.py` suite exercises these transitions, two-person
+coordination, freshness, restarts, time guards, cancellation and scheduler bypass.
+It observes calls to the existing scripts without loading physical integrations.
 
 ### iPhone Focus name reporting
 
@@ -276,7 +313,7 @@ not a Nix template or a custom Shortcut. iOS exposes only whether a Focus is act
 the name comes from a per-Focus Home Assistant **Report Focus name** filter.
 Opening Companion refreshes sensors but cannot discover an unmapped Focus name.
 
-On Edmund's iPhone:
+On each iPhone:
 
 1. In Home Assistant Companion settings, open Sensors → Focus name, enable the
    sensor, grant Focus permission, and configure names `Sleep` and `Work`.
@@ -313,7 +350,7 @@ Current active integrations:
 **Sleep Focus off → stop 8Sleep side:**
 
 - Edmund triggers only when `sensor.edmunds_iphone_focus_name` leaves `Sleep`;
-  Monica retains the generic Focus-off trigger until named reporting is configured
+  Monica uses `sensor.monicas_iphone_focus_name` leaving `Sleep`
 - Runs from 6–9am
 - Turns off the alarm switch and calls 8Sleep `side_off`
 - Separate automations for Edmund and Monica

@@ -78,6 +78,33 @@ let
       ) haConfig.automation;
     }
   );
+  focusConfig = pkgs.writeText "sleep-focus-config.json" (
+    builtins.toJSON {
+      inherit (haConfig) input_boolean;
+      input_select = pkgs.lib.filterAttrs (
+        name: _: pkgs.lib.hasSuffix "_sleep_focus_phase" name
+      ) haConfig.input_select;
+      input_text = {
+        inherit (haConfig.input_text) sleep_focus_last_sleep sleep_focus_last_morning sleep_schedule_key;
+      };
+      template = builtins.filter (
+        template:
+        builtins.any (sensor: pkgs.lib.hasPrefix "sleep_focus_everyone_" (sensor.unique_id or "")) (
+          template.binary_sensor or [ ]
+        )
+      ) haConfig.template;
+      automation = builtins.filter (
+        automation:
+        builtins.elem automation.id [
+          "edmund_track_sleep_focus"
+          "monica_track_sleep_focus"
+          "sleep_focus_shared_routines"
+          "circadian_sleep_homeostasis"
+          "monica_awake_detection"
+        ]
+      ) haConfig.automation;
+    }
+  );
 in
 pkgs.runCommand "ha-behavior-tests" { nativeBuildInputs = [ python ]; } ''
   export HOME=$TMPDIR
@@ -91,5 +118,6 @@ pkgs.runCommand "ha-behavior-tests" { nativeBuildInputs = [ python ]; } ''
   python3 ${./test_pets.py} ${petsConfig} -v
   python3 ${./test_monica_routine.py} ${monicaConfig} -v
   python3 ${./test_dashboard.py} ${../dashboard.yaml} -v
+  python3 ${./test_sleep_focus.py} ${focusConfig} -v
   touch "$out"
 ''

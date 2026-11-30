@@ -26,6 +26,31 @@ let
   busyBarBaseUrl = "http://192.168.1.207";
   busyBarApplicationName = "home_assistant_bedtime";
   busyBarMirrorApplicationName = "home_assistant_mirror_bedtime";
+  # Alarm timing must not shut down the shared room before everyone is ready.
+  # Manual/NFC scripts remain deliberate overrides; winding-down stays a cue.
+  sharedSleepConditions = [
+    {
+      condition = "state";
+      entity_id = "binary_sensor.sleep_focus_everyone_asleep";
+      state = "on";
+      "for".minutes = 2;
+    }
+    {
+      condition = "state";
+      entity_id = "input_boolean.sleep_done";
+      state = "off";
+    }
+    {
+      # An alarm edit can reset the schedule's phase flags. It must not undo
+      # the once-per-night shared Focus shutdown that already completed.
+      condition = "template";
+      value_template = ''
+        {% set start = today_at('12:00') %}
+        {% set night = (start - timedelta(days=1) if now() < start else start).date().isoformat() %}
+        {{ states('input_text.sleep_focus_last_sleep') != night }}
+      '';
+    }
+  ];
   busyBarEveningTickTriggers =
     map
       (hours: {
@@ -437,7 +462,7 @@ in
               # Never skip Get Ready for Bed while the house is not already in
               # Good Night. If someone is already in bed, do not re-run prep
               # scenes that can bring living-space lights back up.
-              conditions = [
+              conditions = sharedSleepConditions ++ [
                 {
                   condition = "template";
                   value_template = "{{ is_state('input_boolean.goodnight', 'off') and now_ts | float >= get_ready_ts | float and is_state('input_boolean.get_ready_for_bed_done', 'off') }}";
@@ -475,7 +500,7 @@ in
               ];
             }
             {
-              conditions = [
+              conditions = sharedSleepConditions ++ [
                 {
                   condition = "template";
                   value_template = "{{ is_state('input_boolean.get_ready_for_bed_done', 'on') and now_ts | float >= goodnight_ts | float and now_ts | float >= get_ready_done_ts | float + 600 and is_state('input_boolean.goodnight_done', 'off') }}";
@@ -507,7 +532,7 @@ in
               ];
             }
             {
-              conditions = [
+              conditions = sharedSleepConditions ++ [
                 {
                   condition = "template";
                   value_template = "{{ is_state('input_boolean.goodnight_done', 'on') and now_ts | float >= sleep_ts | float and now_ts | float >= goodnight_done_ts | float + 900 and is_state('input_boolean.sleep_done', 'off') }}";

@@ -3,7 +3,7 @@
 # No VM needed — evaluates the NixOS module config and checks:
 #   - Every automation has initial_state = true (use ensureEnabled from _lib.nix)
 #   - Wake detection automations exist with guardrails
-#   - Good Morning requires a manual/voice request
+#   - Good Morning requires a manual/voice request or verified shared Sleep Focus
 #   - Required automations/scenes still exist
 #   - Key scene state guarantees remain intact
 { nixosConfig, pkgs }:
@@ -486,6 +486,7 @@ let
   goodMorningAutomationCallers = filter (
     a: activatesGoodMorning "script.good_morning" [ ] (a.actions or (a.action or [ ]))
   ) automations;
+  sharedFocus = findAutomation "sleep_focus_shared_routines";
 
   # Independent call graphs exercise both activation and cancellation paths.
   goodMorningCallFixtures = {
@@ -617,15 +618,40 @@ let
     }
     {
       test =
-        map (a: a.id or null) goodMorningAutomationCallers == [ "voice_webhook_good_morning" ]
+        builtins.sort builtins.lessThan (map (a: a.id or "") goodMorningAutomationCallers) == [
+          "sleep_focus_shared_routines"
+          "voice_webhook_good_morning"
+        ]
         && builtins.all (
           a:
           let
             triggers = toList (a.triggers or (a.trigger or [ ]));
           in
           triggers != [ ] && builtins.all (t: (t.trigger or (t.platform or null)) == "webhook") triggers
-        ) goodMorningAutomationCallers;
-      msg = "Only the webhook-only voice automation may activate script.good_morning";
+        ) (filter (a: a.id == "voice_webhook_good_morning") goodMorningAutomationCallers);
+      msg = "Only shared Sleep Focus and the webhook-only voice automation may activate script.good_morning";
+    }
+    {
+      test =
+        sharedFocus != null
+        && sharedFocus.mode == "restart"
+        && (builtins.elemAt sharedFocus.action 1).delay.minutes == 2
+        &&
+          builtins.all
+            (phase: (haConfig.input_select."${phase}_sleep_focus_phase".initial or null) == "unverified")
+            [
+              "edmund"
+              "monica"
+            ];
+      msg = "Shared Sleep Focus must debounce for two minutes and discard restored session evidence";
+    }
+    {
+      test = builtins.all (
+        phase:
+        hasStateCondition phase.conditions "binary_sensor.sleep_focus_everyone_asleep" "on"
+        && hasStateCondition phase.conditions "input_boolean.sleep_done" "off"
+      ) (pkgs.lib.take 3 (builtins.elemAt circadianSleepHomeostasis.action 1).choose);
+      msg = "Alarm-driven shared-room phases must not bypass Sleep Focus readiness or regress after Sleep";
     }
     {
       test =
@@ -1313,8 +1339,10 @@ let
     {
       test =
         sleepFocusOffEdmund != null
-        && hasStateTriggerFrom sleepFocusOffEdmund "sensor.edmunds_iphone_focus_name" "Sleep";
-      msg = "sleep_focus_off_stop_edmund must use named Sleep Focus";
+        && hasStateTriggerFrom sleepFocusOffEdmund "sensor.edmunds_iphone_focus_name" "Sleep"
+        && sleepFocusOffMonica != null
+        && hasStateTriggerFrom sleepFocusOffMonica "sensor.monicas_iphone_focus_name" "Sleep";
+      msg = "Both Eight Sleep shutoff automations must use named Sleep Focus";
     }
     {
       test =
