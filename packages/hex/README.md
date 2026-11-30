@@ -3,6 +3,8 @@
 Pins the Rust app at `v3.4.0`, matching source and release resources. This
 replaces the old 2.3.1 derivation. The host already uses `my.hex`;
 no activation or changes to the installed app are required to prepare patches.
+Host setup, hotkeys, and the encrypted vocabulary lists are documented in
+[`config/hex/README.md`](../../config/hex/README.md).
 
 ## Microphone behavior
 

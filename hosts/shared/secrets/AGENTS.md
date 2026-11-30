@@ -6,7 +6,8 @@ to filter shared secrets on NixOS; key strings must match exactly, including
 comments. Missing host mappings retain the legacy load-all fallback.
 
 Darwin does not use shared auto-discovery: declare its secrets explicitly in
-the module's Home Manager block. New `.nix` and `.age` files must be tracked
+the module's Home Manager block. The `hex-vocabulary-*.age` files are the
+exception: Hex's activation decrypts them itself (`config/hex/README.md`). New `.nix` and `.age` files must be tracked
 for flake evaluation to see them.
 
 From this directory, `agenix -e <name>.age -i ~/.ssh/id_ed25519` edits an encrypted
