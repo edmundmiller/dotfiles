@@ -43,6 +43,7 @@ CHECKS = {
         "scripts/check_jscpd.py",
         "tests/test_jscpd.py",
         "scripts/bench.py",
+        "scripts/bench-jj-prompt.zsh",
         "benchmarks/*",
         "tests/test_bench.py",
         "scripts/nuc_shipping.py",
