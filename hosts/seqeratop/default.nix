@@ -130,7 +130,6 @@
 
       desktop = {
         apps.audioPriorityBar.enable = true;
-        apps.handy.enable = true;
         apps.hex = {
           enable = true;
           vocabularySecrets = [
