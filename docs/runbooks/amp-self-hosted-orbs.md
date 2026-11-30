@@ -26,6 +26,39 @@ registration before it starts. Repository
 wiring is not proof that the host adopted it. See the task checkpoint for current
 authorization and delivery evidence.
 
+## Meshify awake-only provider
+
+`hosts/meshify/omarchy/setup-amp-orbs` prepares the Omarchy host after explicit
+provisioning approval. Run it as root on Meshify. It installs rootless Podman,
+a dedicated `amp-orbs` account, the shared dispatcher and controller unit, and
+a preallocated 64-GiB ext4 image in a separate Btrfs subvolume at
+`/var/lib/amp-orb-storage`. Only that image is formatted, never a block device.
+The image mounts at `/var/lib/amp-orbs` and bounds retained disks and snapshots
+as well as running containers. Existing unexpected storage is not overwritten.
+
+The controller allows two concurrent orbs, each with two CPUs and 2 GiB RAM,
+using the shared dispatcher's host headroom and free-space checks. A service
+condition prevents startup without the bounded home mount. Provisioning does
+not register a provider or create its readiness marker.
+
+After backend verification, register `meshify-orbs` in `the-millers` through
+Amp's approved provider-creation tool. Transfer only its saved provider-token
+entry into the dedicated account's private Amp secret storage without printing
+the value or copying the personal account's login credentials. Keep the token
+file mode 0600. Never reuse another host's provider token.
+
+Verify real cgroup CPU and memory limits, stop/start disk retention and snapshot
+cloning under `amp-orbs` before creating
+`/var/lib/amp-orbs/.config/amp/orb-provider-ready` and starting that account's
+`amp-orb-provider.service`. Check provider registration and a real Amp thread
+separately from container-backend tests. Clean up only disposable test resources.
+
+Keep the existing Meshify runner, default provider and public-portal settings
+unchanged. Do not add a suspend inhibitor or change Hypridle. The provider is
+available only while Meshify is awake; lingering starts its account at boot,
+but does not prevent host suspend. Its retained orb disks are not backed up by
+this setup. Publish valuable work before relying on them for recovery.
+
 ## UNAS storage and activation gates
 
 UNAS restoration was accepted on November 8. A read-only November 10 inventory
