@@ -8,12 +8,11 @@ update_when: Benchmark commands, measurement boundaries, or baseline policy chan
 
 # Dotfiles benchmarks
 
-Use `hey bench` for command wall-clock latency. Keep `hey zbench` for first
-prompt, input lag, and other interactive Zsh measurements. A process startup
-timer cannot replace those measurements.
-
-If the installed `hey` predates the mise dispatcher, use `mise run bench`
-in place of `hey bench`. No host rebuild is needed to run these tasks.
+Use `hey bench` for command wall-clock latency and named latency metrics.
+Interactive shell readiness uses `zsh-bench`, never `time zsh -lic exit`.
+The existing `hey zbench` commands and baselines remain independent.
+If installed `hey` predates the mise dispatcher, use `mise run bench` instead.
+No host rebuild is needed.
 
 ```sh
 hey bench list
@@ -21,20 +20,128 @@ hey bench run
 hey bench save
 hey bench check
 hey bench run git-status --runs 30 --warmups 3
+hey bench check shell-readiness
 hey bench run nix-shell
 ```
 
-`save` records a baseline under `benchmarks/baselines/<hostname>.json`.
-Review it before committing it. `check` rejects a median increase over 20% by
-default. Use `--max-regression 10` for a tighter comparison. Compare runs on the
-same machine, with similar background load and checkout contents. A baseline
-from a different host, OS, architecture, or command is rejected.
+## Cases and budgets
 
-Add cases in `benchmarks/cases.toml`. Each command is an argument array, runs
-from the checkout root, and must exit zero. There is no implicit shell. For
-shell syntax, explicitly use an interpreter such as `["bash", "-c", "..."]`.
-Commands inherit your environment and permissions. Never put credentials in
-arguments. This runner is not a sandbox.
+| Case              | Budget                                                                 | Measurement boundary                                                                                  |
+| ----------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `git-status`      | 50 ms median                                                           | `git status --porcelain`, including untracked files in this checkout                                  |
+| `mise-tasks`      | 50 ms median                                                           | Discovery of this checkout's task catalog                                                             |
+| `shell-readiness` | Prompt 50 ms, first command 150 ms, command lag 10 ms, input lag 10 ms | Reported interactive latencies from `zsh-bench --iters 4`                                             |
+| `jj-prompt`       | 100 ms median                                                          | Execute the repository's real `jj_status` function, excluding shell startup and configuration loading |
+| `nix-shell`       | 2,000 ms median                                                        | Default dev-shell entry through successful `true` exit, with dependencies already realized            |
+| `jj-status`       | Baseline comparison only                                               | Original standalone `jj status` case, requires a jj checkout                                          |
+
+Only Git status and mise discovery run by default. These are initial targets,
+not claims about current performance. The shell case preserves the existing
+`zbench` prompt and command limits, which are stricter than the initially
+proposed 100/250 ms limits. Its 10 ms input target is stricter than `zbench`'s
+existing 20 ms threshold. No existing `zbench` policy changes.
+
+Shell readiness runs once for the separate first observation and once for the
+measured sample, each with four internal iterations. It has no additional
+warmups. Its process duration is informational; budgets and baseline regressions
+use the reported latency metrics, not the duration of the whole benchmark.
+Missing, duplicate, negative, or nonfinite metrics fail the case.
+
+Run `jj-prompt` only against an existing disposable, representative jj checkout.
+The real function snapshots working-copy changes. Do not point it at valuable
+uncommitted work. It does not initialize a repository. Keep the fixture path,
+contents, and history the same across comparisons.
+
+```sh
+BENCH_JJ_REPO=/absolute/path/to/disposable-jj-checkout hey bench run jj-prompt
+```
+
+Nix shell entry is explicit because it may download or build dependencies and
+execute shell hooks. Prepare dependencies before comparing cached entry times.
+An unprepared first observation is not a valid cached-entry measurement.
+Benchmarks never run during ordinary CI; the runner's correctness tests do.
+
+## Recorded results on the NUC
+
+These observations were collected on November 29, 2026, in America/Chicago.
+The host was `nuc`, running Linux 6.12.95 on x86_64 with eight logical CPUs
+and Python 3.14.6. The checkout was dirty at revision
+`b50da35bd673aca285d31c09847fc5d2e1e8b48d`. Existing caches remained intact.
+These are run results, not a saved NUC regression baseline or evidence of a
+speedup. No latency optimization has been attempted.
+
+| Case or metric         | Median      | Sample range         | Budget   | Result                   |
+| ---------------------- | ----------- | -------------------- | -------- | ------------------------ |
+| Git status             | 17.70 ms    | 17.41–18.06 ms       | 50 ms    | Pass                     |
+| Mise task discovery    | 17.12 ms    | 16.43–19.44 ms       | 50 ms    | Pass                     |
+| jj prompt refresh      | 60.00 ms    | 54.57–91.03 ms       | 100 ms   | Pass, smoke fixture only |
+| Cached Nix shell entry | 1,422.69 ms | 1,167.14–1,600.68 ms | 2,000 ms | Pass                     |
+| Shell first prompt     | 12.92 ms    | One reported value   | 50 ms    | Pass                     |
+| Shell first command    | 393.34 ms   | One reported value   | 150 ms   | **Fail**                 |
+| Shell command lag      | 29.07 ms    | One reported value   | 10 ms    | **Fail**                 |
+| Shell input lag        | 9.35 ms     | One reported value   | 10 ms    | Pass                     |
+
+Git status, mise discovery, jj prompt refresh, and Nix shell entry each used ten
+measured samples after a separate first observation and two warmups. The jj
+measurement used a small disposable repository, not a representative project.
+It ran during integration builds, with a one-minute load average of 11.16 on
+eight logical CPUs. Treat that result as a functional smoke check, not a
+calibrated target for normal project work. Nix shell entry had a one-minute
+load average of 5.81. Its cached samples exclude dependency preparation.
+The standalone `jj-status` case has not been measured in this checkout.
+
+The shell results came from the final repeat at 20:52 CST, without the package
+harness running alongside it. That case used one measured `zsh-bench --iters 4`
+invocation after a separate first observation. Each value is zsh-bench's
+reported latency; there is no outer sample range. The one-minute host load
+average was 1.89. The benchmark completed successfully, but the budget check
+exited 1 because first-command latency and command lag exceeded their limits.
+Their causes have not been investigated. The budgets remain unchanged.
+
+The shell run used the locally rebuilt zsh-bench package. Removing the local
+`0001-bsd-script-end-of-options.patch` restored upstream's Linux invocation;
+the patch incorrectly combined util-linux `script -c` with `--`. The rebuilt
+package passed a Linux build, a fresh-source `pkg-check zsh-bench`, and
+`hey check packages/zsh-bench`. Darwin evaluation passed, but no Mac runtime
+test was performed. The host installation was not activated.
+
+If the installed zsh-bench still contains that patch, use the corrected package
+without activating the host:
+
+```sh
+nix shell --no-write-lock-file .#zsh-bench --command mise run bench check shell-readiness
+```
+
+## Baselines and reports
+
+`save` records `benchmarks/baselines/<hostname>.json`. Review before committing.
+The recovered Meshify baseline is historical evidence, not a NUC measurement.
+`check` rejects a median increase over 20% by default. Use `--max-regression 10`
+for a tighter comparison. Compare the same machine, background load, checkout
+contents, and environment. A different host, OS, architecture, command, or set
+of named metrics is rejected. If adding cases, save a baseline containing all
+cases you intend to compare; selecting cases replaces, rather than merges, it.
+
+`budget_ms` constrains the wall-clock median. `metric_budgets_ms` constrains
+named `key=value` metrics on stdout, each with its own median. Budgets can be
+checked without a baseline; both budgets and regressions apply when one exists.
+`run` reports budget violations without failing. `check` fails on violations.
+`save` preserves the old baseline if any case fails or exceeds its budget.
+Command errors, malformed metrics, and timeouts always fail.
+
+Reports retain the first observation, measured samples, median, range, machine
+details, load, revision, and dirty state. Normal cases have two warmups and ten
+measured samples after the separate first observation. Case-level `runs` and
+`warmups` change these defaults; CLI flags override both. Existing caches remain
+intact. The first observation is not a cold start.
+
+Use `--output PATH` to retain a run report or `--baseline PATH` for a disposable
+comparison. A plain `run` writes no report. Commands run sequentially from the
+checkout root, without an implicit shell, and inherit environment and permissions.
+Command output is discarded except explicitly requested numeric metrics.
+Reports retain argv, so never put credentials in arguments. This is not a sandbox.
+
+## Add a case
 
 ```toml
 [cases.my-command]
@@ -45,39 +152,8 @@ timeout_s = 30
 default = false
 ```
 
-The 100 ms budget above is an example, not a dotfiles target. Set `budget_ms`
-when you have decided what latency is acceptable. Budgets constrain the median,
-not every sample. `check` can enforce a budget without a baseline, and enforces
-both when a matching baseline exists. `run` reports violations without failing;
-`check` fails on violations. `save` refuses to replace a baseline when any case
-fails or exceeds its budget. Command errors and timeouts always fail.
-
-Only Git status and mise discovery run by default. jj requires a jj checkout.
-Nix shell entry is explicit because it may download or build dependencies and
-execute the dev shell's hooks. Benchmarks do not run during ordinary CI.
-The runner's correctness tests do.
-
-## Read the measurements
-
-Each case runs sequentially. The runner records the first observation, performs
-two additional warmups, then collects ten samples. Reports retain every measured
-sample, the median, and the range. Timings include process startup and waiting
-for exit, but exclude the runner's own startup and metadata collection.
-They measure commands, not sub-millisecond functions inside them.
-
-Existing caches remain intact. The first observation is not a cold start.
-Machine details, load, revision, and dirty state accompany the samples. Command
-output is discarded, but reports contain the configured argument arrays. Use
-`--output PATH` to retain a run report or `--baseline PATH` for a disposable
-comparison. No reports are written by a plain `run`.
-
-For a new optimization, define equivalent readiness first. A command returning
-zero is necessary but may not prove that a workspace or app is usable. Include
-a representative readiness assertion in the measured command when appropriate.
-Keep fixture creation and cleanup explicit. Do not add workspace creation,
-dependency installs, or destructive commands to the default cases.
-
-Run baseline and candidate under comparable conditions. Alternate their order
-when caches or load may bias results. The runner does not orchestrate paired
-experiments or clear caches. Do not treat a component sum as a directly measured
-end-to-end duration, and do not accept a one-run improvement as evidence.
+The example's 100 ms is not a universal target. Define equivalent readiness
+before optimizing. Successful process exit may not mean a workspace is usable.
+Keep fixture creation and cleanup outside the measured command. Alternate
+baseline and candidate order when caches or load may bias results, and do not
+accept a one-run improvement as evidence.
