@@ -4,42 +4,42 @@
     {
       "id": "io.github.thisisgm.omapods",
       "url": "https://github.com/thisisgm/omarchy-pods",
-      "revision": "b5170517089e8788480bd35f705761d7b3c7d330",
+      "revision": "39780aec5290aade2391a91feff9bc3b595a3a3b",
       "enabled": true,
       "setup": "omapods"
     },
     {
       "id": "akitaonrails.ai-usagebar",
       "url": "https://github.com/akitaonrails/ai-usagebar.git",
-      "revision": "526ea17c36b081894d18f4b72246b590f390ab1e",
+      "revision": "46a78ed69bc6964cf88012cab3fcdb64e73c1f59",
       "enabled": true,
       "setup": "none"
     },
     {
       "id": "hass",
       "url": "https://github.com/konradk/hass.git",
-      "revision": "3901ccf77dbb0bc87c9542a66f98071e82413977",
+      "revision": "eb3335246526d7adaa6479f227632959900bd15a",
       "enabled": true,
       "setup": "none"
     },
     {
       "id": "io.github.fabean.herdr",
       "url": "https://github.com/fabean/omarchy-herdr.git",
-      "revision": "8831976d3528c9679ced5d1259d9b63ae4543a3f",
+      "revision": "ee43970a95c0ab50d83d404cad48cbb69300ad3c",
       "enabled": true,
       "setup": "none"
     },
     {
       "id": "slcode777.omagotchi",
       "url": "https://github.com/SLcode777/omagotchi.git",
-      "revision": "669ea0b7eac7a78ec408512cb81d8e5082c3c33b",
+      "revision": "c04d94aa4b0d17fe9ea906928325c4eaa5166bbb",
       "enabled": true,
       "setup": "none"
     },
     {
       "id": "njpatel.omabot",
       "url": "https://github.com/njpatel/omabot.git",
-      "revision": "801cb4b1dc3d20e75b43094aed36c3703e3f72e5",
+      "revision": "85cee8c3eef21f2d5458e8a57c1f109b09d78556",
       "enabled": true,
       "setup": "none"
     },
@@ -60,21 +60,21 @@
     {
       "id": "quickshell.spotify",
       "url": "https://github.com/stappmus/Omarchy-Spotify.git",
-      "revision": "6024f3109080691821ad51d11b38d17ac610dc54",
+      "revision": "cb1bebfda7ccb549cac5fd12eced8055a2981b04",
       "enabled": true,
       "setup": "none"
     },
     {
       "id": "io.github.sspaeti.timezones",
       "url": "https://github.com/sspaeti/omarchy-timezones-plugin.git",
-      "revision": "9faa0be5525bec76c3bce42a13900ac2736b9841",
+      "revision": "8419c2e56c0e33d2cc3eeefeff556a2fa2689bcf",
       "enabled": true,
       "setup": "none"
     },
     {
       "id": "io.github.ilyazar.syncthing",
       "url": "https://github.com/ilyaZar/syncshell.git",
-      "revision": "5ad22b544a62da89bebd90d82f570c2abd8cc0f2",
+      "revision": "3cd6060132550f63fd4636d6519081275793cfd9",
       "enabled": true,
       "setup": "none"
     },
