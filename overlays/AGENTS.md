@@ -17,3 +17,9 @@ Host activation is separate and uses `hey`.
 Use `pkg-check <unit>` for any harnessed pin, hash, or patch change, then
 `hey check overlays/<unit>` for repository policy and consumers. A successful
 patch application is not a package build, and a package build is not activation.
+
+## References
+
+- [Huntley's X post](https://x.com/geoffreyhuntley/status/2107775282690330982) introduces overlays as a way to customize upstream software and links the runnable demo.
+- [Huntley's Nix article](https://ghuntley.com/nix/) explains why to define a patch once in an overlay and reuse it across environments.
+- [nix-demo](https://github.com/ghuntley/nix-demo) shows `overrideAttrs` patches shared by a dev shell, NixOS VM test and container, plus how to limit dependency rebuilds.
