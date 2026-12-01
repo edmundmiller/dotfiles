@@ -25,7 +25,6 @@ enum ReceiverMuteError: LocalizedError {
     case transitionMismatch
     case unableToOpenLock
     case unableToAcquireLock
-    case usage
 
     var errorDescription: String? {
         switch self {
@@ -51,11 +50,22 @@ enum ReceiverMuteError: LocalizedError {
             "Unable to open receiver mute lock"
         case .unableToAcquireLock:
             "Unable to acquire receiver mute lock"
-        case .usage:
-            "Usage: receiver-mute [status|toggle|mute|unmute|on|off|--help]"
         }
     }
 }
+
+/// Which input a build controls; mic-mute.swift supplies the default-input one.
+struct MuteTarget {
+    let name: String
+    let scope: String
+    let label: (ReceiverDeviceID) -> String
+}
+
+let djiReceiverTarget = MuteTarget(
+    name: "receiver-mute",
+    scope: "Controls only the exact DJI Wireless Mic Rx input, never the system default.",
+    label: { _ in "uid=\(targetUID)" }
+)
 
 protocol ReceiverAudio {
     func receiver() throws -> ReceiverDeviceID
@@ -280,18 +290,21 @@ func runReceiverMuteCLI(
     feedback: MuteFeedback,
     lock: ReceiverMuteLocking,
     stdout: (String) -> Void,
-    stderr: (String) -> Void
+    stderr: (String) -> Void,
+    target: MuteTarget = djiReceiverTarget
 ) -> Int {
+    let name = target.name
+    let usage = "Usage: \(name) [status|toggle|mute|unmute|on|off|--help]"
     let command = arguments.dropFirst().first ?? "status"
     let changesMute = ["toggle", "mute", "unmute", "on", "off"].contains(command)
     guard arguments.count <= 2, changesMute || ["status", "--help", "-h"].contains(command) else {
-        stderr("receiver-mute: \(ReceiverMuteError.usage.localizedDescription)")
+        stderr("\(name): \(usage)")
         return 1
     }
     if command == "--help" || command == "-h" {
         stdout("""
-        Usage: receiver-mute [status|toggle|mute|unmute|on|off|--help]
-        Controls only the exact DJI Wireless Mic Rx input, never the system default.
+        \(usage)
+        \(target.scope)
           status   Read mute state without changing it (the default command).
           toggle   Switch between muted and live.
           mute     Mute the input (alias: on).
@@ -312,18 +325,18 @@ func runReceiverMuteCLI(
             result = (device, try audio.readMute(device), false)
         }
 
-        stdout("device=\(result.device) uid=\(targetUID) mute=\(result.muted ? "on" : "off")")
+        stdout("device=\(result.device) \(target.label(result.device)) mute=\(result.muted ? "on" : "off")")
         if result.changed {
             do {
                 try feedback.play(path: result.muted ? mutedFeedbackPath : liveFeedbackPath)
             } catch {
                 // A confirmed mute change must not look like a failed toggle and invite a retry.
-                stderr("receiver-mute: mute change verified, but feedback failed: \(error.localizedDescription)")
+                stderr("\(name): mute change verified, but feedback failed: \(error.localizedDescription)")
             }
         }
         return 0
     } catch {
-        stderr("receiver-mute: \(error.localizedDescription)")
+        stderr("\(name): \(error.localizedDescription)")
         if changesMute {
             try? feedback.play(path: failedFeedbackPath)
         }
@@ -331,7 +344,7 @@ func runReceiverMuteCLI(
     }
 }
 
-#if !DJI_RECEIVER_MUTE_FIXTURE
+#if !DJI_RECEIVER_MUTE_FIXTURE && !MIC_MUTE
 @main
 struct ReceiverMuteMain {
     static func main() {

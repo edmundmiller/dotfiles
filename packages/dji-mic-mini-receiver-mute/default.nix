@@ -27,18 +27,24 @@ stdenvNoCC.mkDerivation {
       -parse-as-library \
       ${./receiver-mute.swift} \
       -o dji-mic-mini-receiver-mute
+    /usr/bin/xcrun swiftc \
+      -parse-as-library \
+      -D MIC_MUTE \
+      ${./receiver-mute.swift} \
+      ${./mic-mute.swift} \
+      -o mic-mute
     runHook postBuild
   '';
 
   installPhase = ''
     runHook preInstall
     mkdir -p "$out/bin"
-    install -m755 dji-mic-mini-receiver-mute "$out/bin/"
+    install -m755 dji-mic-mini-receiver-mute mic-mute "$out/bin/"
     runHook postInstall
   '';
 
   meta = {
-    description = "Toggle input mute for the exact DJI Mic Mini receiver";
+    description = "Toggle input mute for the DJI Mic Mini receiver (dji-mic-mini-receiver-mute) or the default input (mic-mute)";
     license = lib.licenses.mit;
     platforms = [ "aarch64-darwin" ];
     mainProgram = "dji-mic-mini-receiver-mute";

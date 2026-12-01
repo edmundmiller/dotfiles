@@ -12,6 +12,7 @@ fixture_binary="$test_tmp/dji-mic-mini-receiver-mute-fixture"
 if /usr/bin/xcrun swiftc \
   -D DJI_RECEIVER_MUTE_FIXTURE \
   "$source_root/receiver-mute.swift" \
+  "$source_root/mic-mute.swift" \
   "$test_root/receiver-mute-fixture.swift" \
   -o "$fixture_binary" \
   2>"$compile_log"; then
@@ -145,6 +146,17 @@ fixture_feedback_fails=true run_fixture feedback-failure 0 1 false success verif
 jq -e '.afterMuted == true and (.stdout[0] | endswith(" mute=on")) and
   (.stderr[0] | contains("mute change verified, but feedback failed"))' \
   "$test_tmp/feedback-failure-output.json" >/dev/null
+
+# mic-mute shares the verified CLI but names itself and its default-input target.
+DJI_RECEIVER_MUTE_FIXTURE_TARGET=mic-mute run_fixture mic-mute 0 1 false success verified mute
+jq -e '.afterMuted == true and .sounds == ["mic_mute.caf"] and
+  .stdout == ["device=777 default-input mute=on"]' "$test_tmp/mic-mute-output.json" >/dev/null
+DJI_RECEIVER_MUTE_FIXTURE_TARGET=mic-mute run_fixture mic-mute-help 0 0 false failure timeout --help
+jq -e '(.stdout[0] | contains("Usage: mic-mute") and contains("default input")) and .events == []' \
+  "$test_tmp/mic-mute-help-output.json" >/dev/null
+DJI_RECEIVER_MUTE_FIXTURE_TARGET=mic-mute run_fixture mic-mute-invalid 1 0 false failure timeout typo
+jq -e '.stderr[0] | startswith("mic-mute: Usage: mic-mute")' "$test_tmp/mic-mute-invalid-output.json" >/dev/null
+jq -e '.stdout[0] | contains("uid=AppleUSBAudioEngine:DJI")' "$test_tmp/status-output.json" >/dev/null
 
 if grep -F 'kAudioObjectPropertyScopeOutput' "$source_root/receiver-mute.swift" >/dev/null; then
   echo "production helper references CoreAudio output scope" >&2

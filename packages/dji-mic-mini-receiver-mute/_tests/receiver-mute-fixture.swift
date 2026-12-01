@@ -183,7 +183,9 @@ struct ReceiverMuteFixtureMain {
             feedback: feedback,
             lock: lock,
             stdout: { stdout.append($0) },
-            stderr: { stderr.append($0) }
+            stderr: { stderr.append($0) },
+            target: environment["DJI_RECEIVER_MUTE_FIXTURE_TARGET"] == "mic-mute"
+                ? micMuteTarget : djiReceiverTarget
         )
 
         let output = FixtureOutput(

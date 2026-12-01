@@ -16,6 +16,16 @@ Run `dji-mic-mini-receiver-mute` with one of these commands:
 | `unmute` or `off` | Make the input live.                                                      |
 | `--help` or `-h`  | Show help without requiring the receiver.                                 |
 
+## Default input: `mic-mute`
+
+The package also builds `mic-mute`, which takes the same commands but acts on
+whatever macOS currently uses as the default input. It is built from
+`receiver-mute.swift` plus `mic-mute.swift`, so it shares the lock, readback,
+and sounds below. `dji-mic-mini-receiver-mute` itself still never touches the
+default device. `mic-mute` refuses, with Sosumi, an input without a settable
+hardware mute instead of setting its volume to zero. It is the mute step for
+the foot pedal's push-to-talk ([dotfiles-pedal-call-mute-bjvw](../../.beads/issues.jsonl)).
+
 All changes share a process lock and wait up to 300 ms for CoreAudio to confirm
 the requested mute state. Repeating `mute` or `unmute` when already in that state
 does not write or play a sound. Invalid arguments never touch the receiver.
