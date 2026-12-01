@@ -29,8 +29,7 @@ update_when: Universal invariants change.
   Load matching skills; use existing guarded interfaces. Check the tool and
   skill list (loop, schedule, Monitor, scheduled-tasks) before saying waiting,
   watching, or checking back later is impossible.
-- Use `rex` inside Rex or `hc` otherwise for long-running work/subagents;
-  first load the `rex` skill or read `hc --skill`.
+- Use `rex` for long-running work/subagents; first load the `rex` skill.
   Track active processes through verified ephemeral-pane/session cleanup;
   preserve persistent/user panes. Silently ignore cleared-ID notifications,
   including empty process lists.

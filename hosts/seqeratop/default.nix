@@ -44,8 +44,8 @@
         jj.enable = true;
         acpx.enable = true;
         cliamp.enable = true;
+        # Native Herdr app only; agents use Rex, not hc.
         herdr.enable = true;
-        # Work laptop: don't register the NUC as an hc machine on activation.
         herdr.native.machines = { };
         rex.enable = true;
         zsh.enable = true;
