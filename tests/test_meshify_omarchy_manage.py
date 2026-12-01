@@ -150,6 +150,35 @@ class ManageCliTest(unittest.TestCase):
         self.assertIn("checksum mismatch", result.stderr)
         self.assertFalse(Path(env["PACKAGE_STATE"]).exists())
 
+    def test_library_package_needs_no_command_but_must_be_installed(self) -> None:
+        self.write_minimal_module()
+        env = self.locked_install_environment()
+        systemctl = self.root / "bin" / "systemctl"
+        systemctl.write_text("#!/usr/bin/env bash\nexit 0\n")
+        systemctl.chmod(0o755)
+        manifest = json.loads((self.module / "manifest.json").read_text())
+        manifest["packages"] = [{"name": "fixture-library", "manager": "repo"}]
+        self.write_json("manifest.json", manifest)
+        (self.root / "bin" / "omarchy").write_text(
+            "#!/usr/bin/env bash\n"
+            'case "$*" in\n'
+            '  "version") echo 4.0.0-1 ;;\n'
+            '  "plugin list --json") echo "[]" ;;\n'
+            '  "pkg add fixture-library") echo install >> "$ACTION_LOG"; '
+            'echo "fixture-library 1.0-1" > "$PACKAGE_STATE" ;;\n'
+            "esac\n"
+        )
+        for _ in range(2):
+            result = self.run_manage("restore", "--no-secrets", env=env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(Path(env["ACTION_LOG"]).read_text(), "install\n")
+
+        Path(env["PACKAGE_STATE"]).unlink()
+        result = self.run_manage("check", "--no-secrets", env=env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing package: fixture-library", result.stderr)
+        self.assertNotIn("missing command:", result.stderr)
+
     def test_hermes_bootstrap_is_pinned_and_preserves_existing_work(self) -> None:
         self.write_minimal_module()
         env = self.locked_install_environment()
@@ -718,6 +747,7 @@ class ManageCliTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("incompatible Omarchy version", result.stderr)
         self.assertIn("missing package: missing-package", result.stderr)
+        self.assertIn("missing command: missing-cmd", result.stderr)
         self.assertIn("inactive user service: fixture.service", result.stderr)
 
     def test_restore_installs_packages_and_runs_setup_once_per_locked_revision(

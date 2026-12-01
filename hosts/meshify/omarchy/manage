@@ -172,7 +172,9 @@ validate_metadata() {
         and (.url | type == "string" and startswith("https://"))
         and (.sha256 | type == "string" and test("^[0-9a-f]{64}$"))
         else true end)
-      and (.command | type == "string" and length > 0)))
+      and (if has("command") then
+        (.command | type == "string" and length > 0)
+        else true end)))
     and (if .hermesAgent then
       (.hermesAgent.revision | type == "string" and test("^[0-9a-f]{40}$"))
       and (.hermesAgent.installerSha256 | type == "string" and test("^[0-9a-f]{64}$"))
@@ -592,8 +594,10 @@ check_system_state() {
       [[ $(pacman -Q "$package" 2>/dev/null) == "$package $expected_version" ]] \
         || report_error "package version drift: $package (expected $expected_version)"
     fi
-    command -v "$command_name" >/dev/null 2>&1 || report_error "missing command: $command_name"
-  done < <(jq -r '.packages[] | [.name, .command, (.version // "-")] | @tsv' "$MANIFEST")
+    if [[ $command_name != - ]]; then
+      command -v "$command_name" >/dev/null 2>&1 || report_error "missing command: $command_name"
+    fi
+  done < <(jq -r '.packages[] | [.name, (.command // "-"), (.version // "-")] | @tsv' "$MANIFEST")
   check_hermes_agent
 
   while IFS= read -r service; do
@@ -804,9 +808,11 @@ restore_packages() {
       ;;
     esac
     pacman -Q "$package" >/dev/null 2>&1 || fail "package installation did not provide $package"
-    command -v "$command_name" >/dev/null 2>&1 \
-      || fail "package $package did not provide required command $command_name"
-  done < <(jq -r '.packages[] | [.name, .manager, .command, (.version // "-"), (.url // "-"), (.sha256 // "-")] | @tsv' "$MANIFEST")
+    if [[ $command_name != - ]]; then
+      command -v "$command_name" >/dev/null 2>&1 \
+        || fail "package $package did not provide required command $command_name"
+    fi
+  done < <(jq -r '.packages[] | [.name, .manager, (.command // "-"), (.version // "-"), (.url // "-"), (.sha256 // "-")] | @tsv' "$MANIFEST")
 }
 
 check_hermes_agent() {
