@@ -24,7 +24,9 @@ FluidVoice on 2026-11-30; MacWhisper is still installed for file transcription.
 `managed-settings.json` sets three ways to dictate:
 
 - Right Option (hold, double-tap to lock).
-- F13, which the iKKEGOL foot pedal sends (programmed on the pedal with ElfKey).
+- F13, which the PCsensor foot pedal sends while held. The pedal stores the key
+  itself; program it with `footswitch-f13` ([docs/footswitch.md](../../docs/footswitch.md)).
+  Nothing else may bind bare F13: a Raycast hotkey on F13 swallows the pedal.
 - Ctrl+Option+Command+M, which is the ErgoDox thumb Hyper key plus M
   (`config/ergodox/README.md`).
 

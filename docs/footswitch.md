@@ -1,6 +1,6 @@
 ---
 purpose: Program the PCsensor single foot pedal to F13 without ElfKey.
-applies_to: MacTraitor-Pro and Meshify with the USB 3553:b001 FootSwitch.
+applies_to: MacTraitor-Pro, Seqeratop, and Meshify with the USB 3553:b001 FootSwitch.
 entrypoint: Close ElfKey, run footswitch-f13 status, then footswitch-f13 apply.
 verification: Read back the saved setting, then test physical press and release.
 update_when: The pedal, HID protocol, host installation, or Hex shortcut changes.
@@ -145,6 +145,16 @@ pressed and released the pedal; the listener recorded F13 down followed by F13
 up and exited 0. It did not seize the device, generate synthetic input, or capture
 unrelated keyboard text. A fresh helper `status` afterward exited 0 and still
 read the same F13 hold bytes.
+
+On 2026-12-01 the pedal was moved to Seqeratop, attached through the Gigabyte
+M32U's USB hub (the monitor's KVM must select this Mac's upstream, or the pedal
+does not enumerate). `nix run .#footswitch-f13 -- status` read slot 2 as
+`08 01 00 05 00 00 00 00` (the letter B), so the pedal had been reprogrammed
+since the MacTraitor-Pro test. `apply` wrote and read back
+`08 01 00 68 00 00 00 00`. Hex did not react until a Raycast hotkey bound to F13
+was removed; after that, holding the pedal dictated through Hex's
+`second_dictation_hotkey`. If the pedal stops working, check for another app
+claiming F13 before reprogramming it.
 
 Still verify read-back after unplug/replug and Hex starting and stopping as
 intended. Linux hardware access and the native Darwin Nix package build have
