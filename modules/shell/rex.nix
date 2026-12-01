@@ -20,8 +20,7 @@ let
       ''${REX_BIN_DIR:+"$REX_BIN_DIR/rex"} \
       "$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex" \
       "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex" \
-      "/Applications/Rex Beta.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex" \
-      "$HOME/Applications/Rex Beta.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"; do
+      "$HOME/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"; do
       if [ -x "$cli" ]; then exec "$cli" "$@"; fi
     done
     echo "rex: cannot find the Rex CLI; install the Rex app" >&2

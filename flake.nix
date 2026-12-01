@@ -932,9 +932,8 @@
                     set -euo pipefail
                     rex_bin=$(command -v rex || true)
                     if [ -z "$rex_bin" ]; then
-                      for app in "/Applications/Rex Beta.app" "/Applications/Rex.app" \
-                        "$HOME/Applications/Rex Beta.app" "$HOME/Applications/Rex.app"; do
-                        candidate="$app/Contents/Helpers/Rex Server.app/Contents/MacOS/rex"
+                      for app in "/Applications/Rex.app" "$HOME/Applications/Rex.app"; do
+                        candidate="$app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
                         if [ -x "$candidate" ]; then
                           rex_bin="$candidate"
                           break

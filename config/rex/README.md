@@ -438,7 +438,7 @@ click **+**, press `Cmd+Shift+G`, and add
 `~/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app`.
 Then restart the server with `rex server stop` and `rex server start`. This ends
 running sessions. The grant follows the bundle ID and team, so it also covers
-the copy inside `Rex Beta.app` and survives Rex updates. Verify with
+the copy inside `Rex.app` and survives Rex updates. Verify with
 `rex run --focus=false --wait -- op account list`, which should list your
 accounts.
 
