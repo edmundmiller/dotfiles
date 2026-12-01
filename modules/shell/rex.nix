@@ -13,22 +13,24 @@ let
     exec ${pkgs.python3}/bin/python3 ${../../config/rex/jj-workspace.py} "$@"
   '';
   undoRoot = "${pkgs.my.rex-undo}/share/rex-undo-extension";
-  # Config loads outside a login shell, without env.zsh's app-bundle PATH.
-  undoRex = pkgs.writeShellScript "rex-undo-rex" ''
-    if command -v rex >/dev/null 2>&1; then exec rex "$@"; fi
+  # Rex ships its CLI inside the app bundle; put it on PATH for agent shells,
+  # which inherit neither the Rex pane's environment nor a login PATH.
+  rexCli = pkgs.writeShellScriptBin "rex" ''
     for cli in \
+      ''${REX_BIN_DIR:+"$REX_BIN_DIR/rex"} \
+      "$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex" \
+      "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex" \
       "/Applications/Rex Beta.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex" \
-      "$HOME/Applications/Rex Beta.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex" \
-      "$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"; do
+      "$HOME/Applications/Rex Beta.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"; do
       if [ -x "$cli" ]; then exec "$cli" "$@"; fi
     done
-    echo "rex-undo: cannot find the Rex CLI" >&2
+    echo "rex: cannot find the Rex CLI; install the Rex app" >&2
     exit 127
   '';
   undoSetup = optionalString isDarwin ''
     dofile("${undoRoot}/rex-undo/undo.lua").setup{
       dir = "${undoRoot}/rex-undo",
-      rex = "${undoRex}",
+      rex = "${rexCli}/bin/rex",
       key = "cmd+shift+t",
       history = 50,
     }
@@ -136,7 +138,10 @@ in
       "user.packages" = [
         rexJj
       ]
-      ++ optionals isDarwin [ pkgs.my.neorex ]
+      ++ optionals isDarwin [
+        pkgs.my.neorex
+        rexCli
+      ]
       ++ optionals cfg.leaf.enable [ pkgs.my.leaf-reader ];
       modules.agents.mcp.servers.superlogical.enable = mkDefault true;
     }
