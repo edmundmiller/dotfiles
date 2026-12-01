@@ -18,6 +18,6 @@ review source. Only submit a GitHub comment, approval or change request with
 the user's authorization. Opening a diff does not submit a review.
 
 The old `/review-box` integration is retired. Existing worktrees and state are
-not deleted or migrated. See the [historical recovery record](archive/workflows/github-pr-review-boxes.md)
-for their locations. Do not initialize jj inside an existing detached Git
+not deleted or migrated. For their locations, read the deleted recovery record
+with `git show e45864bc:docs/archive/workflows/github-pr-review-boxes.md`. Do not initialize jj inside an existing detached Git
 worktree to imitate the retired workflow.

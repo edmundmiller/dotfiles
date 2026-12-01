@@ -40,9 +40,6 @@ update_when: A canonical doc is added, moved, or changes ownership.
 - [Herdr](../config/herdr/README.md) documents the native app, core,
   managed preferences and recovery boundaries.
 
-Retired ADE plans and legacy workflow contracts are retained under
-`docs/archive/workflows/` for historical inspection, not as operating guidance.
-
 ### Runbooks
 
 - [runbooks/README.md](./runbooks/README.md) — operational runbook index

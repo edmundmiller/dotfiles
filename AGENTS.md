@@ -88,7 +88,7 @@ The seven-commit batch spans `afe25148..ef571fdd`:
 - `a63fb771` retires legacy Herdr while preserving native Herdr. Look before it for `config/herdr/config.toml` keybindings, `workspace-manager.yml`, old plugins, Review Box adapters and the legacy Ghostty frontend. The old Pi palettes remain standalone themes.
 - `e96b9dbd` retires tmux/cmux, Opensessions, Jmux, dmux and workmux, including Mac/NUC selections. Look before it for `config/tmux/config`, `config/tmux/which-key.yaml`, `modules/shell/tmux/` and session/worktree helpers. Scratchpad, daily notes and Pi worktree naming remain independent of tmux.
 - `35bd0283` refreshes host setup and guarded recovery guidance, replacing obsolete README inventories and the manual Homebrew activation workaround.
-- `e45864bc` archives ADE, tmux/cmux and Review Box designs under `docs/archive/workflows/`, preserving historical state/recovery evidence outside current operating guidance.
+- `e45864bc` archived ADE, tmux/cmux and Review Box designs under `docs/archive/workflows/`; that archive was later deleted. Read it with `git show e45864bc:docs/archive/workflows/<path>`.
 - `ef571fdd` moves root `MISSION.md`, `NOTES.md` and `RESOURCES.md` under `lessons/`.
 
 Read a removed file from its removal commit's parent, for example `git show e96b9dbd^:config/tmux/which-key.yaml`; use `git show e96b9dbd -- <path>` for the removal rationale and diff. If commit IDs change after restacking, locate the subjects with `git log --all --oneline`. Legacy themes, including Alucard on UNAS, remain supported outside their retired desktop/tmux integrations.
