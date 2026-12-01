@@ -1,0 +1,11 @@
+{
+  "amp.mcpServers": {
+    "traits": {
+      "command": "op",
+      "args": ["run", "--no-masking", "--", "npx", "-y", "traits"],
+      "env": {
+        "OPENROUTER_API_KEY": "op://Agents/OpenRouter OpenClaw key/credential"
+      }
+    }
+  }
+}

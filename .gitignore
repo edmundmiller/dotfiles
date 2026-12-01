@@ -11,6 +11,9 @@ todotxtfmt/todotxtfmt
 mise.local.toml
 mise.*.local.toml
 
+# Traits MCP provider credentials (OPENROUTER_API_KEY).
+.env
+
 # Amp portal runtime files
 .amp/portals/*
 

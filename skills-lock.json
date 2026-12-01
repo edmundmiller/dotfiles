@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "skills": {
+    "traits": {
+      "source": "./node_modules/traits",
+      "sourceType": "local",
+      "computedHash": "0feea79a8dfeebf24fd991f608d0ae468d7edc1733d1688157164496121e9d27"
+    }
+  }
+}

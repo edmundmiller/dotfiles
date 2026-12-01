@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@effect/ai-openrouter": "4.1.7",
+    "@effect/platform-node": "4.1.7",
+    "effect": "4.1.7",
+    "traits": "0.5.17"
+  }
+}
