@@ -74,8 +74,12 @@ in
 
     home.file =
       optionalAttrs cfg.enable {
-        # Shared agent modes come from config/agents/.
-        ".claude/agents".source = "${configDir}/agents/modes";
+        # Shared agent modes come from config/agents/. Recursive keeps the directory
+        # writable, so apps such as tldraw can install their own agent beside them.
+        ".claude/agents" = {
+          source = "${configDir}/agents/modes";
+          recursive = true;
+        };
         # Claude's global instruction file receives the same bounded semantic core.
         ".claude/CLAUDE.md".text = agentCore + "\n" + claudeAgentsFileFallback;
         # Claude-only defaults; core.md is at its word limit.
