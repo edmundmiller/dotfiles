@@ -186,6 +186,31 @@ class LegacyClaudeSkillsActivationTest(unittest.TestCase):
             self.assertEqual((skills / "rex" / "SKILL.md").read_text(), "rex stub\n")
             self.assertEqual((backup / "old.txt").read_text(), "old\n")
 
+    def test_personal_skill_dir_survives_an_existing_backup(self) -> None:
+        """A personal skill added to ~/.claude/skills after the migration
+        aborted every rebuild on the existing backup."""
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            shared = home / ".agents" / "skills" / "lore"
+            shared.mkdir(parents=True)
+            (shared / "SKILL.md").write_text("shared skill\n")
+            skills = home / ".claude" / "skills"
+            (skills / "slack-todos").mkdir(parents=True)
+            (skills / "slack-todos" / "SKILL.md").write_text("personal\n")
+            (skills / "lore").symlink_to(shared)
+            backup = home / ".claude" / "skills.pre-dotfiles-agent-skills"
+            backup.mkdir()
+            (backup / "old.txt").write_text("old\n")
+
+            result = self.run_activation(home)
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                (skills / "slack-todos" / "SKILL.md").read_text(), "personal\n"
+            )
+            self.assertTrue((skills / "lore").is_symlink())
+            self.assertEqual((backup / "old.txt").read_text(), "old\n")
+
     def test_claude_code_trash_dir_survives_an_existing_backup(self) -> None:
         """Claude Code moves removed skills into ~/.claude/skills/.trash."""
         with tempfile.TemporaryDirectory() as tmp:

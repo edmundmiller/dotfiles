@@ -16,6 +16,8 @@ needs its configured `skills.external_dirs` wiring.
 Legacy Claude skills migration preserves unmanaged content at
 `~/.claude/skills.pre-dotfiles-agent-skills/skills` instead of deleting it.
 An existing backup causes migration to fail rather than overwrite that backup.
+After that migration, real skill directories in `~/.claude/skills` are personal
+Claude skills and stay in place; stray files and foreign symlinks still fail.
 
 Marker-aware activation adopts old markerless Nix trees only when managed
 entries retain epoch timestamps. Mutable `.system` is ignored; newer entries

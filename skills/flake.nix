@@ -580,6 +580,11 @@
                   if [ "''${entry##*/}" = rex ] && [ -d "$entry" ] && [ ! -L "$entry" ]; then
                     continue
                   fi
+                  # After the one-time migration, a real directory is a
+                  # personal Claude skill added since; leave it in place.
+                  if [ -d "$legacy_backup" ] && [ -d "$entry" ] && [ ! -L "$entry" ]; then
+                    continue
+                  fi
                   if [ ! -L "$entry" ]; then
                     module_managed=0
                     break
