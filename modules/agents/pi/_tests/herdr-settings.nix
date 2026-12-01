@@ -8,7 +8,6 @@ let
       config.modules.shell.herdr.enable = enabled;
       cfg = {
         extraPackages = [
-          "npm:@ogulcancelik/pi-herdr@9.9.9"
           {
             source = "npm:pi-tmux-window-name@1.2.3";
             extensions = [ "custom.ts" ];
@@ -27,7 +26,6 @@ let
       piGithubToolsPackage = githubTools;
       piSettingsParsed.packages = [
         "npm:keep-me"
-        "npm:@ogulcancelik/pi-herdr"
         "npm:pi-tmux-window-name"
       ];
     }).piSettingsValidated;
@@ -55,7 +53,7 @@ pkgs.runCommand "pi-herdr-settings-tests"
         assert "npm:keep-me" in sources
         assert "git:github.com/Thinkscape/pi-status" in sources
         assert os.environ["githubToolsPath"] in sources
-        assert not any(item.startswith(("npm:@ogulcancelik/pi-herdr", "npm:pi-tmux-window-name")) for item in sources)
+        assert not any(item.startswith("npm:pi-tmux-window-name") for item in sources)
         assert ("npm:pi-interactive-shell" in sources) == (key == "disabledSettings")
     print("PASS: retired adapters excluded; supported packages and Nix dependency context preserved")
     PY

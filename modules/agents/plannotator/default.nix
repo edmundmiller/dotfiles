@@ -83,16 +83,10 @@ in
       home-manager.users.${config.user.name} =
         { lib, ... }:
         {
-          home.activation.plannotator-codex-cleanup =
-            lib.hm.dag.entryAfter
-              [
-                "codex-config-bootstrap"
-                "herdr-agent-integrations"
-              ]
-              ''
-                ${pkgs.python3}/bin/python3 ${./cleanup_codex.py} \
-                  --codex-hooks "$HOME/.codex/hooks.json"
-              '';
+          home.activation.plannotator-codex-cleanup = lib.hm.dag.entryAfter [ "codex-config-bootstrap" ] ''
+            ${pkgs.python3}/bin/python3 ${./cleanup_codex.py} \
+              --codex-hooks "$HOME/.codex/hooks.json"
+          '';
         };
     })
 

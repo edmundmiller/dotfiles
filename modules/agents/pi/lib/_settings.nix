@@ -106,10 +106,8 @@ let
       package:
       let
         source = packageSource package;
-        retiredPackage = builtins.any (name: source == name || lib.hasPrefix "${name}@" source) [
-          "npm:@ogulcancelik/pi-herdr"
-          "npm:pi-tmux-window-name"
-        ];
+        retiredPackage =
+          source == "npm:pi-tmux-window-name" || lib.hasPrefix "npm:pi-tmux-window-name@" source;
       in
       !retiredPackage
     ) piSettingsWithExtrasUnfiltered.packages;

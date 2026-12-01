@@ -44,9 +44,8 @@
         jj.enable = true;
         acpx.enable = true;
         cliamp.enable = true;
-        # Native Herdr app only; agents use Rex, not hc.
-        herdr.enable = true;
-        herdr.native.machines = { };
+        # Rex owns panes and sessions on this Mac; Herdr stays a server-side hc CLI.
+        herdr.enable = false;
         rex.enable = true;
         zsh.enable = true;
         mo.enable = true;
@@ -65,7 +64,6 @@
           "~/src"
           "~/repos"
           "~/.codex/worktrees"
-          "~/.local/share/herdr/worktrees"
           # Mole defaults, kept for future coverage
           "~/.claude/worktrees"
           "~/www"

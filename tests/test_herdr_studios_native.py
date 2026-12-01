@@ -69,19 +69,12 @@ elif name == "hc":
         sys.exit("unexpected hc operation")
 elif name == "uname":
     print(os.environ.get("TEST_SYSTEM", "Darwin"))
-elif name == "herdr":
-    if args == ["--version"]:
-        print("herdr 1.2.3")
-    elif args == ["machine", "list", "--json"]:
-        print('[]')
-    elif args[:2] != ["machine", "add"]:
-        sys.exit("unexpected legacy operation")
 else:
     sys.exit("forbidden command: " + name)
 '''
     )
     fake.chmod(0o755)
-    for name in ("op", "curl", "hc", "herdr", "ssh", "uname"):
+    for name in ("op", "curl", "hc", "ssh", "uname"):
         (bindir / name).symlink_to(fake)
     env = {
         **os.environ,
@@ -118,7 +111,7 @@ def test_native_installs_using_stable_alias_and_writes_ssh_config(cli):
         ["hc", "machine", "ls", "--json"],
         ["hc", "machine", "add", "--install", "--name", "seqera-studio-a91", "seqera-studio-a91"],
     ]
-    assert not any(c[0] in ("herdr", "ssh") for c in calls)
+    assert not any(c[0] == "ssh" for c in calls)
     config = home / ".ssh/seqera-studios.conf"
     assert "Host seqera-studio-a91\n    HostName connect.example.invalid\n    Port 2222\n    User studio" in config.read_text()
     assert config.stat().st_mode & 0o777 == 0o600
@@ -131,7 +124,7 @@ def test_dry_run_has_no_local_or_remote_writes(cli):
     assert result.returncode == 0, result.stderr
     assert not (home / ".ssh").exists()
     assert [c for c in calls if c[0] == "hc"] == [["hc", "machine", "ls", "--json"]]
-    assert not any(c[0] in ("herdr", "ssh") for c in calls)
+    assert not any(c[0] == "ssh" for c in calls)
     assert "+ hc machine add --install --name seqera-studio-a91 seqera-studio-a91" in result.stdout
 
 
@@ -188,17 +181,6 @@ def test_platform_default_registers_core_machines(cli, system):
     assert "Host seqera-studio-a91" in (home / ".ssh/seqera-studios.conf").read_text()
     assert ["hc", "machine", "ls", "--json"] in calls
     assert any(c[:3] == ["hc", "machine", "add"] for c in calls)
-    assert not any(c[0] == "herdr" for c in calls)
-
-
-def test_stale_legacy_environment_cannot_restore_legacy_operations(cli):
-    home, invoke = cli
-    result, calls = invoke([studio("91")], flags=("--dry-run",), HERDR_BACKEND="legacy")
-    assert result.returncode == 0, result.stderr
-    assert ["hc", "machine", "ls", "--json"] in calls
-    assert "+ hc machine add --install --name seqera-studio-a91 seqera-studio-a91" in result.stdout
-    assert not (home / ".ssh").exists()
-    assert not any(c[0] in ("herdr", "ssh") for c in calls)
 
 
 def test_existing_name_collision_is_preserved(cli):

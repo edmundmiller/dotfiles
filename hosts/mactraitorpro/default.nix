@@ -120,7 +120,8 @@ in
         jj.enable = true;
         acpx.enable = true;
         cliamp.enable = true;
-        herdr.enable = true;
+        # Rex owns panes and sessions on this Mac; Herdr stays a server-side hc CLI.
+        herdr.enable = false;
         rex.enable = true;
         herald.enable = true;
         displayctl.enable = true;
@@ -144,7 +145,6 @@ in
           "~/src"
           "~/repos"
           "~/.codex/worktrees"
-          "~/.local/share/herdr/worktrees"
           "~/.claude/worktrees"
           "~/.config/workspaces"
           "~/orca/workspaces"

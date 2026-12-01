@@ -11,7 +11,6 @@
             "writeBoundary"
             "claude-settings-bootstrap"
             "codex-config-bootstrap"
-            "herdr-agent-integrations"
           ]
           ''
             ${pkgs.python3}/bin/python3 ${./cleanup.py} "$HOME"

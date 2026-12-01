@@ -306,7 +306,7 @@ in
         # Removes hook entries whose ~/.claude/hooks target is gone, plus the
         # dangling links themselves; the bootstrap never prunes runtime hooks.
         home.activation.claude-stale-hook-cleanup = mkIf cfg.enable (
-          lib.hm.dag.entryAfter [ "herdr-agent-integrations" ] ''
+          lib.hm.dag.entryAfter [ "claude-settings-bootstrap" ] ''
             ${pkgs.python3}/bin/python3 ${./claude-stale-hook-cleanup.py} "$HOME/.claude/settings.json"
           ''
         );

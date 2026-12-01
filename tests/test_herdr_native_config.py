@@ -178,18 +178,16 @@ def test_bad_template_fails_without_creating_preferences(native_config, damage):
 
 
 @pytest.mark.parametrize(
-    "backend,args,expected",
+    "args,expected",
     [
-        ("native", [], ["hc", "run", "--on", "nuc"]),
-        ("native", ["t7", "--observe"], ["hc", "attach", "nuc/t7", "--observe"]),
-        ("legacy", [], ["hc", "run", "--on", "nuc"]),
-        ("legacy", ["t7"], ["hc", "attach", "nuc/t7"]),
+        ([], ["hc", "run", "--on", "nuc"]),
+        (["t7", "--observe"], ["hc", "attach", "nuc/t7", "--observe"]),
     ],
 )
-def test_nuc_alias_uses_core_despite_stale_backend_environment(tmp_path, backend, args, expected):
+def test_nuc_alias_uses_core(tmp_path, args, expected):
     zsh = shutil.which("zsh")
     assert zsh is not None, "zsh is required to check the deployed alias"
-    for name in ("hc", "herdr"):
+    for name in ("hc",):
         executable = tmp_path / name
         executable.write_text(f'#!/bin/sh\nprintf "%s\\n" {name} "$@"\n')
         executable.chmod(0o755)
@@ -203,7 +201,7 @@ def test_nuc_alias_uses_core_despite_stale_backend_environment(tmp_path, backend
             str(ROOT / "config/herdr/aliases.zsh"),
             *args,
         ],
-        env={**os.environ, "HERDR_BACKEND": backend, "PATH": str(tmp_path)},
+        env={**os.environ, "PATH": str(tmp_path)},
         capture_output=True,
         text=True,
     )
