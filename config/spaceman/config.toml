@@ -72,6 +72,28 @@ bundle_id = "org.videolan.vlc"
 action = "float"
 
 [[rules]]
+bundle_id = "com.cloudflare.1dot1dot1dot1.macos"
+action = "float"
+
+[[rules]]
+bundle_id = "us.zoom.xos"
+action = "float"
+
+# Google Meet installed as a web app from Helium and from Chrome.
+[[rules]]
+bundle_id = "net.imput.helium.app.kjgfgldnnfoeklkmfkjfagphfepbbdan"
+action = "float"
+
+[[rules]]
+bundle_id = "com.google.Chrome.app.kjgfgldnnfoeklkmfkjfagphfepbbdan"
+action = "float"
+
+[[rules]]
+bundle_id = "com.apple.MobileSMS"
+action = "route"
+workspace = 4
+
+[[rules]]
 bundle_id = "com.ampcode.amp.macos"
 action = "route"
 workspace = 2
