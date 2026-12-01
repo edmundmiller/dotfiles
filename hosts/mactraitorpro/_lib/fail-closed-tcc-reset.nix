@@ -7,7 +7,7 @@ let
     }
     {
       path = "/modules/system/applications.nix";
-      sha256 = "89d23112a2a2ed3a29137d1aefc5ad8f81de2942bbbe91faf66c24792d7b5b6e";
+      sha256 = "5fa32b7c8cae77aa06a287dee376baa4dde0aaaadf7dc1b59cace788a982694d";
     }
   ];
   audited = lib.all (

@@ -29,7 +29,8 @@
     nixpkgs-hass.url = "github:NixOS/nixpkgs/5773db2da198349e2e8e7b642f7f94bebb857e9c";
     home-manager.url = "github:nix-community/home-manager/master";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
-    nix-darwin.url = "github:nix-darwin/nix-darwin/master";
+    # Branch must match nixpkgs' release (lib.version); master tracks the next one.
+    nix-darwin.url = "github:nix-darwin/nix-darwin/nix-darwin-26.11";
     nix-darwin.inputs.nixpkgs.follows = "nixpkgs";
     determinate.url = "https://flakehub.com/f/DeterminateSystems/determinate/3";
     determinate.inputs.nixpkgs.follows = "nixpkgs";
