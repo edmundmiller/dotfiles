@@ -17,11 +17,16 @@ let
 
   claudeEnabled = attrByPath [ "modules" "shell" "claude" "enable" ] false config;
   containersEnabled = attrByPath [ "modules" "services" "containers" "enable" ] false config;
+  herdrEnabled = attrByPath [ "modules" "shell" "herdr" "enable" ] false config;
   miseHomebrew = attrByPath [ "modules" "shell" "mise" "homebrew" ] false config;
 
   aliasPathFor =
     dir:
-    if (dir == "claude" && !claudeEnabled) || (dir == "docker" && !containersEnabled) then
+    if
+      (dir == "claude" && !claudeEnabled)
+      || (dir == "docker" && !containersEnabled)
+      || (dir == "herdr" && !herdrEnabled)
+    then
       null
     else
       configDir + "/${dir}/aliases.zsh";
