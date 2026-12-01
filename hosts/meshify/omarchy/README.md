@@ -12,6 +12,120 @@ This directory is the source of truth for meshify's user-owned Omarchy state.
 Omarchy continues to own its packaged defaults under `/usr/share/omarchy/`.
 ADR 0011 defines the recovery boundary.
 
+## Native floating titlebars
+
+Meshify targets Omarchy 4.6 RC using its native
+[`workspace-modes.lua`](https://github.com/basecamp/omarchy/blob/v4.6.0-rc2/default/hypr/workspace-modes.lua)
+and `omarchy-hyprland-titlebars` package. Floating windows get a 30-pixel,
+theme-colored titlebar with an app icon on the left and minimize, maximize,
+tile, and close buttons on the right. Tiled and fullscreen windows stay
+titlebar-free. `Super+T` floats or tiles a window without changing the
+workspace's layout. Chromium keeps its own frame unless **Use system title bar
+and borders** is enabled; picture-in-picture and HUD overlays remain bare.
+
+The plugin resolves icons from desktop entries, including
+`X-Omarchy-Titlebar-Icon` when supplied. Herdr Desktop supplies its ram icon;
+the pinned `herdr` CLI package alone supplies no desktop entry or icon.
+An app without a resolvable icon has a blank titlebar instead of an invented one.
+No local titlebar renderer, icon copy, or Hyprland rule override is needed.
+The library-only package has no `command` in the manifest; restore and check
+still require it to be installed. Keep it on the same repository channel as
+Hyprland because its binary must match the compositor's ABI.
+
+Use Omarchy's **RC**, not edge or dev, channel. From an unlocked Meshify desktop
+session, switch with `omarchy channel set rc`. The channel switch runs the full
+updater and migrations; do not replace it with a partial `pacman -S` upgrade.
+The declared target is `4.6.0rc2-1`, with titlebars `0.7.2-2` and Hyprland
+`0.57.2` available in the RC repository when prepared. The manifest's version
+is a recovery compatibility target, not evidence of live deployment. Recheck
+the repository versions before updating; a newer RC needs a reviewed manifest
+update rather than silently accepting version drift.
+
+After upgrading, start a fresh desktop session if the compositor changed,
+then verify:
+
+```bash
+omarchy channel current
+omarchy version
+pacman -Q hyprland omarchy-hyprland-titlebars
+hyprctl version
+hyprctl plugin list
+hyprctl getoption plugin:hyprbars:bar_app_icon
+hyprctl getoption plugin:hyprbars:bar_title_enabled
+hyprctl configerrors
+```
+
+Expect channel `rc`, the manifest's Omarchy version, the titlebar plugin loaded,
+app icons on, window-title text off, and no configuration errors. Open Herdr Desktop
+on a tiled workspace, press `Super+T`, and check its icon and four buttons.
+Tile it again and confirm the entire titlebar disappears. Also check a floating
+dialog, fullscreen, button hover, dragging, and a theme change.
+
+### Delivery state on Meshify, 2026-12-01
+
+The prepared patch was checksum-verified and applied cleanly to the runner
+worktree at `c1b17fd212aec01998da5b18bd47d645b4f06ab6`. After the owner completed
+the supported RC upgrade and reboot, live checks confirmed:
+
+- Channel `rc`, Omarchy `4.6.0rc2-1`, titlebars `0.7.2-2`, and Hyprland
+  `0.57.2-12`. The running compositor is also `0.57.2`, commit
+  `11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947`, not the previous session's binary.
+- The native `hyprbars` plugin is loaded, `bar_app_icon` is true,
+  `bar_title_enabled` is false, and `hyprctl configerrors` is empty.
+- `omarchy migrate --pending` prints nothing and exits 1, which means there are
+  no pending migrations. Pacman's journal records completed upgrade transactions.
+
+No additional titlebar activation or local rendering override was needed.
+Verification used the unlocked physical Hyprland session on `wayland-1`, output
+`DP-3` at 3840 by 2160 with scale 2, not a runner virtual desktop.
+
+Safe terminal windows on temporary workspace 90 verified floating titlebars,
+tiled windows with no titlebar, and true fullscreen with neither titlebar nor
+desktop panel. Actual pointer input verified hover, dragging, maximize,
+minimize to `special:minimized`, tile, and close. The Super+T session key chord
+returned the tiled window to floating. Maximize retains its titlebar; true
+fullscreen does not. Client-state assertions accompany the interaction capture.
+
+The actual Herdr Desktop executable was launched separately and floated on
+workspace 91. Its native bar showed the ram icon and four controls without
+title text. Only its titlebar was captured, excluding application content.
+Its launcher is `~/.local/share/applications/herdr-app.desktop`, with
+`Icon=herdr-app` and the SVG under
+`~/.local/share/icons/hicolor/scalable/apps/herdr-app.svg`.
+
+Switching to Catppuccin Latte changed the titlebar from Catppuccin's `#313244`
+to `#dce0e8`, matching each theme's `lighter_background`. Both rendered states
+were inspected. Catppuccin, its original `3-blue-eye.webp` background, notification
+do-not-disturb setting, and workspace 1 were restored. Test windows were closed.
+
+The inspected evidence is under `.amp/in/artifacts/native-titlebars/` in this
+worktree: `floating.png`, `tiled.png`, `fullscreen.png`, `hover.png`,
+`theme-latte-final.png`, `herdr-titlebar.png`, `titlebar-interactions.mp4`, and
+`interactions.log`. Screenshots and the entire 16-second final recording were
+checked for private content. Discarded recordings were removed.
+
+Rollback evidence is more limited than a restoration trial. The previous boot's
+journal records snapshot 22 at 16:05:59 CST, and `/boot/limine.conf` contains its
+boot entries. Both recorded boot images match their SHA-256 filenames and Limine
+BLAKE2b digests. This snapshot is labeled `4.6.0rc2-1` and was created after the
+initial RC package transaction at 15:57, not before the channel switch. The
+older snapshot 21 is dated November 16. Neither is a verified exact rollback to
+the immediately preceding stable installation. Direct snapshot inspection still
+requires authentication, and no restore was attempted.
+
+The read-only `./manage check --no-secrets` still reports 31 unrelated recovery
+errors involving file, package, and contest-plugin drift. The Omarchy version
+error is gone; monitor-file drift is now also reported after the owner's update.
+No blanket restore or unrelated drift repair was performed. Titlebar activation
+and the requested visual checks are complete; source changes remain uncommitted.
+
+All 20 recovery CLI tests pass with
+`PATH=/usr/bin:/bin /usr/bin/python3 tests/test_meshify_omarchy_manage.py`.
+This avoids a mise shim trust error inside the temporary test homes.
+Shell syntax, manifest JSON parsing, and `git diff --check` pass. The repository
+validation route, `mise run check` on the four changed files, cannot complete
+because Nix is absent on Meshify; the prepared patch passed that route in the orb.
+
 ## Supported interface
 
 ```bash
