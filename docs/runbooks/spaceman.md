@@ -1,4 +1,3 @@
-compdef:153: _comps: assignment to invalid subscript range
 ---
 purpose: Install and operate Anomaly Spaceman with the former BSPWM workspace conventions.
 applies_to: MacTraitor-Pro and Seqeratop on Apple silicon, macOS 14 or later.
@@ -71,10 +70,13 @@ do not edit rules through Spaceman Settings. Package updates belong in
 `packages/spaceman/default.nix`; a rebuild restores the pinned version even if
 the copied app has updated itself.
 
-Before a rebuild that replaces the app, including a package update or restoring
-the pinned version after a self-update, pause Spaceman, quit it cleanly, and
-confirm all parked windows have been restored. Do not replace the running bundle.
-After activation, reopen `~/Applications/Home Manager Apps/Spaceman.app`.
+When a rebuild replaces the managed app (a package update, or restoring the
+pinned version after a self-update) while that copy is running, activation pauses
+and quits it before `copyApps` and reopens it afterwards. If it is still running
+after 30 seconds, activation stops before replacing it; quit it manually and
+rebuild. A copy running from elsewhere, such as `/Applications`, is not touched;
+activation warns about any hand-installed Anomaly Spaceman in `/Applications` or
+`~/Applications`. Quit and delete it so only the managed copy tiles.
 
 Check the running agent with `spaceman ctl status`. Use `spaceman ctl pause`
 before stopping it, or `spaceman ctl quit`, so it restores parked windows.
