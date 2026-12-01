@@ -240,9 +240,10 @@ Focus report is stale `Sleep`, `unknown`, unavailable, or missing. An explicit
 request takes precedence over phone telemetry. HomeKit, Assist, the dashboard,
 and the voice webhook continue to use this same script.
 
-Good Morning also runs after everyone at home explicitly leaves named Sleep Focus.
-Bed-presence and other inferred wake signals cannot activate it. See the shared
-Focus policy below for time windows, offline behavior and restart limits.
+Automatic Good Morning requires both people home, verified named Sleep Focus exits,
+and fresh Walking reports from both phones. This is best-effort movement detection,
+not proof of physical bed exit. See the shared policy below for reporting delays,
+freshness and restart limits.
 
 Until someone runs Good Morning or otherwise clears `input_boolean.goodnight`,
 night mode remains active. Scheduled cleaning stays blocked, mid-morning lighting
@@ -279,28 +280,43 @@ python modules/services/hass/_tests/test_good_morning.py /tmp/good-morning-confi
 
 ### Shared Sleep Focus policy
 
-`focus.nix` waits for everyone at home, not the first person. It runs `script.sleep`
-between 8 PM and 4 AM after named Sleep entries, or `script.good_morning` between
-6 AM and noon after verified Sleep exits while Goodnight is active. Both paths
-debounce for two minutes and record one attempt per night, using noon as the
-night boundary. Scheduled Sleep exits on the phones count as deliberate exits.
-Keep Sleep active if you intend to sleep in.
+`focus.nix` owns both paths, with one Focus-driven caller per script. Shared
+Sleep runs between 8 PM and 4 AM after everyone at home enters named Sleep Focus
+and settles for two minutes. A known-away partner does not block bedtime. Nobody
+home, uncertain presence, missing/unavailable Focus, or no valid phone report in
+fifteen minutes blocks it. A named Focus report or Companion Last Update Trigger
+can refresh bedtime readiness. Scheduled shared-room phases retain these guards.
+The Sleep scene turns off both desk switches, the fountain and plant lights.
 
-Anyone with a known away presence does not block the person at home. Nobody home,
-uncertain presence, missing/unavailable Focus, or no phone report within fifteen
-minutes blocks the routine. The report can be the named Focus state or a valid
-Companion Last Update Trigger report. An offline phone can retain its last state,
-so this bounds stale-report acceptance; it cannot prove continuous connectivity.
-If partners change Focus more than fifteen minutes apart and the first phone has
-not reported again, use the manual routine rather than assuming readiness.
+Morning is stricter about presence: both people must be home. Each needs an
+observed named Sleep entry and exit, plus a new transition to Walking while home
+and Goodnight is active. Each Walking report must be less than one hour old and
+arrive after that person's Focus exit or no more than two minutes before it.
+The allowance accommodates iOS batching, including Monica's observed movement
+report 3.372 milliseconds before Focus. Sitting down does not erase fresh movement.
 
-Presence changes cancel pending actions and never start one. A refresh alone does
-not initiate the shared routine. Unknown/reconnected Focus reports do not certify
-a Sleep session. The per-person phase helpers start `unverified` after HA restarts;
-automatic morning then waits for a newly observed Sleep entry and exit. Manual
-Good Morning remains available on that first morning. A short Sleep reversal
-cancels a pending routine, and non-Sleep switches after a verified exit retain
-awake readiness for that night.
+There is no morning clock window or separate fifteen-minute Focus freshness cap.
+Edmund accepted delayed movement reports, observed one to twelve hours after
+Focus exits. Morning can therefore run after noon if night mode is still on and
+both Walking reports are fresh. An expired report needs a new Walking transition.
+Current Focus must be valid and not Sleep; an empty name requires `Is focused`
+explicitly false. The guards must remain valid through a thirty-second settling
+period and pass a final check. Both paths retain one-attempt-per-noon-night markers.
+Morning assigns its marker to the night when Goodnight began, so a late report
+does not consume the following night's morning.
+
+Initial Walking snapshots, attribute-only updates and HA unknown/unavailable
+recovery do not count. iOS's capitalized `Unknown` activity is a valid starting
+category for a new Walking transition. Departure, invalid Focus, Sleep re-entry
+and night-mode changes invalidate morning evidence. Presence changes cancel
+pending actions, never initiate them. Walking reports cannot start shared Sleep.
+
+Unknown/reconnected Focus reports do not certify a Sleep session. Phase helpers
+start `unverified` and movement timestamps start empty after HA restarts, so
+automatic morning needs a newly observed Sleep entry and exit. Manual/voice
+Good Morning remains unrestricted, including on that first morning. Eight Sleep
+heart-rate freshness, temperature mode, session completion and room occupancy
+are not physical bed-exit detectors and do not gate the automatic morning path.
 
 The isolated `test_sleep_focus.py` suite exercises these transitions, two-person
 coordination, freshness, restarts, time guards, cancellation and scheduler bypass.
@@ -324,6 +340,9 @@ On each iPhone:
 4. When safe to exercise the existing Focus-triggered bed actions, switch Sleep
    → Work → all Focus off and inspect the HA sensor. Expect `Sleep` / `true`,
    `Work` / `true`, then empty string / `false` for state / `Is focused`.
+5. Enable the Activity sensor and allow Motion & Fitness access for Home
+   Assistant in iOS privacy settings. Keep background sensor updates enabled.
+   Walking requires carrying the phone and may report late; it is not a bed mat.
 
 An empty name can also mean an active but unnamed Focus; inspect `Is focused`
 rather than treating an empty string as proof that all Focus modes are off.

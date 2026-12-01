@@ -487,6 +487,7 @@ let
     a: activatesGoodMorning "script.good_morning" [ ] (a.actions or (a.action or [ ]))
   ) automations;
   sharedFocus = findAutomation "sleep_focus_shared_routines";
+  sharedMorning = findAutomation "sleep_focus_shared_morning";
 
   # Independent call graphs exercise both activation and cancellation paths.
   goodMorningCallFixtures = {
@@ -619,7 +620,7 @@ let
     {
       test =
         builtins.sort builtins.lessThan (map (a: a.id or "") goodMorningAutomationCallers) == [
-          "sleep_focus_shared_routines"
+          "sleep_focus_shared_morning"
           "voice_webhook_good_morning"
         ]
         && builtins.all (
@@ -644,6 +645,19 @@ let
               "monica"
             ];
       msg = "Shared Sleep Focus must debounce for two minutes and discard restored session evidence";
+    }
+    {
+      test =
+        sharedMorning != null
+        && sharedMorning.mode == "restart"
+        && (builtins.elemAt sharedMorning.action 1).delay.seconds == 30
+        && any (c: hasInfix "sleep_walking_at" (c.value_template or "")) sharedMorning.action
+        && hasStateCondition sharedMorning.action "input_boolean.goodnight" "on"
+        && builtins.all (person: (haConfig.input_text."${person}_sleep_walking_at".initial or null) == "") [
+          "edmund"
+          "monica"
+        ];
+      msg = "Automatic morning requires current Focus/Walking readiness, night mode, and a 30-second recheck";
     }
     {
       test = builtins.all (

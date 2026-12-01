@@ -85,7 +85,13 @@ let
         name: _: pkgs.lib.hasSuffix "_sleep_focus_phase" name
       ) haConfig.input_select;
       input_text = {
-        inherit (haConfig.input_text) sleep_focus_last_sleep sleep_focus_last_morning sleep_schedule_key;
+        inherit (haConfig.input_text)
+          sleep_focus_last_sleep
+          sleep_focus_last_morning
+          sleep_schedule_key
+          edmund_sleep_walking_at
+          monica_sleep_walking_at
+          ;
       };
       template = builtins.filter (
         template:
@@ -99,6 +105,7 @@ let
           "edmund_track_sleep_focus"
           "monica_track_sleep_focus"
           "sleep_focus_shared_routines"
+          "sleep_focus_shared_morning"
           "circadian_sleep_homeostasis"
           "monica_awake_detection"
         ]

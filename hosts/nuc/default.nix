@@ -2604,6 +2604,30 @@ in
           "music_assistant" # Music Assistant server/player bridge (config-flow: add via UI after deploy)
           "elevenlabs" # ElevenLabs TTS/STT (config-flow: add API key via UI)
           "google_translate" # Existing TTS config entry requires gtts in the Nix runtime
+          # Config-flow integrations: bundle dependencies here; keep credentials in HA.
+          "elgato" # Elgato Light, not Stream Deck
+          "brother" # Brother Printer over local SNMP
+          "laundrify"
+          "letpot" # Wi-Fi hydroponic gardens
+          "meater"
+          "mealie"
+          "monarch_money"
+          "mullvad" # Reports HA's egress, not the isolated qBittorrent VPN
+          "nextdns" # Leave Alchemy-owned profile controls disabled in HA
+          "open_router"
+          "ourgroceries"
+          "iron_os" # Pinecil V2 with Bluetooth and IronOS >= 2.21
+          "qbittorrent"
+          "radarr"
+          "sonarr"
+          "simplefin"
+          "steam_online"
+          "tailscale" # Read-only device monitoring, not tailnet connectivity
+          "trmnl" # Device status/sleep schedule; content remains Family Ops-owned
+          "uptime"
+          "wake_on_lan" # Desktop button still needs its verified Ethernet MAC
+          "waze_travel_time"
+          "withings"
           "zha" # Zigbee Home Automation via ZBT-2 dongle
           "thread" # Thread border router via ZBT-2 dongle
           "otbr" # OpenThread Border Router (ZBT-2 Thread radio)

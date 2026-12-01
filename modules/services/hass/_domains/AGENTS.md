@@ -14,8 +14,8 @@ and simple timed toggles need not be forced into scenes.
 
 - `sleep/` owns `goodnight` and per-person awake booleans. Ambient presence, TV,
   lighting, modes, climate, and voice intents consume them. Shared named Sleep
-  Focus readiness or manual/voice requests can run Good Morning; bed-presence
-  heuristics cannot. `sleep/focus.nix` owns readiness and freshness rules.
+  Focus exits plus fresh Walking, or manual/voice requests, can run Good Morning;
+  bed-presence heuristics cannot. `sleep/focus.nix` owns readiness and freshness.
 - `vacation.nix` owns `vacation_mode`; ambient skips ordinary leave-home behavior
   during vacation. `modes.nix` owns guest/DND state and `everything_off`.
 - Cleaning remains fail-closed: saved-map IDs are required before enablement;

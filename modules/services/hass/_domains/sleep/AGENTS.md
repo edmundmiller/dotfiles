@@ -20,10 +20,12 @@ readiness; `wake_up_at.nix` owns alarm-relative scheduling. [README.md](README.m
   named Sleep Focus exit stops his Eight Sleep side from 6 to 9 AM; Monica uses
   her own named Sleep exit for the same independent side handling.
 - Wake signals set per-person booleans for other consumers, never shared routines.
-  Shared Sleep and Good Morning require everyone at home to transition named
-  Sleep Focus, with debounce, time windows and recent phone reports. Runtime-only
-  Focus phase helpers discard session evidence after an HA restart. Manual/voice
-  controls remain unrestricted. See the README for offline and restart behavior.
+  Shared Sleep requires everyone currently home to enter named Sleep Focus, with
+  its bedtime time window and recent phone reports. Automatic Good Morning needs
+  both people home, named Sleep exits and fresh Walking, with a 30-second recheck
+  and no morning clock cutoff. Runtime-only helpers discard session and movement
+  evidence after HA restart. Manual/voice controls remain unrestricted. See the
+  README for freshness, ordering, offline and restart behavior.
 
 Consumers include ambient presence, `modes.nix`/`everything_off`, lighting,
 climate, vacation, and the GoodMorning voice intent. Preserve their helper

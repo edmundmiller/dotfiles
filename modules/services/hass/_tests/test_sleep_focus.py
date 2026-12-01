@@ -32,6 +32,7 @@ class SleepFocusTest(unittest.IsolatedAsyncioTestCase):
         self.now = self.enterContext(patch.object(dt_util, "now"))
         self.utcnow = self.enterContext(patch.object(dt_util, "utcnow"))
         self.timestamp = self.enterContext(patch("homeassistant.core.time.time"))
+        self.entity_timestamp = self.enterContext(patch("homeassistant.helpers.entity.timer"))
         self.clock("2026-11-29T22:00:00")
         self.calls = []
         await self.start_hass()
@@ -41,6 +42,7 @@ class SleepFocusTest(unittest.IsolatedAsyncioTestCase):
         self.now.return_value = local
         self.utcnow.return_value = local.astimezone(dt_util.UTC)
         self.timestamp.return_value = local.timestamp()
+        self.entity_timestamp.return_value = local.timestamp()
 
     async def start_hass(self):
         self.hass = HomeAssistant(self.directory.name)
@@ -50,6 +52,9 @@ class SleepFocusTest(unittest.IsolatedAsyncioTestCase):
         shared = next(a for a in config["automation"] if a["id"] == "sleep_focus_shared_routines")
         self.assertEqual(shared["action"][1], {"delay": {"minutes": 2}})
         shared["action"][1] = {"delay": {"milliseconds": 100}}
+        morning = next(a for a in config["automation"] if a["id"] == "sleep_focus_shared_morning")
+        self.assertEqual(morning["action"][1], {"delay": {"seconds": 30}})
+        morning["action"][1] = {"delay": {"milliseconds": 100}}
         self.hass.config_entries = ConfigEntries(self.hass, config)
         await bootstrap.async_load_base_functionality(self.hass)
         await self.hass.config.async_set_time_zone("America/Chicago")
@@ -76,9 +81,19 @@ class SleepFocusTest(unittest.IsolatedAsyncioTestCase):
         await self.hass.async_stop()
 
     async def focus(self, person, value):
-        self.hass.states.async_set(f"sensor.{PHONES[person]}_focus_name", value)
+        self.hass.states.async_set(
+            f"sensor.{PHONES[person]}_focus_name", value, {"Is focused": bool(value)}
+        )
         # Drain state processing without waiting for the pending debounce action.
         await asyncio.sleep(0.01)
+
+    async def activity(self, person, value):
+        self.hass.states.async_set(f"sensor.{PHONES[person]}_activity", value)
+        await asyncio.sleep(0.01)
+
+    async def walk(self, person):
+        await self.activity(person, "Stationary")
+        await self.activity(person, "Walking")
 
     async def settle(self):
         await asyncio.sleep(0.15)
@@ -111,6 +126,12 @@ class SleepFocusTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls, ["script.sleep"])
         await self.focus(1, "")
         await self.settle()
+        self.assertEqual(self.calls, ["script.sleep"])  # Focus alone is not bed exit.
+        await self.walk(0)
+        await self.settle()
+        self.assertEqual(self.calls, ["script.sleep"])
+        await self.walk(1)
+        await self.settle()
         self.assertEqual(self.calls, ["script.sleep", "script.good_morning"])
         # A second Sleep/off cycle must not repeat morning, even if night mode
         # is manually re-enabled. Preserve non-Sleep switches after waking.
@@ -119,8 +140,140 @@ class SleepFocusTest(unittest.IsolatedAsyncioTestCase):
         await self.focus(0, "")
         await self.focus(1, "")
         self.hass.states.async_set("input_boolean.goodnight", "on")
+        await self.walk(0)
+        await self.walk(1)
         await self.settle()
         self.assertEqual(self.calls, ["script.sleep", "script.good_morning"])
+
+    async def test_delayed_walking_after_noon_is_accepted_without_focus_refresh(self):
+        await self.enter_sleep()
+        await self.settle()
+        self.calls.clear()
+        self.clock("2026-11-30T07:00:00")
+        await self.focus(0, "Work")
+        await self.focus(1, "")
+        await self.settle()
+        self.assertEqual(self.calls, [])
+        # iOS has delayed Edmund's Walking report by up to twelve hours.
+        self.clock("2026-11-30T19:00:00")
+        await self.walk(0)
+        self.clock("2026-11-30T19:20:00")
+        await self.walk(1)
+        await self.settle()
+        self.assertEqual(self.calls, ["script.good_morning"])
+        # A delayed morning belongs to the night that started it, not the next
+        # noon-boundary night. It must not suppress tomorrow's normal morning.
+        self.clock("2026-11-30T22:00:00")
+        await self.enter_sleep()
+        await self.settle()
+        self.clock("2026-12-01T07:00:00")
+        await self.focus(0, "")
+        await self.focus(1, "")
+        await self.walk(0)
+        await self.walk(1)
+        await self.settle()
+        self.assertEqual(self.calls, ["script.good_morning", "script.sleep", "script.good_morning"])
+
+    async def test_walking_order_allowance_and_freshness_boundaries(self):
+        await self.enter_sleep()
+        await self.settle()
+        self.calls.clear()
+        self.clock("2026-11-30T07:00:00")
+        await self.walk(0)
+        await self.walk(1)
+        self.clock("2026-11-30T07:02:01")
+        await self.focus(0, "")
+        await self.focus(1, "")
+        await self.settle()
+        self.assertEqual(self.calls, [])  # More than two minutes before Focus.
+        self.clock("2026-11-30T08:00:00")
+        await self.walk(0)
+        self.clock("2026-11-30T09:00:00")
+        await self.walk(1)
+        await self.settle()
+        self.assertEqual(self.calls, [])  # Exactly one hour old is stale.
+        self.clock("2026-11-30T09:00:01")
+        await self.walk(0)
+        await self.settle()
+        self.assertEqual(self.calls, ["script.good_morning"])
+
+    async def test_walking_just_before_focus_and_ios_unknown_activity_are_valid(self):
+        await self.enter_sleep()
+        await self.settle()
+        self.calls.clear()
+        self.clock("2026-11-30T07:00:00")
+        await self.walk(0)
+        await self.activity(1, "Unknown")  # iOS category, not HA's unknown state.
+        await self.activity(1, "Walking")
+        self.clock("2026-11-30T07:02:00")
+        await self.focus(0, "Work")
+        await self.focus(1, "")
+        await self.settle()
+        self.assertEqual(self.calls, ["script.good_morning"])
+
+    async def test_walking_expiring_during_settling_is_rechecked(self):
+        await self.enter_sleep()
+        await self.settle()
+        self.calls.clear()
+        self.clock("2026-11-30T07:00:00")
+        await self.focus(0, "")
+        await self.focus(1, "")
+        await self.walk(0)
+        self.clock("2026-11-30T07:59:59")
+        await self.walk(1)
+        self.clock("2026-11-30T08:00:01")
+        await self.settle()
+        self.assertEqual(self.calls, [])
+        await self.walk(0)
+        await self.settle()
+        self.assertEqual(self.calls, ["script.good_morning"])
+
+    async def test_snapshots_metadata_and_unknown_recovery_are_not_walking(self):
+        await self.enter_sleep()
+        await self.settle()
+        self.calls.clear()
+        self.clock("2026-11-30T07:00:00")
+        await self.focus(0, "")
+        await self.focus(1, "")
+        await self.walk(0)
+        await self.activity(1, "Walking")  # First snapshot, no observed transition.
+        self.hass.states.async_set(f"sensor.{PHONES[1]}_activity", "Walking", {"Confidence": "High"})
+        await self.settle()
+        self.assertEqual(self.calls, [])
+        await self.activity(1, "unavailable")
+        await self.activity(1, "Walking")
+        await self.settle()
+        self.assertEqual(self.calls, [])
+        await self.walk(1)
+        await self.settle()
+        self.assertEqual(self.calls, ["script.good_morning"])
+
+    async def test_away_partner_and_sleep_reentry_cancel_pending_morning(self):
+        await self.enter_sleep()
+        await self.settle()
+        self.calls.clear()
+        self.clock("2026-11-30T07:00:00")
+        await self.focus(0, "")
+        await self.focus(1, "")
+        await self.walk(0)
+        await self.walk(1)
+        self.hass.states.async_set(PEOPLE[1], "not_home")
+        await self.settle()
+        self.assertEqual(self.calls, [])
+        self.hass.states.async_set(PEOPLE[1], "home")
+        await self.walk(1)
+        await self.settle()
+        self.assertEqual(self.calls, [])  # Arrival does not revive old Focus exit.
+        await self.focus(1, "Sleep")
+        await self.focus(1, "")
+        await self.walk(1)
+        await self.focus(0, "Sleep")
+        await self.settle()
+        self.assertEqual(self.calls, [])
+        await self.focus(0, "")
+        await self.walk(0)
+        await self.settle()
+        self.assertEqual(self.calls, ["script.good_morning"])
 
     async def test_flapping_and_presence_change_cancel_pending_shutdown(self):
         await self.enter_sleep()
