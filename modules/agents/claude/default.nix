@@ -81,6 +81,7 @@ in
         # Claude-only defaults; core.md is at its word limit.
         ".claude/rules/working-defaults.md".source = "${configDir}/claude/rules/working-defaults.md";
         ".claude/rules/seqera-mcp.md".source = "${configDir}/claude/rules/seqera-mcp.md";
+        ".claude/rules/ui-sdk.md".source = "${configDir}/claude/rules/ui-sdk.md";
         ".claude/statusline.sh".source = "${statusline}/bin/claude-statusline";
         ".claude/hooks/session-budget".source = "${sessionBudgetHook}/bin/claude-session-budget";
       }
