@@ -6,13 +6,13 @@
 }:
 stdenvNoCC.mkDerivation {
   pname = "spaceman";
-  version = "0.0.0-dev-226";
+  version = "0.0.0-dev-354";
 
   # The Homebrew cask named spaceman is an unrelated menu-bar app.
   # Pin the installed dev build so the shared Labs/Hyper config stays supported.
   src = fetchurl {
-    url = "https://anoma.ly/release/spaceman/files/920a24506c377dd8d9aed900febece86ed8c5acc2e3b7e3925d6acd6dbcb5c25/Spaceman.zip";
-    hash = "sha256-kgokUGw3fdjZrtkA/r7Ohu2MWswuO345Jdas1tvLXCU=";
+    url = "https://anoma.ly/release/spaceman/files/f6421873597fde9e34f142b824aadce09290683ed7ebe70b20de5fa8534f4174/Spaceman.zip";
+    hash = "sha256-9kIYc1l/3p408UK4JKrc4JKQaD7X6+cLIN5fqFNPQXQ=";
   };
 
   nativeBuildInputs = [ unzip ];

@@ -14,7 +14,7 @@ signed, notarized release and exposes the `spaceman` CLI. Home Manager copies
 the app to `~/Applications/Home Manager Apps/Spaceman.app`. A one-shot LaunchAgent
 opens it at login without reconciling or removing other login items.
 Do not install Homebrew's `spaceman` cask. It is an unrelated Spaces indicator.
-The package pins `0.0.0-dev-226` to support the managed Labs and shortcut settings.
+The package pins `0.0.0-dev-354` to support the managed Labs and shortcut settings.
 The configuration also selects Spaceman's `dev` update channel.
 
 Before activation, run the affected `hey check` paths and `hey check --platform
