@@ -418,9 +418,9 @@ Claude Code and Codex report state to Rex through the
 controlling terminal) and emits `working`, `blocked`, `done`, or `clear`. It is
 a no-op outside Rex. Activation (`rexAgentStatusHooks`) merges the hooks into
 `~/.claude/settings.json` and `~/.codex/hooks.json`, keeping existing hooks.
-`env.zsh` sets `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` inside Rex so tabs show
-Rex's own names instead of Claude's long title. Restart agent sessions after
-activation. Check with `rex api call --session "$REX_SESSION"
+Claude Code keeps its own terminal title, a short summary of its task, so each
+Claude tab in a session gets a distinct name instead of "Claude Code ~/path".
+Restart agent sessions after activation. Check with `rex api call --session "$REX_SESSION"
 com.superlogical.terminal.program_status`.
 
 ## 1Password CLI
