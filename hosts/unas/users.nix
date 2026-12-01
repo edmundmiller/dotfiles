@@ -2,6 +2,7 @@
 {
   users.groups.users.gid = 100;
 
+  # deploy-rs uses emiller with interactiveSudo=false, as on the NUC.
   security.sudo.extraRules = [
     {
       users = [ "emiller" ];
@@ -34,17 +35,4 @@
       shell = pkgs.bashInteractive;
     };
   };
-
-  # deploy-rs uses emiller with interactiveSudo=false, as on the NUC.
-  security.sudo.extraRules = [
-    {
-      users = [ "emiller" ];
-      commands = [
-        {
-          command = "ALL";
-          options = [ "NOPASSWD" ];
-        }
-      ];
-    }
-  ];
 }
