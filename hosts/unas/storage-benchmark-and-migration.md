@@ -173,9 +173,9 @@ R2 credentials, and test a backup and an independent restore before migration.
 5. Prepare NixOS and Disko changes in a separate reviewable task, based on the
    recovered live configuration. Test evaluation and a disposable VM or spare
    disks first. A Disko configuration can format devices; do not run it against
-   existing disks as a verification step. Define a maintenance window and
-   obtain explicit authorization before any host activation or destructive
-   disk operation.
+   existing disks as a verification step. Handle maintenance and writer quiescence
+   as part of the requested migration. Its host activation needs no second
+   approval; destructive disk operations still need explicit authorization.
 6. Copy data to the staged Btrfs filesystem while services remain available,
    then stop writers for a final synchronization. Verify file contents and
    metadata, mountpoints, exports, Time Machine access, snapshots, monitoring,

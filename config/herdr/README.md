@@ -111,8 +111,8 @@ herdr-app check config/herdr/native/mods/dotfiles-dev
 hey check config/herdr modules/shell/herdr
 ```
 
-Source checks neither install the panel nor activate preferences. An authorized
-`hey re` applies managed files. Native JSON and mods reload live without a core
+Source checks neither install the panel nor activate preferences. Apply requested
+host changes with `hey re` without another approval. Native JSON and mods reload live without a core
 restart. Never stop an old server merely to apply native app configuration.
 
 If a relative import resolves outside the application directory, inspect links:

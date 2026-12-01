@@ -10,5 +10,5 @@ Caller tests substitute a disposable wait helper, so do not remove that fixture
 or let it wait on the developer's real processes.
 
 Run `hey check bin/hey.d packages/hey` after changing a helper or its caller.
-Host activation remains separately authorized. Do not add Nushell fallbacks or
+Requested host changes include their activation. Do not add Nushell fallbacks or
 another validation selector here.

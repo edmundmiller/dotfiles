@@ -24,13 +24,17 @@ under `daemon/build/`. Three coredumps had the same `SIGABRT` and symbolized
 stack. Memory exhaustion was ruled out, Quickshell restarted automatically, and
 there was no evidence of user-data loss.
 
-Until the tracked fix ships:
+Until the tracked fix ships, handle these preconditions as part of requested
+plugin work, not as a separate approval gate:
 
 - Keep meshify unlocked while running `./manage restore` or `./manage update`.
   A changed Omapods revision can run its trusted setup adapter and write build
   output inside the watched plugin checkout.
 - Avoid build, edit, synchronization, and Git operations in a local plugin while
-  the screen is locked.
+  the screen is locked. Stage source and build output outside the watched tree
+  while locked, then apply after the session unlocks. Do not bypass the lock or
+  write watched files to force progress. If unlocking requires a credential you
+  cannot supply, name that credential blocker in one line.
 - For a manual Omapods build, keep generated files outside the plugin tree:
 
   ```bash

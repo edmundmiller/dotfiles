@@ -25,4 +25,10 @@ For sending notifications, prefer config-flow notify integrations (Mobile App, T
 | `sensor` / `binary_sensor` (platform-style)                       | `homeassistant.restart` | Platform-style YAML — a top-level `sensor:` (or `binary_sensor:`) key with a block sequence of `- platform: <name>` entries — for platforms without a config flow. Many platforms now have config flows — check the integration's docs before assuming YAML is required |
 | `switch` / `light` / `fan` / `cover` / `climate` (platform-style) | `homeassistant.restart` | Platform-style YAML — a top-level `switch:` / `light:` / etc. key with a block sequence of `- platform: <name>` entries — only for platforms that have no config flow. Check the integration's docs before assuming YAML is required                                    |
 
-Confirm with the user before triggering `homeassistant.restart` — it briefly interrupts all automations and integrations.
+A requested HA host change includes any necessary restart without asking again;
+source-only edits do not. Restarts briefly interrupt all automations and
+integrations. In this repository, follow the guarded exact-revision deployment
+path in `docs/runbooks/deploy-nuc.md` under "HA preservation and configuration
+reloads", with the original request as its authority reference, not an ad hoc
+`homeassistant.restart` call. Leave unrelated pending drift alone and verify HA
+health after applying the change.

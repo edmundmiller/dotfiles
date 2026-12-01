@@ -26,7 +26,8 @@ hey nuc                  # deploy, choosing local or remote by hostname
 ```
 
 Activation modes require a clean commit; dirty snapshots support build, VM and
-validation checks. `test` and `switch` affect the live host and require deployment authorization.
+validation checks. A request to apply a NUC change includes `test` or `switch`
+and necessary service restarts without another approval. Exclude unrelated pending drift.
 Do not evaluate `nixosConfigurations.nuc` on macOS; use the remote build.
 
 ## Recovery and verification
@@ -40,9 +41,10 @@ hey nuc-status
 hey nuc-service hermes-agent
 hey nuc-logs hermes-agent 100
 hey nuc-generations
-hey nuc-rollback          # changes the live host; authorize first
+hey nuc-rollback          # restore the prior generation for the requested recovery
 ```
 
 Private GitHub inputs use `nix-private-github` and the root-owned token file.
 Never print the token. Automatic NUC upgrades are disabled. Follow the runbook
-for separately authorized exact-revision deployment and its CI requirements.
+for exact-revision deployment and its CI requirements. The original host-change
+request supplies deployment authority.

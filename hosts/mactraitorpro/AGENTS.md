@@ -18,5 +18,5 @@ Personal nix-darwin host, user `emiller`. `default.nix` owns enabled modules;
 
 Workload routing: [workload-placement.md](workload-placement.md).
 Use `hey check hosts/mactraitorpro` for portable routing and
-`hey check --platform darwin` for host evaluation. `hey re` remains a separate,
-authorized activation step.
+`hey check --platform darwin` for host evaluation. Then apply the requested
+host change with `hey re` and verify it, without another approval question.

@@ -8,6 +8,16 @@ update_when: NUC authentication, build location, commands, or verification chang
 
 # Runbook: Deploy to NUC
 
+## Requested host work
+
+A request to change or repair the NUC includes the deployment and service
+restarts needed to apply it. Use that request as the authority reference required
+by guarded commands; do not ask for a second approval. Preserve unrelated pending
+drift, retained data, and the exact-revision, CI, lock, and health checks below.
+Handle safety preconditions before writes. Stop only for a password or credential
+you cannot satisfy, and state exactly what is needed in one line. Publication and
+changes outside the requested host work retain their separate boundaries.
+
 ## Hermes retirement
 
 Hermes is disabled in the checked-in NUC configuration through
@@ -24,8 +34,8 @@ hourly `hermes-profile-state` backup retains all six original `.hermes` paths
 and retention settings independently of service enablement. It does not add
 coverage for the shared home or sibling `.codex` directories.
 
-Local source changes do not stop a running deployment. After a separately
-authorized deployment, verify `nuc-hermes-retired` and
+Local source changes do not stop a running deployment. Apply a requested
+retirement, then verify `nuc-hermes-retired` and
 `nuc-hermes-profile-backups`, confirm all Hermes and associated Buzz units and
 timers are inactive, and confirm the Hermes Tailscale Serve mapping is gone.
 Do not clear unrelated Tailscale mappings or remove stored data. Check that HA,
@@ -34,8 +44,9 @@ not revoked. Removing credentials, state, or the tailnet service registration
 requires a separate decision.
 
 Removing the DJ `shell_command` changes HA's core configuration, not only its
-reloadable scripts. This deployment needs Edmund's explicit approval for an HA
-restart. Keep the preservation guard enabled until that approval is given.
+reloadable scripts. A requested retirement includes this necessary HA restart.
+Use the manual exact-revision restart path below, retaining the original request
+as its authority reference.
 
 The Hermes sections below describe the former deployment and recovery history,
 not the current service selection. Do not run their restart or cutover steps
@@ -150,8 +161,9 @@ Both commands require the matched five-stage aggregate set, volume70 readback an
 
 Every NUC deployment preserves HA by default, including continuous rollout.
 HA's systemd `ExecReload` sends SIGHUP, which stops and restarts HA. Keep that
-signal behavior unchanged. Deployment approval alone never authorizes this
-interruption. The manual workflow defaults `preserve_ha=true`; shipping requests
+signal behavior unchanged. A requested host change includes a necessary HA
+restart, not a restart caused only by unrelated pending drift. The manual
+workflow defaults `preserve_ha=true`; shipping requests
 and `hey nuc revision` do the same. The legacy `--preserve-ha` flag remains valid.
 Unpinned worktree activation refuses by default; builds remain available.
 
@@ -182,18 +194,19 @@ delete the receipt merely to make deployment green. Credentials and raw API
 responses are not exported.
 
 The first activation of this reload-trigger policy changes the HA unit and is
-therefore refused by the same guard. It needs Edmund's approval for one HA
-restart. Until that migration is activated, workflow preservation is effective
+therefore refused by the same guard. Applying that requested migration includes
+one HA restart through the manual path. Until it is activated, preservation is effective
 but reloadable configuration still refuses if the old unit would reload HA.
 
-When a change truly needs a restart, ask Edmund to approve that exact revision's
-HA restart. Submit a manual exact-main request with
-`--ha-restart-authority=<approval-reference>` after approval. This binds the
+When the requested change truly needs a restart, submit a manual exact-main
+request with `--ha-restart-authority=<original-request-reference>` without asking
+again. Isolate unrelated pending drift instead of granting it restart authority. This binds the
 reference in the shipping receipt and sets `preserve_ha=false` explicitly. A bare
 false input without a reference fails closed. Direct guarded revision execution
 uses `NUC_PRESERVE_HA=false` with `NUC_HA_RESTART_AUTHORITY`. Continuous rollout
-cannot opt out. Neither path verifies human consent automatically; the operator
-must obtain and retain the actual approval. Do not rerun an uncertain dispatch.
+cannot opt out. Neither path verifies the request's scope automatically; the
+operator must retain its reference and check that the restart applies the
+requested change. Inspect an uncertain dispatch before deciding whether to retry.
 
 The system-level climate capture hook can install without a changed HA package.
 Actual HomeKit connection/characteristic internals still require HA-side
@@ -314,7 +327,7 @@ must use these separate boundaries rather than invoking the retired rollout.
 
 ## Manual GitHub deployment
 
-After explicit deployment authorization, select **Deploy NUC** in Actions and
+To apply the requested NUC change, select **Deploy NUC** in Actions and
 dispatch on `main`, supplying the exact published SHA as `expected_sha`.
 There is no second approval in the `nuc` environment.
 Anyone with permission to dispatch this workflow can deploy an eligible commit.
@@ -345,7 +358,7 @@ can fail the job; inspect the live generation before retrying.
 
 ### Read-only Home Assistant diagnostics
 
-With explicit inspection approval, dispatch the same workflow on `main` with
+For a requested inspection, dispatch the same workflow on `main` with
 `operation=ha-diagnostics` and `expected_sha` set to the exact workflow revision.
 This mode retains the exact-main CI and existing OIDC checks, but skips activation
 and the deployed-revision announcement. It prints the running host revision and
@@ -436,7 +449,7 @@ or live capture is implied by local preparation or publication.
 
 ### One-time Bluetooth recovery
 
-With separate approval to restart Bluetooth, use `operation=ha-diagnostics`
+When the requested repair needs a Bluetooth restart, use `operation=ha-diagnostics`
 and `restart_bluetooth=true`, keeping `orb_pilot=false`. The restart flag defaults
 to false and has no effect in deployment mode. This interrupts BLE connections
 and discovery, but does not request an HA restart, configuration activation,
@@ -469,7 +482,8 @@ and establishing completion reporting. It does not require CI to have started
 or finished. Only `workflow_dispatch` requests this exact deployment. A push or CI event alone grants no activation authority; the continuous route instead relies on the separately approved repository variable.
 
 Keep the same owner thread and existing schema-v2 agent-run receipt. Record the
-explicit Ship invocation or user authorization. For push-only or no-deploy,
+original host-change request as deployment authority, without a second approval.
+Publication still needs its own authority. For push-only or no-deploy,
 submit no deployment request. The optional `request --no-deploy` command records
 that decision offline and prevents a later replay from silently rearming it.
 

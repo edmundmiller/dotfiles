@@ -150,10 +150,12 @@ to implement a persistent workaround.
 
 ## Continue without exposing passwords or disrupting the session
 
-- Get authorization before another suspend test, installing a workaround, or
-  restarting the idle service. Coordinate wake and unlock with someone at the
-  machine.
-- If the owner agrees, check whether typing and pressing Enter unlocks the
+- A requested lock/resume repair includes necessary suspend tests, workaround
+  installation, and idle-service restarts without another approval. Preserve
+  unrelated session state and arrange a reliable wake path before suspending.
+  Stop only if wake or unlock needs a credential you cannot supply, and name it
+  in one line.
+- During the requested test, check whether typing and pressing Enter unlocks the
   session without pointer movement even when no dots appear. That would
   support input delivery despite stalled rendering.
 - Never capture raw Wayland keyboard events while entering a real password.

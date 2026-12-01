@@ -114,8 +114,8 @@ total requires collecting those runtimes and reconciling provider billing with
 stable run IDs. Do not infer that coverage from the Hono score.
 
 The three upstream evlog skills are pinned under `skills/catalog` and selected
-by the existing Nix catalog. Hosts pick them up on a separately authorized
-activation. This change does not activate hosts, configure a remote backend,
+by the existing Nix catalog. Apply requested host catalog changes through
+activation without another approval. This recorded change did not activate hosts, configure a remote backend,
 spend model credits, or change repository settings. Roll back by reverting the
 observability source and workflow changes together; existing artifacts remain
 readable until GitHub retention expires.

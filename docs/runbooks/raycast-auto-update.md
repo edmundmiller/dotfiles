@@ -36,8 +36,10 @@ a bad download or a read-only Nix-store installation.
 ## Reload the native updater service
 
 This changes host background-service state and may restart Raycast during the
-update. Agents need authorization before performing the repair. The Mac must
-be unlocked to use the settings and Raycast UI.
+update. A request to fix Raycast includes this repair and restart without another
+approval. The Mac must be unlocked to use the settings and Raycast UI. Prepare
+diagnostics while locked; if unlocking needs a credential you cannot supply,
+name that blocker in one line. Preserve Raycast user data and unrelated settings.
 
 1. Open **System Settings → General → Login Items**.
 2. Find **Raycast** in the background-activity list, not the Open at Login list.

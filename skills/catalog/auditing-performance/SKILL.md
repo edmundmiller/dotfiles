@@ -21,6 +21,9 @@ not evidence about the current application.
   audit into a rewrite, a dependency upgrade, or a general cleanup.
 - Use disposable local data for experiments. Production load tests, shared-data
   writes, migrations, deployments, and publication require explicit authorization.
+  A requested fix on the user's machines includes needed activation, rebuilds,
+  package installs, and service restarts without another approval. Leave unrelated
+  pending drift alone; stop only for a password or credential you cannot satisfy.
   Even `EXPLAIN ANALYZE` executes its query and can consume substantial resources.
 - If representative data, credentials, or profiling tools are missing, continue
   with available evidence. Label static candidates as unmeasured and name the

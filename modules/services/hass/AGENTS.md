@@ -13,7 +13,9 @@ owns infrastructure, core config, and custom components; explicitly imported
 - Native HA backup integration is intentionally disabled: nightly restic covers
   `/var/lib/hass`; see [README.md](README.md). Removing that config is not a fix.
 - Deploy with HA preservation enabled. A systemd HA reload sends SIGHUP and
-  restarts HA; it needs Edmund's specific downtime approval. Nix-owned
+  restarts HA. When the requested change needs a restart, use the manual
+  exact-revision path with the original request as authority, without asking
+  again. Isolate unrelated drift rather than restarting HA for it. Nix-owned
   automation/script/scene changes use `hass-reload-config.service` and HA's own
   reload APIs. Core/package changes refuse by default. See the
   [deployment contract](../../../docs/runbooks/deploy-nuc.md#ha-preservation-and-configuration-reloads).

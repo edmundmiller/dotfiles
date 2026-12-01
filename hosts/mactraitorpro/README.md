@@ -128,8 +128,9 @@ This procedure successfully updated this TS5 on October 24, 2026, from firmware
 Thunderbolt Firmware Updater 2.12 and requires macOS 14.6 or later and local
 administrator authorization. This is not the separate USB Power Delivery updater.
 Check [CalDigit's procedure](https://www.caldigit.com/ts5-plus-and-element-5-hub-macos-firmware-update-procedures/)
-for newer releases before repeating it. Agents need explicit authorization before
-updating hardware firmware.
+for newer releases before repeating it. A requested firmware update includes
+installation without another approval. Do not infer a firmware update from an
+unrelated host change; verify power, backups, device identity, and reconnect steps first.
 
 1. Use the MacBook's built-in screen and keyboard, keep the Mac on AC power, and
    eject any dock-connected storage before disconnecting it. Remove dock
@@ -236,7 +237,7 @@ During a recurrence on 2026-10-24, swapping the displays' downstream ports made 
 
 Reconnecting the ASUS to the same dock port at 60 Hz also failed to clear the corruption. The user confirmed that direct ASUS-to-Mac connection already works; do not repeat that isolation test without a new reason. This implicates the dock-mediated connection, not necessarily defective dock hardware.
 
-The dock initially reported Thunderbolt firmware 64.1. With explicit user authorization, it was updated using CalDigit's signed, notarized macOS updater 2.12. At 19:42 America/Chicago on 2026-10-24, two successive System Information checks confirmed firmware 71.1 and port micro firmware 1.18.0. [CalDigit's firmware instructions](https://www.caldigit.com/ts5-plus-and-element-5-hub-macos-firmware-update-procedures/) describe 71.1 as improving monitor and USB stability. The firmware update is verified; resolution of the display corruption still requires a clean picture on both monitors through the dock. Future updates require explicit authorization, physical reconnects, and up to 8–10 minutes of uninterrupted dock power and host connection while flashing.
+The dock initially reported Thunderbolt firmware 64.1. With explicit user authorization, it was updated using CalDigit's signed, notarized macOS updater 2.12. At 19:42 America/Chicago on 2026-10-24, two successive System Information checks confirmed firmware 71.1 and port micro firmware 1.18.0. [CalDigit's firmware instructions](https://www.caldigit.com/ts5-plus-and-element-5-hub-macos-firmware-update-procedures/) describe 71.1 as improving monitor and USB stability. The firmware update is verified; resolution of the display corruption still requires a clean picture on both monitors through the dock. For a requested future update, handle physical reconnects and maintain up to 8–10 minutes of uninterrupted dock power and host connection while flashing, without another approval question.
 
 Corruption recurred after a port change on firmware 71.1, so the update alone did not resolve it. Turning off **System Setup → DSC Support** in the ASUS's physical menu then restored a usable ASUS picture, confirmed by the user, with macOS reporting 4K 60 Hz. Keep DSC off while investigating the remaining LG detection failure. This implicates compression or the link renegotiation caused by the setting change; it does not establish a specific component's defect. Dual-display recovery with DSC off remains unverified.
 

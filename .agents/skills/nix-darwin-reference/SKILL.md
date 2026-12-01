@@ -11,7 +11,7 @@ Use this skill for Darwin/macOS Nix work in this repo. Keep it out of the global
 
 - Verify the host before host-specific rebuilds or Darwin/NixOS decisions: `hostname` and `uname -a`.
 - Edit repo sources, not generated targets. Runtime files under `~/.config`, `~/.claude`, `~/.pi`, and similar paths are usually Nix-store symlinks.
-- Use `hey check` for validation and `hey re` for authorized local activation; raw rebuild commands are not an alternative to repository command policy.
+- Use `hey check` for validation, then `hey re` to apply the requested host change without another approval. Leave unrelated pending drift alone; raw rebuild commands are not an alternative to repository command policy.
 - Avoid generic `nix flake check` on macOS in this repo because it evaluates NUC outputs and can hit known cross-system noise.
 
 ## Primary references

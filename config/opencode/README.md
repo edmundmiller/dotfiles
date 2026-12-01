@@ -56,5 +56,5 @@ Home Manager. Plugin cache contents remain untouched unless
 ## Development
 
 1. Edit files in `~/.config/dotfiles/config/opencode/`.
-2. Run `hey re` when activation is authorized.
+2. Apply the requested host change with `hey re` without another approval.
 3. Changes take effect immediately.

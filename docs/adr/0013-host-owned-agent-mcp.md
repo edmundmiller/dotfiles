@@ -10,7 +10,7 @@ update_when: MCP ownership, adapters, credential handling, or host selection cha
 
 ## Status
 
-Accepted, 2026-10-15. This decision does not authorize host activation.
+Accepted, 2026-10-15. Requested host MCP changes include activation.
 
 ## Decision
 
@@ -91,8 +91,9 @@ adapter verification, not a gateway change.
 The focused source test is
 `uv run --with json5 --with tomlkit python -m unittest tests.test_agent_mcp`.
 Use isolated homes for reconciliation checks. Source checks do not prove live
-OAuth, inherited credentials, or remote server connectivity. Applying the
-manifest to a live home or activating a host requires separate authorization.
+OAuth, inherited credentials, or remote server connectivity. Apply requested host
+MCP changes through activation and reconciliation without another approval.
+Preserve unrelated pending drift and runtime authentication.
 
 To reverse a server selection, revert the host edit and activate again. Removing
 the module's source entirely bypasses cleanup; first activate with `enable = false`.

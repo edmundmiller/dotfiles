@@ -17,8 +17,8 @@ The package pins `0.0.0-dev-226` to support the managed Labs and shortcut settin
 The configuration also selects Spaceman's `dev` update channel.
 
 Before activation, run the affected `hey check` paths and `hey check --platform
-darwin` on the exact candidate. Activation needs separate authorization and
-uses `hey re` on each Mac. Quit any other window manager before opening Spaceman.
+darwin` on the exact candidate. Apply the requested change with `hey re` on each
+target Mac without another approval. Quit any other window manager before opening Spaceman.
 Open the copied app, finish its setup tour, grant Accessibility when prompted,
 and press `Start Tiling`. macOS requires this grant on each machine; Nix cannot
 grant it. Leave the app's own Launch at Login toggle off, since launchd owns startup.

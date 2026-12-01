@@ -16,4 +16,5 @@ plaintext Nix expressions.
 
 Run `hey check modules/agenix hosts/shared/secrets` for wiring or recipient-map
 changes. Do not decrypt secrets merely to validate Nix evaluation; runtime
-decryption requires the target host and separate authorization.
+decryption happens on the target host as part of applying the requested change.
+Keep decrypted values out of agent output.

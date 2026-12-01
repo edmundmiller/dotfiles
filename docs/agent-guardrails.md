@@ -21,12 +21,15 @@ update_when: Shared editing, deployment, or documentation ownership changes.
   `hey skills-update`; `hey skills-sync` syncs the parent and activates the host.
 - Do not evaluate `nixosConfigurations.nuc` on Darwin. Use `hey nuc-wt build`
   for isolated build evidence; `hey nuc dry-activate` / `hey nuc` are target
-  operations with separate authority.
+  operations covered by a request to change that host.
 - Keep decrypted agenix/opnix values out of source, output, and argv; pass
   secret paths or child-scoped environment references.
-- Approval for local implementation is not approval to publish, activate hosts,
-  rotate credentials, change shared infrastructure, or destroy state. Prepare
-  safe reviewable work before asking for the remaining action.
+- Apply requested host changes through activation, rebuild, package installation,
+  and necessary service restarts without asking again. Leave unrelated pending
+  drift alone. Handle safety preconditions before live writes; stop only for an
+  unsatisfied password or credential and name it in one line.
+- Host-change authority does not extend to publication, credential rotation,
+  unrelated shared infrastructure, or destruction of retained state.
 
 ## Documentation ownership
 

@@ -27,8 +27,9 @@ or symlinks preserve the overwrite guard rather than replacing local edits.
   `python3 skills/catalog/skill-quality/scripts/validate.py <skill-directory>`.
 - Remote sources use pinned `flake = false` inputs and explicit selection.
   `hey skills-update` updates the child lock. `hey skills-sync` syncs the parent
-  **and rebuilds the host**; run it only with activation authority. Child input
-  changes need the corresponding parent sync before deployment.
+  **and rebuilds the host**; use it without asking again when applying a requested
+  host catalog change, not for source-only edits. Child input changes need the
+  corresponding parent sync before deployment.
 - Hosted Amp skills are separate copies, not Nix activation targets. For local
   done-bundle staging and parity checks, follow
   [done delivery](../docs/agents/done-delivery.md). Publication needs authorization.
@@ -47,4 +48,4 @@ publishing/batch/no-feedback variant. Metadata cleanup does not expand selection
 Use the narrowest check: validate a local skill directory with the quality
 script, run `hey check skills` for selection or deployment wiring, and use
 `hey skills-update` only for an intended remote-pin update. `hey skills-sync`
-also rebuilds the host and requires activation authority.
+is an activation command, not a source-only check.

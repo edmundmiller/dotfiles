@@ -129,9 +129,10 @@ its embedded application code; use a private code-only repository or an
 explicit sanitized projection.
 
 Amp secrets, OIDC, and Tailscale can make selected remote resources available
-to an Orb, but connectivity does not move final host ownership. Shared
-deployments and other external writes still require explicit approval and
-verification on the target system.
+to an Orb, but connectivity does not move final host ownership. Requested changes
+on the user's machines include their activation and necessary service restarts
+without another approval. Unrelated shared deployments and external writes retain
+their authorization boundaries. Verify changes on the target system.
 
 Repositories with broken, missing, or unverified remotes are temporarily
 ineligible for Orbs, not permanently laptop-bound. Repair and verify the remote

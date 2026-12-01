@@ -82,7 +82,8 @@ deployment workflow. A local configuration edit does not start the downloader.
 6. Keep Radarr, Sonarr, and Prowlarr disconnected from this downloader until
    their existing monitored content has been reviewed. Their saved Transmission
    clients are not migrated by this module.
-7. Obtain deployment approval before enabling the module. Confirm the persistent
+7. A request to enable this module includes its host deployment and necessary
+   service restarts without another approval. Confirm the persistent
    WebUI credential works before client integration.
 
 ## Provision credentials only after approval

@@ -6,4 +6,4 @@ Extension options are `keybindingFiles`, `keybindingsInit`, and `configInit`. La
 
 Ghostty opens a plain shell on every platform. Cmd+1 through Cmd+9 select terminal tabs. Herdr is a separate, installer-owned native app under `~/.config/herdr-app`; preserve its signed bundle unchanged. There is no legacy frontend or multiplexer startup launcher.
 
-Run `hey check modules/desktop/term/ghostty config/ghostty` for generated configuration. Restart Ghostty only after authorized activation; source checks do not change the running app.
+Run `hey check modules/desktop/term/ghostty config/ghostty` for generated configuration. Apply requested host configuration through activation and restart Ghostty when needed, without another approval; source checks do not change the running app.

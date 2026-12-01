@@ -216,7 +216,7 @@ sensitive text. An invalid pin fails with clipboard fallback rather than
 automatically choosing another pane. Delivery pastes text and presses Enter;
 it is not a correlated Intercom request or an acceptance signal.
 
-Disable `modules.shell.rex.leaf.enable` and rebuild/reload when authorized to
+Disable `modules.shell.rex.leaf.enable` and rebuild/reload as part of a request to
 remove the package and actions. No installer, host activation or config reload
 runs during a package build. Leaf's reading state remains under
 `${XDG_DATA_HOME:-~/.local/share}/leaf`, including `leaf.db`; disabling does not
@@ -256,12 +256,12 @@ activation below. The package supplies lsof and SQLite paths and selects Apple's
 It does not run upstream's installer or uninstaller, reload Rex, or delete history.
 Linux configuration does not load this macOS-only extension.
 
-Apply only through an authorized `hey re` and `rex config reload`. On an upgrade,
+Apply requested changes through `hey re` and `rex config reload` without another approval. On an upgrade,
 the old watcher keeps its loaded code. Before reloading, stop that supervisor and
 its `rex do` child using upstream's `lib/watcher.sh` `watcher_stop` helper against
 the state directory, or restart Rex at a time when ending terminals is acceptable.
 Do not run upstream's installer against the Nix-managed config. To disable undo,
-remove its module wiring, stop its watcher, and rebuild when authorized. Retain
+remove its module wiring, stop its watcher, and rebuild as part of the requested removal. Retain
 or clear history separately according to whether it is still needed.
 
 The package build runs the Lua regression tests. `pkg-check rex-undo` on macOS
@@ -335,7 +335,7 @@ Validate with `python3 -m unittest tests.test_rex_jj_workspace` on a Mac with
 Rex and jj installed. Tests start isolated Rex servers and disposable repos;
 they do not reload or stop your running Rex. Run `hey check config/rex
 modules/shell/rex.nix tests/test_rex_jj_workspace.py` for source checks.
-Activation still requires an authorized `hey re`, followed by
+Apply the requested host change with `hey re` without another approval, followed by
 `rex config reload`. The helper and these actions are not live before that.
 
 ## NUC connection

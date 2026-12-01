@@ -64,8 +64,9 @@ project environment. Privileged operations add their required paths only in the
 selected child environment.
 
 Tasks keep the existing guards, argument parsing, and terminal access for sudo,
-SSH and interactive commands. A task name is not permission to run it. Rebuilds,
-deployment, cleanup and publication still require authorization under
+SSH and interactive commands. A requested host change includes its rebuild,
+deployment, and necessary service restarts without another approval. Leave
+unrelated pending drift alone. Cleanup and publication retain their boundaries under
 [the command policy](adr/0001-agent-command-policy.md).
 
 # Project environments
@@ -105,6 +106,7 @@ claude mcp add --scope local mise -- "$(command -v mise)" --cd "$PWD" mcp
 
 Restart the server after editing tasks or configuration. Prefer `mise://tasks`
 for discovery. `mise://env` may expose secrets from local overrides, and
-`run_task` can activate hosts or publish changes. Require client approval for
-mutating tasks; do not blanket-approve the server. An MCP connection grants no
-deployment authority. See [mise MCP documentation](https://mise.jdx.dev/mcp.html).
+`run_task` can activate hosts or publish changes. Run host-mutating tasks needed
+for the requested change without a second approval. Do not blanket-approve
+unrelated tasks or publication. An MCP connection alone grants no authority.
+See [mise MCP documentation](https://mise.jdx.dev/mcp.html).

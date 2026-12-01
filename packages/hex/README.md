@@ -104,7 +104,7 @@ Rust 1.96. These build-time settings do not change the app's runtime permissions
   than 30 seconds, Escape during opening, and idle indicator release. Inspect
   the Settings preview for the updated copy.
 
-Host activation remains a separate, explicitly authorized `hey re`. Until a
+Apply the requested host change with `hey re` without another approval. Until a
 successful build and runtime check, the patch and packaging are prepared but
 the resulting app is unverified. A previous nix-darwin generation is the
 rollback path after activation; retain the current app until testing succeeds.

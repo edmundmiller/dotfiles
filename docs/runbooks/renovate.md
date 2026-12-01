@@ -185,7 +185,7 @@ The shared selector routes callstack manifest/lock/generated-file changes to a
 Nix check with frozen development installation, `lint:setup`, deterministic lint
 and tests, and generator reproducibility. The same check builds the production
 package and exercises its installed CLI against a known call-tree fixture.
-Live-model evals are excluded. Linux evidence does not authorize Mac activation. Candidate admission here is specific to this unattended bot; ordinary task Ship no longer waits for it.
+Live-model evals are excluded. Linux evidence does not validate Mac activation; run the Darwin checks before applying a requested Mac change. Candidate admission here is specific to this unattended bot; ordinary task Ship no longer waits for it.
 
 The publishing job uploads a SHA-bound `types-candidate-ATTEMPT` record. On CI
 completion the controller verifies the record and its successful publisher attempt,

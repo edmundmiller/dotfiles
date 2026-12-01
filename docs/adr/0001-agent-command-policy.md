@@ -26,7 +26,8 @@ Thin mise file tasks in `bin/hey.d/` call native Bend controllers and guards in
 `packages/hey/`. `hey` is a compatibility spelling for `mise run`;
 either spelling invokes the same guarded operation. Tasks are project-local,
 so callers outside the checkout must use `mise --cd <checkout> run <task>`.
-This migration does not authorize activation or relax the command policy below.
+A requested host change includes its activation and necessary service restarts
+without another approval; it does not relax the command policy below.
 
 Agents must use or improve `hey` instead of invoking lower-level tools directly for:
 

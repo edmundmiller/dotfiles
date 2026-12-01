@@ -23,7 +23,7 @@ and local integration, not daemon behavior already tested by nixpkgs. Prefer
 the service's native parser for generated config; reserve `_tests/` VM checks
 for runtime contracts and targeted Linux/NUC runs, not every routine CI run.
 
-Build with `hey nuc-wt build`; deploy with `hey nuc` when authorized. A local
+Build with `hey nuc-wt build`; apply requested NUC changes with `hey nuc`. A local
 build or Mac activation does not update the NUC. Deployment completion includes
 checking the changed service on the target host.
 

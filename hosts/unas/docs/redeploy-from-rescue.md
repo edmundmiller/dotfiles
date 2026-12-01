@@ -19,7 +19,8 @@ layout.
 
 Use the [Lexar recovery USB](boot-recovery-usb.md) to restore SSH access, then
 inspect storage before importing anything. The recovery image does not import
-pools automatically. Deployment requires explicit authorization.
+pools automatically. A requested recovery includes needed deployment and service
+restarts without another approval; destructive disk work retains the safeguards above.
 
 ## Pool names are not unique
 

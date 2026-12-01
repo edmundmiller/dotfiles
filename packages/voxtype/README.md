@@ -48,7 +48,7 @@ features and any required libraries.
 
 ## Installation and recovery
 
-App replacement requires explicit host-installation authorization. Back up
+Requested app installation or repair includes replacement without another approval. Back up
 `/Applications/Voxtype.app` and the user's config first. Stage a copy of the app,
 replace only `Contents/MacOS/voxtype-bin`, sign that executable and then the
 bundle with `codesign --force --sign -`, and verify with

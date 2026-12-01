@@ -16,11 +16,16 @@ their inventories.
 
 ## Boundaries
 
-- Host activation, deployment, publication, secret rotation, and destructive
-  cleanup need explicit authorization. Local edits and checks do not imply it.
+- A request to change the user's machines authorizes the activation, rebuilds,
+  package installs, and service restarts needed to apply it. Complete and verify
+  those steps without asking again. Leave unrelated pending drift alone. Stop
+  only for a password or credential you cannot satisfy, and state exactly what
+  is needed in one line. Publication, secret rotation, destructive cleanup, and
+  changes outside the requested host work still need their own authorization.
 - Every NUC deployment preserves HA by default. A systemd HA reload sends SIGHUP
-  and restarts HA. If the guard refuses a restart-requiring change, ask Edmund
-  for that exact deployment's HA restart, not general deployment approval.
+  and restarts HA. If the requested change needs that restart, use the manual
+  exact-revision restart path with the original request as its authority reference.
+  If unrelated drift triggers the guard, isolate the requested change instead.
   Reloadable automation/script/scene changes use HA's own reload services after
   switch. Keep SIGHUP unchanged. See [HA deployment safety](docs/runbooks/deploy-nuc.md#ha-preservation-and-configuration-reloads).
 - Publication follows the [main-first workflow](docs/runbooks/candidate-ci.md):

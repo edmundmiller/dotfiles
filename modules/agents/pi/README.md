@@ -63,7 +63,7 @@ Git still enforces its configured commit signing.
 
 Home Manager owns the policy file and reclaims it on activation if the upstream
 settings UI replaced its symlink. Runtime toggle changes do not survive that
-activation. Source edits require an authorized rebuild and a Pi reload or fresh
+activation. Apply requested host changes through a rebuild and Pi reload or fresh
 session before running agents adopt them.
 
 ## Project environment

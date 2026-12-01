@@ -147,18 +147,18 @@ create pull requests. This workflow and its schedule take effect only after
 landing on the default branch. It does not install a delegation backend.
 
 Run `pkg-check pistack`, the package build, Pi settings validation, and scoped
-`hey check` before an authorized rebuild. After activation, restart Pi or run
+`hey check` before the rebuild included in the requested host change. After activation, restart Pi or run
 `/reload` and verify `readlink -f ~/.pi/agent/packages/pistack` resolves to
 the expected store path from `nix build --no-link --print-out-paths .#pistack`.
 No `pi update` or Git cache reconciliation is needed for this local package.
 
 To roll back, disable the Claude plugin with `claude plugin disable pstack@cursor-plugins`,
 restore the previous source and both lockfiles, then use the guarded rebuild
-command with authorization. Plugin-only hosts retain their writable Claude
+command without another approval for the requested recovery. Plugin-only hosts retain their writable Claude
 settings when the Nix marketplace link is removed. Removing the integration
 removes the Codex entry point and stops loading Pi's package on activation.
 It does not delete runtime-owned plugin caches or Pi's model-role config.
 For a Pi package rollback, restore its Nix pin, hash,
-patches, adapter, builder, and matching settings, rebuild with authorization, verify the package symlink,
+patches, adapter, builder, and matching settings, rebuild for the requested recovery, verify the package symlink,
 and restart Pi or run `/reload`. Old cached Git checkouts may remain on disk but
 are not loaded.

@@ -11,8 +11,9 @@ private HTTPS endpoint, backup, and Gatus status.
 `hosts/nuc/secrets/sparkyfitness-env.age` owns seven environment values, encrypted
 to operator and NUC recipients. Keep the API encryption key and Better Auth
 secret stable: rotation invalidates integrations or sessions/two-factor state.
-Recovery requires authorized re-encryption, rebuild, and service restart.
+Requested recovery includes necessary rebuilds and service restarts without
+another approval. Re-encryption must preserve the existing secret values.
 
 Run `hey check modules/services/sparkyfitness` for image, Compose, backup, or
-registry changes. Secret rotation and post-deployment unit/HTTPS/backup/Gatus
-checks remain separate authorized operations.
+registry changes. Verify unit/HTTPS/backup/Gatus health after applying the change.
+Secret rotation remains a separate decision.

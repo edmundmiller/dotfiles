@@ -1,12 +1,14 @@
 ---
 name: nix-rebuild
-description: Activates dotfiles on managed hosts through hey. Use when a system rebuild, activation, or rollback is explicitly requested, not after every Nix edit.
+description: Activates dotfiles on managed hosts through hey. Use to apply a requested host change, rebuild, activation, or rollback, not for source-only or read-only work.
 ---
 
 # Activate Nix configuration
 
-Source edits do not update the running host. When activation is authorized,
-confirm the target with `hostname` / `uname -a` and use `hey re` or
+Source edits do not update the running host. A requested host change includes
+the rebuild, activation, and service restarts needed to apply it. Do not ask
+again; leave unrelated pending drift alone. Confirm the target with
+`hostname` / `uname -a` and use `hey re` or
 `hey rebuild` for Darwin. Sudo availability is host-specific; Seqeratop may
 require the user at an interactive terminal.
 

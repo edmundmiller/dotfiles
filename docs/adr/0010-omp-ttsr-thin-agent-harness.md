@@ -227,7 +227,7 @@ supported coding runtimes:
 - Pre-commit, flake, and `hey check --worktree` run the core-wiring and TTSR
   scenarios. The generated prompt budget is enforced by the wiring test.
 
-Host activation remains a separate authorized operation. Source-level tests and
+Requested host changes include activation without another approval. Source-level tests and
 Nix evaluation prove the configuration before `hey re` changes live runtimes.
 Activation acceptance requires byte-for-byte readback from every managed global
 instruction surface and a fresh runtime smoke check.

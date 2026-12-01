@@ -8,4 +8,4 @@ Activation deep-merges managed leaves into writable JSON. Preserve unowned prefe
 
 The native helper opens existing checkouts with an agent and Hunk. It does not create or remove jj workspaces. Preserve checkouts, bookmarks and receipts; defer unsupported lifecycle operations rather than bypassing clean-workspace, closed-PR or typed-abandonment protections. `hnuc` and `herdr-studios` use `hc` only.
 
-Run `hey check config/herdr modules/shell/herdr` plus focused native behavior tests. Activation, live app commands and runtime restarts require authority. See `README.md` for usage and recovery.
+Run `hey check config/herdr modules/shell/herdr` plus focused native behavior tests. Requested host changes include activation, necessary live app commands and runtime restarts without another approval. Preserve unrelated session state. See `README.md` for usage and recovery.

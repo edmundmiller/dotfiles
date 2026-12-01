@@ -53,8 +53,8 @@ journalctl --no-pager -n 50 _UID="$(id -u amp-orbs)" _SYSTEMD_USER_UNIT=amp-orb-
 findmnt --mountpoint /var/lib/amp-orbs
 ```
 
-`hosts/meshify/omarchy/setup-amp-orbs` prepares the Omarchy host after explicit
-provisioning approval. Run it as root on Meshify. It installs rootless Podman,
+`hosts/meshify/omarchy/setup-amp-orbs` applies a requested provider installation
+without another host approval. Run it as root on Meshify. It installs rootless Podman,
 a dedicated `amp-orbs` account, the shared dispatcher and controller unit, and
 a preallocated 64-GiB ext4 image in a separate Btrfs subvolume at
 `/var/lib/amp-orb-storage`. Only that image is formatted, never a block device.
@@ -114,7 +114,7 @@ backup policies. Retained orb disks are not independently backed up: commit and
 publish valuable work, and never prune unfinished or retained work automatically.
 
 The Nix configuration does not register a provider or create its readiness marker.
-After exact-candidate validation and separately approved `hey unas` activation,
+After exact-candidate validation and `hey unas` activation for the requested change,
 verify the bounded mount, actual rootless limits, backup/share continuity and
 disk-preserving lifecycle. Then register `unas-orbs` with its own token in the
 dedicated account through private interactive input. Never copy the NUC provider
@@ -222,7 +222,7 @@ admission guard. UNAS uses its separate bounded local image described above;
 do not use bulk/preservation storage or add GPU or USB-bus passthrough.
 
 For an existing NUC dataset at a former 64-GiB or 96-GiB quota, run `hey nuc:orb-quota`
-with approval before deploying the 175-GiB configuration. This changes the persistent
+as part of a requested upgrade to the 175-GiB configuration. This changes the persistent
 ZFS property without restarting containers or deleting disks. It refuses other
 hosts, mountpoints, and quotas. The 20-GiB admission threshold stays unchanged.
 The quota does not reserve pool space; other datasets can limit available storage
@@ -314,17 +314,18 @@ Changing admission does not revoke an existing container's bind. Keep the old
 granted firmware containers `amp-01a1e7c4-98e1-76f3-a326-18609825b5a3` and
 `amp-01a1f05a-2cb2-73dc-ab1d-7f51b1b4f508` stopped. Preserve their current disks,
 rollback containers and every image/snapshot. Do not run `serial-enable` against
-an already mounted container or recreate it from a project snapshot. Removing a
-retained bind needs separately approved disk-preserving recreation. The legacy
+an already mounted container or recreate it from a project snapshot. A requested
+bind removal includes disk-preserving recreation without another approval. The legacy
 independent acoustic-path coordinator still targets its fixed original owner;
 reusable admission does not authorize waking that owner or running that bench.
 
-Publication, NUC deployment and stopping/recreating the new orb each need
-specific approval. Coordinate the pause with the household agent thread and
+Publication needs its own authority. A requested orb migration includes NUC
+deployment and disk-preserving stop/recreation without another approval.
+Coordinate the pause with the household agent thread and
 record its checkout and ignored-file baselines before migration.
 
-Changing create flags does not update an existing container. After explicit
-approval to publish, deploy and migrate this orb:
+Changing create flags does not update an existing container. To apply a requested
+migration, with publication authority where needed:
 
 1. Publish through the [main-first workflow](candidate-ci.md) and deploy the exact green main revision with
    the guarded `hey nuc` route. Do not request the pilot recovery or smoke-test
@@ -334,7 +335,7 @@ approval to publish, deploy and migrate this orb:
    migration. Processes stop, but all disk state must remain.
 3. Dispatch `Deploy NUC` at that same exact main SHA with
    `operation=orb-note4c-serial` and `note4c_orb_id=amp-<approved-thread-UUID>`.
-   This is a separate approved host write, never
+   This host write is included in the requested migration, never
    part of diagnostic-only requests or ordinary deployments. The workflow checks
    exact-main CI and the deployed revision, then streams
    `scripts/amp-orb-pilot.sh serial-enable SHA amp-<approved-thread-UUID>` over
@@ -391,8 +392,8 @@ Other orbs remain usable.
 
 Restore firmware without rolling back the orb when only the device firmware is
 wrong. An orb rollback changes the development filesystem and its device mapping;
-it does not restore the device's flash. Neither procedure below is authorization
-to execute a rollback. Obtain approval for the specific device or host write.
+it does not restore the device's flash. Use these procedures for the requested
+recovery, not for an unrelated rollback. Preserve current disks and snapshots.
 
 The hardware procedure was exercised on 2026-11-18 in the
 [original firmware thread](https://ampcode.com/threads/T-01a1e7c4-98e1-76f3-a326-18609825b5a3).
@@ -540,12 +541,16 @@ unmapped original. The current hotplug orb is
 
 Container renames do not revoke the deployed grant for future containers. To
 remove future Note 4C access, separately authorize a source change removing the
-NUC type-policy/udev/export wiring and publish it through the [main-first workflow](candidate-ci.md), followed by the separately approved exact green-main deployment. Review running containers too; removing a create flag does not change
+NUC type-policy/udev/export wiring and publish it through the [main-first workflow](candidate-ci.md), followed by the exact green-main deployment included in that request. Review running containers too; removing a create flag does not change
 an existing mapping. Do not revoke access merely to restore device firmware.
 
-## Approval and installation boundary
+## Installation boundary
 
-Obtain approval before publication, activation, or provider registration. Keep
+Requested host installation or repair includes activation, necessary restarts,
+and disk-preserving recovery without another approval. Leave unrelated pending
+drift alone; handle capacity, storage, and service-continuity checks before writes.
+Stop only for a password or credential you cannot satisfy. Publication and
+provider registration retain their separate authorization boundaries. Keep
 hosted orbs as the default and public portals disabled. Do not reuse `emiller`,
 `amp`, their credentials, their home directories, or the rootful Podman socket.
 
@@ -561,7 +566,7 @@ activation. The post-deploy `verify` mode checks actual rootless resource limits
 disk resume, and snapshot cloning with Amp's image. It deletes only its disposable
 smoke containers and snapshot. This is backend evidence, not an Amp thread test.
 
-For an explicitly approved inherited-lock repair, add `--recover-orb-pilot` to
+For a requested inherited-lock repair, add `--recover-orb-pilot` to
 the shipping request alongside `--orb-pilot`. After live capacity passes, the
 workflow stops the dedicated provider and only its labeled containers, preserving
 all disks and images. It verifies the existing lock is released without unlinking
