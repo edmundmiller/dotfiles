@@ -166,6 +166,79 @@ a ZFS-capable recovery environment. A Nix generation rollback cannot undo disk
 formatting. See [host provisioning and redeployment](../../docs/install.md#nixos-host-setup-and-redeployment)
 before any disk work.
 
+## Backup failure email
+
+`watchdog/worker.mjs` runs as the Cloudflare Worker `unas-backup-watchdog`.
+It sends failure, missed-job, and recovery email from `nas-alerts@edmundmiller.dev`
+to Edmund's verified Gmail address. `backups.nix` reports the systemd result of
+local snapshots, replication, and Restic. Notification errors do not fail backups.
+The old Healthchecks URLs pointed to deleted monitors and are no longer used.
+
+The watchdog alerts after 90 minutes without successful local snapshots,
+120 minutes without successful replication, or 30 hours without successful
+Restic backups. A reported start shortens the remaining allowance to at most
+15 minutes, 30 minutes, or 6 hours, respectively. Repeated starts do not extend
+that deadline. These limits also cover an unreachable NAS, a failed dependency,
+and a hung job. Initial activation must arm all three monitors, even if no job
+has reported yet. Arming does not claim that a backup succeeded.
+
+Cloudflare Durable Objects persist deadlines and retry queued email until the
+provider accepts it. Repeated failures produce one alert until a successful job
+reports recovery. A crash after provider acceptance can produce a duplicate.
+Provider acceptance is not proof of inbox receipt. Cloudflare outages, email
+delivery failures, and unread mail remain limits of this single notification path.
+
+The encrypted `secrets/backup-watchdog.age` contains a curl Authorization header.
+Only its SHA-256 digest is deployed to Cloudflare. Do not print the decrypted
+file or include it in deployment logs. Requests and messages contain job names
+and timestamps, not backup contents or repository credentials.
+
+To inspect status on the NAS after activation, run:
+
+```bash
+sudo curl --config /run/agenix/backup-watchdog --fail --silent --show-error \
+  https://unas-backup-watchdog.edmund-a-miller.workers.dev/status
+```
+
+`state: null` means a monitor has never been armed. `incident: true` means a
+failure or missed deadline has not recovered. `pending` counts queued messages.
+`deliveries` records provider message IDs, not inbox delivery receipts.
+
+Before an authorized NAS activation, deploy the Worker with its configuration:
+
+```bash
+node --test hosts/unas/watchdog/policy.test.mjs
+npx wrangler@4.169.1 deploy --config hosts/unas/watchdog/wrangler.jsonc
+```
+
+After activation, POST to `/jobs/JOB/arm` with the same curl configuration for
+each of `snapshots`, `replication`, and `restic`. Confirm that each monitor has a
+deadline. Never POST a synthetic success to conceal a failed or untested job.
+
+For an attended failure drill, obtain approval before overriding a live unit.
+Use a temporary runtime-only override that replaces only its backup command
+with `false`, while retaining the deployed notification hooks. Confirm no job
+is running and avoid scheduled triggers. Start the unit once, verify the failure
+email in Gmail, remove only the drill override, and reload systemd. Confirm the
+original command and timers are restored. A subsequent normal successful run
+must produce the recovery email. Do not delete snapshots, change mounts, alter
+repository credentials, or change retention to induce a failure.
+
+On December 1, 2026, the Cloudflare Worker was deployed and authenticated status
+was reachable. Repository checks, four policy tests, and a local Durable Object
+simulation passed. Full NAS system derivation evaluation also passed using an
+isolated snapshot with its dirty source-revision marker. NAS activation and the
+real failure-to-inbox drill remain pending authorization. The simulation used a
+fake mail provider and is not evidence of email delivery. Cloudflare's email
+analytics records a separate delivery-test message as delivered at 03:43:11 UTC,
+but Gmail searches have not found it. Inbox receipt has not been confirmed.
+
+Two pre-existing duplicate definitions blocked NAS evaluation: NFS mount
+requirements in `nas.nix` and the identical deployment sudo rule in `users.nix`.
+The duplicates were removed without weakening mount requirements or changing
+sudo permissions. Default CI runs selected portable checks, not full NAS host
+evaluation. The `unas-late-bulk` VM test exists but is not selected by default.
+
 ## Notes
 
 - Host may be powered off / stale if unused for long periods.

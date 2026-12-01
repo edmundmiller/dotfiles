@@ -1,0 +1,16 @@
+{
+  "name": "unas-backup-watchdog",
+  "main": "worker.mjs",
+  "account_id": "57398029d3d0add95bdad89deaa41864",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "vars": {
+    "TOKEN_SHA256": "0aaeb65cf3833274f40b44e6e6e325f769d513aae18af4d150252470473d6402",
+    "FROM_EMAIL": "nas-alerts@edmundmiller.dev",
+    "TO_EMAIL": "edmund.a.miller@gmail.com",
+  },
+  "send_email": [{ "name": "EMAIL", "destination_address": "edmund.a.miller@gmail.com" }],
+  "durable_objects": { "bindings": [{ "name": "WATCHDOG", "class_name": "BackupWatchdog" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BackupWatchdog"] }],
+}

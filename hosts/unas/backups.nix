@@ -5,8 +5,19 @@
   ...
 }:
 let
-  restic-backup-id = "d4036fb6-5ae6-47be-9dde-937d91d430c6";
-  replication-healthcheck = "https://hc-ping.com/ccb26fbc-95af-45bb-b4e6-38da23db6893";
+  notify = job: event: ''
+    ${pkgs.curl}/bin/curl --config ${config.age.secrets.backup-watchdog.path} \
+      --fail --silent --show-error --max-time 10 --retry 2 --request POST \
+      https://unas-backup-watchdog.edmund-a-miller.workers.dev/jobs/${job}/${event} \
+      >/dev/null || echo 'UNAS watchdog notification failed; missed-heartbeat monitoring remains armed' >&2
+  '';
+  notifyResult = job: ''
+    if [ "$SERVICE_RESULT" = success ]; then
+      ${notify job "success"}
+    else
+      ${notify job "fail"}
+    fi
+  '';
   systemVolume = {
     snapshot_dir = "@snapshots";
     subvolume = {
@@ -76,6 +87,8 @@ in
 
   systemd.services.btrbk-unas-local = {
     unitConfig.RequiresMountsFor = [ "/.btrfs" ];
+    preStart = notify "snapshots" "start";
+    postStop = notifyResult "snapshots";
     serviceConfig = {
       User = lib.mkForce "root";
       Group = lib.mkForce "root";
@@ -110,22 +123,18 @@ in
       test "$actual" = '54707ada-4621-45f8-8626-a7690bd54e3f btrfs /'
       ${pkgs.coreutils}/bin/install -d -m 0700 /data/backup/btrbk/unas
       ${pkgs.coreutils}/bin/install -d -m 0700 /preservation/btrbk/{unas,docs}
-      ${pkgs.curl}/bin/curl -fsS -m 10 --retry 2 ${replication-healthcheck}/start || true
+      ${notify "replication" "start"}
     '';
     # A failed mount dependency also alerts through the missing success heartbeat.
-    postStop = ''
-      if [ "$SERVICE_RESULT" = success ]; then
-        ${pkgs.curl}/bin/curl -fsS -m 10 --retry 2 ${replication-healthcheck} || true
-      else
-        ${pkgs.curl}/bin/curl -fsS -m 10 --retry 2 ${replication-healthcheck}/fail || true
-      fi
-    '';
+    postStop = notifyResult "replication";
   };
 
   systemd.services.restic-backups-daily = {
     requires = [ "unas-bulk-ready.service" ];
     after = [ "unas-bulk-ready.service" ];
     bindsTo = [ "unas-bulk-ready.service" ];
+    preStart = lib.mkBefore (notify "restic" "start");
+    postStop = lib.mkBefore (notifyResult "restic");
   };
 
   services.restic.backups = {
@@ -157,9 +166,6 @@ in
 
       # Keep historical backups during recovery. Review retention separately.
       pruneOpts = [ ];
-
-      backupPrepareCommand = "${pkgs.curl}/bin/curl -m 10 --retry 5 https://hc-ping.com/${restic-backup-id}/start";
-      backupCleanupCommand = "${pkgs.curl}/bin/curl -m 10 --retry 5 https://hc-ping.com/${restic-backup-id}/$EXIT_STATUS";
     };
   };
 
