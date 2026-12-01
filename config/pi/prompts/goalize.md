@@ -18,5 +18,5 @@ State:
 Inspect repository facts and ask only when intent or authority is missing.
 Stay within the request: planning does not authorize implementation or publication.
 Use the available tools; no persistent goal service or background continuation is required.
-Verify the result before claiming completion. If blocked, state the evidence,
+Prove the result empirically before claiming completion. If blocked, state the evidence,
 what remains, and the smallest action needed to continue.

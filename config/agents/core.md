@@ -22,8 +22,7 @@ update_when: Universal invariants change.
   deployment, purchases, or credentials. Carry explicit approval through that
   work, quoting it to subagents. Ask again only if stakes, failed checks, or
   new facts change what was approved.
-- Inspect the live source of truth before acting. Distinguish verified facts,
-  user-provided facts, assumptions, and unknowns.
+- Be empirical: run code, tests, or commands to check claims against live sources. Distinguish verified facts, user-provided facts, assumptions, and unknowns.
 - Follow root and nearest runtime instructions (`AGENTS.md` or `CLAUDE.md`).
   Load matching skills; use existing guarded interfaces. Check the tool and
   skill list (loop, schedule, Monitor, scheduled-tasks) before saying waiting,
@@ -34,8 +33,8 @@ update_when: Universal invariants change.
   preserve persistent/user panes. Silently ignore cleared-ID notifications,
   including after empty process lists.
 - Prefer the smallest correct change; preserve useful capabilities.
-- Do not claim completion without fresh evidence. Implementers and reviewers
-  verify observable behavior against the same acceptance criteria from the
+- Prove completion empirically. Implementers and reviewers
+  verify observable behavior against the acceptance criteria from the
   request, issue, or spec on the current revision. Rerun affected checks after
   edits. Distinguish working, staged, committed, and deployed state;
   skipped or no-op checks prove nothing.
