@@ -224,14 +224,38 @@ original command and timers are restored. A subsequent normal successful run
 must produce the recovery email. Do not delete snapshots, change mounts, alter
 repository credentials, or change retention to induce a failure.
 
-On December 1, 2026, the Cloudflare Worker was deployed and authenticated status
-was reachable. Repository checks, four policy tests, and a local Durable Object
-simulation passed. Full NAS system derivation evaluation also passed using an
-isolated snapshot with its dirty source-revision marker. NAS activation and the
-real failure-to-inbox drill remain pending authorization. The simulation used a
-fake mail provider and is not evidence of email delivery. Cloudflare's email
-analytics records a separate delivery-test message as delivered at 03:43:11 UTC,
-but Gmail searches have not found it. Inbox receipt has not been confirmed.
+On December 1, 2026, authorized NAS activation of main revision
+`e0e0f20b4ed7b0e8d0219b0f8c74d754f1d51991` succeeded after its main CI passed.
+The active system closure is
+`/nix/store/9612b5n9xhvx1vy82p4kyjnh10i8llw0-nixos-system-unas-26.11.20260714.18b9261`.
+Repository checks, four policy tests, and a local Durable Object simulation
+passed. The simulation used a fake mail provider. The following attended drill
+verified the real systemd hooks, Cloudflare email delivery, and Gmail receipt:
+
+- All three monitors were armed before the drill.
+- Runtime-only overrides replaced `ExecStart` with `false` for
+  `btrbk-unas-local.service` and `restic-backups-daily.service`. Each exited with
+  status 1 while its deployed notification hooks succeeded. The drill did not
+  run a backup command or alter backup data to induce failure.
+- Gmail received `FAILED: snapshots` at 15:48:56 UTC and `FAILED: restic` at
+  15:48:57 UTC. Both messages had `INBOX` and `UNREAD` labels, with SPF, DKIM,
+  and DMARC passing.
+- Both overrides were removed immediately, the original commands were restored,
+  and all three timers were active. Subsequent normal snapshot, replication,
+  and Restic runs succeeded.
+- Gmail received `RECOVERED: snapshots` at 15:49:22 UTC and `RECOVERED: restic`
+  at 15:49:30 UTC, also with `INBOX` and `UNREAD` labels. All three monitors had
+  successful heartbeats, no active incident, and no queued email.
+- NUC Home Assistant, Matter, Audiobookshelf, Radarr, and Sonarr stayed active
+  with unchanged process IDs. The drill required no NUC activation.
+
+The earlier 03:43:11 UTC delivery-test message was found in Gmail All Mail,
+archived under `Bot/Flue` and `AI`. The archiving cause was not established,
+and no mailbox rules were changed. The actual failure and recovery messages
+were in the inbox when checked. This proves mailbox receipt, not that Edmund
+read a message or that a later mail automation cannot archive it. Use an
+all-mail query when diagnosing missing mail; an inbox-only search misses
+archived messages.
 
 Two pre-existing duplicate definitions blocked NAS evaluation: NFS mount
 requirements in `nas.nix` and the identical deployment sudo rule in `users.nix`.
