@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Share the Nix package's protocol implementation without requiring Nix on Arch.
+exec python3 "$HOME/.config/dotfiles/packages/footswitch-f13/footswitch-f13.py" "$@"

@@ -164,6 +164,12 @@
       "sourceMode": "0755"
     },
     {
+      "source": "local/bin/footswitch-f13",
+      "target": ".local/bin/footswitch-f13",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
       "source": "local/share/applications/Blip.desktop",
       "target": ".local/share/applications/Blip.desktop",
       "mode": "0644",
@@ -294,6 +300,11 @@
     },
     {
       "name": "python",
+      "manager": "repo",
+      "command": "python3"
+    },
+    {
+      "name": "python-hidapi",
       "manager": "repo",
       "command": "python3"
     },

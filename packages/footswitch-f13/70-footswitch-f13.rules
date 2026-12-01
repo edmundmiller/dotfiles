@@ -1,0 +1,2 @@
+# Grant only the active local seat access, before systemd's 73-seat-late.rules.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3553", ATTRS{idProduct}=="b001", TAG+="uaccess"

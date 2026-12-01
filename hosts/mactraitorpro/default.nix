@@ -457,6 +457,7 @@ in
       my.discrawl-backup
       my.emeraldian
       my.excalidraw-cli
+      my.footswitch-f13
       my.meat
       my.openwiki
       my.screentime-backup
