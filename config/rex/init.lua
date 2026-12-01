@@ -9,6 +9,16 @@
 -- Leaf is opt-in; Nix loads the pinned native palette without its installer.
 -- @rexLeaf@
 
+-- Frontier dashboard palette (exploration branch feat/custom-rex-dashboard).
+-- pcall: a removed worktree must not break the rest of this config.
+package.path = "/Users/edmundmiller/.t3/worktrees/frontier/t3-21eef87f-e606e7340aec8a1d/dashboard/rex/?.lua;" .. package.path
+local frontier_ok, frontier = pcall(require, "frontier")
+if frontier_ok then
+  frontier.setup({ url = "http://127.0.0.1:8103", key = "alt+cmd+f" })
+else
+  rex.log("warn", "frontier palette not loaded: " .. tostring(frontier))
+end
+
 -- Keep the NUC host's existing app identity across config reloads.
 rex.host({
   id = "host:fa2e06a4-e832-41db-a474-a56f5f04ee0b",
