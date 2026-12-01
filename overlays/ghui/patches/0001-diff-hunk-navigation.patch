@@ -1,0 +1,1203 @@
+diff --git c/.changeset/diff-hunk-palette.md w/.changeset/diff-hunk-palette.md
+new file mode 100644
+index 0000000..ff03f3b
+--- /dev/null
++++ w/.changeset/diff-hunk-palette.md
+@@ -0,0 +1,5 @@
++---
++"@kitlangton/ghui": minor
++---
++
++Add diff hunk navigation, selected-hunk copy, and selected-file diff copy commands to the command palette and diff keymap.
+diff --git c/README.md w/README.md
+index 41bc8cc..b2f3d4c 100644
+--- c/README.md
++++ w/README.md
+@@ -174,6 +174,9 @@ Requires the GitHub CLI (`gh`) the same as the rest of ghui; nothing extra to co
+ - `f`: open the changed-files navigator while viewing a diff
+ - `left` / `right`: choose the deleted or added side while in split diff comment mode
+ - `[` / `]`: switch files while viewing or commenting on a diff
++- `{` / `}`: navigate diff hunks; the active hunk shows a thin gutter line
++- `y`: copy the selected diff hunk
++- `Y`: copy the selected file diff
+ - `s`: toggle draft or ready-for-review state
+ - `m`: merge
+ - `x`: close with confirmation
+diff --git c/src/commands/builtins.ts w/src/commands/builtins.ts
+index 3176b04..60fa5b3 100644
+--- c/src/commands/builtins.ts
++++ w/src/commands/builtins.ts
+@@ -29,6 +29,8 @@ import {
+ 	diffCloseDisabledReasonAtom,
+ 	diffCommentAnchorSubtitleAtom,
+ 	diffFileSubtitleAtom,
++	diffHunkSubtitleAtom,
++	diffHunksReasonAtom,
+ 	diffOpenCommentTargetTitleAtom,
+ 	diffOpenRequiredReasonAtom,
+ 	diffReloadDisabledReasonAtom,
+@@ -699,6 +701,46 @@ export const globalCommands: readonly CommandDefinition[] = [
+ 		disabledReason: changedFilesReasonAtom,
+ 		run: Effect.sync(() => invokeHandoff("jumpDiffFilePrevious")),
+ 	}),
++	defineCommand({
++		id: "diff.next-hunk",
++		title: "Next diff hunk",
++		scope: "Diff",
++		subtitle: diffHunkSubtitleAtom,
++		shortcut: "}",
++		disabledReason: diffHunksReasonAtom,
++		keywords: ["patch", "section"],
++		run: Effect.sync(() => invokeHandoff("moveDiffHunkNext")),
++	}),
++	defineCommand({
++		id: "diff.previous-hunk",
++		title: "Previous diff hunk",
++		scope: "Diff",
++		subtitle: diffHunkSubtitleAtom,
++		shortcut: "{",
++		disabledReason: diffHunksReasonAtom,
++		keywords: ["patch", "section"],
++		run: Effect.sync(() => invokeHandoff("moveDiffHunkPrevious")),
++	}),
++	defineCommand({
++		id: "diff.copy-hunk",
++		title: "Copy selected hunk diff",
++		scope: "Diff",
++		subtitle: diffHunkSubtitleAtom,
++		shortcut: "y",
++		disabledReason: diffHunksReasonAtom,
++		keywords: ["clipboard", "patch"],
++		run: Effect.sync(() => invokeHandoff("copyDiffHunk")),
++	}),
++	defineCommand({
++		id: "diff.copy-file",
++		title: "Copy selected file diff",
++		scope: "Diff",
++		subtitle: diffFileSubtitleAtom,
++		shortcut: "shift+y",
++		disabledReason: changedFilesReasonAtom,
++		keywords: ["clipboard", "patch"],
++		run: Effect.sync(() => invokeHandoff("copyDiffFile")),
++	}),
+ 	defineCommand({
+ 		id: "diff.open-comment-target",
+ 		title: diffOpenCommentTargetTitleAtom,
+diff --git c/src/commands/derivations.ts w/src/commands/derivations.ts
+index 4f0321b..a40e84b 100644
+--- c/src/commands/derivations.ts
++++ w/src/commands/derivations.ts
+@@ -168,6 +168,17 @@ export const diffFileSubtitleAtom = Atom.make((get) => {
+ 	return readyDiffFileCount > 0 ? `${diffFileIndex + 1}/${readyDiffFileCount}` : "No diff files loaded"
+ })
+ 
++export const diffHunksReasonAtom = Atom.make((get): string | null => {
++	const upstream = get(diffOpenReadyReasonAtom)
++	if (upstream !== null) return upstream
++	return get(commandRuntimeAtom).readyDiffHunkCount > 0 ? null : "No diff hunks loaded."
++})
++
++export const diffHunkSubtitleAtom = Atom.make((get) => {
++	const { readyDiffHunkCount, diffHunkIndex } = get(commandRuntimeAtom)
++	return readyDiffHunkCount > 0 ? `${diffHunkIndex + 1}/${readyDiffHunkCount}` : "No diff hunks loaded"
++})
++
+ // "x changed files" / "No diff files loaded" subtitle for the navigator.
+ export const changedFilesSubtitleAtom = Atom.make((get) => {
+ 	const { readyDiffFileCount } = get(commandRuntimeAtom)
+diff --git c/src/commands/handoffs.ts w/src/commands/handoffs.ts
+index eadd756..b3cbac4 100644
+--- c/src/commands/handoffs.ts
++++ w/src/commands/handoffs.ts
+@@ -34,6 +34,10 @@ type Handoff =
+ 	| "toggleDiffFilePanel"
+ 	| "jumpDiffFileNext"
+ 	| "jumpDiffFilePrevious"
++	| "moveDiffHunkNext"
++	| "moveDiffHunkPrevious"
++	| "copyDiffHunk"
++	| "copyDiffFile"
+ 	| "moveDiffCommentThreadNext"
+ 	| "moveDiffCommentThreadPrevious"
+ 	| "openSelectedDiffComment"
+diff --git c/src/commands/runtimeAtom.ts w/src/commands/runtimeAtom.ts
+index 3e5775e..539c72a 100644
+--- c/src/commands/runtimeAtom.ts
++++ w/src/commands/runtimeAtom.ts
+@@ -19,6 +19,8 @@ import * as Atom from "effect/unstable/reactivity/Atom"
+ export interface CommandRuntimeSnapshot {
+ 	readonly readyDiffFileCount: number
+ 	readonly diffFileIndex: number
++	readonly readyDiffHunkCount: number
++	readonly diffHunkIndex: number
+ 	readonly selectedDiffCommentAnchorLabel: string | null
+ 	readonly selectedDiffCommentThreadCount: number
+ 	readonly hasDiffCommentThreads: boolean
+@@ -30,6 +32,8 @@ export interface CommandRuntimeSnapshot {
+ const initialSnapshot: CommandRuntimeSnapshot = {
+ 	readyDiffFileCount: 0,
+ 	diffFileIndex: 0,
++	readyDiffHunkCount: 0,
++	diffHunkIndex: 0,
+ 	selectedDiffCommentAnchorLabel: null,
+ 	selectedDiffCommentThreadCount: 0,
+ 	hasDiffCommentThreads: false,
+diff --git c/src/hooks/useAppShell.ts w/src/hooks/useAppShell.ts
+index 2e15cd9..871e3b9 100644
+--- c/src/hooks/useAppShell.ts
++++ w/src/hooks/useAppShell.ts
+@@ -103,6 +103,8 @@ export const useAppShell = ({ systemThemeGeneration }: UseAppShellInput) => {
+ 	const {
+ 		diffFileIndex,
+ 		setDiffFileIndex,
++		diffHunkIndex,
++		setDiffHunkIndex,
+ 		diffScrollTop,
+ 		setDiffScrollTop,
+ 		diffRenderView,
+@@ -387,6 +389,9 @@ export const useAppShell = ({ systemThemeGeneration }: UseAppShellInput) => {
+ 	const {
+ 		displayedDiffState,
+ 		stackedDiffFiles,
++		stackedDiffHunks,
++		selectedDiffHunkIndex,
++		selectedDiffHunk,
+ 		diffCommentAnchors,
+ 		selectedDiffCommentAnchorIndex,
+ 		selectedDiffCommentAnchor,
+@@ -409,6 +414,7 @@ export const useAppShell = ({ systemThemeGeneration }: UseAppShellInput) => {
+ 		diffPaneWidth: diffFilePanelVisible ? diffPaneWidth : contentWidth,
+ 		diffFullView,
+ 		diffCommentAnchorIndex,
++		diffHunkIndex,
+ 		diffCommentRangeStartIndex,
+ 		selectedDiffKey,
+ 		diffCommentThreads,
+@@ -664,6 +670,10 @@ export const useAppShell = ({ systemThemeGeneration }: UseAppShellInput) => {
+ 		diffFullView,
+ 		diffFileIndex,
+ 		setDiffFileIndex,
++		setDiffHunkIndex,
++		stackedDiffHunks,
++		selectedDiffHunkIndex,
++		selectedDiffHunk,
+ 		setDiffScrollTop,
+ 		diffCommentAnchorIndex,
+ 		setDiffCommentAnchorIndex,
+@@ -696,6 +706,9 @@ export const useAppShell = ({ systemThemeGeneration }: UseAppShellInput) => {
+ 		syncDiffScrollState,
+ 		ensureDiffLineVisible,
+ 		jumpDiffFile,
++		moveDiffHunk,
++		copySelectedDiffHunk,
++		copySelectedDiffFile,
+ 		selectDiffFile,
+ 		openChangedFilesModal,
+ 		selectChangedFile,
+@@ -863,6 +876,8 @@ export const useAppShell = ({ systemThemeGeneration }: UseAppShellInput) => {
+ 		runtimeSnapshot: {
+ 			readyDiffFileCount: readyDiffFiles.length,
+ 			diffFileIndex,
++			readyDiffHunkCount: stackedDiffHunks.length,
++			diffHunkIndex: selectedDiffHunkIndex,
+ 			selectedDiffCommentAnchorLabel: selectedDiffCommentLabel,
+ 			selectedDiffCommentThreadCount: selectedDiffCommentThread.length,
+ 			hasDiffCommentThreads: diffCommentThreadAnchors.length > 0,
+@@ -897,6 +912,9 @@ export const useAppShell = ({ systemThemeGeneration }: UseAppShellInput) => {
+ 			setDiffFilePanelOverride(!currentlyVisible)
+ 		},
+ 		jumpDiffFile,
++		moveDiffHunk,
++		copySelectedDiffHunk,
++		copySelectedDiffFile,
+ 		moveDiffCommentThread,
+ 		openSelectedDiffComment,
+ 		toggleDiffCommentRange,
+@@ -1239,6 +1257,7 @@ export const useAppShell = ({ systemThemeGeneration }: UseAppShellInput) => {
+ 			selectedDiffCommentAnchor,
+ 			selectedDiffCommentLabel,
+ 			selectedDiffCommentThread,
++			selectedDiffHunk,
+ 			selectDiffCommentLine,
+ 			setDiffRenderableRef,
+ 			loadingIndicator,
+diff --git c/src/hooks/useCommandHandoffs.ts w/src/hooks/useCommandHandoffs.ts
+index 48714c0..5e76246 100644
+--- c/src/hooks/useCommandHandoffs.ts
++++ w/src/hooks/useCommandHandoffs.ts
+@@ -20,6 +20,9 @@ export interface UseCommandHandoffsInput {
+ 	readonly openChangedFilesModal: () => void
+ 	readonly toggleDiffFilePanel: () => void
+ 	readonly jumpDiffFile: (direction: 1 | -1) => void
++	readonly moveDiffHunk: (direction: 1 | -1) => void
++	readonly copySelectedDiffHunk: () => void
++	readonly copySelectedDiffFile: () => void
+ 	readonly moveDiffCommentThread: (direction: 1 | -1) => void
+ 	readonly openSelectedDiffComment: () => void
+ 	readonly toggleDiffCommentRange: () => void
+@@ -54,6 +57,9 @@ export const useCommandHandoffs = ({
+ 	openChangedFilesModal,
+ 	toggleDiffFilePanel,
+ 	jumpDiffFile,
++	moveDiffHunk,
++	copySelectedDiffHunk,
++	copySelectedDiffFile,
+ 	moveDiffCommentThread,
+ 	openSelectedDiffComment,
+ 	toggleDiffCommentRange,
+@@ -83,6 +89,10 @@ export const useCommandHandoffs = ({
+ 	useEffect(() => registerHandoff("toggleDiffFilePanel", toggleDiffFilePanel), [toggleDiffFilePanel])
+ 	useEffect(() => registerHandoff("jumpDiffFileNext", () => jumpDiffFile(1)), [jumpDiffFile])
+ 	useEffect(() => registerHandoff("jumpDiffFilePrevious", () => jumpDiffFile(-1)), [jumpDiffFile])
++	useEffect(() => registerHandoff("moveDiffHunkNext", () => moveDiffHunk(1)), [moveDiffHunk])
++	useEffect(() => registerHandoff("moveDiffHunkPrevious", () => moveDiffHunk(-1)), [moveDiffHunk])
++	useEffect(() => registerHandoff("copyDiffHunk", copySelectedDiffHunk), [copySelectedDiffHunk])
++	useEffect(() => registerHandoff("copyDiffFile", copySelectedDiffFile), [copySelectedDiffFile])
+ 	useEffect(() => registerHandoff("moveDiffCommentThreadNext", () => moveDiffCommentThread(1)), [moveDiffCommentThread])
+ 	useEffect(() => registerHandoff("moveDiffCommentThreadPrevious", () => moveDiffCommentThread(-1)), [moveDiffCommentThread])
+ 	useEffect(() => registerHandoff("openSelectedDiffComment", openSelectedDiffComment), [openSelectedDiffComment])
+diff --git c/src/hooks/useCommandRegistry.ts w/src/hooks/useCommandRegistry.ts
+index f8e3866..d6cbfa2 100644
+--- c/src/hooks/useCommandRegistry.ts
++++ w/src/hooks/useCommandRegistry.ts
+@@ -26,6 +26,8 @@ export interface UseCommandRegistryInput {
+ 	readonly runtimeSnapshot: {
+ 		readonly readyDiffFileCount: number
+ 		readonly diffFileIndex: number
++		readonly readyDiffHunkCount: number
++		readonly diffHunkIndex: number
+ 		readonly selectedDiffCommentAnchorLabel: string | null
+ 		readonly selectedDiffCommentThreadCount: number
+ 		readonly hasDiffCommentThreads: boolean
+@@ -95,6 +97,8 @@ export const useCommandRegistry = ({
+ 		setCommandRuntime({
+ 			readyDiffFileCount: runtimeSnapshot.readyDiffFileCount,
+ 			diffFileIndex: runtimeSnapshot.diffFileIndex,
++			readyDiffHunkCount: runtimeSnapshot.readyDiffHunkCount,
++			diffHunkIndex: runtimeSnapshot.diffHunkIndex,
+ 			selectedDiffCommentAnchorLabel: runtimeSnapshot.selectedDiffCommentAnchorLabel,
+ 			selectedDiffCommentThreadCount: runtimeSnapshot.selectedDiffCommentThreadCount,
+ 			hasDiffCommentThreads: runtimeSnapshot.hasDiffCommentThreads,
+@@ -107,6 +111,8 @@ export const useCommandRegistry = ({
+ 		setCommandRuntime,
+ 		runtimeSnapshot.readyDiffFileCount,
+ 		runtimeSnapshot.diffFileIndex,
++		runtimeSnapshot.readyDiffHunkCount,
++		runtimeSnapshot.diffHunkIndex,
+ 		runtimeSnapshot.selectedDiffCommentAnchorLabel,
+ 		runtimeSnapshot.selectedDiffCommentThreadCount,
+ 		runtimeSnapshot.hasDiffCommentThreads,
+diff --git c/src/hooks/useDiffCommentDerivations.ts w/src/hooks/useDiffCommentDerivations.ts
+index b17d5bc..5006e2c 100644
+--- c/src/hooks/useDiffCommentDerivations.ts
++++ w/src/hooks/useDiffCommentDerivations.ts
+@@ -2,6 +2,7 @@ import { useMemo } from "react"
+ import type { PullRequestReviewComment } from "../domain.js"
+ import {
+ 	buildStackedDiffFiles,
++	buildStackedDiffHunks,
+ 	diffCommentAnchorLabel,
+ 	diffCommentLocationKey,
+ 	getStackedDiffCommentAnchors,
+@@ -12,6 +13,7 @@ import {
+ 	type DiffWrapMode,
+ 	type StackedDiffCommentAnchor,
+ 	type StackedDiffFilePatch,
++	type StackedDiffHunk,
+ 	type PullRequestDiffState as PullRequestDiffStateType,
+ } from "../ui/diff.js"
+ import { diffCommentRangeContains, diffCommentRangeLabel, diffCommentRangeSelection, diffCommentThreadMapKey } from "../ui/diff/comments.js"
+@@ -30,6 +32,7 @@ export interface UseDiffCommentDerivationsInput {
+ 	readonly diffPaneWidth: number
+ 	readonly diffFullView: boolean
+ 	readonly diffCommentAnchorIndex: number
++	readonly diffHunkIndex: number
+ 	readonly diffCommentRangeStartIndex: number | null
+ 	readonly selectedDiffKey: string | null
+ 	readonly diffCommentThreads: Record<string, readonly PullRequestReviewComment[]>
+@@ -38,6 +41,9 @@ export interface UseDiffCommentDerivationsInput {
+ export interface DiffCommentDerivations {
+ 	readonly displayedDiffState: PullRequestDiffStateType | undefined
+ 	readonly stackedDiffFiles: readonly StackedDiffFilePatch[]
++	readonly stackedDiffHunks: readonly StackedDiffHunk[]
++	readonly selectedDiffHunkIndex: number
++	readonly selectedDiffHunk: StackedDiffHunk | null
+ 	readonly diffCommentAnchors: readonly StackedDiffCommentAnchor[]
+ 	readonly selectedDiffCommentAnchorIndex: number
+ 	readonly selectedDiffCommentAnchor: StackedDiffCommentAnchor | null
+@@ -61,6 +67,7 @@ export const useDiffCommentDerivations = (input: UseDiffCommentDerivationsInput)
+ 		diffPaneWidth,
+ 		diffFullView,
+ 		diffCommentAnchorIndex,
++		diffHunkIndex,
+ 		diffCommentRangeStartIndex,
+ 		selectedDiffKey,
+ 		diffCommentThreads,
+@@ -75,6 +82,12 @@ export const useDiffCommentDerivations = (input: UseDiffCommentDerivationsInput)
+ 		() => buildStackedDiffFiles(readyDiffFiles, effectiveDiffRenderView, diffWrapMode, diffPaneWidth),
+ 		[readyDiffFiles, effectiveDiffRenderView, diffWrapMode, diffPaneWidth],
+ 	)
++	const stackedDiffHunks = useMemo(
++		() => buildStackedDiffHunks(stackedDiffFiles, effectiveDiffRenderView, diffWrapMode, diffPaneWidth),
++		[stackedDiffFiles, effectiveDiffRenderView, diffWrapMode, diffPaneWidth],
++	)
++	const selectedDiffHunkIndex = Math.max(0, Math.min(diffHunkIndex, stackedDiffHunks.length - 1))
++	const selectedDiffHunk = stackedDiffHunks[selectedDiffHunkIndex] ?? null
+ 	const diffCommentAnchors = useMemo(
+ 		() => (diffFullView ? getStackedDiffCommentAnchors(stackedDiffFiles, effectiveDiffRenderView, diffWrapMode, diffPaneWidth) : []),
+ 		[diffFullView, stackedDiffFiles, effectiveDiffRenderView, diffWrapMode, diffPaneWidth],
+@@ -115,6 +128,9 @@ export const useDiffCommentDerivations = (input: UseDiffCommentDerivationsInput)
+ 	return {
+ 		displayedDiffState,
+ 		stackedDiffFiles,
++		stackedDiffHunks,
++		selectedDiffHunkIndex,
++		selectedDiffHunk,
+ 		diffCommentAnchors,
+ 		selectedDiffCommentAnchorIndex,
+ 		selectedDiffCommentAnchor,
+diff --git c/src/hooks/useDiffCommentNavigator.ts w/src/hooks/useDiffCommentNavigator.ts
+index 11c7951..ac747f3 100644
+--- c/src/hooks/useDiffCommentNavigator.ts
++++ w/src/hooks/useDiffCommentNavigator.ts
+@@ -1,14 +1,19 @@
+ import { useEffect, type MutableRefObject } from "react"
++import { useAtomSet } from "@effect/atom-react"
++import { errorMessage } from "../errors.js"
++import { copyToClipboardAtom } from "../services/systemAtoms.js"
+ import type { ScrollBoxRenderable } from "@opentui/core"
+ import type { DiffCommentSide, PullRequestItem } from "../domain.js"
+-import type { DiffFilePatch, StackedDiffCommentAnchor, StackedDiffFilePatch } from "../ui/diff.js"
++import type { DiffFilePatch, StackedDiffCommentAnchor, StackedDiffFilePatch, StackedDiffHunk } from "../ui/diff.js"
+ import {
+ 	diffAnchorOnSide,
+ 	diffCommentLocationKey,
++	nearestStackedDiffHunkIndexForFile,
+ 	pullRequestDiffKey,
+ 	safeDiffFileIndex,
+ 	scrollTopForVisibleLine,
+ 	stackedDiffFileIndexAtLine,
++	stackedDiffHunkIndexAtLine,
+ 	verticalDiffAnchor,
+ } from "../ui/diff.js"
+ import { diffCommentRangeSelection, sameDiffCommentTarget } from "../ui/diff/comments.js"
+@@ -20,6 +25,10 @@ export interface DiffCommentNavigatorInput {
+ 	readonly diffFullView: boolean
+ 	readonly diffFileIndex: number
+ 	readonly setDiffFileIndex: (next: number | ((current: number) => number)) => void
++	readonly setDiffHunkIndex: (next: number | ((current: number) => number)) => void
++	readonly stackedDiffHunks: readonly StackedDiffHunk[]
++	readonly selectedDiffHunkIndex: number
++	readonly selectedDiffHunk: StackedDiffHunk | null
+ 	readonly setDiffScrollTop: (next: number | ((current: number) => number)) => void
+ 	readonly diffCommentAnchorIndex: number
+ 	readonly setDiffCommentAnchorIndex: (next: number | ((current: number) => number)) => void
+@@ -55,6 +64,9 @@ export interface DiffCommentNavigator {
+ 	readonly scrollToDiffFile: (index: number) => void
+ 	readonly selectDiffFile: (index: number) => void
+ 	readonly jumpDiffFile: (delta: 1 | -1) => void
++	readonly moveDiffHunk: (delta: 1 | -1) => void
++	readonly copySelectedDiffHunk: () => void
++	readonly copySelectedDiffFile: () => void
+ 	readonly openChangedFilesModal: () => void
+ 	readonly selectChangedFile: () => void
+ 	readonly navigableDiffCommentAnchors: () => readonly StackedDiffCommentAnchor[]
+@@ -81,6 +93,10 @@ export const useDiffCommentNavigator = (input: DiffCommentNavigatorInput): DiffC
+ 		diffFullView,
+ 		diffFileIndex,
+ 		setDiffFileIndex,
++		setDiffHunkIndex,
++		stackedDiffHunks,
++		selectedDiffHunkIndex,
++		selectedDiffHunk,
+ 		setDiffScrollTop,
+ 		setDiffCommentAnchorIndex,
+ 		diffPreferredSide,
+@@ -108,6 +124,7 @@ export const useDiffCommentNavigator = (input: DiffCommentNavigatorInput): DiffC
+ 		initialCommentModalState,
+ 		flashNotice,
+ 	} = input
++	const copyToClipboard = useAtomSet(copyToClipboardAtom, { mode: "promise" })
+ 
+ 	const syncDiffScrollState = () => {
+ 		const scrollTop = diffScrollRef.current?.scrollTop
+@@ -115,6 +132,8 @@ export const useDiffCommentNavigator = (input: DiffCommentNavigatorInput): DiffC
+ 		setDiffScrollTop((current) => (current === scrollTop ? current : scrollTop))
+ 		const nextIndex = Math.max(0, stackedDiffFileIndexAtLine(stackedDiffFiles, scrollTop))
+ 		setDiffFileIndex((current) => (current === nextIndex ? current : nextIndex))
++		const nextHunkIndex = stackedDiffHunkIndexAtLine(stackedDiffHunks, scrollTop + DIFF_STICKY_HEADER_LINES)
++		if (nextHunkIndex >= 0) setDiffHunkIndex((current) => (current === nextHunkIndex ? current : nextHunkIndex))
+ 	}
+ 
+ 	const ensureDiffLineVisible = (line: number) => {
+@@ -133,7 +152,7 @@ export const useDiffCommentNavigator = (input: DiffCommentNavigatorInput): DiffC
+ 		const interval = globalThis.setInterval(syncDiffScrollState, 80)
+ 		return () => globalThis.clearInterval(interval)
+ 		// eslint-disable-next-line react-hooks/exhaustive-deps
+-	}, [diffFullView, stackedDiffFiles])
++	}, [diffFullView, stackedDiffFiles, stackedDiffHunks])
+ 
+ 	const scrollToDiffFile = (index: number) => {
+ 		const stackedFile = stackedDiffFiles[index]
+@@ -145,6 +164,8 @@ export const useDiffCommentNavigator = (input: DiffCommentNavigatorInput): DiffC
+ 		if (readyDiffFiles.length === 0) return
+ 		const nextIndex = safeDiffFileIndex(readyDiffFiles, index)
+ 		setDiffFileIndex(nextIndex)
++		const nextHunkIndex = nearestStackedDiffHunkIndexForFile(stackedDiffHunks, nextIndex)
++		if (nextHunkIndex !== null) setDiffHunkIndex(nextHunkIndex)
+ 		setDiffCommentRangeStartIndex(null)
+ 		const targetSide = diffPreferredSide ?? selectedDiffCommentAnchor?.side
+ 		const nextAnchor =
+@@ -157,6 +178,48 @@ export const useDiffCommentNavigator = (input: DiffCommentNavigatorInput): DiffC
+ 		selectDiffFile(diffFileIndex + delta)
+ 	}
+ 
++	const selectDiffHunk = (index: number) => {
++		if (stackedDiffHunks.length === 0) return
++		const nextIndex = Math.max(0, Math.min(index, stackedDiffHunks.length - 1))
++		const hunk = stackedDiffHunks[nextIndex]
++		if (!hunk) return
++		setDiffHunkIndex(nextIndex)
++		setDiffFileIndex(hunk.fileIndex)
++		setDiffCommentRangeStartIndex(null)
++		const targetSide = diffPreferredSide ?? selectedDiffCommentAnchor?.side
++		const nextAnchor =
++			diffCommentAnchors.find((anchor) => anchor.fileIndex === hunk.fileIndex && anchor.side === targetSide && anchor.renderLine >= hunk.renderLine) ??
++			diffCommentAnchors.find((anchor) => anchor.fileIndex === hunk.fileIndex && anchor.renderLine >= hunk.renderLine) ??
++			diffCommentAnchors.find((anchor) => anchor.fileIndex === hunk.fileIndex && anchor.side === targetSide) ??
++			diffCommentAnchors.find((anchor) => anchor.fileIndex === hunk.fileIndex)
++		if (nextAnchor) setDiffCommentAnchorIndex(diffCommentAnchors.indexOf(nextAnchor))
++		const scroll = diffScrollRef.current
++		if (scroll) {
++			suppressNextDiffCommentScrollRef.current = true
++			scroll.scrollTo({ x: 0, y: Math.max(0, hunk.renderLine - DIFF_STICKY_HEADER_LINES) })
++			syncDiffScrollState()
++		}
++	}
++
++	const moveDiffHunk = (delta: 1 | -1) => {
++		selectDiffHunk(selectedDiffHunkIndex + delta)
++	}
++
++	const copySelectedDiffHunk = () => {
++		if (!selectedDiffHunk) return
++		void copyToClipboard(selectedDiffHunk.patch)
++			.then(() => flashNotice("Copied hunk diff"))
++			.catch((error) => flashNotice(errorMessage(error)))
++	}
++
++	const copySelectedDiffFile = () => {
++		const file = selectedDiffHunk?.file ?? readyDiffFiles[safeDiffFileIndex(readyDiffFiles, diffFileIndex)]
++		if (!file) return
++		void copyToClipboard(file.patch)
++			.then(() => flashNotice(`Copied ${file.name} diff`))
++			.catch((error) => flashNotice(errorMessage(error)))
++	}
++
+ 	const openChangedFilesModal = () => {
+ 		if (readyDiffFiles.length === 0) return
+ 		setChangedFilesModal({
+@@ -321,6 +384,9 @@ export const useDiffCommentNavigator = (input: DiffCommentNavigatorInput): DiffC
+ 		scrollToDiffFile,
+ 		selectDiffFile,
+ 		jumpDiffFile,
++		moveDiffHunk,
++		copySelectedDiffHunk,
++		copySelectedDiffFile,
+ 		openChangedFilesModal,
+ 		selectChangedFile,
+ 		navigableDiffCommentAnchors,
+diff --git c/src/hooks/useDiffViewState.ts w/src/hooks/useDiffViewState.ts
+index 2f36ac8..70e4dbf 100644
+--- c/src/hooks/useDiffViewState.ts
++++ w/src/hooks/useDiffViewState.ts
+@@ -5,6 +5,7 @@ import {
+ 	diffCommentThreadsAtom,
+ 	diffCommentsLoadedAtom,
+ 	diffFileIndexAtom,
++	diffHunkIndexAtom,
+ 	diffPreferredSideAtom,
+ 	diffRenderViewAtom,
+ 	diffScrollTopAtom,
+@@ -20,6 +21,7 @@ import {
+  */
+ export const useDiffViewState = () => {
+ 	const [diffFileIndex, setDiffFileIndex] = useAtom(diffFileIndexAtom)
++	const [diffHunkIndex, setDiffHunkIndex] = useAtom(diffHunkIndexAtom)
+ 	const [diffScrollTop, setDiffScrollTop] = useAtom(diffScrollTopAtom)
+ 	const [diffRenderView, setDiffRenderView] = useAtom(diffRenderViewAtom)
+ 	const diffWrapMode = useAtomValue(diffWrapModeAtom)
+@@ -33,6 +35,8 @@ export const useDiffViewState = () => {
+ 	return {
+ 		diffFileIndex,
+ 		setDiffFileIndex,
++		diffHunkIndex,
++		setDiffHunkIndex,
+ 		diffScrollTop,
+ 		setDiffScrollTop,
+ 		diffRenderView,
+diff --git c/src/keymap/contexts/diffViewCtx.ts w/src/keymap/contexts/diffViewCtx.ts
+index e4b7c5c..af54a25 100644
+--- c/src/keymap/contexts/diffViewCtx.ts
++++ w/src/keymap/contexts/diffViewCtx.ts
+@@ -36,6 +36,10 @@ export const buildDiffViewCtx = ({
+ 	reload: () => runCommandById("diff.reload"),
+ 	nextThread: () => runCommandById("diff.next-thread"),
+ 	previousThread: () => runCommandById("diff.previous-thread"),
++	nextHunk: () => runCommandById("diff.next-hunk"),
++	previousHunk: () => runCommandById("diff.previous-hunk"),
++	copyHunk: () => runCommandById("diff.copy-hunk"),
++	copyFileDiff: () => runCommandById("diff.copy-file"),
+ 	moveAnchor: moveDiffCommentAnchor,
+ 	moveAnchorToBoundary: moveDiffCommentToBoundary,
+ 	alignAnchor: alignSelectedDiffCommentAnchor,
+diff --git c/src/keymap/diffView.ts w/src/keymap/diffView.ts
+index e3abb6f..e8ec977 100644
+--- c/src/keymap/diffView.ts
++++ w/src/keymap/diffView.ts
+@@ -14,6 +14,10 @@ export interface DiffViewCtx {
+ 	readonly reload: () => void
+ 	readonly nextThread: () => void
+ 	readonly previousThread: () => void
++	readonly nextHunk: () => void
++	readonly previousHunk: () => void
++	readonly copyHunk: () => void
++	readonly copyFileDiff: () => void
+ 	readonly moveAnchor: (delta: number, opts?: { preserveViewportRow?: boolean }) => void
+ 	readonly moveAnchorToBoundary: (boundary: "first" | "last") => void
+ 	readonly alignAnchor: (align: DiffAlign) => void
+@@ -38,6 +42,10 @@ export const diffViewKeymap = Diff(
+ 	{ id: "diff.reload", title: "Reload diff", keys: ["r"], run: (s) => s.reload() },
+ 	{ id: "diff.next-thread", title: "Next thread", keys: ["n"], run: (s) => s.nextThread() },
+ 	{ id: "diff.previous-thread", title: "Previous thread", keys: ["p"], run: (s) => s.previousThread() },
++	{ id: "diff.next-hunk", title: "Next hunk", keys: ["}"], run: (s) => s.nextHunk() },
++	{ id: "diff.previous-hunk", title: "Previous hunk", keys: ["{"], run: (s) => s.previousHunk() },
++	{ id: "diff.copy-hunk", title: "Copy hunk", keys: ["y"], run: (s) => s.copyHunk() },
++	{ id: "diff.copy-file", title: "Copy file diff", keys: ["shift+y"], run: (s) => s.copyFileDiff() },
+ 
+ 	// Half-page anchor moves preserve viewport row (true vim semantics)
+ 	{
+diff --git c/src/surfaces/PullRequestSurface.tsx w/src/surfaces/PullRequestSurface.tsx
+index 0a57282..8ed4ff7 100644
+--- c/src/surfaces/PullRequestSurface.tsx
++++ w/src/surfaces/PullRequestSurface.tsx
+@@ -9,6 +9,7 @@ import {
+ 	type PullRequestDiffState,
+ 	type StackedDiffCommentAnchor,
+ 	type StackedDiffFilePatch,
++	type StackedDiffHunk,
+ } from "../ui/diff.js"
+ import type { ThemeId } from "../ui/colors.js"
+ import { colors } from "../ui/colors.js"
+@@ -76,6 +77,7 @@ export interface PullRequestSurfaceProps {
+ 	readonly selectedDiffCommentAnchor: StackedDiffCommentAnchor | null
+ 	readonly selectedDiffCommentLabel: string | null
+ 	readonly selectedDiffCommentThread: readonly PullRequestReviewComment[]
++	readonly selectedDiffHunk: StackedDiffHunk | null
+ 	readonly selectDiffCommentLine: (renderLine: number, side: DiffCommentSide | null) => void
+ 	readonly setDiffRenderableRef: (index: number, diff: DiffRenderable | null) => void
+ 	readonly detailFullView: boolean
+@@ -142,6 +144,7 @@ export const PullRequestSurface = (props: PullRequestSurfaceProps) => {
+ 		selectedDiffCommentAnchor,
+ 		selectedDiffCommentLabel,
+ 		selectedDiffCommentThread,
++		selectedDiffHunk,
+ 		selectDiffCommentLine,
+ 		setDiffRenderableRef,
+ 		detailFullView,
+@@ -213,6 +216,7 @@ export const PullRequestSurface = (props: PullRequestSurfaceProps) => {
+ 				selectedCommentAnchor={selectedDiffCommentAnchor}
+ 				selectedCommentLabel={selectedDiffCommentLabel}
+ 				selectedCommentThread={selectedDiffCommentThread}
++				selectedHunk={selectedDiffHunk}
+ 				onSelectCommentLine={selectDiffCommentLine}
+ 				themeId={themeId}
+ 				themeGeneration={systemThemeGeneration}
+diff --git c/src/surfaces/WorkspaceContent.tsx w/src/surfaces/WorkspaceContent.tsx
+index 5718028..e262794 100644
+--- c/src/surfaces/WorkspaceContent.tsx
++++ w/src/surfaces/WorkspaceContent.tsx
+@@ -3,7 +3,7 @@ import type { MutableRefObject } from "react"
+ import type { DiffCommentSide, IssueItem, PullRequestComment, PullRequestItem, PullRequestReviewComment, RepositoryDetails } from "../domain.js"
+ import type { ThemeId } from "../ui/colors.js"
+ import type { DetailCommentsStatus, DetailPlaceholderContent } from "../ui/DetailsPane.js"
+-import type { DiffFilePatch, DiffView, DiffWhitespaceMode, DiffWrapMode, PullRequestDiffState, StackedDiffCommentAnchor, StackedDiffFilePatch } from "../ui/diff.js"
++import type { DiffFilePatch, DiffView, DiffWhitespaceMode, DiffWrapMode, PullRequestDiffState, StackedDiffCommentAnchor, StackedDiffFilePatch, StackedDiffHunk } from "../ui/diff.js"
+ import type { ChangedFileSearchResult } from "../ui/modals/shared.js"
+ import type { OrderedComment } from "../ui/CommentsPane.js"
+ import type { CommentLoadState } from "../ui/comments/loadState.js"
+@@ -50,6 +50,7 @@ export interface WorkspaceContentProps {
+ 	readonly selectedDiffCommentAnchor: StackedDiffCommentAnchor | null
+ 	readonly selectedDiffCommentLabel: string | null
+ 	readonly selectedDiffCommentThread: readonly PullRequestReviewComment[]
++	readonly selectedDiffHunk: StackedDiffHunk | null
+ 	readonly selectDiffCommentLine: (renderLine: number, side: DiffCommentSide | null) => void
+ 	readonly setDiffRenderableRef: (index: number, diff: DiffRenderable | null) => void
+ 	readonly loadingIndicator: string
+@@ -184,6 +185,7 @@ export const WorkspaceContent = (props: WorkspaceContentProps) => {
+ 			selectedDiffCommentAnchor={props.selectedDiffCommentAnchor}
+ 			selectedDiffCommentLabel={props.selectedDiffCommentLabel}
+ 			selectedDiffCommentThread={props.selectedDiffCommentThread}
++			selectedDiffHunk={props.selectedDiffHunk}
+ 			selectDiffCommentLine={props.selectDiffCommentLine}
+ 			setDiffRenderableRef={props.setDiffRenderableRef}
+ 			detailFullView={detailFullView}
+diff --git c/src/ui/FooterHints.tsx w/src/ui/FooterHints.tsx
+index abb2efc..bf6e694 100644
+--- c/src/ui/FooterHints.tsx
++++ w/src/ui/FooterHints.tsx
+@@ -75,6 +75,7 @@ const diffViewHints = (ctx: HintsContext): readonly HintItem[] => [
+ 	{ key: "v", label: ctx.diffRangeActive ? "clear" : "range" },
+ 	{ key: "w", label: "wrap" },
+ 	{ key: "[]", label: "files" },
++	{ key: "{}", label: "hunks" },
+ 	{ key: "r", label: "reload" },
+ ]
+ 
+diff --git c/src/ui/PullRequestDiffPane.tsx w/src/ui/PullRequestDiffPane.tsx
+index f03894c..399e28e 100644
+--- c/src/ui/PullRequestDiffPane.tsx
++++ w/src/ui/PullRequestDiffPane.tsx
+@@ -1,5 +1,5 @@
+-import type { DiffRenderable, MouseEvent, ScrollBoxRenderable } from "@opentui/core"
+-import { useMemo, type Ref } from "react"
++import type { DiffRenderable, LineSign, MouseEvent, ScrollBoxRenderable } from "@opentui/core"
++import { useEffect, useMemo, useRef, type MutableRefObject, type Ref } from "react"
+ import type { DiffCommentSide, PullRequestItem, PullRequestReviewComment } from "../domain.js"
+ import { colors, lineNumberTextColor, type ThemeId } from "./colors.js"
+ import { CommentBodyLine, commentCountText, commentMetaSegments, CommentSegmentsLine } from "./comments.js"
+@@ -16,6 +16,7 @@ import {
+ 	type DiffWhitespaceMode,
+ 	type DiffWrapMode,
+ 	type PullRequestDiffState,
++	type StackedDiffHunk,
+ 	type StackedDiffCommentAnchor,
+ 	type StackedDiffFilePatch,
+ } from "./diff.js"
+@@ -51,6 +52,110 @@ const FileStats = ({ stats }: { stats: DiffFileStats }) => {
+ 	)
+ }
+ 
++type MarkableSide = {
++	readonly getLineSigns: () => Map<number, LineSign>
++	readonly setLineSign: (line: number, sign: LineSign) => void
++	readonly clearLineSign: (line: number) => void
++}
++
++type MarkableDiffInternals = {
++	readonly leftSide?: unknown
++	readonly rightSide?: unknown
++}
++
++interface HunkMarkerSnapshot {
++	readonly fileIndex: number
++	readonly left: Map<number, LineSign | null>
++	readonly right: Map<number, LineSign | null>
++}
++
++const hunkMarkerSign = "│"
++
++const hunkRangeText = (header: string | undefined) => header?.match(/^@@ [^@]+ @@/)?.[0] ?? header
++
++const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
++
++const isMarkableSide = (side: unknown): side is MarkableSide =>
++	isRecord(side) && typeof side.getLineSigns === "function" && typeof side.setLineSign === "function" && typeof side.clearLineSign === "function"
++
++const diffMarkableSides = (diff: DiffRenderable) => {
++	const candidate: unknown = diff
++	const internals: MarkableDiffInternals = isRecord(candidate) ? { leftSide: candidate.leftSide, rightSide: candidate.rightSide } : {}
++	return {
++		left: isMarkableSide(internals.leftSide) ? internals.leftSide : undefined,
++		right: isMarkableSide(internals.rightSide) ? internals.rightSide : undefined,
++	}
++}
++
++const saveLineSigns = (side: MarkableSide | undefined, start: number, end: number) => {
++	const saved = new Map<number, LineSign | null>()
++	if (!side) return saved
++
++	const signs = side.getLineSigns()
++	for (let line = start; line <= end; line++) {
++		const existing = signs.get(line)
++		saved.set(line, existing ? { ...existing } : null)
++	}
++	return saved
++}
++
++const restoreLineSigns = (side: MarkableSide | undefined, saved: Map<number, LineSign | null>) => {
++	if (!side) return
++
++	for (const [line, sign] of saved) {
++		if (sign) {
++			side.setLineSign(line, sign)
++		} else {
++			side.clearLineSign(line)
++		}
++	}
++}
++
++const restoreHunkMarker = (diffRefs: ReadonlyMap<number, DiffRenderable>, snapshot: HunkMarkerSnapshot | null) => {
++	if (!snapshot) return
++	const diff = diffRefs.get(snapshot.fileIndex)
++	if (!diff) return
++	const sides = diffMarkableSides(diff)
++	restoreLineSigns(sides.left, snapshot.left)
++	restoreLineSigns(sides.right, snapshot.right)
++	diff.requestRender()
++}
++
++const clearHunkMarker = (diffRefs: ReadonlyMap<number, DiffRenderable>, previousRef: MutableRefObject<HunkMarkerSnapshot | null>) => {
++	restoreHunkMarker(diffRefs, previousRef.current)
++	previousRef.current = null
++}
++
++const applyMarkerToSide = (side: MarkableSide | undefined, hunk: StackedDiffHunk) => {
++	if (!side) return
++
++	const signs = side.getLineSigns()
++	for (let line = hunk.lineRange.start; line <= hunk.lineRange.end; line++) {
++		const existing = signs.get(line)
++		side.setLineSign(line, { ...existing, before: hunkMarkerSign, beforeColor: colors.accent })
++	}
++}
++
++const applyHunkMarker = (diffRefs: ReadonlyMap<number, DiffRenderable>, hunk: StackedDiffHunk | null, previousRef: MutableRefObject<HunkMarkerSnapshot | null>) => {
++	clearHunkMarker(diffRefs, previousRef)
++	if (!hunk || hunk.hunkCount <= 1) return
++
++	const diff = diffRefs.get(hunk.fileIndex)
++	if (!diff) return
++	const sides = diffMarkableSides(diff)
++	if (!sides.left && !sides.right) return
++
++	const snapshot: HunkMarkerSnapshot = {
++		fileIndex: hunk.fileIndex,
++		left: saveLineSigns(sides.left, hunk.lineRange.start, hunk.lineRange.end),
++		right: saveLineSigns(sides.right, hunk.lineRange.start, hunk.lineRange.end),
++	}
++	previousRef.current = snapshot
++	applyMarkerToSide(sides.left, hunk)
++	applyMarkerToSide(sides.right, hunk)
++	diff.requestRender()
++}
++
+ const FileHeader = ({
+ 	file,
+ 	index,
+@@ -97,6 +202,7 @@ export const PullRequestDiffPane = ({
+ 	selectedCommentAnchor,
+ 	selectedCommentLabel,
+ 	selectedCommentThread,
++	selectedHunk,
+ 	onSelectCommentLine,
+ 	themeId,
+ 	themeGeneration,
+@@ -117,14 +223,22 @@ export const PullRequestDiffPane = ({
+ 	selectedCommentAnchor: StackedDiffCommentAnchor | null
+ 	selectedCommentLabel: string | null
+ 	selectedCommentThread: readonly PullRequestReviewComment[]
++	selectedHunk: StackedDiffHunk | null
+ 	onSelectCommentLine: (renderLine: number, side: DiffCommentSide | null) => void
+ 	themeId: ThemeId
+ 	themeGeneration: number
+ 	showScrollbar: boolean
+ }) => {
+ 	const readyFiles = diffState?._tag === "Ready" ? diffState.files : []
++	const diffRefs = useRef(new Map<number, DiffRenderable>())
++	const hunkMarkerRef = useRef<HunkMarkerSnapshot | null>(null)
+ 	const syntaxStyle = useMemo(() => createDiffSyntaxStyle(), [themeId, themeGeneration])
+ 
++	useEffect(() => {
++		applyHunkMarker(diffRefs.current, selectedHunk, hunkMarkerRef)
++		return () => clearHunkMarker(diffRefs.current, hunkMarkerRef)
++	}, [selectedHunk?.fileIndex, selectedHunk?.hunkIndex, selectedHunk?.lineRange.start, selectedHunk?.lineRange.end, view, stackedFiles])
++
+ 	if (!pullRequest) {
+ 		return <LoadingPane content={{ title: "No pull request selected", hint: "Press esc to go back" }} width={paneWidth} height={height} />
+ 	}
+@@ -186,11 +300,21 @@ export const PullRequestDiffPane = ({
+ 	const incomingStickyFile = stickyArrayIndex >= 0 ? stackedFiles[stickyArrayIndex + 1] : undefined
+ 	const incomingHeaderDistance = incomingStickyFile ? incomingStickyFile.headerLine - stickyScrollTop : Number.POSITIVE_INFINITY
+ 	const incomingFile = incomingHeaderDistance === 1 ? incomingStickyFile : undefined
++	const hunkLabelFor = (stackedFile: StackedDiffFilePatch | undefined) => {
++		if (!selectedHunk || selectedHunk.fileIndex !== stackedFile?.index) return ""
++		return `  hunk ${selectedHunk.hunkIndex + 1}/${selectedHunk.hunkCount} ${hunkRangeText(selectedHunk.header) ?? ""}`
++	}
+ 	const stickyCommentLabelFor = (stackedFile: StackedDiffFilePatch | undefined) => {
+ 		if (!selectedCommentAnchor) return "  no lines"
+ 		if (selectedCommentAnchor.fileIndex !== stackedFile?.index) return ""
+ 		return `  ${selectedCommentLabel ?? diffCommentAnchorLabel(selectedCommentAnchor)}`
+ 	}
++	const headerSuffixFor = (stackedFile: StackedDiffFilePatch | undefined) => {
++		const comment = stickyCommentLabelFor(stackedFile)
++		const hunk = hunkLabelFor(stackedFile)
++		if (comment && hunk) return `${comment}${hunk}`
++		return comment || hunk
++	}
+ 	const stickyCommentColor = selectedCommentAnchor?.side === "LEFT" ? colors.status.failing : colors.status.passing
+ 	const diffLineNumberFg = lineNumberTextColor(colors.diff.lineNumberBg, colors.text)
+ 	const handleDiffMouseDown = function (this: ScrollBoxRenderable, event: MouseEvent) {
+@@ -221,11 +345,28 @@ export const PullRequestDiffPane = ({
+ 					<box key={`${pullRequest.url}-${stackedFile.index}-${view}-${wrapMode}`} flexDirection="column" flexShrink={0}>
+ 						{stackedFile.index > 0 ? <Divider width={paneWidth} /> : null}
+ 						<PaddedRow>
+-							<FileHeader file={stackedFile.file} index={stackedFile.index} count={readyFiles.length} width={paneWidth} />
++							<FileHeader
++								file={stackedFile.file}
++								index={stackedFile.index}
++								count={readyFiles.length}
++								width={paneWidth}
++								suffix={headerSuffixFor(stackedFile)}
++								suffixColor={stickyCommentLabelFor(stackedFile) ? stickyCommentColor : colors.count}
++							/>
+ 						</PaddedRow>
+ 						<Divider width={paneWidth} />
+ 						<diff
+-							ref={(diff: DiffRenderable | null) => setDiffRef(stackedFile.index, diff)}
++							ref={(diff: DiffRenderable | null) => {
++								if (!diff && hunkMarkerRef.current?.fileIndex === stackedFile.index) {
++									clearHunkMarker(diffRefs.current, hunkMarkerRef)
++								}
++								if (diff) {
++									diffRefs.current.set(stackedFile.index, diff)
++								} else {
++									diffRefs.current.delete(stackedFile.index)
++								}
++								setDiffRef(stackedFile.index, diff)
++							}}
+ 							diff={stackedFile.file.patch}
+ 							view={view}
+ 							syncScroll
+@@ -262,8 +403,8 @@ export const PullRequestDiffPane = ({
+ 									index={incomingFile.index}
+ 									count={readyFiles.length}
+ 									width={paneWidth}
+-									suffix={stickyCommentLabelFor(incomingFile)}
+-									suffixColor={stickyCommentColor}
++									suffix={headerSuffixFor(incomingFile)}
++									suffixColor={stickyCommentLabelFor(incomingFile) ? stickyCommentColor : colors.count}
+ 								/>
+ 							</PaddedRow>
+ 						</>
+@@ -275,8 +416,8 @@ export const PullRequestDiffPane = ({
+ 									index={stickyFile.index}
+ 									count={readyFiles.length}
+ 									width={paneWidth}
+-									suffix={stickyCommentLabelFor(stickyFile)}
+-									suffixColor={stickyCommentColor}
++									suffix={headerSuffixFor(stickyFile)}
++									suffixColor={stickyCommentLabelFor(stickyFile) ? stickyCommentColor : colors.count}
+ 								/>
+ 							</PaddedRow>
+ 							<Divider width={paneWidth} />
+diff --git c/src/ui/diff.ts w/src/ui/diff.ts
+index abb837b..472cf3a 100644
+--- c/src/ui/diff.ts
++++ w/src/ui/diff.ts
+@@ -21,6 +21,18 @@ export interface DiffFilePatch {
+ 	readonly patch: string
+ }
+ 
++export interface DiffHunkPatch {
++	readonly header: string
++	readonly patch: string
++	readonly startLine: number
++}
++
++export interface DiffHunkLineRange {
++	/** Logical line-sign coordinates inside the DiffRenderable side, not wrapped visual rows. */
++	readonly start: number
++	readonly end: number
++}
++
+ export interface DiffFileStats {
+ 	readonly additions: number
+ 	readonly deletions: number
+@@ -34,6 +46,17 @@ export interface StackedDiffFilePatch {
+ 	readonly diffHeight: number
+ }
+ 
++export interface StackedDiffHunk {
++	readonly file: DiffFilePatch
++	readonly fileIndex: number
++	readonly hunkIndex: number
++	readonly hunkCount: number
++	readonly header: string
++	readonly patch: string
++	readonly lineRange: DiffHunkLineRange
++	readonly renderLine: number
++}
++
+ export interface DiffCommentAnchor {
+ 	readonly path: string
+ 	readonly line: number
+@@ -323,6 +346,74 @@ export const splitPatchFiles = (patch: string): readonly DiffFilePatch[] => {
+ 	})
+ }
+ 
++export const splitPatchHunks = (patch: string): readonly DiffHunkPatch[] => {
++	const lines = patch.trimEnd().split("\n")
++	const hunkIndexes = lines.map((line, index) => ({ line, index })).filter(({ line }) => hunkHeaderPattern.test(line))
++	if (hunkIndexes.length === 0) return []
++
++	const fileHeader = lines.slice(0, hunkIndexes[0]!.index).join("\n")
++	return hunkIndexes.map(({ line, index }, hunkIndex) => {
++		const end = hunkIndex + 1 < hunkIndexes.length ? hunkIndexes[hunkIndex + 1]!.index : lines.length
++		const hunkBody = lines.slice(index, end).join("\n")
++		return {
++			header: line,
++			patch: fileHeader.length > 0 ? `${fileHeader}\n${hunkBody}` : hunkBody,
++			startLine: index,
++		}
++	})
++}
++
++const patchLogicalLineCount = (lines: readonly string[], view: DiffView) => {
++	let count = 0
++	let inHunk = false
++	let deletions = 0
++	let additions = 0
++
++	const flushChangeBlock = () => {
++		if (deletions === 0 && additions === 0) return
++		count += view === "split" ? Math.max(deletions, additions) : deletions + additions
++		deletions = 0
++		additions = 0
++	}
++
++	for (const line of lines) {
++		if (line.startsWith("@@")) {
++			flushChangeBlock()
++			inHunk = true
++			continue
++		}
++
++		if (!inHunk) continue
++
++		const firstChar = line[0]
++		if (firstChar === "\\") continue
++		if (firstChar === "-") {
++			deletions++
++			continue
++		}
++		if (firstChar === "+") {
++			additions++
++			continue
++		}
++		if (firstChar === " ") {
++			flushChangeBlock()
++			count++
++		}
++	}
++
++	flushChangeBlock()
++	return count
++}
++
++export const patchHunkLineRange = (patch: string, hunk: DiffHunkPatch, view: DiffView): DiffHunkLineRange => {
++	const lines = patch.trimEnd().split("\n")
++	const nextHunkIndex = lines.findIndex((line, index) => index > hunk.startLine && hunkHeaderPattern.test(line))
++	const endLine = nextHunkIndex >= 0 ? nextHunkIndex : lines.length
++	const start = patchLogicalLineCount(lines.slice(0, hunk.startLine), view)
++	const lineCount = patchLogicalLineCount(lines.slice(hunk.startLine, endLine), view)
++	return { start, end: Math.max(start, start + lineCount - 1) }
++}
++
+ export const pullRequestDiffKey = (pullRequest: PullRequestItem) => `${pullRequest.repository}#${pullRequest.number}:${pullRequest.headRefOid}`
+ 
+ export const safeDiffFileIndex = (files: readonly DiffFilePatch[], index: number) => (files.length > 0 ? Math.max(0, Math.min(index, files.length - 1)) : 0)
+@@ -646,7 +737,7 @@ const patchLineNumberGutterWidth = (lines: readonly string[]) => {
+ 	return Math.max(3, digits + 2) + (hasSigns ? 2 : 0)
+ }
+ 
+-export const patchRenderableLineCount = (patch: string, view: DiffView, wrapMode: DiffWrapMode, width: number) => {
++const patchRenderableLineCountRaw = (patch: string, view: DiffView, wrapMode: DiffWrapMode, width: number) => {
+ 	const lines = patch.split("\n")
+ 	const contentWidth = diffContentWidth(lines, view, width)
+ 	let count = 0
+@@ -700,5 +791,43 @@ export const patchRenderableLineCount = (patch: string, view: DiffView, wrapMode
+ 	}
+ 
+ 	flushChangeBlock()
+-	return Math.max(1, count)
++	return count
++}
++
++export const patchRenderableLineCount = (patch: string, view: DiffView, wrapMode: DiffWrapMode, width: number) => {
++	return Math.max(1, patchRenderableLineCountRaw(patch, view, wrapMode, width))
++}
++
++export const patchHunkRenderableOffset = (patch: string, hunk: DiffHunkPatch, view: DiffView, wrapMode: DiffWrapMode, width: number) => {
++	const beforeHunk = patch.split("\n").slice(0, hunk.startLine).join("\n")
++	return patchRenderableLineCountRaw(beforeHunk, view, wrapMode, width)
++}
++
++export const buildStackedDiffHunks = (stackedFiles: readonly StackedDiffFilePatch[], view: DiffView, wrapMode: DiffWrapMode, width: number): readonly StackedDiffHunk[] => {
++	const fileHunks = stackedFiles.map((stackedFile) => ({ stackedFile, hunks: splitPatchHunks(stackedFile.file.patch) }))
++	const hunkCount = fileHunks.reduce((count, { hunks }) => count + hunks.length, 0)
++	let hunkIndex = 0
++
++	return fileHunks.flatMap(({ stackedFile, hunks }) =>
++		hunks.map((hunk) => ({
++			file: stackedFile.file,
++			fileIndex: stackedFile.index,
++			hunkIndex: hunkIndex++,
++			hunkCount,
++			header: hunk.header,
++			patch: hunk.patch,
++			lineRange: patchHunkLineRange(stackedFile.file.patch, hunk, view),
++			renderLine: stackedFile.diffStartLine + patchHunkRenderableOffset(stackedFile.file.patch, hunk, view, wrapMode, width),
++		})),
++	)
++}
++
++export const stackedDiffHunkIndexAtLine = (hunks: readonly StackedDiffHunk[], line: number) =>
++	hunks.findIndex((hunk, index) => hunk.renderLine <= line && (hunks[index + 1]?.renderLine ?? Number.POSITIVE_INFINITY) > line)
++
++export const nearestStackedDiffHunkIndexForFile = (hunks: readonly StackedDiffHunk[], fileIndex: number) => {
++	const exactIndex = hunks.findIndex((hunk) => hunk.fileIndex === fileIndex)
++	if (exactIndex >= 0) return exactIndex
++	const nextIndex = hunks.findIndex((hunk) => hunk.fileIndex > fileIndex)
++	return nextIndex >= 0 ? nextIndex : null
+ }
+diff --git c/src/ui/diff/atoms.ts w/src/ui/diff/atoms.ts
+index 856bf02..c6d5ca2 100644
+--- c/src/ui/diff/atoms.ts
++++ w/src/ui/diff/atoms.ts
+@@ -20,6 +20,7 @@ export const initialDiffWhitespaceMode = await Effect.runPromise(loadStoredDiffW
+ // === UI state atoms ===
+ export const diffFullViewAtom = Atom.make(false)
+ export const diffFileIndexAtom = Atom.make(0)
++export const diffHunkIndexAtom = Atom.make(0)
+ export const diffScrollTopAtom = Atom.make(0)
+ export const diffRenderViewAtom = Atom.make<DiffView>("split")
+ export const diffWrapModeAtom = Atom.make<DiffWrapMode>("none")
+diff --git c/test/commandDerivations.test.ts w/test/commandDerivations.test.ts
+index 44d6f59..51e5a4d 100644
+--- c/test/commandDerivations.test.ts
++++ w/test/commandDerivations.test.ts
+@@ -43,3 +43,20 @@ describe("Issue command derivations", () => {
+ 		expect(stdout).toBe("Issue is not open.")
+ 	})
+ })
++
++describe("Diff hunk command derivations", () => {
++	test("hunk subtitle and gating follow the runtime snapshot", async () => {
++		const probe = `
++			import * as AtomRegistry from "effect/unstable/reactivity/AtomRegistry"
++			import { diffHunkSubtitleAtom, diffHunksReasonAtom } from "./src/commands/derivations.ts"
++			import { commandRuntimeAtom } from "./src/commands/runtimeAtom.ts"
++			const registry = AtomRegistry.make()
++			const lines = [registry.get(diffHunkSubtitleAtom), registry.get(diffHunksReasonAtom)]
++			registry.set(commandRuntimeAtom, { ...registry.get(commandRuntimeAtom), readyDiffHunkCount: 3, diffHunkIndex: 1 })
++			lines.push(registry.get(diffHunkSubtitleAtom))
++			console.log(lines.join("|"))
++		`
++		const stdout = await runIsolatedProbe(probe)
++		expect(stdout).toBe("No diff hunks loaded|Open a diff first.|2/3")
++	})
++})
+diff --git c/test/diffStacking.test.ts w/test/diffStacking.test.ts
+index 82494ff..f7a6299 100644
+--- c/test/diffStacking.test.ts
++++ w/test/diffStacking.test.ts
+@@ -1,6 +1,7 @@
+ import { describe, expect, test } from "bun:test"
+ import {
+ 	buildStackedDiffFiles,
++	buildStackedDiffHunks,
+ 	diffAnchorOnSide,
+ 	getDiffCommentAnchors,
+ 	getStackedDiffCommentAnchors,
+@@ -8,9 +9,12 @@ import {
+ 	minimizeWhitespacePatch,
+ 	nearestDiffAnchorForLocation,
+ 	nearestDiffCommentAnchorIndex,
++	nearestStackedDiffHunkIndexForFile,
+ 	patchRenderableLineCount,
+ 	scrollTopForVisibleLine,
+ 	splitPatchFiles,
++	splitPatchHunks,
++	stackedDiffHunkIndexAtLine,
+ 	verticalDiffAnchor,
+ } from "../src/ui/diff.ts"
+ 
+@@ -50,6 +54,77 @@ describe("stacked diff helpers", () => {
+ 		expect(secondFileAnchor?.renderLine).toBe(stacked[1]!.diffStartLine + 1)
+ 	})
+ 
++	test("orders stacked hunks globally across files", () => {
++		const files = splitPatchFiles(`diff --git a/one.ts b/one.ts
++--- a/one.ts
+++++ b/one.ts
++@@ -1,2 +1,2 @@
++-const one = 1
+++const one = 10
++ const two = 2
++@@ -10,2 +10,2 @@
++-const ten = 10
+++const ten = 100
++ const eleven = 11
++diff --git a/two.ts b/two.ts
++--- a/two.ts
+++++ b/two.ts
++@@ -20,2 +20,2 @@
++-const twenty = 20
+++const twenty = 200
++ const twentyOne = 21`)
++		const hunks = buildStackedDiffHunks(buildStackedDiffFiles(files, "unified", "none", 120), "unified", "none", 120)
++
++		expect(hunks.map((hunk) => `${hunk.fileIndex}:${hunk.hunkIndex}/${hunk.hunkCount}`)).toEqual(["0:0/3", "0:1/3", "1:2/3"])
++		expect(stackedDiffHunkIndexAtLine(hunks, hunks[2]!.renderLine - 1)).toBe(1)
++		expect(stackedDiffHunkIndexAtLine(hunks, hunks[2]!.renderLine)).toBe(2)
++	})
++
++	test("keeps hunk marker ranges in logical line-sign coordinates when wrapping", () => {
++		const files = splitPatchFiles(`diff --git a/wrap.ts b/wrap.ts
++--- a/wrap.ts
+++++ b/wrap.ts
++@@ -1,1 +1,1 @@
++ const first = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
++@@ -10,1 +10,1 @@
++ const second = true`)
++		const [file] = files
++		const hunks = splitPatchHunks(file!.patch)
++		const stacked = buildStackedDiffHunks(buildStackedDiffFiles(files, "unified", "word", 20), "unified", "word", 20)
++
++		expect(hunks).toHaveLength(2)
++		expect(stacked[1]!.lineRange).toEqual({ start: 1, end: 1 })
++		expect(stacked[1]!.renderLine).toBeGreaterThan(stacked[0]!.renderLine + 1)
++	})
++
++	test("finds the same-file or next hunk without jumping backward from hunk-less files", () => {
++		const files = splitPatchFiles(`diff --git a/one.ts b/one.ts
++--- a/one.ts
+++++ b/one.ts
++@@ -1,1 +1,1 @@
++-const one = 1
+++const one = 10
++diff --git a/rename-only.ts b/rename-only.ts
++similarity index 100%
++rename from rename-only.ts
++rename to renamed.ts
++diff --git a/three.ts b/three.ts
++--- a/three.ts
+++++ b/three.ts
++@@ -3,1 +3,1 @@
++-const three = 3
+++const three = 30
++diff --git a/mode-only.ts b/mode-only.ts
++old mode 100644
++new mode 100755`)
++		const hunks = buildStackedDiffHunks(buildStackedDiffFiles(files, "unified", "none", 120), "unified", "none", 120)
++
++		expect(nearestStackedDiffHunkIndexForFile(hunks, 0)).toBe(0)
++		expect(nearestStackedDiffHunkIndexForFile(hunks, 1)).toBe(1)
++		expect(nearestStackedDiffHunkIndexForFile(hunks, 2)).toBe(1)
++		expect(nearestStackedDiffHunkIndexForFile(hunks, 3)).toBeNull()
++	})
++
+ 	test("keeps separate visual and color lines for wrapped unified diffs", () => {
+ 		const [file] = splitPatchFiles(`diff --git a/wrap.ts b/wrap.ts
+ --- a/wrap.ts

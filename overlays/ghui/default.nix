@@ -1,9 +1,9 @@
 # ghui overlay.
 #
 # Upstream `kitlangton/ghui` exposes only a devShell from its flake, so the
-# package is built here from the `ghui` flake input's source. That input is
-# pinned to the head of PR #43 (diff hunk navigation and copy); see
-# package-harness.json.
+# package is built here from the `ghui` flake input's source. Diff hunk
+# navigation and copy (kitlangton/ghui#43, unmerged) is ported onto the
+# pinned release as an in-tree patch; see package-harness.json.
 inputs: final: prev:
 
 let
@@ -13,10 +13,6 @@ let
   # bun.nix references the `@ghui/keymap` workspace package as a path relative
   # to itself, so it is placed inside the source tree where that relative path
   # resolves.
-  #
-  # TODO: pin upstream `kitlangton/ghui` and apply the PR #43 delta as an
-  # in-tree patch here instead, so we can carry our own changes on top rather
-  # than being limited to whatever is on the fork's branch.
   src = final.runCommand "ghui-source" { } ''
     cp -r ${inputs.ghui} $out
     chmod -R u+w $out
@@ -25,12 +21,12 @@ let
 
   ghui = final.stdenv.mkDerivation {
     pname = "ghui";
-    version = "0.7.1";
+    version = "0.9.1";
 
     inherit src;
 
     patches = [
-      ./patches/0001-promote-review-box-command.patch
+      ./patches/0001-diff-hunk-navigation.patch
     ];
 
     nativeBuildInputs = [

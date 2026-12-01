@@ -1018,17 +1018,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1778265130,
-        "narHash": "sha256-ED0BLwWYgCj5sjShxeXjSwEujnOTyOaykpJ/g+XqkQA=",
-        "owner": "kcosr",
+        "lastModified": 1788361708,
+        "narHash": "sha256-K051E6+da+JZs16Kna6/Xnwhkk5b6alpC3AT/4kq4pY=",
+        "owner": "kitlangton",
         "repo": "ghui",
-        "rev": "855649490c25ac5d561e1ded987d72af7b07d3fa",
+        "rev": "76c91b8621989dda6e5e6377c0452aa0394c22da",
         "type": "github"
       },
       "original": {
-        "owner": "kcosr",
+        "owner": "kitlangton",
         "repo": "ghui",
-        "rev": "855649490c25ac5d561e1ded987d72af7b07d3fa",
+        "rev": "76c91b8621989dda6e5e6377c0452aa0394c22da",
         "type": "github"
       }
     },

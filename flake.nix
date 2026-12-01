@@ -121,10 +121,10 @@
       flake = false;
     };
 
-    # ghui pinned to the head of PR #43 (kcosr/ghui), which adds diff hunk
-    # navigation and copy. Repin to kitlangton/ghui once the PR merges.
+    # ghui v0.9.1. Diff hunk navigation/copy from PR #43 is carried as an
+    # overlay patch; see overlays/ghui/AGENTS.md.
     ghui = {
-      url = "github:kcosr/ghui/855649490c25ac5d561e1ded987d72af7b07d3fa";
+      url = "github:kitlangton/ghui/76c91b8621989dda6e5e6377c0452aa0394c22da";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
