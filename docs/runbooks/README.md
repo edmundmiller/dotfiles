@@ -19,7 +19,7 @@ Operational runbooks for the dotfiles infrastructure.
 | [deploy-nuc.md](deploy-nuc.md)                                     | Deploying to the NUC server via deploy-rs                                   |
 | [meshify-bios-update.md](meshify-bios-update.md)                   | Updating Meshify's ASUS PRIME X570-P BIOS locally                           |
 | [macbook-dock-displays.md](macbook-dock-displays.md)               | Comparing a failed MacBook dock/display connection with a working baseline  |
-| [dell-dock-firmware.md](dell-dock-firmware.md)                     | Dell WD19TB drops power/displays, or its firmware needs updating from a Mac |
+| [dell-dock-firmware.md](dell-dock-firmware.md)                     | Dell WD19TB drops power/displays, no signal on lid close, or needs firmware |
 | [tinytouch-macos.md](tinytouch-macos.md)                           | Installing or restoring tinyTouch HID pairing on either Mac                 |
 | [renovate.md](renovate.md)                                         | Renovate is quiet, noisy, or its Action is failing                          |
 | [secret-rotation.md](secret-rotation.md)                           | Rotating secrets managed by agenix                                          |

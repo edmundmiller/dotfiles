@@ -3,7 +3,7 @@ purpose: Diagnose Dell WD19TB dock dropouts and update its firmware from macOS.
 applies_to: Seqeratop (M3 Pro MacBook Pro) on the Dell WD19TB with the Gigabyte M32U.
 entrypoint: Read pmset and powerd logs, then run Homebrew fwupdtool with sudo.
 verification: sudo fwupdtool get-devices shows every component on the LVFS version.
-update_when: The dock, its firmware, fwupd's macOS support, or the confirmed cause changes.
+update_when: The dock, its firmware, fwupd's macOS support, the Mac port it uses, or the cause changes.
 ---
 
 # Dell WD19TB dock: dropouts and firmware from macOS
@@ -93,15 +93,27 @@ display look like the monitor turning off, so it was disabled in the monitor's m
 | RTS5413 USB 3.1 Gen 1 hub      | 01.21       | 01.25       |
 | Thunderbolt NVM (not on macOS) | 60.60       | 60.60       |
 
-After the update, the lid was closed from 17:32:41 to 17:32:47. The logs show
-no `Clamshell Sleep`, no `Using BATT`, and no external display removal: only
-the built-in display (`display 0x1`) left and returned, and powerd reported
-`isSleepDisabled : 16`, meaning closed-lid sleep was blocked. The user still
-reported that closing the lid did not work, so the remaining symptom is not yet
-pinned down. Record what the monitor and Mac do during the next attempt.
-If dropouts continue, the remaining options are the Thunderbolt NVM (needs Linux
-fwupd on Meshify or Dell's Windows tool) or Amphetamine Power Protect, which adds
-a sudoers rule so Amphetamine can keep a closed Mac awake through power changes.
+The update stopped the power dropouts. After it, closing the lid no longer slept
+the Mac or switched it to battery: powerd reported `isSleepDisabled : 16`
+(closed-lid sleep blocked) and only the built-in display (`display 0x1`) left.
+
+## Remaining cause: the Mac's front-left port (2026-12-01)
+
+Closing the lid still left the M32U showing `Type C, no signal` with the dock's
+power light on. The logs showed nothing wrong: the Mac stayed awake on AC and
+macOS kept the M32U online as the main display. Pressing a key or replugging
+did not bring the picture back.
+
+Moving the dock's Thunderbolt cable from the Mac's front-left port to the
+back-left port fixed it. The M32U kept its picture through repeated lid closes
+at 4K 120 Hz, so lowering the refresh rate was not needed. On the back-left port
+`system_profiler SPThunderboltDataType` shows the WD19TB on receptacle 1 at
+40 Gb/s.
+
+Keep the dock on the back-left port. If "no signal" on lid close returns there,
+the remaining options are the Thunderbolt NVM (needs Linux fwupd on Meshify or
+Dell's Windows tool), 60 Hz on the M32U, or plugging the M32U into the Mac
+directly to take the dock's video path out.
 
 Sources: Dell's [Apple host support table](https://www.dell.com/support/kbdoc/en-us/000124312)
 (Windows only), the [WD19DCS admin guide](https://dl.dell.com/topicspdf/dell-wd19dcs-dock_administrator-guide_en-us.pdf)
