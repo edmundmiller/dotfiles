@@ -21,43 +21,44 @@ in
         {
           home.packages = [ pkgs.my.spaceman ];
           # copyApps must not replace the bundle under a running agent: quit it
-          # first so it restores parked windows, then reopen the new bundle.
+          # first so it restores parked windows, then reopen the managed copy.
+          # A hand-installed copy would tile beside the managed one, so quit it
+          # too and move it to the Trash.
           home.activation.spacemanQuitBeforeUpdate = lib.hm.dag.entryBefore [ "copyApps" ] ''
             spacemanReopen=
+            spacemanQuit() {
+              /usr/bin/pgrep -f -- "$1/Contents/MacOS/spaceman-agent" >/dev/null || return 0
+              echo "Spaceman: pausing and quitting $1" >&2
+              run "$1/Contents/MacOS/spaceman" ctl pause
+              run "$1/Contents/MacOS/spaceman" ctl quit
+              spacemanReopen=1
+              [[ -v DRY_RUN ]] && return 0
+              for _ in $(seq 1 60); do
+                /usr/bin/pgrep -f -- "$1/Contents/MacOS/spaceman-agent" >/dev/null || return 0
+                sleep 0.5
+              done
+              echo "Spaceman: $1 still running after 30 s; aborting before replacing it" >&2
+              exit 1
+            }
             spacemanApp=${lib.escapeShellArg app}
             if [[ -d "$spacemanApp" ]] \
-              && /usr/bin/pgrep -f -- "$spacemanApp/Contents/MacOS/spaceman-agent" >/dev/null \
               && ! { /usr/bin/cmp -s ${lib.escapeShellArg newApp}/Contents/MacOS/spaceman-agent "$spacemanApp/Contents/MacOS/spaceman-agent" \
                 && /usr/bin/cmp -s ${lib.escapeShellArg newApp}/Contents/Info.plist "$spacemanApp/Contents/Info.plist"; }; then
-              echo "Spaceman: pausing and quitting before the app is replaced" >&2
-              run "$spacemanApp/Contents/MacOS/spaceman" ctl pause
-              run "$spacemanApp/Contents/MacOS/spaceman" ctl quit
-              if [[ ! -v DRY_RUN ]]; then
-                for _ in $(seq 1 60); do
-                  /usr/bin/pgrep -f -- "$spacemanApp/Contents/MacOS/spaceman-agent" >/dev/null || break
-                  sleep 0.5
-                done
-                if /usr/bin/pgrep -f -- "$spacemanApp/Contents/MacOS/spaceman-agent" >/dev/null; then
-                  echo "Spaceman: still running after 30 s; aborting before copyApps replaces it" >&2
-                  exit 1
-                fi
-              fi
-              spacemanReopen=1
+              spacemanQuit "$spacemanApp"
             fi
+            # Match the bundle ID: Homebrew's unrelated Spaceman.app is left alone.
+            for spacemanStray in /Applications/Spaceman.app "$HOME/Applications/Spaceman.app"; do
+              if [[ "$(/usr/bin/defaults read "$spacemanStray/Contents/Info" CFBundleIdentifier 2>/dev/null)" == anomaly.spaceman ]]; then
+                spacemanQuit "$spacemanStray"
+                echo "Spaceman: moving unmanaged $spacemanStray to the Trash" >&2
+                run /bin/mv "$spacemanStray" "$HOME/.Trash/Spaceman-$(/bin/date +%Y%m%d%H%M%S).app"
+              fi
+            done
           '';
           home.activation.spacemanReopenAfterUpdate = lib.hm.dag.entryAfter [ "copyApps" ] ''
             if [[ -n "${"$"}{spacemanReopen:-}" ]]; then
               run /usr/bin/open -g ${lib.escapeShellArg app}
             fi
-            # A hand-installed copy runs beside the managed one and both tile.
-            # Match the bundle ID: Homebrew's unrelated Spaceman.app is fine.
-            for spacemanStray in /Applications/Spaceman.app "$HOME/Applications/Spaceman.app"; do
-              if [[ "$(/usr/bin/defaults read "$spacemanStray/Contents/Info" CFBundleIdentifier 2>/dev/null)" == anomaly.spaceman ]]; then
-                spacemanState=installed
-                /usr/bin/pgrep -f -- "$spacemanStray/Contents/MacOS/spaceman-agent" >/dev/null && spacemanState=running
-                warnEcho "Spaceman: unmanaged copy $spacemanState at $spacemanStray; Nix manages ${app}. Run 'spaceman ctl pause' and 'spaceman ctl quit' against it, then delete it."
-              fi
-            done
           '';
         };
       # Do not enable the login-item reconciler on the work Mac: it deletes

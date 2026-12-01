@@ -72,11 +72,11 @@ the copied app has updated itself.
 
 When a rebuild replaces the managed app (a package update, or restoring the
 pinned version after a self-update) while that copy is running, activation pauses
-and quits it before `copyApps` and reopens it afterwards. If it is still running
-after 30 seconds, activation stops before replacing it; quit it manually and
-rebuild. A copy running from elsewhere, such as `/Applications`, is not touched;
-activation warns about any hand-installed Anomaly Spaceman in `/Applications` or
-`~/Applications`. Quit and delete it so only the managed copy tiles.
+and quits it before `copyApps` and reopens it afterwards. A hand-installed
+Anomaly Spaceman in `/Applications` or `~/Applications` is quit the same way
+and moved to the Trash, and the managed copy opens in its place. If an agent is
+still running after 30 seconds, activation stops before replacing anything; quit
+it manually and rebuild.
 
 Check the running agent with `spaceman ctl status`. Use `spaceman ctl pause`
 before stopping it, or `spaceman ctl quit`, so it restores parked windows.
