@@ -10,12 +10,11 @@ mouse_follows_focus = "window"
 hud_position = "top"
 pause_on_builtin_display = false
 
+# BSPWM's last themes used window_gap 0 with a 1 px border; Spaceman has no
+# border, so use the 8 px gap from the earlier BSPWM themes instead.
 [settings.gaps]
-inner = 2
-top = 2
-bottom = 2
-left = 2
-right = 2
+inner = 8
+outer = 8
 
 # Like the old bspwmrc, keep desktops on the primary display instead of
 # Spaceman's default split of 1-5 on main and 6-10 on secondary.
@@ -134,6 +133,8 @@ physical_displays = true
 menu_bar_icon_style = true
 activity = true
 empty_workspace_focus = true
+recent_focus = true
+workspace_steps = true
 
 [shortcuts]
 # Spaceman's Hyper preset is Ctrl+Option+Command, without Shift.

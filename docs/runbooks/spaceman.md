@@ -57,7 +57,7 @@ All ten workspaces belong to the main display, extending the old BSPWM
 primary-display convention. Helium and Ladybird start on 1, Amp Desktop and
 T3 Code on 2, Rex on 3, and Slack and Messages on 4.
 System Settings, mpv, VLC, Cloudflare WARP, Zoom and the Google Meet web app
-float. Bundle-only routes affect the initial app window;
+float. Gaps are 8 points. Bundle-only routes affect the initial app window;
 secondary windows stay on the active workspace.
 
 This is not exact BSPWM parity. The pinned dev build supports the configurable
