@@ -30,6 +30,11 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     runHook preBuild
     mkdir -p bin
     bun build --compile --compile-exec-argv=--smol bend2/main.ts --outfile bin/bend
+    ${lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
+      # Bun's compiled executable can retain an invalid linker signature.
+      /usr/bin/codesign --force --sign - bin/bend
+      /usr/bin/codesign --verify --strict bin/bend
+    ''}
     runHook postBuild
   '';
 
