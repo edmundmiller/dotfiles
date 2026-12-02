@@ -1444,6 +1444,29 @@
                     touch "$out"
                   '';
 
+              plannotator-tests =
+                pkgs.runCommand "plannotator-tests"
+                  {
+                    nativeBuildInputs = [
+                      pkgs.python3
+                      pkgs.coreutils
+                      pkgs.diffutils
+                      pkgs.jq
+                      pkgs.bun
+                    ];
+                    PLANNOTATOR_CONFIG = pkgs.writeText "plannotator-config.json" (
+                      builtins.unsafeDiscardStringContext (
+                        builtins.toJSON (import ./tests/plannotator-config.nix { inherit inputs pkgs; })
+                      )
+                    );
+                  }
+                  ''
+                    cd ${./.}
+                    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_plannotator_config tests.test_plannotator_module
+                    PLANNOTATOR_INBOX_TOOL=0 bun test config/pi/extensions/lazy-extensions.test.ts config/pi/extensions/plannotator-bundle.test.ts
+                    touch "$out"
+                  '';
+
               agent-instruction-tests =
                 pkgs.runCommand "agent-instruction-tests"
                   {

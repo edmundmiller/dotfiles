@@ -28,13 +28,14 @@ function packageRoot() {
   return join(piAgentRoot(), "npm", "node_modules", "@plannotator", "pi-extension");
 }
 
-function buildLazyBundle(root: string, output: string) {
+/** Bundle Plannotator while preserving Pi's shared host module identity. */
+export function buildPlannotatorBundle(root: string, output: string) {
   const entry = join(root, `dotfiles-pi-lazy-entry-${process.pid}.ts`);
   const temporaryOutput = join(root, `dotfiles-pi-lazy-bundle-${process.pid}.js`);
   const source = readFileSync(join(root, "index.ts"), "utf8");
   const typeImport = 'import { Type } from "@earendil-works/pi-ai";';
   const keyImport = 'import { Key } from "@earendil-works/pi-tui";';
-  if (!source.includes(typeImport) || !source.includes(keyImport)) {
+  if (!source.includes(typeImport)) {
     throw new Error("Plannotator entrypoint imports changed; cannot build the lazy Pi bundle");
   }
 
@@ -80,7 +81,7 @@ function buildLazyBundle(root: string, output: string) {
 async function importPlannotator() {
   const root = packageRoot();
   const output = join(root, "pi-lazy-bundle.js");
-  if (!existsSync(output)) buildLazyBundle(root, output);
+  if (!existsSync(output)) buildPlannotatorBundle(root, output);
 
   const [piAi, piTui] = await Promise.all([
     import("@earendil-works/pi-ai"),

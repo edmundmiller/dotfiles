@@ -14,9 +14,9 @@ Authorized repairs use the relevant rebuild/update command.
 `modules.agents.exo.enable` installs the Exo CLI for isolated agent environments.
 `modules.agents.hermes` is NixOS host wiring; `hermes-local` owns the Mac CLI.
 Reusable Hermes profiles/presets belong in `agents-workspace`. Desktop app
-installation is separate. Plannotator is excluded from Codex because its global
-Stop hook interrupts normal responses. `callstack-diff skill` prints that tool's
-version-matched instructions.
+installation is separate. Plannotator owns its gated Inbox integrations; Codex
+uses local Inbox MCP, never the global Stop hook that interrupts normal responses.
+`callstack-diff skill` prints that tool's version-matched instructions.
 
 Use the runtime's nested guide and run `hey check modules/agents/<runtime>`.
 Changes to shared installation or discovery in `default.nix` require checking

@@ -8,25 +8,25 @@ with lib;
 with lib.my;
 let
   cfg = config.modules.agents.plannotator;
-  version = "0.28.66";
+  version = "0.29.15";
   piExtensionVersion = version;
   system = pkgs.stdenv.hostPlatform.system;
   releases = {
     aarch64-darwin = {
       asset = "plannotator-darwin-arm64";
-      hash = "sha256-RKhrL3zXYsJY5QVVxmXPkziPyoqAWFabmREcPz8syQc=";
+      hash = "sha256-oVpUWfZSiw++UV/FZ6De5UBDTc2grDlhTyMqULHA4+g=";
     };
     x86_64-darwin = {
       asset = "plannotator-darwin-x64";
-      hash = "sha256-CwVVBDt/jrp2MQWRruEe28TvDTBwnZkZ/jwKZNP8gT4=";
+      hash = "sha256-qyCGqaiVWruYAcYTtnxnUweQt0so0LVWryWZn6WGxUw=";
     };
     aarch64-linux = {
       asset = "plannotator-linux-arm64";
-      hash = "sha256-/aa37UhEUE/ezSs3CZHyZBgB3ZdLNRVb9KX84yj81cc=";
+      hash = "sha256-TIL9oJhxkaGI5nvo8AfWg/J+Zuveis1R2J3Ve1gqw8o=";
     };
     x86_64-linux = {
       asset = "plannotator-linux-x64";
-      hash = "sha256-T99icfTahaudD6+l/BYFd4XZ9ASQIxkmFJrftbXFEMI=";
+      hash = "sha256-dlQN3KOFjtxn9ITNyYLXamQtWpwtzQMizExRjx99tZc=";
     };
   };
   release = releases.${system} or (throw "Plannotator does not publish a binary for ${system}");
@@ -56,21 +56,50 @@ let
     };
   };
   codexEnabled = config.modules.agents.codex.enable;
-  piEnabled = config.modules.agents.pi.enable;
   herdrEnabled = config.modules.shell.herdr.enable;
-  supportedAgentEnabled = piEnabled || herdrEnabled;
+  runtimes = [
+    "pi"
+    "claude"
+    "codex"
+    "opencode"
+    "amp"
+  ];
+  runtimeEnabled = genAttrs runtimes (
+    name:
+    if name == "amp" then config.modules.agents.mcp.agents.amp else config.modules.agents.${name}.enable
+  );
+  agentEnabled = name: cfg.enable && runtimeEnabled.${name} && cfg.agents.${name}.enable;
+  mcpAgentEnabled =
+    name: agentEnabled name && name != "pi" && config.modules.agents.mcp.agents.${name};
+  inboxConnected =
+    name:
+    mcpAgentEnabled name
+    && config.modules.agents.mcp.enable
+    && config.modules.agents.mcp.servers.plannotator-inbox.enable
+    && !elem name config.modules.agents.mcp.servers.plannotator-inbox.excludeAgents;
+  supportedAgentEnabled = any (name: runtimeEnabled.${name}) runtimes || herdrEnabled;
+  inboxNote = builtins.readFile ../../../config/agents/plannotator-inbox.md;
+  piExtensions = builtins.path {
+    path = "${config.dotfiles.configDir}/pi/extensions";
+    name = "pi-extensions";
+  };
 in
 {
   options.modules.agents.plannotator = {
     enable = mkOption {
       type = types.bool;
       default = supportedAgentEnabled;
-      defaultText = literalExpression ''
-        config.modules.agents.pi.enable
-        || config.modules.shell.herdr.enable
-      '';
+      defaultText = literalExpression "any enabled supported agent or Herdr";
       description = "Install Plannotator and configure each enabled supported agent.";
     };
+    prompts.enable = mkBoolOpt true // {
+      description = "Include the Inbox note only for enabled, connected agents.";
+    };
+    agents = genAttrs runtimes (name: {
+      enable = mkBoolOpt true // {
+        description = "Integrate Plannotator with ${name} when that agent is enabled.";
+      };
+    });
     package = mkOption {
       type = types.package;
       default = plannotator;
@@ -90,8 +119,27 @@ in
         };
     })
 
+    # Adopt only the upstream Claude note, allowing formatter-added blank lines.
+    # Back it up before HM
+    # takes ownership, or retires it when disabled. Edited notes are left alone.
+    (mkIf config.modules.agents.claude.enable {
+      home-manager.users.${config.user.name} = { lib, ... }: {
+        home.activation.plannotator-note-migration = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
+          note="$HOME/.claude/rules/plannotator-inbox.md"
+          if [ -f "$note" ] && [ ! -L "$note" ] &&
+             ${pkgs.diffutils}/bin/diff -B -q "$note" ${../../../config/agents/plannotator-inbox.md} >/dev/null; then
+            backup="$HOME/.local/state/plannotator/notes-backup"
+            ${pkgs.coreutils}/bin/mkdir -p "$backup"
+            destination="$(${pkgs.coreutils}/bin/mktemp "$backup/claude.XXXXXX")"
+            ${pkgs.coreutils}/bin/mv "$note" "$destination"
+          fi
+        '';
+      };
+    })
+
     (mkIf cfg.enable {
       user.packages = [ cfg.package ];
+      modules.agents.mcp.enable = mkDefault true;
 
       # Upstream registers the Inbox tool and reply wake only when opted in.
       env.PLANNOTATOR_INBOX_TOOL = "1";
@@ -101,19 +149,48 @@ in
       env.PLANNOTATOR_INBOX_NOTES = "0";
       env.PLANNOTATOR_AUTO_UPDATE = "0";
 
-      # Hosts opt in with `modules.agents.mcp.servers.plannotator-inbox.enable`.
-      # Pi already gets the Inbox tool from the Plannotator extension.
+      # All tools stay local. Machine links provide a combined view, not remote MCP.
       modules.agents.mcp.servers.plannotator-inbox = {
+        enable = mkDefault (any mcpAgentEnabled runtimes);
         transport = mkDefault "stdio";
         command = mkDefault (getExe cfg.package);
         args = mkDefault [
           "inbox"
           "mcp"
         ];
-        excludeAgents = mkDefault [ "pi" ];
+        excludeAgents = filter (name: !mcpAgentEnabled name) runtimes;
       };
 
-      modules.agents.pi.extraPackages = mkIf piEnabled [
+      home.file = mkIf (agentEnabled "pi") {
+        ".pi/agent/extensions/lazy-plannotator.ts".source = "${piExtensions}/lazy-plannotator.ts";
+      };
+
+      home-manager.users.${config.user.name} =
+        {
+          lib,
+          ...
+        }:
+        {
+          xdg.configFile = mkIf (cfg.prompts.enable && inboxConnected "opencode") {
+            "opencode/AGENTS.md".text = lib.mkAfter ("\n" + inboxNote);
+          };
+          home.file = mkIf cfg.prompts.enable (mkMerge [
+            (mkIf (agentEnabled "pi") {
+              ".pi/agent/AGENTS.md".text = lib.mkAfter ("\n" + inboxNote);
+            })
+            (mkIf (inboxConnected "claude") {
+              ".claude/rules/plannotator-inbox.md".text = inboxNote;
+            })
+            (mkIf (inboxConnected "codex") {
+              ".codex/AGENTS.md".text = lib.mkAfter ("\n" + inboxNote);
+            })
+            (mkIf (inboxConnected "amp") {
+              ".config/amp/AGENTS.md".text = lib.mkAfter ("\n" + inboxNote);
+            })
+          ]);
+        };
+
+      modules.agents.pi.extraPackages = mkIf (agentEnabled "pi") [
         {
           source = "npm:@plannotator/pi-extension@${piExtensionVersion}";
           # The thin registrar loads at session start when Inbox is enabled;

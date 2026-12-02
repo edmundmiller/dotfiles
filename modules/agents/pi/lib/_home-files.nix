@@ -41,7 +41,6 @@ promptLinks
   ".pi/agent/extensions/critique.ts".source = "${piExtensions}/critique.ts";
   ".pi/agent/extensions/commit-review.ts".source = "${piExtensions}/commit-review.ts";
   ".pi/agent/extensions/review.ts".source = "${piExtensions}/review.ts";
-  ".pi/agent/extensions/lazy-plannotator.ts".source = "${piExtensions}/lazy-plannotator.ts";
   ".pi/agent/extensions/lib/lazy-extension.ts".source = "${piExtensions}/lib/lazy-extension.ts";
   ".pi/agent/extensions/lib/commit-review-logic.ts".source =
     "${piExtensions}/lib/commit-review-logic.ts";

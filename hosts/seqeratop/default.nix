@@ -86,7 +86,6 @@
             seqera.enable = true;
             linear.enable = false;
             openaiDeveloperDocs.enable = true;
-            plannotator-inbox.enable = true;
           };
         };
         pi = {
@@ -114,6 +113,11 @@
       };
 
       services = {
+        # Work Inbox stays local, separate from the personal tailnet.
+        plannotator = {
+          enable = config.modules.agents.plannotator.enable;
+          tailscale.enable = false;
+        };
         obsidian-sync.enable = false;
         containers = {
           enable = true;

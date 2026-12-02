@@ -313,7 +313,7 @@ class PlannotatorSourceContractTests(unittest.TestCase):
                 )
                 self.assertEqual(settings["hooks"], hooks)
 
-    def test_codex_integration_is_absent(self):
+    def test_codex_plan_hooks_and_skills_remain_absent(self):
         module = (ROOT / "modules/agents/plannotator/default.nix").read_text(
             encoding="utf-8"
         )
@@ -336,14 +336,13 @@ class PlannotatorSourceContractTests(unittest.TestCase):
             (ROOT / "config/claude/settings.json").read_text(encoding="utf-8")
         )
 
-        self.assertIn('version = "0.28.66"', module)
+        self.assertIn('version = "0.29.15"', module)
         self.assertIn("piExtensionVersion = version;", module)
         self.assertIn('env.PLANNOTATOR_INBOX_TOOL = "1";', module)
         self.assertIn("npm:@plannotator/pi-extension@${piExtensionVersion}", module)
         self.assertIn("extensions = [ ];", module)
         self.assertNotIn("omp-plannotator-plugin", module)
         self.assertNotIn("plannotator-claude-plugin", module)
-        self.assertNotIn("claudeEnabled", module)
         self.assertIn("herdrEnabled = config.modules.shell.herdr.enable;", module)
         self.assertNotIn("plannotator@plannotator", claude["enabledPlugins"])
         self.assertNotIn("plannotator", claude["extraKnownMarketplaces"])

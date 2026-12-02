@@ -182,15 +182,6 @@ in
             linear.enable = false;
             notion.enable = true;
             openaiDeveloperDocs.enable = true;
-            plannotator-inbox = {
-              enable = true;
-              excludeAgents = [
-                "pi"
-                "claude"
-                "codex"
-                "opencode"
-              ];
-            };
           };
         };
         pi = {
@@ -219,6 +210,12 @@ in
       };
 
       services = {
+        # Local agents keep local MCP; pair this Inbox with NUC over Tailscale.
+        plannotator = {
+          enable = config.modules.agents.plannotator.enable;
+          tailscale.enable = true;
+          allowedLogins = [ "edmundmiller@github" ];
+        };
         appleContainer.enable = true;
         obsidian-sync.enable = false;
         containers = {

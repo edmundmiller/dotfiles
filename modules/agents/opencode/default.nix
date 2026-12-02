@@ -32,7 +32,7 @@ in
       in
       {
         xdg.configFile = {
-          "opencode/AGENTS.md".source = "${configDir}/agents/core.md";
+          "opencode/AGENTS.md".text = builtins.readFile "${configDir}/agents/core.md";
 
           # TODO(opencode-v2): Restore DCP after its plugin supports the V2 API.
           # TODO(opencode-v2): Restore smart-title after its plugin supports the V2 API.

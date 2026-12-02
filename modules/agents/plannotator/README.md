@@ -1,88 +1,110 @@
 ---
-purpose: Own the pinned Plannotator binary and supported agent integrations.
-applies_to: Claude, Pi, or Herdr hosts using Plannotator, plus Codex cleanup.
+purpose: Own the pinned Plannotator binary, agent setup, and Inbox host routing.
+applies_to: Managed agents and Plannotator services on Macs and NUC.
 entrypoint: modules/agents/plannotator/default.nix
-verification: Rebuild, then check the binary, hooks, plugin, and Pi packages.
-update_when: Plannotator releases or supported agent integration contracts change.
+verification: plannotator-tests, Darwin evaluation, then host runtime checks.
+update_when: Releases, integration switches, or machine-link contracts change.
 ---
 
 # Plannotator
 
-The module enables itself when Pi or Herdr is enabled. It installs
-one pinned binary and uses upstream-native integrations:
+Nix pins the CLI and Pi extension to the same release. Do not run upstream's
+installer over the managed binary. `modules.agents.plannotator.enable` defaults
+on when a supported agent or Herdr is enabled.
 
-- Pi: pinned `@plannotator/pi-extension`.
-- Other MCP agents: `plannotator-inbox` stdio server, when a host enables it.
-- Herdr: the shared binary and integrations inherited by launched agents.
-- Amp on MacTraitor-Pro and NUC: local stdio `plannotator inbox mcp`, enabled
-  in each host's MCP configuration. No plan hook or automatic reply wake.
+## Agent setup and prompts
 
-Codex does not expose Plannotator skills or hooks. Its activation removes stale
-Plannotator commands from `~/.codex/hooks.json` while preserving other hooks.
+- Pi gets its pinned extension and lazy registrar, with the Inbox tool loaded
+  at session start. Disabling its integration removes both.
+- Claude, Codex, OpenCode, and Amp get a local `plannotator-inbox` stdio MCP
+  server through the host-owned MCP catalog. Their runtime must be enabled;
+  Amp uses `modules.agents.mcp.agents.amp` because its app is managed separately.
+- Codex gets Inbox MCP, never the retired global Stop hook or plan plugin.
+  Activation still removes old Plannotator hooks without touching other hooks.
+- Herdr inherits the shared CLI. It is not an agent with its own adapter.
 
-Herdr is a workspace owner, not a Plannotator agent harness. Upstream does not
-publish a native Herdr adapter.
+The managed Inbox note lives in `config/agents/plannotator-inbox.md`, from
+upstream's v9 note. It is included only for enabled, connected integrations:
+Claude's rules file, Pi/Codex/OpenCode's existing global instructions, and Amp's
+`~/.config/amp/AGENTS.md`. The shared `core.md` stays unchanged.
 
-## Inbox
-
-The module exports `PLANNOTATOR_INBOX_TOOL=1`. Pi loads Plannotator
-at session start so the Inbox tool and reply delivery are available before
-any review command runs. Without that opt-in, the registrars remain lazy.
-
-After activation with `hey re`, open a fresh shell and run `plannotator inbox`
-once. This creates `~/.plannotator/inbox/inbox.json`, which upstream requires
-before registering `plannotator_inbox`. Start a fresh interactive Pi
-session afterward. Sending an Inbox message starts a stopped Inbox automatically;
-replies arrive when the agent is idle. `plannotator inbox` reopens the window.
-
-The module disables upstream's automatic agent connection and instruction-note
-installation so opening the Inbox cannot reinstall Codex hooks or replace
-host-managed MCP settings. Nix owns binary and extension updates.
-
-## NUC and Tailscale
-
-`modules.services.plannotator` runs `plannotator-inbox.service` as `emiller`,
-with the same `~/.plannotator` state used by NUC Pi and Amp sessions. It starts
-at boot without a browser and uses upstream's `PLANNOTATOR_INBOX_TAILSCALE=1`.
-The NUC is tagged, so `inboxTailscaleAllow` explicitly permits only
-`edmundmiller@github`. Startup merges that field into the existing config without
-replacing other settings. No LAN port, Funnel, or unrestricted reverse proxy is
-added. The existing Tailscale operator is `emiller`.
-
-After an authorized `hey nuc` deployment, check the service and read only the
-published address and error, not the registry's tokens:
-
-```bash
-ssh nuc 'hostname; uname -a; test "$(hostname)" = nuc'
-ssh nuc 'systemctl status plannotator-inbox.service --no-pager'
-ssh nuc 'jq ".tailscale | {url, error}" ~/.plannotator/inbox/inbox.json'
+```nix
+modules.agents.plannotator = {
+  enable = true;
+  prompts.enable = true; # false keeps tools but omits managed notes
+  agents.codex.enable = false; # optional per-agent opt-out
+};
 ```
 
-The address is `https://nuc.cinnamon-rooster.ts.net:<inbox-port>/`; upstream
-persists the port and removes its own Serve mapping on a clean stop. Open that
-address from an untagged device signed in as the allowed login. The tailnet
-listener refuses MCP, bridge, and control endpoints. Restart Pi sessions after
-the upgrade to load the new extension. Restart Amp to load the local MCP server.
+The same per-agent switch exists for `pi`, `claude`, `opencode`, and `amp`.
+Disabling Plannotator removes its package, Pi registrar, managed notes, and MCP
+registration. Hosts tie their Inbox service to this master switch. Disabling
+an agent or its integration removes only that agent's setup. MCP opt-outs also
+suppress the corresponding note. Normal Home Manager activation removes old
+managed files; it does not delete Inbox data.
 
-MacTraitor-Pro and Seqeratop still use their own local Inbox and local MCP
-process. There is no global NUC endpoint or automatic machine pairing.
-Seqeratop must remain unlinked from the NUC. If a combined personal view is
-wanted, pair only MacTraitor-Pro with NUC through Settings → Machines after
-deployment. Threads remain on the machine that owns their agent.
+The existing stock Claude Inbox note is backed up under
+`~/.local/state/plannotator/notes-backup/` before Nix adopts or retires it.
+Edited notes are preserved; an edited file at the managed path needs the
+owner's resolution rather than being overwritten.
+
+Nix disables upstream's automatic agent connection, note writing, and binary
+updates. MCP-only clients read replies with `read_thread`; they are not promised
+Pi's native automatic reply wake. Start a fresh agent session after activation.
+
+## Host services
+
+`modules.services.plannotator` supervises `plannotator inbox --no-open` with
+launchd on Darwin and systemd on NixOS. It shares `~/.plannotator` with local
+agents, starts without a browser, and restarts after failure.
+
+- Seqeratop runs a separate local Inbox with Tailscale explicitly off. It has no
+  access to the personal tailnet and must remain unlinked.
+- NUC is the always-on personal Inbox. MacTraitor-Pro runs its own local Inbox
+  so its agents and files stay local and work independently of NUC.
+- Both personal services publish through Tailscale, permitting only
+  `edmundmiller@github`. `allowedLogins` is merged atomically into existing
+  settings; malformed settings fail without being overwritten.
+
+MCP stays on each machine. No remote MCP URL, LAN listener, Funnel, or shared
+network state directory is configured. Pairing credentials belong to mutable
+Inbox state, never Nix or Git.
+
+## Link personal machines
+
+After activating both personal hosts, pair MacTraitor-Pro and NUC in
+Settings → Machines. This is a one-time authenticated operation, not a code
+checked into the module. Both Inboxes then show both machines' threads. Threads,
+files, and agent wakes stay on their original machine; NUC is the always-on view,
+not a central database. Keep Seqeratop out of this pairing.
+
+The supported CLI equivalent is `plannotator inbox link --offer --tailscale`
+on one personal machine, then `plannotator inbox link <code>` on the other.
+Codes expire after ten minutes and contain secrets. Keep them out of command
+logs, agent transcripts, and checked-in configuration. Existing links survive
+rebuilds and upgrades.
+
+Read-only checks after activation:
+
+```bash
+plannotator --version
+plannotator inbox status --json
+plannotator inbox link --list
+ssh nuc 'systemctl status plannotator-inbox.service --no-pager'
+```
+
+The local status command reports the browser address. On Macs, inspect
+`launchctl print gui/$(id -u)/org.nixos.plannotator-inbox`; launchd logs live in
+`~/Library/Logs/plannotator-inbox{,.err}.log`. If upgrading an Inbox previously
+started by hand, stop that old process once after activation so the supervisor
+can take ownership. Back up Inbox state before the new version starts; rolling
+back a Nix generation does not roll back mutable data.
 
 ## Grok Bot pairing
 
-The pinned 0.28.66 supports Grok Bot's cloud-agent relay. In the NUC Inbox,
-open Settings → Cloud agents, pair Grok Bot, and send the one-time pairing
-message to Grok Bot. Keep pairing material out of this repository and logs.
-Add the routine's POST wake address and key in the same settings, then test
-the wake. In Grok Bot, allow `plannotator inbox call` for that routine. Without
-a webhook, Grok Bot can check on its own schedule instead.
-
-Pairing and the routine's approval rule require the owner's interactive setup.
-The NUC must stay online. Grok Bot reads only assigned threads, and Inbox file
-attachments do not reach it. This pairing does not connect Seqeratop.
-
-To remove NUC hosting, disable `modules.services.plannotator.enable` and deploy.
-The clean stop removes its Serve mapping but retains Inbox data and pairings.
-Codex hook cleanup remains unchanged; it has no Inbox integration here.
+The release supports Grok Bot's cloud-agent relay. In the NUC Inbox, use
+Settings → Cloud agents to pair Grok Bot. Pairing and the routine's approval
+rule need the owner's interactive setup. Add the routine's POST wake address
+and key there, keeping both out of the repository and logs. In Grok Bot, allow
+`plannotator inbox call` for that routine. Without a webhook it can check on its
+own schedule. NUC must stay online. This does not connect Seqeratop.

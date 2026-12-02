@@ -117,9 +117,7 @@ in
     ".codex/AGENTS.md" = (load "codex").home.file.".codex/AGENTS.md".text;
     ".claude/CLAUDE.md" = (load "claude").home.file.".claude/CLAUDE.md".text;
     ".pi/agent/AGENTS.md" = (home "pi").home.file.".pi/agent/AGENTS.md".text;
-    ".config/opencode/AGENTS.md" =
-      builtins.readFile
-        (home "opencode").xdg.configFile."opencode/AGENTS.md".source;
+    ".config/opencode/AGENTS.md" = (home "opencode").xdg.configFile."opencode/AGENTS.md".text;
   };
   piApproval = {
     settings = builtins.fromJSON (home "pi").home.file.".pi/agent/settings.json".text;
