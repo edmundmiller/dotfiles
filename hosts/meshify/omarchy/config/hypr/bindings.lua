@@ -28,6 +28,13 @@
 -- o.bind("SUPER + H", nil, "voxtype record toggle")
 -- o.bind("SUPER + PERIOD", nil, "omarchy-shell shell toggle omarchy.emojis")
 
+-- Replace Omarchy's Voxtype bindings. The global dispatcher forwards both
+-- press and release for hold-to-talk; the command binding is an explicit toggle.
+hl.unbind("F9")
+hl.unbind("SUPER + CTRL + X")
+hl.bind("F9", hl.dsp.global("anomaly.hex:dictation"))
+o.bind("SUPER + CTRL + X", "Toggle Hex dictation", "hex dictation toggle")
+
 -- Open Omarchy Spotify instead of the stock Music app.
 hl.unbind("SUPER + SHIFT + M")
 o.bind("SUPER + SHIFT + M", "Music", "omarchy shell -q quickshell.spotify.player togglePlayer")

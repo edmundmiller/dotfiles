@@ -116,7 +116,7 @@
           "showValue": true
         },
         {
-          "id": "io.github.thisisgm.omapods",
+          "id": "superwhisper.pods",
           "hideWhenDisconnected": false
         },
         {
@@ -172,6 +172,11 @@
     }
   ],
   "version": 1,
-  "disabledPlugins": ["omarchy.lock", "omarchy.background", "edmundmiller.lock"],
+  "disabledPlugins": [
+    "omarchy.lock",
+    "omarchy.background",
+    "edmundmiller.lock",
+    "io.github.thisisgm.omapods"
+  ],
   "cloneSourceRestores": ["io.github.sirjul1337.lock-explorer", "nixfred.infomarchy"]
 }

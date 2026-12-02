@@ -181,7 +181,8 @@ validate_metadata() {
       else true end)
     and (all(.services[];
       (.name | type == "string" and length > 0)
-      and (.setup == "none" or .setup == "omapods" or .setup == "voxtype")
+      and (.setup == "none" or .setup == "omapods" or .setup == "pods")
+      and (if has("enabled") then (.enabled | type == "boolean") else true end)
       and ((.commands // []) | type == "array")
       and (all((.commands // [])[]; type == "string" and length > 0))))
     and (all(.privateState[];
@@ -600,16 +601,23 @@ check_system_state() {
   done < <(jq -r '.packages[] | [.name, (.command // "-"), (.version // "-")] | @tsv' "$MANIFEST")
   check_hermes_agent
 
-  while IFS= read -r service; do
+  while IFS=$'\t' read -r service enabled; do
+    if [[ $enabled == false ]]; then
+      if systemctl --user is-active --quiet "$service" 2>/dev/null \
+        || systemctl --user is-enabled --quiet "$service" >/dev/null 2>&1; then
+        report_error "retired user service is active or enabled: $service"
+      fi
+      continue
+    fi
     systemctl --user is-active --quiet "$service" 2>/dev/null \
       || report_error "inactive user service: $service"
     systemctl --user is-enabled --quiet "$service" >/dev/null 2>&1 \
       || report_error "disabled user service: $service"
-  done < <(jq -r '.services[].name' "$MANIFEST")
+  done < <(jq -r '.services[] | [.name, (.enabled != false)] | @tsv' "$MANIFEST")
   while IFS= read -r command_name; do
     command -v "$command_name" >/dev/null 2>&1 \
       || report_error "missing generated command: $command_name"
-  done < <(jq -r '.services[] | (.commands // [])[]' "$MANIFEST")
+  done < <(jq -r '.services[] | select(.enabled != false) | (.commands // [])[]' "$MANIFEST")
 
   if ! omarchy-shell shell ping >/dev/null 2>&1; then
     report_error "Omarchy shell is not responding"
@@ -697,27 +705,34 @@ run_service_setup_adapters() {
     omapods)
       # The locked plugin setup adapter owns this service.
       ;;
-    voxtype)
-      voxtype setup check >/dev/null 2>&1 \
-        || voxtype setup --download --no-post-install
+    pods)
+      /usr/share/pods/setup-user
       ;;
     *)
       fail "unknown service setup adapter: $setup"
       ;;
     esac
-  done < <(jq -r '[.services[].setup] | unique[]' "$MANIFEST")
+  done < <(jq -r '[.services[] | select(.enabled != false) | .setup] | unique[]' "$MANIFEST")
 }
 
 restore_services() {
-  local service setup
+  local service
   (( NO_SYSTEM )) && return 0
   systemctl --user daemon-reload
-  while IFS=$'\t' read -r service setup; do
+  while IFS= read -r service; do
     systemctl --user enable --now "$service"
-    if [[ $setup == voxtype ]]; then
-      systemctl --user restart "$service"
+  done < <(jq -r '.services[] | select(.enabled != false) | .name' "$MANIFEST")
+}
+
+stop_retired_services() {
+  local service
+  (( NO_SYSTEM )) && return 0
+  while IFS= read -r service; do
+    # Fresh hosts need no old unit. Preserve installed units and their data.
+    if systemctl --user cat "$service" >/dev/null 2>&1; then
+      systemctl --user disable --now "$service"
     fi
-  done < <(jq -r '.services[] | [.name, .setup] | @tsv' "$MANIFEST")
+  done < <(jq -r '.services[] | select(.enabled == false) | .name' "$MANIFEST")
 }
 
 restore_runtime_state() {
@@ -1102,6 +1117,7 @@ run_restore() {
   validate_metadata || true
   (( ERRORS == 0 )) || return 1
   cleanup_stale_secret_temps
+  stop_retired_services
   restore_packages
   restore_hermes_agent
   restore_plugins

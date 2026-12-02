@@ -86,8 +86,8 @@
       "format": "json"
     },
     {
-      "source": "config/systemd/user/voxtype.service",
-      "target": ".config/systemd/user/voxtype.service",
+      "source": "config/systemd/user/hex.service.d/override.conf",
+      "target": ".config/systemd/user/hex.service.d/override.conf",
       "mode": "0644",
       "sourceMode": "0644"
     },
@@ -293,6 +293,16 @@
       "command": "playerctl"
     },
     {
+      "name": "pods",
+      "manager": "repo",
+      "command": "pods"
+    },
+    {
+      "name": "pipewire-alsa",
+      "manager": "repo",
+      "command": "pw-cli"
+    },
+    {
       "name": "ninja",
       "manager": "repo",
       "command": "ninja"
@@ -348,11 +358,6 @@
       "command": "syncthing"
     },
     {
-      "name": "voxtype-bin",
-      "manager": "aur",
-      "command": "voxtype"
-    },
-    {
       "name": "wlsunset",
       "manager": "repo",
       "command": "wlsunset"
@@ -366,12 +371,22 @@
   "services": [
     {
       "name": "librepods.service",
-      "setup": "omapods",
-      "commands": ["librepods", "librepods-ctl"]
+      "setup": "none",
+      "enabled": false
+    },
+    {
+      "name": "podsd.service",
+      "setup": "pods",
+      "commands": ["pods"]
     },
     {
       "name": "syncthing.service",
       "setup": "none"
+    },
+    {
+      "name": "voxtype.service",
+      "setup": "none",
+      "enabled": false
     },
     {
       "name": "hex.service",

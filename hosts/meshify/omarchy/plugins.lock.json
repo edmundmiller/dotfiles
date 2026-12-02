@@ -2,13 +2,6 @@
   "schemaVersion": 1,
   "plugins": [
     {
-      "id": "io.github.thisisgm.omapods",
-      "url": "https://github.com/thisisgm/omarchy-pods",
-      "revision": "39780aec5290aade2391a91feff9bc3b595a3a3b",
-      "enabled": true,
-      "setup": "omapods"
-    },
-    {
       "id": "akitaonrails.ai-usagebar",
       "url": "https://github.com/akitaonrails/ai-usagebar.git",
       "revision": "46a78ed69bc6964cf88012cab3fcdb64e73c1f59",

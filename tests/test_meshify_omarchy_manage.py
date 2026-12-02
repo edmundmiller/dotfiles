@@ -959,14 +959,25 @@ class ManageCliTest(unittest.TestCase):
         self.assertEqual(json.loads(alternate_state.read_text()), history | preferences)
         self.assertEqual(state_path.read_bytes(), session_state)
 
-    def test_restore_configures_and_restarts_voxtype_service(self) -> None:
+    def test_restore_retires_services_without_reenabling_them(self) -> None:
         self.write_minimal_module()
         manifest = json.loads((self.module / "manifest.json").read_text())
-        manifest["services"] = [{"name": "voxtype.service", "setup": "voxtype"}]
+        manifest["services"] = [
+            {"name": "voxtype.service", "setup": "none", "enabled": False},
+            {"name": "librepods.service", "setup": "none", "enabled": False},
+            {"name": "absent.service", "setup": "none", "enabled": False},
+            {"name": "hex.service", "setup": "none"},
+        ]
         self.write_json("manifest.json", manifest)
         fake_bin = self.root / "bin"
         fake_bin.mkdir()
-        action_log = self.root / "actions.log"
+        service_state = self.root / "services"
+        service_state.mkdir()
+        # A running retired service and a stopped-but-still-enabled one both
+        # need retirement. The replacement starts absent and must be enabled.
+        (service_state / "voxtype.service.active").touch()
+        (service_state / "voxtype.service.enabled").touch()
+        (service_state / "librepods.service.enabled").touch()
         scripts = {
             "omarchy": (
                 "#!/usr/bin/env bash\n"
@@ -976,14 +987,17 @@ class ManageCliTest(unittest.TestCase):
             ),
             "omarchy-shell": "#!/usr/bin/env bash\nexit 0\n",
             "hyprctl": "#!/usr/bin/env bash\nexit 0\n",
-            "voxtype": "#!/usr/bin/env bash\nexit 0\n",
             "systemctl": (
                 "#!/usr/bin/env bash\n"
-                "if [[ $* == '--user enable --now voxtype.service' "
-                "|| $* == '--user restart voxtype.service' ]]; then\n"
-                '  echo "$*" >>"$ACTION_LOG"\n'
-                "fi\n"
-                "exit 0\n"
+                'service="${@: -1}"\n'
+                'case "$2" in\n'
+                "cat) [[ $service != absent.service ]] ;;\n"
+                'disable) rm -f "$SERVICE_STATE/$service.active" "$SERVICE_STATE/$service.enabled" ;;\n'
+                'enable) touch "$SERVICE_STATE/$service.active" "$SERVICE_STATE/$service.enabled" ;;\n'
+                'is-active) test -f "$SERVICE_STATE/$service.active" ;;\n'
+                'is-enabled) test -f "$SERVICE_STATE/$service.enabled" ;;\n'
+                "*) exit 0 ;;\n"
+                "esac\n"
             ),
         }
         for name, body in scripts.items():
@@ -995,19 +1009,38 @@ class ManageCliTest(unittest.TestCase):
             {
                 "HOME": str(self.home),
                 "PATH": f"{fake_bin}:{env['PATH']}",
-                "ACTION_LOG": str(action_log),
+                "SERVICE_STATE": str(service_state),
             }
         )
 
-        result = self.run_manage("restore", "--no-secrets", env=env)
-
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        unchanged = sorted(path.name for path in service_state.iterdir())
+        offline = self.run_manage("restore", "--no-system", "--no-secrets", env=env)
+        self.assertEqual(offline.returncode, 0, offline.stdout + offline.stderr)
         self.assertEqual(
-            action_log.read_text().splitlines(),
-            [
-                "--user enable --now voxtype.service",
-                "--user restart voxtype.service",
-            ],
+            sorted(path.name for path in service_state.iterdir()), unchanged
+        )
+
+        drift = self.run_manage("check", "--no-secrets", env=env)
+        self.assertIn(
+            "retired user service is active or enabled: voxtype.service", drift.stderr
+        )
+        self.assertIn(
+            "retired user service is active or enabled: librepods.service", drift.stderr
+        )
+        for _ in range(2):
+            result = self.run_manage("restore", "--no-secrets", env=env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            sorted(path.name for path in service_state.iterdir()),
+            ["hex.service.active", "hex.service.enabled"],
+        )
+
+        # An active-but-disabled retired service must fail check as well.
+        (service_state / "voxtype.service.active").touch()
+        drift = self.run_manage("check", "--no-secrets", env=env)
+        self.assertNotEqual(drift.returncode, 0)
+        self.assertIn(
+            "retired user service is active or enabled: voxtype.service", drift.stderr
         )
 
     def test_update_intentionally_advances_the_lock_and_checkout(self) -> None:

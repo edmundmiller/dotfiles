@@ -166,7 +166,9 @@ Useful options:
 
 - `manifest.json` declares file mappings and modes, packages, services, private
   state, manual recovery gates, the tested Omarchy version, and inventory
-  classifications.
+  classifications. Services default to enabled; `enabled: false` stops and
+  disables retired units without deleting their files or data. Check reports
+  them if they become active or enabled again.
 - `plugins.lock.json` declares plugin IDs, URLs, exact commits, enablement, and
   trusted setup adapters.
 - `config/` and `local/` contain safe desired state.
@@ -227,7 +229,7 @@ it for sensitive browsing.
 ## Focused recovery guides
 
 - [Bluetooth and AirPods](docs/bluetooth-airpods.md): read when the adapter or
-  bar state disagrees, pairing stalls, audio routing is wrong, or Omapods does
+  bar state disagrees, pairing stalls, audio routing is wrong, or Pods does
   not follow a device switch.
 - [Plugin reloads while locked](docs/plugin-reload-lock-crash.md): read before
   Omapods builds, plugin updates, or other writes under the watched local plugin
@@ -432,7 +434,7 @@ systemctl --user disable --now voxtype.service
 ```
 
 The first model download is about 731 MB. Hex follows the system's default
-input, currently the Antlion USB microphone. Settings and models live under
+input, including Pods' AirPods source when available. Settings and models live under
 `~/.local/share/hex` and are application state, not files to snapshot into Git.
 The `F13` compositor binding starts and stops Hex directly through Omarchy's
 adapter; setting a shortcut only inside Hex is insufficient on Hyprland.
@@ -461,8 +463,59 @@ hyprctl configerrors
 ```
 
 The backend must be `hex`, the listener enabled, and the model installed.
-Voxtype remains installed with its CPU AVX2 service and `base.en` model as a
-disabled fallback. Restore no longer enables it.
+
+### Pods integration
+
+Restore installs the Omarchy `pods` package, enables `hex.service` and
+`podsd.service` at login, and
+disables `voxtype.service` and `librepods.service`. Pods' packaged setup owns
+the `superwhisper.pods` widget and migration of the old AirPods daemon's state.
+The widget follows the package version, not `plugins.lock.json`.
+
+Hold `F9` to dictate with Hex's default Hold shortcut mode, or press
+`Super+Ctrl+X` to toggle. F9 uses Hex's stable `anomaly.hex:dictation` portal
+shortcut, including its release event. A previously saved Tap shortcut mode
+still makes F9 toggle; select Hold in Hex's settings if needed.
+
+The Hex service drop-in reapplies three preferences at startup: System default
+microphone, Bluetooth-mic avoidance off, and release
+the microphone while idle. Pods requests default-input status for its
+`pods_input.*` source, which keeps playback on A2DP. `pipewire-alsa` bridges
+Hex's ALSA capture to PipeWire. The Antlion remains available as a fallback
+input. Voxtype's Antlion configuration stays unchanged for rollback, but its
+package and speech model are no longer installed by restore.
+
+Existing Hex models, history, and credentials remain application-owned. The
+Pods integration is prepared configuration, not evidence of a live Pods install
+or an AirPods microphone test. It preserves the verified Auto inference and
+F13 setup above.
+
+If Hex was already running when restore installed the drop-in, run
+`hex restart` from the graphical session to apply it. That command refuses
+while a dictation is active; finish it rather than forcing a restart.
+After an authorized restore, verify from Meshify's graphical session:
+
+```bash
+systemctl --user is-active hex.service podsd.service
+systemctl --user is-enabled hex.service podsd.service
+systemctl --user is-active voxtype.service librepods.service
+systemctl --user is-enabled voxtype.service librepods.service
+hex status --json
+hex settings get transcription_device
+hex settings get microphone
+hex settings get avoid_bluetooth_microphone
+hex settings get release_microphone_while_idle
+pods status
+wpctl status
+```
+
+The retired services must be inactive and disabled or absent. With AirPods
+connected, confirm a `pods_input.*` source is the default and playback stays
+on A2DP during recording. Test F9 press/release and the toggle in a disposable
+text field, then disconnect the AirPods and verify the Antlion fallback.
+Do not restore the old AirPods daemon alongside Pods. Rollback requires
+explicitly restoring the earlier service and plugin declarations; the old
+Voxtype package, model, and live unit are not deleted by this migration.
 
 ## Amp runner
 
@@ -634,7 +687,7 @@ python3 tests/test_meshify_omarchy_manage.py
 ```bash
 cd ~/.config/dotfiles/hosts/meshify/omarchy
 ./manage check
-systemctl --user is-active librepods.service
+systemctl --user is-active podsd.service hex.service
 hyprctl configerrors
 ```
 

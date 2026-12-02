@@ -1,9 +1,9 @@
 ---
-purpose: Recover meshify Bluetooth and connect its AirPods through BlueZ, PipeWire, and Omapods.
+purpose: Recover meshify Bluetooth and connect its AirPods through BlueZ, PipeWire, and Pods.
 applies_to: A stale Bluetooth widget, stuck AirPods pairing, audio routing, or switching AirPods models.
 entrypoint: Verify adapter power with `omarchy bluetooth power is-on` and `bluetoothctl show`.
-verification: Confirm BlueZ connection, PipeWire routing, and a connected librepods status snapshot.
-update_when: Omarchy Bluetooth helpers, the USB adapter, AirPods models, PipeWire, or Omapods behavior changes.
+verification: Confirm BlueZ connection, PipeWire routing, and a connected pods status snapshot.
+update_when: Omarchy Bluetooth helpers, the USB adapter, AirPods models, PipeWire, or Pods behavior changes.
 ---
 
 # Bluetooth and AirPods recovery
@@ -14,10 +14,14 @@ independent layers:
 1. BlueZ owns adapter power, pairing, trust, and the device connection.
 2. The stock Omarchy Bluetooth panel displays BlueZ through Quickshell.
 3. PipeWire owns the selected audio profile and default output.
-4. `librepods.service` owns the Omapods battery and control connection.
+4. `podsd.service` owns Pods' battery, controls, and high-quality microphone.
 
 A green layer does not prove that the next layer is healthy. Check them in that
-order instead of treating the Omapods panel as the Bluetooth source of truth.
+order instead of treating the Pods panel as the Bluetooth source of truth.
+
+The Hex/Pods migration is prepared in the recovery configuration. The adapter
+and pairing observations below were recorded with the previous Omapods daemon;
+the new microphone and widget still need live verification on Meshify.
 
 ## Adapter power and a stale bar widget
 
@@ -102,33 +106,40 @@ Discover Bluetooth addresses live instead of caching them here. Never commit
 the pairing keys under `~/.config/AirPodsTrayApp`; re-pairing remains the
 recovery boundary.
 
-## Audio and Omapods after pairing or switching models
+## Audio and Pods after pairing or switching models
 
-Pairing does not select the output, and the Omapods plugin deliberately does not
-own volume or PipeWire routing. Select the AirPods in the stock Audio panel and
-verify the result with:
+Pairing does not prove the output is selected. Select the AirPods in the stock
+Audio panel and verify both input and output with:
 
 ```bash
 wpctl status
 ```
 
-The desired playback profile is `a2dp-sink-sbc_xq`. Keep the Antlion USB
-microphone as the default input so selecting an AirPods microphone does not
-replace high-quality A2DP playback with a headset profile.
+Keep playback on an A2DP profile, such as the previously tested
+`a2dp-sink-sbc_xq`. Pods publishes a separate `pods_input.*` PipeWire source
+and requests default-input status when it appears. Hex follows System default
+and disables its Bluetooth-microphone avoidance so it does not move that
+stream to the Antlion. `pipewire-alsa` provides Hex's ALSA compatibility.
+Do not select the ordinary BlueZ HFP/HSP microphone; it still sacrifices
+playback quality. Verify the source and A2DP profile during actual recording.
 
 When switching between the Pro and Max, BlueZ and PipeWire can be connected
-while Omapods still shows the previous model or `connected: false`. Restart only
-the control daemon, then inspect its published state:
+while a control daemon has stale state. Inspect Pods before considering a
+targeted restart:
 
 ```bash
-systemctl --user restart librepods.service
-status="${XDG_STATE_HOME:-$HOME/.local/state}/librepods/status.json"
-jq '{connected, device_name, model_name, model_number, headset, left, right, case}' "$status"
-systemctl --user is-active librepods.service
+pods status
+systemctl --user is-active podsd.service
+journalctl --user -u podsd.service -n 30
 ```
 
-The Max publishes one `headset` battery and no case row. The Pro publishes
-`left`, `right`, and `case`. The daemon's `Missing CAP_NET_ADMIN permission`
-warning did not prevent either public-address device from connecting. A
-successful daemon attachment also reselects the best available A2DP profile;
-use `wpctl status` to verify routing separately.
+If needed, restart only `podsd.service`, not BlueZ. Do not re-enable
+`librepods.service` alongside it. Pods' packaged user setup migrates the old
+daemon's state and widget; pairing keys and settings stay out of Git.
+
+Auto-reconnect when a bud is inserted, and case battery while disconnected,
+require BlueZ's `Experimental = true` under `[General]` in
+`/etc/bluetooth/main.conf` and an adapter with advertisement monitoring.
+Inspect the existing setting before requesting a privileged change or Bluetooth
+restart. Pods must have seen the AirPods connected once. This repository does
+not yet manage that system-level setting for Meshify.
