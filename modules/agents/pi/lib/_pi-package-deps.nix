@@ -47,11 +47,6 @@ in
     npmDepsHash = "sha256-c5pgY8YERPwnMAuO9LOS5dlgnouSRFv7WDxcvkqNDV8=";
   };
 
-  pi-ast-grep = mkNodeModules {
-    name = "pi-ast-grep";
-    npmDepsHash = "sha256-vlK22ae+Cah9NjH9rZhmgmhYgzNnz/6bGEYVgzVgSiY=";
-  };
-
   pi-dcp = mkNodeModules {
     name = "pi-dcp";
     npmDepsHash = "sha256-E5Im402uPNe8QUyZu1q4f+ublg5WRNo2pLvt8JTpU+0=";

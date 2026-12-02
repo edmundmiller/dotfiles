@@ -67,8 +67,6 @@
     "~/.pi/agent/packages/pi-thimble",
     // Force non-interactive bash defaults + block interactive hang patterns
     "~/.config/dotfiles/packages/pi-packages/pi-non-interactive",
-    // ast-grep outline/search/rewrite/scan tools - vendored from https://github.com/joelhooks/pi-ast-grep
-    "~/.config/dotfiles/packages/pi-packages/pi-ast-grep",
     // Cross-agent thread reader (agents:// URIs)
     "~/.config/dotfiles/packages/pi-packages/pi-xurl",
     // Direct Pi-to-Pi messages and blocking questions; /intercom opens the peer picker.

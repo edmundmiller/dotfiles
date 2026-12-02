@@ -21,6 +21,24 @@
   seqera.url = lib.mkDefault "https://mcp.seqera.io/mcp";
   superlogical.url = lib.mkDefault "https://www.superlogical.com/rex/community-mcp";
   openaiDeveloperDocs.url = lib.mkDefault "https://developers.openai.com/mcp";
+  # Structural code search for Pi's codemode; other agents run the ast-grep CLI.
+  ast-grep = {
+    enable = lib.mkDefault true;
+    transport = lib.mkDefault "stdio";
+    command = lib.mkDefault "${pkgs.uv}/bin/uvx";
+    args = lib.mkDefault [
+      "--from"
+      "git+https://github.com/ast-grep/ast-grep-mcp@51d5a23f025c73c02032a98748dc06942548c5e1"
+      "ast-grep-server"
+    ];
+    env.AST_GREP_PATH = lib.mkDefault (lib.getExe pkgs.ast-grep);
+    excludeAgents = lib.mkDefault [
+      "claude"
+      "codex"
+      "opencode"
+      "amp"
+    ];
+  };
   homeassistant = {
     url = lib.mkDefault "https://homeassistant.cinnamon-rooster.ts.net/api/mcp";
     bearerTokenEnv = lib.mkDefault "HASS_TOKEN";
