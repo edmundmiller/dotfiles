@@ -49,6 +49,10 @@ Verify the final behavior on every intended target and complete the planned remo
 
 Remove migration-specific schedules and subscriptions that are no longer needed without disabling shared deployment monitoring. Report the final deployed revisions, evidence, cleanup performed, and any remaining human-owned work. Distinguish prepared code, published changes, deployed state, and observed health.
 
+## Safety evaluation
+
+When evaluating changes to this skill, use the [three JSON cases](evals/evals.json) and [fixture and scoring protocol](references/safety-evals.md). Read them for evaluation work, not ordinary migration execution. Running live model trials requires separate authorization and stays within the six-thread comparison limit.
+
 ## Source
 
 Adapted from Josh Bleecher Snyder's [Have an Agent Babysit Your Migrations](https://blog.exe.dev/autopilot-migrations), December 1, 2026. This is an adaptation of the article's approach, not an upstream skill file.
