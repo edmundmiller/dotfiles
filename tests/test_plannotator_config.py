@@ -145,6 +145,57 @@ class PlannotatorSourceContractTests(unittest.TestCase):
                 )
                 self.assertEqual(settings["hooks"], hooks)
 
+    def test_claude_bootstrap_keeps_runtime_settings_and_applies_template_removals(self):
+        module = (ROOT / "modules/agents/claude/default.nix").read_text()
+        bootstrap = module.split("home.activation.claude-settings-bootstrap", 1)[1]
+        script = textwrap.dedent(
+            bootstrap.split("<<'PY'\n", 1)[1].split("\n          PY", 1)[0]
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            target = root / "settings.json"
+            template_path = root / "template.json"
+
+            def run(template):
+                template_path.write_text(json.dumps(template))
+                subprocess.run(
+                    [sys.executable, "-c", script, str(target), str(template_path), "true", "true"],
+                    check=True,
+                )
+                return json.loads(target.read_text())
+
+            base = json.loads((ROOT / "config/claude/settings.json").read_text())
+            base["permissions"]["allow"] = ["Read(**)", "Bash(old:*)"]
+            base["autoMode"] = {"environment": ["template env"]}
+            target.write_text("{}")
+            run(base)
+
+            live = json.loads(target.read_text())
+            live["permissions"]["allow"].append("Bash(gh auth token:*)")
+            live["autoMode"]["allow"] = ["$defaults", "runtime rule"]
+            live["autoMode"]["environment"].append("runtime env")
+            live["agentPushNotifEnabled"] = True
+            live["permissions"]["defaultMode"] = "plan"
+            target.write_text(json.dumps(live))
+
+            updated = json.loads(json.dumps(base))
+            updated["permissions"]["allow"] = ["Read(**)", "Bash(new:*)"]
+            for _ in range(2):
+                settings = run(updated)
+                self.assertEqual(
+                    settings["permissions"]["allow"],
+                    ["Read(**)", "Bash(new:*)", "Bash(gh auth token:*)"],
+                )
+                self.assertEqual(settings["permissions"]["defaultMode"], "auto")
+                self.assertEqual(settings["autoMode"]["allow"], ["$defaults", "runtime rule"])
+                self.assertEqual(
+                    settings["autoMode"]["environment"], ["template env", "runtime env"]
+                )
+                self.assertTrue(settings["agentPushNotifEnabled"])
+
+            del updated["autoMode"]
+            self.assertNotIn("autoMode", run(updated))
+
     def test_pstack_only_bootstrap_preserves_all_other_settings(self):
         module = (ROOT / "modules/agents/claude/default.nix").read_text()
         bootstrap = module.split("home.activation.claude-settings-bootstrap", 1)[1]

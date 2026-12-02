@@ -1,6 +1,8 @@
 # Claude sources
 
 `settings.json` is a bootstrap template for writable `~/.claude/settings.json`.
+Runtime additions (auto-mode rules, "always allow" entries, `/config` toggles)
+survive rebuilds; remove an entry from this template to retire it.
 `modules/agents/claude/default.nix` preserves runtime-managed hooks such as
 Herdr's integration, and plugin entries that are absent from this template.
 Template plugin keys win. Pstack uses the Nix-pinned local `cursor-plugins` marketplace and

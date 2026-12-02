@@ -3,9 +3,12 @@
 `modules.agents.claude.enable` installs the CLI, `config/agents/core.md` as
 `~/.claude/CLAUDE.md`, and shared modes as `~/.claude/agents/`.
 
-Settings are a writable bootstrap from `config/claude/settings.json`, preserving
-Herdr/runtime hooks and plugin entries that are absent from the template.
-Template plugin keys win. Do not restore retired DuckDB, Plannotator, or WakaTime plugins.
+Settings are a writable bootstrap from `config/claude/settings.json`. It
+three-way merges against the template it last applied
+(`~/.claude/settings.dotfiles-template.json`), so runtime writes survive
+rebuilds: auto-mode setup, "always allow" rules, `/config` toggles, plugins and
+Herdr/runtime hooks. Template scalars win; dropping a key or list entry from the
+template removes it on the next rebuild. Do not restore retired DuckDB, Plannotator, or WakaTime plugins.
 The bootstrap drops those entries when an old settings file still has them.
 See [pstack integration](../../../docs/agents/pstack.md) for usage and pin updates.
 

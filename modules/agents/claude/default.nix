@@ -178,31 +178,49 @@ in
               ):
                   data.setdefault(key, {})[name] = template_data[key][name]
 
-          # Host installers record plugins outside the template. Keep those
-          # entries. Keys declared in the template win, and retired plugin ids
-          # stay removed so an old settings file cannot bring them back.
-          retired_plugins = {
-              "claude-code-wakatime@wakatime",
-              "duckdb-skills@claude-plugins-official",
-              "plannotator@plannotator",
+          # Three-way merge against the template applied last time, so runtime
+          # writes (auto-mode setup, "always allow" rules, /config toggles,
+          # plugin installs) survive rebuilds. Template scalars win; template
+          # list entries come first; anything the template dropped since the
+          # last rebuild is removed. Retired plugin ids stay removed.
+          applied = target.with_name("settings.dotfiles-template.json")
+          try:
+              previous_template = json.loads(applied.read_text(encoding="utf-8"))
+          except Exception:
+              previous_template = None
+
+          def merge(template_value, live, previous):
+              if isinstance(template_value, dict) and isinstance(live, dict):
+                  previous = previous if isinstance(previous, dict) else {}
+                  merged = {
+                      key: value
+                      for key, value in live.items()
+                      if key in template_value or key not in previous
+                  }
+                  for key, value in template_value.items():
+                      merged[key] = merge(value, live.get(key), previous.get(key)) if key in live else value
+                  return merged
+              if isinstance(template_value, list) and isinstance(live, list):
+                  previous = previous if isinstance(previous, list) else []
+                  return template_value + [
+                      item for item in live if item not in template_value and item not in previous
+                  ]
+              return template_value
+
+          retired = {
+              "enabledPlugins": {
+                  "claude-code-wakatime@wakatime",
+                  "duckdb-skills@claude-plugins-official",
+                  "plannotator@plannotator",
+              },
+              "extraKnownMarketplaces": {"plannotator", "wakatime"},
           }
-          retired_marketplaces = {"plannotator", "wakatime"}
+          applied_template = copy.deepcopy(data)
           if managed_settings and isinstance(existing, dict):
-              for section, retired in (
-                  ("enabledPlugins", retired_plugins),
-                  ("extraKnownMarketplaces", retired_marketplaces),
-              ):
-                  current = data.get(section)
-                  if not isinstance(current, dict):
-                      current = {}
-                      data[section] = current
-                  previous = existing.get(section)
-                  if not isinstance(previous, dict):
-                      continue
-                  for key, value in previous.items():
-                      if key in current or key in retired:
-                          continue
-                      current[key] = value
+              data = merge(data, existing, previous_template)
+              for section, names in retired.items():
+                  for name in names:
+                      data.get(section, {}).pop(name, None)
 
           if pstack_enabled:
               data["extraKnownMarketplaces"]["cursor-plugins"]["source"]["path"] = str(
@@ -258,6 +276,8 @@ in
               tmp.replace(target)
 
           os.chmod(target, 0o600)
+          if managed_settings:
+              applied.write_text(json.dumps(applied_template, indent=2) + "\n", encoding="utf-8")
           PY
         '';
 

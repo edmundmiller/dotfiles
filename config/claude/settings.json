@@ -93,6 +93,7 @@
       "Bash(dirname:*)",
       "Bash(realpath:*)",
       "Bash(readlink:*)",
+      "Bash(gh auth token:*)",
       "Bash(curl:*)",
       "Bash(jq:*)",
       "Bash(yq eval:*)",
