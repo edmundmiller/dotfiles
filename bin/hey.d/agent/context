@@ -40,12 +40,12 @@ else
     Darwin::mac | Darwin::mactraitor-pro | Darwin::mactraitorpro)
       host=mactraitorpro
       guide=hosts/mactraitorpro/AGENTS.md
-      management="nix-darwin via hey re (activation requires authorization)"
+      management="nix-darwin via hey re (a requested host change authorizes its rebuild)"
       ;;
     Darwin::seqeratop | Darwin::l19w56qxr4)
       host=seqeratop
       guide=hosts/seqeratop/AGENTS.md
-      management="nix-darwin via hey re (activation requires authorization)"
+      management="nix-darwin via hey re (a requested host change authorizes its rebuild)"
       ;;
     Linux:nixos:nuc)
       host=nuc
