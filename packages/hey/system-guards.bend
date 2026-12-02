@@ -242,6 +242,28 @@ def print_memory_warnings(warnings: List<&2, String>) -> IO(Unit):
         print_leaks(head <> tail)
         IO.print_err("hey re: continuing; stop other Nix evaluations or agent sessions if this drags on.")
 
+def unpublished_lines(lines: String, message: String) -> IO(Unit):
+  match lines:
+    case SNil{}:
+      IO.pure(Unit, Unit{})
+    case lines:
+      do IO<Unit>:
+        IO.print_err(message)
+        IO.print_err(lines)
+
+def unpublished_notice(result: OS.ProcessResult, message: String) -> IO(Unit):
+  match result:
+    case OS.ProcessResult{0, out, error}:
+      unpublished_lines(String.trim(out), message)
+    case result:
+      IO.pure(Unit, Unit{})
+
+# Another checkout rebuilding from main silently reverts these commits.
+def warn_unpublished(root: String, message: String) -> IO(Unit):
+  do IO<Unit>:
+    result : OS.ProcessResult <- OS.run(["git", "-C", root, "log", "--max-count=10", "--format=  %h %s", "origin/main..HEAD"], True{})
+    unpublished_notice(result, message)
+
 def warn_memory_pressure() -> IO(Unit):
   do IO<Unit>:
     memory : Posix.SystemMemory <- Posix.system_memory()

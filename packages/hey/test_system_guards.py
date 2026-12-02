@@ -31,6 +31,8 @@ class NativeSystemGuardTests(unittest.TestCase):
             '      Guards.check_flake_lock(root)\n'
             '    case "skills":\n'
             '      Guards.check_local_skill_leaks(root)\n'
+            '    case "unpublished":\n'
+            '      Guards.warn_unpublished(root, "UNPUBLISHED")\n'
             '    case "evaluators":\n'
             '      do IO<Unit>:\n'
             '        result : OS.ProcessResult <- OS.run(["ps", "-axo", "pid=,command="], True{})\n'
@@ -121,6 +123,20 @@ class NativeSystemGuardTests(unittest.TestCase):
         result = self.run_guard("lock")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("not a git repository", result.stderr.lower())
+
+    def test_unpublished_commits_are_listed_without_failing_the_rebuild(self):
+        git = ["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+        result = self.run_guard("unpublished")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))  # no origin/main yet
+        subprocess.run([*git, "commit", "-qm", "published"], env=self.env, check=True)
+        subprocess.run([*git, "update-ref", "refs/remotes/origin/main", "HEAD"], env=self.env, check=True)
+        self.assertEqual(self.run_guard("unpublished").stderr, "")
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "local only"], env=self.env, check=True)
+        result = self.run_guard("unpublished")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("UNPUBLISHED", result.stderr)
+        self.assertIn("local only", result.stderr)
+        self.assertNotIn("published\n", result.stderr)
 
     def test_project_local_skill_leaks_are_rejected_without_deleting_them(self):
         local = self.root / ".agents/skills/private-task"

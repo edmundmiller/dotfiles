@@ -281,14 +281,29 @@ def rollback_context(ctx: Context.TaskContext) -> IO(Unit):
     case ctx:
       IO.die(Unit, 1, "hey: rollback requires Darwin or Linux")
 
-def execute_rebuild_request(action: String, args: List<&2, String>, +intent: RebuildIntent) -> IO(Unit):
+def project_root(ctx: Context.TaskContext) -> String:
+  match ctx:
+    case Context.TaskContext{root, host, platform}:
+      root
+
+def warn_switch(root: String, action: String, message: String) -> IO(Unit):
+  match action:
+    case "switch":
+      Guards.warn_unpublished(root, message)
+    case action:
+      IO.pure(Unit, Unit{})
+
+def execute_rebuild_request(+action: String, args: List<&2, String>, +intent: RebuildIntent) -> IO(Unit):
   do IO<Unit>:
     +project : Context.TaskContext <- Context.task_context()
     validate_project(project, intent)
+    +root : String = project_root(project)
+    warn_switch(root, action, "hey re: warning: activating commits not on origin/main; a rebuild from main will revert them until they are pushed:")
     +context : RebuildContext <- rebuild_context(project)
     flags : List<&2, String> <- selected_rebuild_flags()
     system_rebuild(context, action, args, flags)
     post_rebuild(context, intent)
+    warn_switch(root, action, "hey re: activated commits not on origin/main; push them before another checkout rebuilds:")
 
 def execute_system_task(task: SystemTask) -> IO(Unit):
   match task:
