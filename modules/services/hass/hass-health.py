@@ -110,6 +110,30 @@ def check(status, **details):
     return {"status": status, **details}
 
 
+def marketplace_inventory(ha, now):
+    """Read installed catalog entries without refreshing or acknowledging them."""
+    repositories = ha.request("marketplace/repositories/list")
+    critical = ha.request("marketplace/critical/list")
+    return {
+        "schema_version": 1,
+        "observed_at": now.isoformat(),
+        "status": "ok",
+        "result": {
+            "installed": [
+                {key: item.get(key) for key in (
+                    "full_name", "category", "domain", "installed_version", "pending_upgrade",
+                )}
+                for item in repositories if item["installed"] is True
+            ],
+            "critical": [
+                {key: item.get(key) for key in ("repository", "reason", "acknowledged")}
+                for item in critical
+            ],
+            "scope": "Marketplace catalog state, not an inventory of Nix-managed components",
+        },
+    }
+
+
 def health(ha, args, now):
     checks = {}
 
@@ -446,6 +470,10 @@ def parser():
         epilog="Exit codes: 0 healthy/success, 1 unhealthy, 2 unknown/error. Only homekit-entry --reload writes to HA.",
     )
     commands = root.add_subparsers(dest="command", required=True)
+    commands.add_parser(
+        "marketplace-inventory", parents=[common],
+        help="Read installed Marketplace repositories and retained critical removals without writes.",
+    )
     status = commands.add_parser(
         "health",
         parents=[common],
@@ -556,8 +584,10 @@ def run(args):
                 "HA rejected the token; supply a valid token through HASS_TOKEN or --token-file."
             )
         now = datetime.now(UTC)
-        if args.command == "homekit-entry":
+        if args.command in ("marketplace-inventory", "homekit-entry"):
             try:
+                if args.command == "marketplace-inventory":
+                    return marketplace_inventory(ha, now)
                 return homekit_entry(ha, args, token, now)
             except InspectionError as error:
                 return {"schema_version": 1, "status": "unknown", "error": str(error)}

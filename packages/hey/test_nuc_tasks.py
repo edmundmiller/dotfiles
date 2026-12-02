@@ -402,11 +402,15 @@ class NativeNucTaskTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("HA restart required", result.stderr)
                 self.assertEqual(self.commands("tailscale"), [])
-        self.env["NUC_HA_RESTART_AUTHORITY"] = "approval '123'"
+        authority = (
+            f"Edmund Miller explicitly approves Home Assistant restart for {self.head}; "
+            "approval=https://example.org/message/123"
+        )
+        self.env["NUC_HA_RESTART_AUTHORITY"] = authority
         result = self.run_task("nuc", "nuc", "revision", self.head)
         self.assertEqual(result.returncode, 0, result.stderr)
         args = self.activation()
-        self.assertEqual(args[0], "--nuc-deploy-ha-restart-authority=approval '123'")
+        self.assertEqual(args[0], "--nuc-deploy-ha-restart-authority=" + authority)
         self.assertNotIn("--nuc-deploy-preserve-home-assistant", args)
 
     def test_failed_guard_prefetch_never_activates(self):

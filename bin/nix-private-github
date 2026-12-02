@@ -1,6 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# One contract for dispatch clients, workflow preflight, and host enforcement.
+# This checks an operator's attestation, not the authorship of the linked message.
+validate_ha_restart_authority() {
+  local revision="$1" authority="$2" prefix reference
+  prefix="Edmund Miller explicitly approves Home Assistant restart for ${revision}; approval="
+  reference="${authority#"$prefix"}"
+  if [[ ! "$revision" =~ ^[0-9a-f]{40}$ || "$reference" == "$authority" ||
+    ! "$reference" =~ ^https://[A-Za-z0-9][^[:space:]]*/[^[:space:]]+$ ]]; then
+    echo "HA restart required: retain Edmund Miller's explicit approval for the exact revision. Expected: ${prefix}<HTTPS approval-message permalink>" >&2
+    return 64
+  fi
+}
+
+# Read-only validation needs neither a host credential nor a deployment lock.
+if [[ "${1:-}" == --validate-ha-restart-authority ]]; then
+  [[ $# == 3 ]] || exit 64
+  validate_ha_restart_authority "$2" "$3"
+  exit 0
+fi
+
 token_file="${GITHUB_NIX_TOKEN_FILE:-/var/lib/opnix/secrets/githubNixToken}"
 deploy_source_head=""
 deploy_source_base=""
@@ -117,6 +137,10 @@ deploy_approved="${deploy_expected_main:-$deploy_published}"
 if [[ -n "$deploy_published" && "$preserve_ha" != 1 ]]; then
   echo "nix-private-github: published-ancestry rollout must preserve HA; an approved restart needs a manual exact-main deployment" >&2
   exit 64
+fi
+if [[ "$preserve_ha" != 1 ]]; then
+  # Local snapshots, mutable flakes and rollback cannot identify the approved tree.
+  validate_ha_restart_authority "$deploy_expected_main" "$ha_restart_authority"
 fi
 
 # These options bind the fetched source as well as live main. A matching approval

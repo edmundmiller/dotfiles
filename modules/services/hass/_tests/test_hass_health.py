@@ -150,6 +150,34 @@ class HassHealthTest(unittest.TestCase):
         self.assertNotIn("private", process.stdout)
         return process.returncode, json.loads(process.stdout)
 
+    def test_marketplace_inventory_filters_catalog_and_never_writes(self):
+        self.responses["marketplace/repositories/list"] = [
+            {"full_name": "author/installed", "category": "integration", "domain": "test",
+             "installed": True, "installed_version": "2.3", "pending_upgrade": False,
+             "description": "private catalog data", "local_path": "private directory"},
+            {"full_name": "author/not-installed", "installed": False},
+        ]
+        self.responses["marketplace/critical/list"] = [
+            {"repository": "author/removed", "reason": "malware", "acknowledged": False,
+             "other": "private data"},
+        ]
+        code, result = self.invoke("marketplace-inventory")
+        self.assertEqual(code, 0)
+        self.assertEqual(result["result"]["installed"], [
+            {"full_name": "author/installed", "category": "integration", "domain": "test",
+             "installed_version": "2.3", "pending_upgrade": False},
+        ])
+        self.assertEqual(result["result"]["critical"], [
+            {"repository": "author/removed", "reason": "malware", "acknowledged": False},
+        ])
+        self.assertEqual([request["type"] for request in self.received], [
+            "marketplace/repositories/list", "marketplace/critical/list",
+        ])
+        self.denied = "marketplace/repositories/list"
+        code, result = self.invoke("marketplace-inventory")
+        self.assertEqual(code, 2)
+        self.assertEqual(result["status"], "unknown")
+
     def test_homekit_identity_filters_other_devices_and_private_fields(self):
         self.responses["config_entries/get"][0].update(domain="homekit_controller", state="setup_retry")
         self.responses["config/device_registry/list"] = [

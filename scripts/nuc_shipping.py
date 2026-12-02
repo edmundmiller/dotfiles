@@ -113,6 +113,12 @@ def shipping_command(args, receipt, path):
         raise ValueError(
             "Choose HA preservation or specific restart authority, not both"
         )
+    if args.ha_restart_authority.strip():
+        subprocess.run(
+            ["bash", str(Path(__file__).resolve().parents[1] / "bin/nix-private-github"),
+             "--validate-ha-restart-authority", args.sha, args.ha_restart_authority],
+            check=True,
+        )
     args.preserve_ha = not bool(args.ha_restart_authority.strip())
     if shipping:
         if (shipping["sha"], shipping["ownerThread"]) != (args.sha, args.thread):

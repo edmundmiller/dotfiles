@@ -83,7 +83,7 @@ on:
         default: true
         type: boolean
       ha_restart_authority:
-        description: Reference to Edmund's approval for this exact deployment's HA downtime, only with preserve_ha=false
+        description: Named exact-SHA restart attestation and HTTPS approval permalink; see deploy-nuc runbook
         type: string
       orb_pilot:
         description: Run NUC orb capacity preflight and live container-backend smoke tests
@@ -133,18 +133,6 @@ jobs:
                 ( "${OPERATION:-deploy}" != rollout && "$EXPECTED_SHA" != "$DEPLOY_SHA" ) ]]; then
             echo "NUC deployment revision mismatch: expected_sha must be the exact captured main commit" >&2
             exit 1
-          fi
-      - name: Require specific approval before HA downtime
-        if: (inputs.operation == 'deploy' || inputs.operation == 'rollout') && !inputs.preserve_ha
-        env:
-          OPERATION: ${{ inputs.operation }}
-          HA_RESTART_AUTHORITY: ${{ inputs.ha_restart_authority }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "$OPERATION" != deploy || -z "${HA_RESTART_AUTHORITY//[[:space:]]/}" ]]; then
-            echo "HA restart required: preserve-HA is the default. Ask Edmund to approve this exact deployment's HA restart, then use a manual deployment with that approval reference." >&2
-            exit 65
           fi
       - name: Require standing rollout authority
         if: inputs.operation == 'rollout'
@@ -243,6 +231,19 @@ jobs:
           persist-credentials: false
           # Rollout needs main's history for ancestry, trailers and coalescing.
           fetch-depth: 0
+      - name: Require specific approval before HA downtime
+        if: (inputs.operation == 'deploy' || inputs.operation == 'rollout') && !inputs.preserve_ha
+        env:
+          OPERATION: ${{ inputs.operation }}
+          HA_RESTART_AUTHORITY: ${{ inputs.ha_restart_authority }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$OPERATION" != deploy ]]; then
+            echo "HA restart required: preserve-HA is the default. Ask Edmund to approve this exact deployment's HA restart, then use a manual deployment with that approval reference." >&2
+            exit 65
+          fi
+          bash bin/nix-private-github --validate-ha-restart-authority "$DEPLOY_SHA" "$HA_RESTART_AUTHORITY"
       - uses: DeterminateSystems/nix-installer-action@2cb76beab460be7e44442c7ebdcbc30b638416df
       - name: Join tailnet with short-lived GitHub identity
         uses: tailscale/github-action@d1b6cd204f8dceda5b3eaad7f1f767be390056cd # v4
@@ -1032,6 +1033,21 @@ jobs:
               --incident-start '$INCIDENT_START' --incident-cutoff '$INCIDENT_CUTOFF' \\
               --recovered-at '$RECOVERED_AT' --entity '$CLIMATE_ENTITY'
           " < modules/services/hass/climate-entity-diagnostics.py
+      - name: Inventory Marketplace without activation or catalog changes
+        if: inputs.operation == 'ha-diagnostics'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Only the two read-only catalog commands; no refresh, removal or acknowledgement.
+          # shellcheck disable=SC2016
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net '
+            set -eu
+            test "$(hostname)" = nuc
+            printf "configurationRevision=%s\n" "$(nixos-version --configuration-revision)" >&2
+            exec sudo -n uv run --no-project --script - marketplace-inventory \
+              --url http://127.0.0.1:8123 --token-file /run/agenix/ha-hermes-token --json
+          ' < modules/services/hass/hass-health.py | jq .
       - name: Inspect retained critical entity failures without activation
         id: critical_history
         if: inputs.operation == 'ha-diagnostics' || inputs.operation == 'ha-homekit-retry' || inputs.operation == 'ha-homebridge-recovery'

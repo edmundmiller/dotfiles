@@ -39,8 +39,11 @@ The [guardrails](docs/agent-guardrails.md) define source ownership and approval
 boundaries. Commit, publish, deploy, or clean up only within the user's request;
 publication is not implied by local edits. Requested host changes include their
 activation, rebuilds, package installs, and necessary service restarts without
-another approval. Leave unrelated pending drift alone. Handle safety preconditions
-and stop only for a password or credential you cannot satisfy.
+another approval, except HA restarts. An HA restart requires Edmund's explicit
+approval for that exact revision under the
+[HA preservation contract](docs/runbooks/deploy-nuc.md#ha-preservation-and-configuration-reloads).
+Leave unrelated pending drift alone. Handle safety preconditions and stop for a
+password or credential you cannot satisfy.
 
 For authorized publication, follow the [main-first workflow](docs/runbooks/candidate-ci.md). Run affected local checks, reconcile onto fetched main and push normally. No candidate branch, registered Ship request, PR or cross-task publication slot is needed after the approved cutover. Respect live repository rules; never bypass a rejection. Subscribe to CI for the exact pushed SHA. CI may fail on main; inspect the failure and publish a task-caused fix forward within existing authority. Keep unrelated work out of the fix.
 

@@ -25,6 +25,15 @@ Listings are newest-first and default to 20 entries; `--limit` accepts 1 through
 Trace commands report `status: ok` when retrieval succeeds, even when the run failed. Inspect
 `has_error`, `script_execution`, and the step paths for the run's outcome.
 
+`hass-health marketplace-inventory --token-file /run/agenix/ha-hermes-token --json`
+reads installed Marketplace repositories and retained critical-removal records.
+It never refreshes the catalog, installs, removes or acknowledges a repository.
+The inventory describes Marketplace state, not Nix-managed custom components.
+An unavailable API returns `unknown`, not an empty successful inventory.
+The `ha-diagnostics` workflow streams the current reader without activating it.
+Its inventory step is independent of strict runtime health, so a catalog read
+failure does not hide integration, entity, trace or Backup Repair evidence.
+
 Health reports contain a UTC observation timestamp and these checks:
 
 - Running HA version versus the version embedded in the Nix-built command.

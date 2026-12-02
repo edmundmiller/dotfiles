@@ -161,8 +161,8 @@ Both commands require the matched five-stage aggregate set, volume70 readback an
 
 Every NUC deployment preserves HA by default, including continuous rollout.
 HA's systemd `ExecReload` sends SIGHUP, which stops and restarts HA. Keep that
-signal behavior unchanged. A requested host change includes a necessary HA
-restart, not a restart caused only by unrelated pending drift. The manual
+signal behavior unchanged. A necessary HA restart requires Edmund's explicit
+approval for the exact revision, separately from host-change or shipping permission. The manual
 workflow defaults `preserve_ha=true`; shipping requests
 and `hey nuc revision` do the same. The legacy `--preserve-ha` flag remains valid.
 Unpinned worktree activation refuses by default; builds remain available.
@@ -194,19 +194,31 @@ delete the receipt merely to make deployment green. Credentials and raw API
 responses are not exported.
 
 The first activation of this reload-trigger policy changes the HA unit and is
-therefore refused by the same guard. Applying that requested migration includes
-one HA restart through the manual path. Until it is activated, preservation is effective
+therefore refused by the same guard. Applying that migration requires approval for
+one HA restart through the manual path below. Until it is activated, preservation is effective
 but reloadable configuration still refuses if the old unit would reload HA.
 
-When the requested change truly needs a restart, submit a manual exact-main
-request with `--ha-restart-authority=<original-request-reference>` without asking
-again. Isolate unrelated pending drift instead of granting it restart authority. This binds the
-reference in the shipping receipt and sets `preserve_ha=false` explicitly. A bare
-false input without a reference fails closed. Direct guarded revision execution
-uses `NUC_PRESERVE_HA=false` with `NUC_HA_RESTART_AUTHORITY`. Continuous rollout
-cannot opt out. Neither path verifies the request's scope automatically; the
-operator must retain its reference and check that the restart applies the
-requested change. Inspect an uncertain dispatch before deciding whether to retry.
+When the requested change truly needs a restart, obtain Edmund Miller's explicit
+approval naming the exact full target revision and the Home Assistant restart.
+General shipping or deployment approval does not authorize downtime. Isolate
+unrelated pending drift and retain the approval-message permalink. Submit the
+manual exact-main request with `--ha-restart-authority` in this exact format:
+
+```text
+Edmund Miller explicitly approves Home Assistant restart for <40-character lowercase target SHA>; approval=<HTTPS approval-message permalink>
+```
+
+The shipping client, workflow preflight and host wrapper share one validator.
+Missing names, another SHA, general wording such as `ship`, and missing HTTPS
+message references fail before activation. The receipt retains the attestation
+and sets `preserve_ha=false` explicitly. Direct guarded revision execution uses
+`NUC_PRESERVE_HA=false` with the same `NUC_HA_RESTART_AUTHORITY` format. Continuous
+rollout, local snapshots, mutable flakes and rollback cannot opt out. The target
+must be the exact pinned NUC flake and still match live main under the host lock.
+Validation checks the attestation's structure and target, not the linked message's
+authorship or consent. The operator must verify the actual message is Edmund's
+explicit restart approval for that revision; never manufacture an attestation
+from general shipping permission. Inspect an uncertain dispatch before retrying.
 
 The system-level climate capture hook can install without a changed HA package.
 Actual HomeKit connection/characteristic internals still require HA-side

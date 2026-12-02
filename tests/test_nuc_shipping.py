@@ -201,7 +201,10 @@ class NucShippingTests(unittest.TestCase):
         self.assertEqual(len((self.root / "dispatches").read_text().splitlines()), 1)
 
     def test_specific_ha_restart_authority_is_bound_to_the_request(self):
-        self.github["ha_restart_authority"] = "Edmund's approval for this exact restart"
+        self.github["ha_restart_authority"] = (
+            f"Edmund Miller explicitly approves Home Assistant restart for {SHA}; "
+            "approval=https://ampcode.com/threads/T-approval?message=123"
+        )
         self.save_github()
         result = self.request(
             "--ha-restart-authority", self.github["ha_restart_authority"]
@@ -210,16 +213,44 @@ class NucShippingTests(unittest.TestCase):
         self.assertFalse(json.loads(result.stdout)["preserveHa"])
         self.assertNotEqual(self.request().returncode, 0)
         self.assertNotEqual(
-            self.request("--ha-restart-authority", "different approval").returncode, 0
+            self.request(
+                "--ha-restart-authority",
+                self.github["ha_restart_authority"].replace("message=123", "message=456"),
+            ).returncode, 0
         )
         self.assertEqual(len((self.root / "dispatches").read_text().splitlines()), 1)
 
+    def test_general_shipping_or_other_revision_never_authorizes_restart(self):
+        original = self.receipt.read_text()
+        for authority in (
+            "ship",
+            "Edmund's approval for this exact restart",
+            f"Edmund Miller explicitly approves Home Assistant restart for {'b' * 40}; approval=https://example.org/message/1",
+            f"Edmund Miller explicitly approves Home Assistant restart for {SHA}",
+            f"Edmund Miller explicitly approves Home Assistant restart for {SHA}; approval=http://example.org/message/1",
+        ):
+            with self.subTest(authority=authority):
+                self.receipt.write_text(original)
+                (self.root / "dispatches").unlink(missing_ok=True)
+                self.github["ha_restart_authority"] = authority
+                self.save_github()
+                result = self.request("--ha-restart-authority", authority)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertFalse((self.root / "dispatches").exists())
+
     def test_ha_downtime_gate_refuses_missing_approval_and_automatic_rollout(self):
+        authority = (
+            f"Edmund Miller explicitly approves Home Assistant restart for {SHA}; "
+            "approval=https://example.org/message/123"
+        )
         for operation, authority, accepted in (
             ("deploy", "", False),
             ("deploy", "  ", False),
             ("rollout", "approval", False),
-            ("deploy", "approval", True),
+            ("deploy", "ship", False),
+            ("deploy", authority.replace(SHA, "b" * 40), False),
+            ("rollout", authority, False),
+            ("deploy", authority, True),
         ):
             result = self.workflow_shell(
                 "Require specific approval before HA downtime",

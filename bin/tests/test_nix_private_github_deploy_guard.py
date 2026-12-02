@@ -73,6 +73,7 @@ class NucDeployGuardTest(unittest.TestCase):
             "GITHUB_NIX_TOKEN_FILE": str(self.token),
             "NIXOS_DEPLOY_LOCK_FILE": str(self.root / "deploy.lock"),
             "NIXOS_DEPLOY_OWNER_FILE": str(self.root / "deploy.owner"),
+            "NIXOS_DEPLOY_GIT": str(self.fake_git),
             "NIXOS_DEPLOY_REMOTE_MAIN": "main-sha",
             "COMMAND_MARKER": str(self.marker),
             "COMMAND_READY": str(self.ready),
@@ -109,14 +110,14 @@ class NucDeployGuardTest(unittest.TestCase):
         if process.stderr is not None:
             process.stderr.close()
 
-    @staticmethod
-    def source_args(base: str = "main-sha") -> list[str]:
+    def approved_switch(self) -> list[str]:
+        sha = "a" * 40
         return [
-            # Legacy snapshot tests exercise explicit, separately approved downtime.
-            "--nuc-deploy-ha-restart-authority=fixture-specific-approval",
-            "--nuc-deploy-source-head=topic-sha",
-            f"--nuc-deploy-source-base={base}",
+            f"--nuc-deploy-expected-main={sha}",
+            f"--nuc-deploy-ha-restart-authority=Edmund Miller explicitly approves Home Assistant restart for {sha}; approval=https://example.org/message/123",
             "--nuc-deploy-source-owner=test-owner",
+            str(self.command), "switch", "--flake",
+            f"github:edmundmiller/dotfiles/{sha}#nuc",
         ]
 
     def prepare_ha_system(self) -> None:
@@ -208,51 +209,54 @@ class NucDeployGuardTest(unittest.TestCase):
         self.assertFalse(self.marker.exists())
 
     def test_restart_authority_cannot_override_explicit_preservation(self) -> None:
-        for flags in (
-            [
-                "--nuc-deploy-preserve-home-assistant",
-                "--nuc-deploy-ha-restart-authority=approval",
-            ],
-            [
-                "--nuc-deploy-ha-restart-authority=approval",
-                "--nuc-deploy-preserve-home-assistant",
-            ],
-            ["--nuc-deploy-ha-restart-authority= "],
+        approved = self.approved_switch()
+        for args in (
+            ["--nuc-deploy-preserve-home-assistant", *approved],
+            [*approved[:2], "--nuc-deploy-preserve-home-assistant", *approved[2:]],
+            ["--nuc-deploy-ha-restart-authority= ", str(self.command), "switch"],
         ):
-            result = self.run_wrapper(*flags, str(self.command), "switch")
+            result = self.run_wrapper(*args, env={"FAKE_GIT_REMOTE_MAIN": "a" * 40})
             self.assertEqual(result.returncode, 64)
             self.assertFalse(self.marker.exists())
 
-    def test_current_main_snapshot_runs(self) -> None:
-        refused = self.run_wrapper(str(self.command), "switch")
-        self.assertNotEqual(refused.returncode, 0)
-        self.assertFalse(self.marker.exists())
-        result = self.run_wrapper(*self.source_args(), str(self.command), "switch")
+    def test_exact_named_restart_approval_runs(self) -> None:
+        result = self.run_wrapper(
+            *self.approved_switch(), env={"FAKE_GIT_REMOTE_MAIN": "a" * 40}
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(self.marker.exists())
 
-    def test_stale_snapshot_is_rejected_before_activation(self) -> None:
-        result = self.run_wrapper(
-            *self.source_args(base="stale-sha"), str(self.command), "switch"
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("stale NUC deployment snapshot", result.stderr)
-        self.assertFalse(self.marker.exists())
+    def test_restart_rejects_general_or_other_revision_approval(self) -> None:
+        args = self.approved_switch()
+        valid = args[1].split("=", 1)[1]
+        for authority in ("ship", "approval", valid.replace("a" * 40, "b" * 40),
+                          valid.replace("Edmund Miller", "Another operator"),
+                          valid.split("; approval=", 1)[0]):
+            with self.subTest(authority=authority):
+                result = self.run_wrapper(
+                    args[0], "--nuc-deploy-ha-restart-authority=" + authority, *args[2:]
+                )
+                self.assertEqual(result.returncode, 64, result.stderr)
+                self.assertFalse(self.marker.exists())
 
-    def test_explicit_stale_override_runs(self) -> None:
-        result = self.run_wrapper(
-            *self.source_args(base="stale-sha"),
-            "--nuc-deploy-allow-stale",
-            str(self.command),
-            "switch",
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("stale override", result.stderr)
+    def test_restart_rejects_unpinned_local_remote_and_rollback(self) -> None:
+        authority = self.approved_switch()[1]
+        for command in (
+            ["switch"],
+            ["switch", "--flake", ".#nuc"],
+            ["switch", "--flake", "github:owner/repo#nuc"],
+            ["switch", "--flake=github:edmundmiller/dotfiles#nuc"],
+            ["switch", "--rollback"],
+        ):
+            for flags in ([], ["--nuc-deploy-allow-stale"]):
+                result = self.run_wrapper(authority, *flags, str(self.command), *command)
+                self.assertEqual(result.returncode, 64, result.stderr)
+                self.assertFalse(self.marker.exists())
 
     def test_concurrent_mutation_reports_lock_owner(self) -> None:
         first = subprocess.Popen(
-            [str(WRAPPER), *self.source_args(), str(self.command), "switch"],
-            env=self.env | {"COMMAND_SLEEP": "3"},
+            [str(WRAPPER), *self.approved_switch()],
+            env=self.env | {"COMMAND_SLEEP": "3", "FAKE_GIT_REMOTE_MAIN": "a" * 40},
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -264,7 +268,9 @@ class NucDeployGuardTest(unittest.TestCase):
             time.sleep(0.05)
         self.assertTrue(self.ready.exists())
 
-        second = self.run_wrapper(*self.source_args(), str(self.command), "test")
+        second = self.run_wrapper(
+            *self.approved_switch(), env={"FAKE_GIT_REMOTE_MAIN": "a" * 40}
+        )
         self.assertNotEqual(second.returncode, 0)
         self.assertIn("NUC deployment lock is held", second.stderr)
         self.assertIn("test-owner", second.stderr)
@@ -272,8 +278,8 @@ class NucDeployGuardTest(unittest.TestCase):
 
     def test_interrupted_deploy_releases_lock(self) -> None:
         first = subprocess.Popen(
-            [str(WRAPPER), *self.source_args(), str(self.command), "switch"],
-            env=self.env | {"COMMAND_HOLD": "1"},
+            [str(WRAPPER), *self.approved_switch()],
+            env=self.env | {"COMMAND_HOLD": "1", "FAKE_GIT_REMOTE_MAIN": "a" * 40},
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -288,126 +294,15 @@ class NucDeployGuardTest(unittest.TestCase):
         first.wait(timeout=5)
         self.ready.unlink(missing_ok=True)
 
-        second = self.run_wrapper(*self.source_args(), str(self.command), "switch")
+        second = self.run_wrapper(
+            *self.approved_switch(), env={"FAKE_GIT_REMOTE_MAIN": "a" * 40}
+        )
         self.assertEqual(second.returncode, 0, second.stderr)
 
     def test_build_remains_parallel_and_needs_no_source_metadata(self) -> None:
         result = self.run_wrapper(str(self.command), "build")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.root / "deploy.lock").exists())
-
-    def test_remote_flake_mutation_needs_no_worktree_metadata(self) -> None:
-        result = self.run_wrapper(
-            "--nuc-deploy-ha-restart-authority=fixture-specific-approval",
-            str(self.command),
-            "switch",
-            "--flake",
-            "github:owner/repo#nuc",
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-
-    def test_dotfiles_remote_flake_is_pinned_to_current_main(self) -> None:
-        remote_main = "a" * 40
-        result = self.run_wrapper(
-            "--nuc-deploy-ha-restart-authority=fixture-specific-approval",
-            str(self.command),
-            "switch",
-            "--refresh",
-            "--flake",
-            "github:edmundmiller/dotfiles#nuc",
-            env={
-                "FAKE_GIT_REMOTE_MAIN": remote_main,
-                "NIXOS_DEPLOY_GIT": str(self.fake_git),
-            },
-        )
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        invocation = self.marker.read_text(encoding="utf-8")
-        self.assertIn(
-            f"github:edmundmiller/dotfiles/{remote_main}#nuc",
-            invocation,
-        )
-        self.assertNotIn("github:edmundmiller/dotfiles#nuc", invocation)
-
-    def test_dotfiles_remote_flake_equals_form_is_pinned(self) -> None:
-        remote_main = "b" * 40
-        result = self.run_wrapper(
-            "--nuc-deploy-ha-restart-authority=fixture-specific-approval",
-            str(self.command),
-            "switch",
-            "--flake=github:edmundmiller/dotfiles#nuc",
-            env={
-                "FAKE_GIT_REMOTE_MAIN": remote_main,
-                "NIXOS_DEPLOY_GIT": str(self.fake_git),
-            },
-        )
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        invocation = self.marker.read_text(encoding="utf-8")
-        self.assertIn(
-            f"--flake=github:edmundmiller/dotfiles/{remote_main}#nuc",
-            invocation,
-        )
-
-    def test_dotfiles_remote_flake_rejects_non_commit_remote_main(self) -> None:
-        result = self.run_wrapper(
-            "--nuc-deploy-ha-restart-authority=fixture-specific-approval",
-            str(self.command),
-            "switch",
-            "--flake",
-            "github:edmundmiller/dotfiles#nuc",
-            env={
-                "FAKE_GIT_REMOTE_MAIN": "main-sha",
-                "NIXOS_DEPLOY_GIT": str(self.fake_git),
-            },
-        )
-
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("origin/main is not a commit SHA", result.stderr)
-        self.assertFalse(self.marker.exists())
-
-    def test_dotfiles_remote_flake_ignores_stale_remote_main_override(self) -> None:
-        stale_main = "c" * 40
-        current_main = "d" * 40
-        result = self.run_wrapper(
-            "--nuc-deploy-ha-restart-authority=fixture-specific-approval",
-            str(self.command),
-            "switch",
-            "--flake",
-            "github:edmundmiller/dotfiles#nuc",
-            env={
-                "FAKE_GIT_REMOTE_MAIN": current_main,
-                "NIXOS_DEPLOY_GIT": str(self.fake_git),
-                "NIXOS_DEPLOY_REMOTE_MAIN": stale_main,
-            },
-        )
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        invocation = self.marker.read_text(encoding="utf-8")
-        self.assertIn(
-            f"github:edmundmiller/dotfiles/{current_main}#nuc",
-            invocation,
-        )
-        self.assertNotIn(stale_main, invocation)
-
-    def test_dotfiles_remote_flake_rejects_failed_remote_lookup(self) -> None:
-        result = self.run_wrapper(
-            "--nuc-deploy-ha-restart-authority=fixture-specific-approval",
-            str(self.command),
-            "switch",
-            "--flake",
-            "github:edmundmiller/dotfiles#nuc",
-            env={
-                "FAKE_GIT_LS_REMOTE_STATUS": "1",
-                "FAKE_GIT_REMOTE_MAIN": "e" * 40,
-                "NIXOS_DEPLOY_GIT": str(self.fake_git),
-                "NIXOS_DEPLOY_REMOTE_MAIN": "",
-            },
-        )
-
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("could not resolve current dotfiles origin/main", result.stderr)
-        self.assertFalse(self.marker.exists())
 
     def test_approved_revision_requires_live_main_even_with_stale_override(
         self,
@@ -569,16 +464,6 @@ class NucDeployGuardTest(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 64, result.stderr)
                 self.assertFalse(self.marker.exists())
-
-    def test_rollback_takes_lock_without_worktree_metadata(self) -> None:
-        result = self.run_wrapper(
-            "--nuc-deploy-ha-restart-authority=fixture-specific-approval",
-            str(self.command),
-            "--rollback",
-            "switch",
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-
 
 if __name__ == "__main__":
     unittest.main()
