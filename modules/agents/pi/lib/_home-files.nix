@@ -11,6 +11,13 @@
   sessionSearchFiles,
 }:
 
+let
+  # One store copy so ./lib imports still resolve after Pi follows the symlinks.
+  piExtensions = builtins.path {
+    path = "${configDir}/pi/extensions";
+    name = "pi-extensions";
+  };
+in
 promptLinks
 // {
   ".pi/agent/AGENTS.md".text = agentCore;
@@ -30,26 +37,21 @@ promptLinks
 }
 // sessionSearchFiles
 // {
-  ".pi/agent/extensions/process-info.ts".source = "${configDir}/pi/extensions/process-info.ts";
-  ".pi/agent/extensions/critique.ts".source = "${configDir}/pi/extensions/critique.ts";
-  ".pi/agent/extensions/commit-review.ts".source = "${configDir}/pi/extensions/commit-review.ts";
-  ".pi/agent/extensions/review.ts".source = "${configDir}/pi/extensions/review.ts";
-  ".pi/agent/extensions/lazy-plannotator.ts".source =
-    "${configDir}/pi/extensions/lazy-plannotator.ts";
-  ".pi/agent/extensions/lib/lazy-extension.ts".source =
-    "${configDir}/pi/extensions/lib/lazy-extension.ts";
+  ".pi/agent/extensions/process-info.ts".source = "${piExtensions}/process-info.ts";
+  ".pi/agent/extensions/critique.ts".source = "${piExtensions}/critique.ts";
+  ".pi/agent/extensions/commit-review.ts".source = "${piExtensions}/commit-review.ts";
+  ".pi/agent/extensions/review.ts".source = "${piExtensions}/review.ts";
+  ".pi/agent/extensions/lazy-plannotator.ts".source = "${piExtensions}/lazy-plannotator.ts";
+  ".pi/agent/extensions/lib/lazy-extension.ts".source = "${piExtensions}/lib/lazy-extension.ts";
   ".pi/agent/extensions/lib/commit-review-logic.ts".source =
-    "${configDir}/pi/extensions/lib/commit-review-logic.ts";
-  ".pi/agent/extensions/lib/commit-config.ts".source =
-    "${configDir}/pi/extensions/lib/commit-config.ts";
-  ".pi/agent/extensions/lib/commit-model.ts".source =
-    "${configDir}/pi/extensions/lib/commit-model.ts";
-  ".pi/agent/extensions/lib/review-git.ts".source = "${configDir}/pi/extensions/lib/review-git.ts";
-  ".pi/agent/extensions/lib/review-screen.ts".source =
-    "${configDir}/pi/extensions/lib/review-screen.ts";
+    "${piExtensions}/lib/commit-review-logic.ts";
+  ".pi/agent/extensions/lib/commit-config.ts".source = "${piExtensions}/lib/commit-config.ts";
+  ".pi/agent/extensions/lib/commit-model.ts".source = "${piExtensions}/lib/commit-model.ts";
+  ".pi/agent/extensions/lib/review-git.ts".source = "${piExtensions}/lib/review-git.ts";
+  ".pi/agent/extensions/lib/review-screen.ts".source = "${piExtensions}/lib/review-screen.ts";
   ".pi/agent/extensions/generate-commit-message.ts".source =
-    "${configDir}/pi/extensions/generate-commit-message.ts";
-  ".pi/agent/extensions/sub-limits.ts".source = "${configDir}/pi/extensions/sub-limits.ts";
+    "${piExtensions}/generate-commit-message.ts";
+  ".pi/agent/extensions/sub-limits.ts".source = "${piExtensions}/sub-limits.ts";
   ".pi/agent/extensions/pi-tool-display/config.json".text = builtins.toJSON {
     registerReadToolOverride = false;
     registerBashToolOverride = false;
@@ -59,8 +61,7 @@ promptLinks
     };
   };
 
-  ".pi/agent/extensions/prompt-url-widget.ts".source =
-    "${configDir}/pi/extensions/prompt-url-widget.ts";
+  ".pi/agent/extensions/prompt-url-widget.ts".source = "${piExtensions}/prompt-url-widget.ts";
   ".pi/overwatch/config.json".text = ''
     {
       "dashboard": {
