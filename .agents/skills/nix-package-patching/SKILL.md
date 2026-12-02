@@ -41,6 +41,8 @@ Prefer changing upstream source over compensating in `postPatch`, wrappers, or N
 
 ## Bump an upstream revision
 
+- A version-bump request does not authorize bypassing host package policies; obtain explicit approval for an installation-scoped exception and preserve the global setting.
+
 1. Fetch the desired tag or commit.
 2. Start a clean branch at the new revision.
 3. Try each existing patch in order with `git apply --check`.
