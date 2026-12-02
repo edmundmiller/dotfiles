@@ -325,6 +325,12 @@ Run these commands on the machine holding the checkout. The Mac module does
 not install this workflow on the NUC; remote use requires the helper, agent,
 jj, and configuration on that server first.
 
+Workspace creation does not prepare ignored dependencies or copy local secrets.
+Use the target repository's environment setup in the new checkout. The
+[environment benchmark and decision](../../docs/jj-workspace-environments.md)
+documents why we retain normal Bun installs instead of a dependency-copy hook
+or Clove, and how to repeat the comparison.
+
 Review, publish, and cleanup follow the
 [jj workspaces reference](../../skills/catalog/version-control/references/workspaces.md).
 There is deliberately no delete-workspace key. Cleanup requires explicit

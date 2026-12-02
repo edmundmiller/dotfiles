@@ -81,6 +81,19 @@ Initialize jj once from the primary checkout in a separate task.
 Stay on one task per workspace. Read other changes with `jj diff -r`,
 `jj file show -r`, and `jj log -r`; do not move `@` merely to inspect.
 
+## Prepare the environment
+
+Workspace creation supplies tracked source, not ignored dependencies or local
+secrets. Enter the target repository's documented environment and run its setup
+in this checkout. For Bun projects with a committed lockfile, use
+`bun install --frozen-lockfile` with normal lifecycle scripts. Reuse package
+download caches and the Nix store, not another checkout's mutable `node_modules`
+or build outputs. Provision secrets through the project's documented path.
+
+Keep setup in the project rather than adding generic launcher hydration. Measure
+equivalent readiness before adding environment reuse; a fast file clone alone
+does not establish a correct environment or an end-to-end improvement.
+
 ## Work and review
 
 ```bash

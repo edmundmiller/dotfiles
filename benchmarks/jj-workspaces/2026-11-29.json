@@ -1,0 +1,91 @@
+{
+  "measured_utc": "2026-11-29",
+  "thread": "https://ampcode.com/threads/T-01a22585-8ec3-71a1-a8ed-f1a03a8bbf17",
+  "report": "https://ampcode.com/artifacts/clove-versus-jj-1c0aa70b-eebe-4833-b081-305ab47ccd9b",
+  "units": "seconds",
+  "sampling": "Index zero is first-observed and excluded from repeated summaries. Existing caches retained; not cold-start measurements.",
+  "machine": {
+    "model": "Mac15,6",
+    "architecture": "arm64",
+    "memory_bytes": 38654705664,
+    "filesystem": "APFS"
+  },
+  "versions": {
+    "jj": "0.46.0",
+    "bun": "1.3.13",
+    "nix": "2.35.3",
+    "mise": "2026.11.8",
+    "rex": "0.1.0-preview.25"
+  },
+  "baseline": {
+    "started_utc": "2026-11-29T04:55:51Z",
+    "finished_utc": "2026-11-29T04:57:13Z",
+    "load_average_1m_start_end": [4.29248046875, 6.72998046875],
+    "dotfiles": {
+      "revision": "337021a10351644401814bec59ab998ecdcfb9b7",
+      "jj_workspace_add": [
+        0.611851833, 0.6249735, 0.635298083, 0.64304525, 0.639161791, 0.623758417
+      ],
+      "rex_jj_new": [1.225455667, 1.20528175, 1.231658083, 1.230234416, 1.291033541, 1.169535209],
+      "rex_jj_open_existing": [
+        0.187122916, 0.201283833, 0.188373833, 0.195902125, 0.18367725, 0.197524833
+      ],
+      "nix_shell_entry": [
+        2.231793958, 1.055509375, 1.105263209, 1.067274708, 1.0589515, 0.998285792
+      ]
+    },
+    "tnote": {
+      "revision": "3384a8816d93de97f25415f323ff3bcd64bc24e7",
+      "jj_workspace_add": [
+        0.372183042, 0.4214375, 0.452372708, 0.412891166, 0.399919958, 0.415151666
+      ],
+      "rex_jj_new": [0.844955583, 0.952402834, 0.94207075, 0.946258958, 1.226318417, 0.885864291],
+      "rex_jj_open_existing": [
+        0.173513125, 0.18701675, 0.193728291, 0.190316208, 0.32172525, 0.167977041
+      ],
+      "nix_shell_entry": [
+        1.425318, 0.775374208, 0.508912166, 0.570737417, 0.473193792, 0.473902417
+      ],
+      "dependency_install": [
+        5.037054458, 1.655703541, 1.615586791, 1.85496475, 1.759432375, 1.636960416
+      ],
+      "smoke_check": [0.056735875, 0.037714667, 0.039092583, 0.056235917, 0.035957333, 0.041235333]
+    }
+  },
+  "directory_copy": {
+    "revision": "3384a8816d93de97f25415f323ff3bcd64bc24e7",
+    "dependency_directories": [
+      "node_modules",
+      "packages/tn/node_modules",
+      "packages/bases/node_modules",
+      "packages/tasknotes/node_modules"
+    ],
+    "regular_files": 68126,
+    "logical_file_bytes": 1431282330,
+    "timer_scope": "Input fingerprint plus dependency directory copies; excludes seed preparation, workspace creation, Nix entry, correctness checks and cleanup.",
+    "main": {
+      "started_utc": "2026-11-29T05:14:27Z",
+      "finished_utc": "2026-11-29T05:17:36Z",
+      "load_average_1m_start_end": [18.37841796875, 19.15185546875],
+      "copy_command": "/bin/cp -cRpP",
+      "seed_preparation": 2.938497833,
+      "bun_install": [1.777332833, 2.020310708, 1.69532025, 1.759993625, 1.75711025, 2.087170875],
+      "validated_copy": [
+        14.555394666, 14.141998291, 13.550658, 13.243980917, 15.576573125, 13.829209
+      ],
+      "bun_revalidation_after_copy": [
+        0.5903285, 0.504691542, 0.5094735, 0.560418083, 0.538894083, 0.493427875
+      ]
+    },
+    "minimal_options_control": {
+      "started_utc": "2026-11-29T05:17:42Z",
+      "finished_utc": "2026-11-29T05:19:39Z",
+      "load_average_1m_start_end": [17.7783203125, 10.3642578125],
+      "copy_command": "/bin/cp -cR",
+      "seed_preparation": 1.627787959,
+      "bun_install": [1.631271708, 1.664444708, 1.71935175, 1.672150958],
+      "validated_copy": [11.933336041, 12.401054416, 12.193043584, 13.157377125],
+      "bun_revalidation_after_copy": [0.514538125, 0.509120042, 0.640306125, 0.545335458]
+    }
+  }
+}

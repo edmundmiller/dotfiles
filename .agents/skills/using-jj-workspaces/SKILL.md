@@ -73,6 +73,10 @@ Agent runtimes such as Codex Desktop can create Git worktrees before the agent s
 
 Stay on one task per workspace. Read other changes with `jj diff -r`, `jj file show -r`, and `jj log -r`; do not use `jj edit` merely to inspect.
 
+## Prepare the environment
+
+Follow the `version-control` skill's workspace environment guidance. When working in dotfiles, read `docs/jj-workspace-environments.md` for the benchmark and decision to retain normal Bun installation instead of directory-copy hydration or Clove adoption.
+
 ## Verify
 
 ```bash

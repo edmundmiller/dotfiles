@@ -37,6 +37,9 @@ update_when: A canonical doc is added, moved, or changes ownership.
 
 ### Terminal workflows
 
+- [Rex](../config/rex/README.md) documents task sessions and native jj workspaces.
+- [jj-workspace-environments.md](./jj-workspace-environments.md) records startup
+  benchmarks, environment preparation and the Clove/CoW comparison.
 - [Herdr](../config/herdr/README.md) documents the native app, core,
   managed preferences and recovery boundaries.
 
