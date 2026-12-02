@@ -10,6 +10,12 @@ description: Routes Git, jj, and GitHub PR work to Edmund's house style. Use bef
 Run `jj root --ignore-working-copy`. When it succeeds, the repo is jj: follow
 [jj](references/jj.md) for every mutation below. Otherwise use Git.
 
+When the target repo is not the session's own checkout, address it with
+`jj -R <repo>` or `git -C <repo>`; worktree-isolated sessions refuse
+`cd <repo> && …`. On a shared checkout that reports a stale working copy, add
+`--ignore-working-copy` and leave `update-stale` to its owner. Before handing
+the user a command, check its preconditions read-only from the same session.
+
 Follow repository publication policy. Create PRs only when explicitly requested
 or required by that policy; committing or publishing a branch does not imply a PR.
 

@@ -5,8 +5,11 @@ Applies when `jj root --ignore-working-copy` succeeds.
 - Use jj commands; jj snapshots automatically. Do not stage or commit with Git.
 - A Codex Desktop Git worktree stays on Git. Never initialize jj inside it.
 - Use read-only jj commands for inspection. Run Hunk only from a Git root.
-- Shape the current change in place with `jj describe` and `jj squash`. Run
-  `jj new` only when starting another intent. Never `jj edit` just to inspect.
+- Shape the current change in place with `jj describe` and `jj squash` only in
+  a workspace this task owns. In a checkout other sessions also edit, jj
+  snapshots their edits into your change: use the recipe below or a task
+  workspace before the first edit. Run `jj new` only when starting another
+  intent. Never `jj edit` just to inspect.
 - Use `done` for authorized publication and cleanup; it proves remote equality.
 
 ## Commit some paths from a dirty working copy

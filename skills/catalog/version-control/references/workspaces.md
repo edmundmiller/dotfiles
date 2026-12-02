@@ -70,7 +70,10 @@ Initialize jj once from the primary checkout in a separate task.
 
 - Each workspace has its own working-copy commit `@`; workspaces share commit
   history and the operation log.
-- Mutating one workspace's `@` does not directly move another workspace's `@`.
+- Rewriting a commit that another workspace's `@` sits on also rebases that
+  `@` and leaves its checkout stale. Before rewriting shared commits, run
+  `jj log -r 'working_copies() & descendants(<revs>)'`; if it lists another
+  workspace, leave those commits alone or coordinate with its owner.
 - Colocated children also have a Git worktree (see [jj](jj.md)). Do not run a
   separate `git worktree add`; keep mutations in jj and retain the task bookmark.
 - Repository-wide operation recovery can affect concurrent work. Inspect
