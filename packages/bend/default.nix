@@ -1,37 +1,43 @@
 {
   lib,
   stdenvNoCC,
-  fetchurl,
+  fetchFromGitHub,
   autoPatchelfHook,
   makeWrapper,
+  bun,
   clang,
 }:
-let
-  version = "2.0.40";
-  sources = {
-    x86_64-linux = {
-      platform = "linux-x64";
-      hash = "sha256-yf+NZ72QP7atmia0PYpiwBAh3oKkTVXOSj3NRzIRPWs=";
-    };
-    aarch64-darwin = {
-      platform = "darwin-arm64";
-      hash = "sha256-sr4AOwQets/GUya+GPeesuC64hib55oYxQfmYbS2kAs=";
-    };
-  };
-  source = sources.${stdenvNoCC.hostPlatform.system};
-in
-stdenvNoCC.mkDerivation {
+stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "bend";
-  inherit version;
-  src = fetchurl {
-    url = "https://github.com/bendlang/bend/releases/download/v${version}/bend-${version}-${source.platform}.tar.gz";
-    inherit (source) hash;
+  version = "2.0.40";
+  src = fetchFromGitHub {
+    owner = "bendlang";
+    repo = "bend";
+    tag = "v${finalAttrs.version}";
+    hash = "sha256-hGPyUjz5FcapGK/XsXmGzGCuKeNH+Ng6SwJb5qm45Vs=";
   };
+  patches = [ ./patches/0001-release-temporary-compiler-trees.patch ];
   nativeBuildInputs = [
+    bun
     makeWrapper
   ]
   ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ autoPatchelfHook ];
+  nativeCheckInputs = [ clang ];
   dontStrip = true;
+  doCheck = true;
+
+  buildPhase = ''
+    runHook preBuild
+    mkdir -p bin
+    bun build --compile --compile-exec-argv=--smol bend2/main.ts --outfile bin/bend
+    runHook postBuild
+  '';
+
+  checkPhase = ''
+    runHook preCheck
+    bun tools/check-codegen.ts "$PWD/bin/bend"
+    runHook postCheck
+  '';
 
   installPhase = ''
     runHook preInstall
@@ -52,6 +58,9 @@ stdenvNoCC.mkDerivation {
     homepage = "https://bend-lang.com";
     license = lib.licenses.asl20;
     mainProgram = "bend";
-    platforms = builtins.attrNames sources;
+    platforms = [
+      "x86_64-linux"
+      "aarch64-darwin"
+    ];
   };
-}
+})

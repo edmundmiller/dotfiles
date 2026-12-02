@@ -493,7 +493,7 @@ class PackagePolicyTest(unittest.TestCase):
                         )
 
         for expected_file, expected_ds in (
-            ("packages/bend/default.nix", "github-releases"),
+            ("packages/bend/default.nix", "github-tags"),
             ("packages/druk/default.nix", "github-releases"),
             ("packages/vale/default.nix", "github-releases"),
             ("packages/vale-ls/default.nix", "github-releases"),

@@ -91,6 +91,27 @@ in an existing Orb. The full `#agent` login environment still resolves the root
 flake with the current user's credentials after activation, never in shared setup.
 No credential or private flake input is added to the prepared public tool closure.
 
+For slow startup, inspect `~/.cache/amp/logs/setup.log`. Setup prints step and
+total durations, streams Nix build logs, and reports the active step and exit
+status on ordinary command failure. A kernel OOM kill can terminate the entire
+setup process group without running its exit trap. Check kernel logs and the
+workload's cgroup memory limit, not only the Orb's total RAM, in that case.
+The public tool build still downloads the locked Nixpkgs source and compiler
+dependencies on a cold store, then compiles native Hey through Bend. Bend code
+generation can fill available RAM on a 4 GiB Orb and use swap; `max-jobs = 1`
+limits concurrent builds, not a single compiler's memory. The GC root avoids
+rebuilding unchanged outputs on a warm store. Resume's login hook separately
+evaluates the full `#agent` shell after activation, so time spent there is not
+part of `.agents/setup`.
+
+`packages/bend` builds the pinned 2.0.40 source with weak-key syntax caches,
+so temporary trees created during code generation can be collected. The
+standalone compiler uses Bun's `--smol` mode. This keeps native Hey controllers
+and their checks intact rather than skipping compilation on small Orbs.
+The Bend package and `pkg-check bend` compile and run upstream fixtures through
+both native and JavaScript backends. No package-manager install is needed to
+build the compiler from its TypeScript sources.
+
 The headless agent environment, `hey-native`, `validation-tests` and
 `orb-setup-tests` use that same Mise binary
 pin, matching the locked Nixpkgs Mise version when introduced. They still build

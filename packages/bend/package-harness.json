@@ -1,0 +1,6 @@
+{
+  "source": "https://github.com/bendlang/bend.git",
+  "ref": "624dd9f4607cd29b0871a9b96d413bfb11e92f52",
+  "patches": ["patches/0001-release-temporary-compiler-trees.patch"],
+  "checks": [["bun", "tools/check-codegen.ts"]]
+}

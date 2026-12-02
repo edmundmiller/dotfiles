@@ -1,10 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+setup_started=$SECONDS
+step_name="Initialize setup"
+step_started=$SECONDS
+
+finish() {
+  local status=$?
+  if ((status == 0)); then
+    printf '    Completed in %ss\n\nOrb setup complete in %ss.\n' \
+      "$((SECONDS - step_started))" "$((SECONDS - setup_started))"
+  else
+    printf '\nOrb setup failed during "%s" (exit %s, step %ss, total %ss).\n' \
+      "$step_name" "$status" "$((SECONDS - step_started))" \
+      "$((SECONDS - setup_started))" >&2
+  fi
+}
+trap finish EXIT
+
 step() {
-  if [[ -n "${step_started:-}" ]]; then
+  if [[ "$step_name" != "Initialize setup" ]]; then
     printf '    Completed in %ss\n' "$((SECONDS - step_started))"
   fi
+  step_name=$1
   printf '\n==> %s\n' "$1"
   step_started=$SECONDS
 }
@@ -83,7 +101,5 @@ step "Prepare public Orb commands for the snapshot"
 # Keep a GC root across snapshot reuse. Nix checks the pinned recipes on every
 # setup, reusing realized outputs rather than a custom success/fingerprint cache.
 mkdir -p "$HOME/.local/state"
-"$nix_bin" build --impure --file "$repo_root/.agents/orb-tools.nix" \
+"$nix_bin" build --print-build-logs --impure --file "$repo_root/.agents/orb-tools.nix" \
   --out-link "$HOME/.local/state/dotfiles-orb-tools"
-
-printf '    Completed in %ss\n\nOrb setup complete.\n' "$((SECONDS - step_started))"

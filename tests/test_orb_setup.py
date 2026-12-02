@@ -132,8 +132,10 @@ test -z "${ORB_TEST_HOST_PROFILE:-}"
 case "$*" in
   'config show eval-cores') exit 1 ;;
   *print-dev-env*) printf 'export ORB_TEST_SHELL=loaded\\n' ;;
-  'build --impure --file '*'/orb-tools.nix --out-link '*)
-    test "${ORB_TEST_BUILD_STATUS:-0}" = 0
+  'build '*'/orb-tools.nix --out-link '*)
+    if [[ "${ORB_TEST_BUILD_STATUS:-0}" != 0 ]]; then
+      exit "$ORB_TEST_BUILD_STATUS"
+    fi
     ln -sfn "$HOME/agent-env" "${@: -1}" ;;
   --version) echo 'fixture Nix' ;;
   *) exit 98 ;;
@@ -198,7 +200,7 @@ esac""",
             for container in ("1", "1", "0", "0"):
                 env["ORB_TEST_CONTAINER"] = container
                 env["ORB_TEST_BUILD_STATUS"] = "0"
-                self.assertIn("Orb setup complete.", run(bash, ".agents/setup"))
+                self.assertRegex(run(bash, ".agents/setup"), r"Orb setup complete in \d+s\.")
                 # Model a shared snapshot dropping shell profiles, then prove
                 # resume restores them without building or fetching anything.
                 (home / ".bash_profile").unlink(missing_ok=True)
@@ -244,7 +246,27 @@ esac""",
             )
             self.assertEqual(failed_swap.returncode, 42, failed_swap.stderr)
             self.assertNotIn("Prepare public Orb commands", failed_swap.stdout)
-            self.assertNotIn("Orb setup complete.", failed_swap.stdout)
+            self.assertNotIn("Orb setup complete", failed_swap.stdout)
+            self.assertRegex(
+                failed_swap.stderr,
+                r'Orb setup failed during "Provide swap for full Nix evaluation" '
+                r'\(exit 42, step \d+s, total \d+s\)\.',
+            )
+
+            failed_build = subprocess.run(
+                [bash, ".agents/setup"],
+                cwd=repo,
+                env={**env, "ORB_TEST_BUILD_STATUS": "37"},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(failed_build.returncode, 37, failed_build.stderr)
+            self.assertNotIn("Orb setup complete", failed_build.stdout)
+            self.assertRegex(
+                failed_build.stderr,
+                r'Orb setup failed during "Prepare public Orb commands for the snapshot" '
+                r'\(exit 37, step \d+s, total \d+s\)\.',
+            )
 
             missing_tools = home / ".local/state/dotfiles-orb-tools"
             missing_tools.unlink()
