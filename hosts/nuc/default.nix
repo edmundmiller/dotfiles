@@ -1528,7 +1528,7 @@ in
         google-auth-oauthlib
         google-auth-httplib2
       ]
-    )) # For node-gyp (pi-interactive-shell/node-pty) and Scintillate Google Workspace skill deps
+    )) # For node-gyp and Scintillate Google Workspace skill deps
     gcc
     gnumake # For node-gyp native compilation
     cmake # For node-llama-cpp (qmd dependency)

@@ -178,7 +178,6 @@ let
   desktopPiHost = ghosttyCfg.enable || config.modules.desktop.macos.enable || isDarwin;
   settings = import ./lib/_settings.nix {
     inherit
-      config
       cfg
       lib
       piSettingsParsed

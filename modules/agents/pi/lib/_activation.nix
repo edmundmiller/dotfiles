@@ -135,6 +135,7 @@ in
     rmdir "$HOME/.cache/npm/lib/node_modules/@howaboua" 2>/dev/null || true
 
     rm -f "$ext_dir/guardrails.json"
+    rm -rf "$HOME/.pi/agent/npm/node_modules/pi-interactive-shell"
     rm -rf "$HOME/.cache/npm/lib/node_modules/@aliou/pi-guardrails"
     rmdir "$HOME/.cache/npm/lib/node_modules/@aliou" 2>/dev/null || true
   '';

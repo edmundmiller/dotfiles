@@ -1,5 +1,4 @@
 {
-  config,
   cfg,
   lib,
   piGithubToolsPackage,
@@ -20,7 +19,6 @@ let
   # that do not run that shell integration, and avoids redundant interactive
   # shell prompts when Herdr provides the persistent workspace layer.
   moduleManagedPackageGroups = {
-    interactiveShell = [ "npm:pi-interactive-shell" ];
     # Legacy adapters must be filtered from base settings. pi-mcp-adapter
     # registers /mcp and disables Pi 1.0's native MCP implementation.
     legacyMcp = [
@@ -68,8 +66,7 @@ let
     ) packages;
 
   moduleManagedPackages =
-    lib.optionals (!config.modules.shell.herdr.enable) moduleManagedPackageGroups.interactiveShell
-    ++ lib.optionals cfg.computerUse.enable moduleManagedPackageGroups.computerUse
+    lib.optionals cfg.computerUse.enable moduleManagedPackageGroups.computerUse
     ++ lib.optionals cfg.gitTools.enable moduleManagedPackageGroups.gitTools
     ++ lib.optionals cfg.statusUi.enable moduleManagedPackageGroups.statusUi
     ++ lib.optionals cfg.contextMemory.enable moduleManagedPackageGroups.contextMemory

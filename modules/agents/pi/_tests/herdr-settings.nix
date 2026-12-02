@@ -1,11 +1,9 @@
 { lib, pkgs }:
 let
   githubTools = pkgs.writeTextDir "package.json" ''{"name":"github-tools-fixture"}'';
-  render =
-    enabled:
+  settings =
     (import ../lib/_settings.nix {
       inherit lib;
-      config.modules.shell.herdr.enable = enabled;
       cfg = {
         extraPackages = [
           {
@@ -29,16 +27,14 @@ let
         "npm:pi-tmux-window-name"
       ];
     }).piSettingsValidated;
-  nativeSettings = render true;
-  disabledSettings = render false;
 in
 # Rendering must preserve derivation context without a JSON round trip.
 assert builtins.hasAttr (builtins.unsafeDiscardStringContext githubTools.drvPath) (
-  builtins.getContext nativeSettings
+  builtins.getContext settings
 );
 pkgs.runCommand "pi-herdr-settings-tests"
   {
-    inherit nativeSettings disabledSettings;
+    inherit settings;
     githubToolsPath = toString githubTools;
     nativeBuildInputs = [ pkgs.python3 ];
   }
@@ -47,14 +43,13 @@ pkgs.runCommand "pi-herdr-settings-tests"
     import json
     import os
 
-    for key in ["nativeSettings", "disabledSettings"]:
-        packages = json.loads(os.environ[key])["packages"]
-        sources = [item if isinstance(item, str) else item["source"] for item in packages]
-        assert "npm:keep-me" in sources
-        assert "git:github.com/Thinkscape/pi-status" in sources
-        assert os.environ["githubToolsPath"] in sources
-        assert not any(item.startswith("npm:pi-tmux-window-name") for item in sources)
-        assert ("npm:pi-interactive-shell" in sources) == (key == "disabledSettings")
+    packages = json.loads(os.environ["settings"])["packages"]
+    sources = [item if isinstance(item, str) else item["source"] for item in packages]
+    assert "npm:keep-me" in sources
+    assert "git:github.com/Thinkscape/pi-status" in sources
+    assert os.environ["githubToolsPath"] in sources
+    assert not any(item.startswith("npm:pi-tmux-window-name") for item in sources)
+    assert "npm:pi-interactive-shell" not in sources
     print("PASS: retired adapters excluded; supported packages and Nix dependency context preserved")
     PY
     touch "$out"
