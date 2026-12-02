@@ -239,11 +239,6 @@ in
         "$bun_bin" install -g markit-ai \
           || echo "Warning: markit install failed."
       fi
-      if [ ! -x "$bun_install_dir/bin/gitnexus" ]; then
-        echo "Installing gitnexus..."
-        "$bun_bin" install -g gitnexus \
-          || echo "Warning: gitnexus install failed."
-      fi
       if [ -f "$HOME/package.json" ] && ! grep -q '"license"' "$HOME/package.json"; then
         ${pkgs.jq}/bin/jq '. + {license: "UNLICENSED"}' "$HOME/package.json" > "$HOME/package.json.tmp" \
           && mv "$HOME/package.json.tmp" "$HOME/package.json"

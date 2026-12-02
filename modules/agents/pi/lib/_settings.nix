@@ -28,8 +28,6 @@ let
     computerUse = [ "git:github.com/injaneity/pi-computer-use" ];
     gitTools = [
       (toString piGithubToolsPackage)
-      "npm:pi-gitnexus"
-      "git:github.com/MattDevy/pi-extensions"
     ];
     statusUi = [
       "npm:@marckrenn/pi-sub-bar"
@@ -43,11 +41,6 @@ let
       # authoritative memory_search provider in config/pi/settings.jsonc.
       # Loading both causes Pi startup extension conflicts.
       # "npm:pi-total-recall"
-    ];
-    cursorSdk = [
-      # Cursor SDK provider: exposes Cursor models as `cursor/...` in Pi's native model picker.
-      # https://github.com/fitchmultz/pi-cursor-sdk
-      "npm:pi-cursor-sdk"
     ];
   };
 
@@ -69,8 +62,7 @@ let
     lib.optionals cfg.computerUse.enable moduleManagedPackageGroups.computerUse
     ++ lib.optionals cfg.gitTools.enable moduleManagedPackageGroups.gitTools
     ++ lib.optionals cfg.statusUi.enable moduleManagedPackageGroups.statusUi
-    ++ lib.optionals cfg.contextMemory.enable moduleManagedPackageGroups.contextMemory
-    ++ lib.optionals cfg.cursorSdk.enable moduleManagedPackageGroups.cursorSdk;
+    ++ lib.optionals cfg.contextMemory.enable moduleManagedPackageGroups.contextMemory;
 
   piPackagesExtra =
     cfg.extraPackages

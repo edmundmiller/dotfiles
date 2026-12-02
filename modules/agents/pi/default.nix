@@ -234,7 +234,7 @@ in
     gitTools.enable = mkOption {
       type = types.bool;
       default = config.modules.shell.git.enable;
-      description = "Enable Pi GitHub/GitNexus/git-review packages when shell git tooling is enabled.";
+      description = "Enable Pi GitHub tools when shell git tooling is enabled.";
     };
     statusUi.enable = mkOption {
       type = types.bool;
@@ -245,11 +245,6 @@ in
       type = types.bool;
       default = false;
       description = "Opt into pi-context in addition to the base pi-memory integration. Honcho has its own toggle.";
-    };
-    cursorSdk.enable = mkOption {
-      type = types.bool;
-      default = false;
-      description = "Enable the Cursor SDK provider for Pi. Add Cursor models with modules.agents.pi.enabledModels.";
     };
     honcho = {
       enable = mkBoolOpt false;

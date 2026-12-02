@@ -121,6 +121,5 @@
     "npm:@howaboua/pi-observatory@0.0.6",
     // UI-only estimates when switching model or reasoning level, not measured cache hits.
     "npm:@howaboua/pi-cache-hit-predictor@0.0.1",
-    { "source": "npm:@plannotator/pi-extension@0.28.66", "extensions": [] },
   ],
 }

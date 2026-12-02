@@ -18,7 +18,6 @@ let
         gitTools.enable = true;
         statusUi.enable = true;
         contextMemory.enable = false;
-        cursorSdk.enable = false;
         honcho.enable = false;
       };
       piGithubToolsPackage = githubTools;
