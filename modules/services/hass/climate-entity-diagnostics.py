@@ -66,7 +66,7 @@ def availability_summary(data):
     for char in chars:
         code = char["status_code"]
         if (char["type"] not in labels or type(char["available"]) is not bool
-                or type(code) is not int or code not in {0, *range(-70412, -70400)}):
+                or type(code) is not int or code not in {-1, 0, *range(-70412, -70400)}):
             raise ValueError("Unsupported characteristic status")
         selected.append({key: char[key] for key in ("type", "status_code", "available")})
     return {

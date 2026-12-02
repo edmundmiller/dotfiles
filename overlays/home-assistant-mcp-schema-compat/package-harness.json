@@ -1,14 +1,19 @@
 {
   "source": "https://github.com/home-assistant/core.git",
   "ref": "2026.11.0",
-  "patches": ["patches/0001-skip-invalid-mcp-tool-schemas.patch"],
+  "patches": [
+    "patches/0001-skip-invalid-mcp-tool-schemas.patch",
+    "patches/0004-cached-homekit-availability.patch"
+  ],
   "checks": [
     [
       "python3",
       "-m",
       "py_compile",
       "homeassistant/components/mcp/coordinator.py",
-      "tests/components/mcp/test_init.py"
+      "tests/components/mcp/test_init.py",
+      "homeassistant/components/homekit_controller/diagnostics.py",
+      "tests/components/homekit_controller/test_diagnostics.py"
     ]
   ]
 }

@@ -234,14 +234,19 @@ permits IP traffic only to loopback, never to the thermostat or a router.
 
 The desired discriminating evidence is cached shared HomeKit connection
 availability and relevant characteristic status codes, without values, names,
-identifiers, pairing material or addresses. Stock HA 2026.11.0 diagnostics omits
-these fields. Until HA-side read-only instrumentation is loaded, snapshots mark
-this evidence **unknown** and the capture **partial**. Entity unavailability is
-never substituted for connection failure. Installing the system-level trigger
-does not by itself expose those HA internals. When a requested instrumentation
-change needs an HA restart, use the manual exact-revision path with the original
-request as authority, without another approval. Do not restart HA merely to
-fill missing diagnostic fields during a read-only investigation.
+identifiers, pairing material or addresses. The packaged HA patch adds these
+fields to existing authenticated device diagnostics only for
+`climate.master_suite` and `climate.main_floor`. It checks the registry's device
+and config-entry linkage and the live entity's HomeKit connection, then reads
+the same cached characteristic inputs as `HomeKitEntity.available`. It performs
+no device poll or settings change. Automatic triggering remains limited to
+`climate.master_suite`; the existing explicit `--entity` read can inspect either.
+
+Stock HA 2026.11.0 omits these fields. Until the patched package is activated and
+HA restarted, snapshots still mark this evidence **unknown** and the capture
+**partial**. Entity unavailability is never substituted for connection failure.
+Publication alone does not load the patch. Coordinate loading with an authorized
+HA restart batch; do not add a separate restart during a read-only investigation.
 
 Each capture inventories only allowlisted configured HA router/controller domains,
 active local controller/DHCP service names, and whether a default route exists.

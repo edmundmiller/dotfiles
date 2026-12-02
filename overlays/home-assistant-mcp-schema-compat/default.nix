@@ -25,6 +25,7 @@ in
   home-assistant = hassPkgs.home-assistant.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [
       ./patches/0001-skip-invalid-mcp-tool-schemas.patch
+      ./patches/0004-cached-homekit-availability.patch
     ];
   });
 }

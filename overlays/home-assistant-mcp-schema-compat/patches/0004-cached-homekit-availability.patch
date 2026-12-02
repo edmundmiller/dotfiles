@@ -1,0 +1,215 @@
+diff --git a/homeassistant/components/homekit_controller/diagnostics.py b/homeassistant/components/homekit_controller/diagnostics.py
+index 6016e67..391f457 100644
+--- a/homeassistant/components/homekit_controller/diagnostics.py
++++ b/homeassistant/components/homekit_controller/diagnostics.py
+@@ -9,9 +9,24 @@ from homeassistant.config_entries import ConfigEntry
+ from homeassistant.core import HomeAssistant, callback
+ from homeassistant.helpers import device_registry as dr, entity_registry as er
+ from homeassistant.helpers.device_registry import AnyDeviceEntry, DeviceEntry
++from homeassistant.helpers.entity_platform import async_get_platforms
+ 
+ from .connection import HKDevice
+-from .const import KNOWN_DEVICES
++from .const import DOMAIN, KNOWN_DEVICES
++from .entity import HomeKitEntity
++
++RECURRENCE_ENTITIES = ("climate.master_suite", "climate.main_floor")
++RECURRENCE_CHARACTERISTICS = {
++    CharacteristicsTypes.TEMPERATURE_CURRENT: "current_temperature",
++    CharacteristicsTypes.TEMPERATURE_TARGET: "target_temperature",
++    CharacteristicsTypes.HEATING_COOLING_CURRENT: "current_heating_cooling_state",
++    CharacteristicsTypes.HEATING_COOLING_TARGET: "target_heating_cooling_state",
++    CharacteristicsTypes.TEMPERATURE_UNITS: "temperature_display_units",
++    CharacteristicsTypes.TEMPERATURE_COOLING_THRESHOLD: "cooling_threshold_temperature",
++    CharacteristicsTypes.TEMPERATURE_HEATING_THRESHOLD: "heating_threshold_temperature",
++    CharacteristicsTypes.RELATIVE_HUMIDITY_CURRENT: "current_relative_humidity",
++    CharacteristicsTypes.RELATIVE_HUMIDITY_TARGET: "target_relative_humidity",
++}
+ 
+ REDACTED_CHARACTERISTICS = [
+     CharacteristicsTypes.SERIAL_NUMBER,
+@@ -91,6 +106,44 @@ def _async_get_diagnostics_for_device(
+     return data
+ 
+ 
++@callback
++def _async_get_recurrence_availability(
++    hass: HomeAssistant, entry: ConfigEntry, device: DeviceEntry, connection: HKDevice
++) -> dict[str, Any] | None:
++    """Read only allowlisted cached availability inputs, without I/O."""
++    registry = er.async_get(hass)
++    for entity_id in RECURRENCE_ENTITIES:
++        registry_entity = registry.async_get(entity_id)
++        if (
++            registry_entity is None
++            or registry_entity.platform != DOMAIN
++            or registry_entity.config_entry_id != entry.entry_id
++            or registry_entity.device_id != device.id
++        ):
++            continue
++        for platform in async_get_platforms(hass, DOMAIN):
++            entity = platform.entities.get(entity_id)
++            if not isinstance(entity, HomeKitEntity) or not any(
++                entity.accessory is accessory for accessory in connection.entity_map
++            ):
++                continue
++            # Match HomeKitEntity.available; do not inspect characteristic values.
++            return {
++                "entity_id": entity_id,
++                "connection_available": connection.available,
++                "characteristics": [
++                    {
++                        "type": RECURRENCE_CHARACTERISTICS.get(char.type, "other"),
++                        "status_code": char.status.value,
++                        "available": char.available,
++                    }
++                    for char in entity.service.characteristics
++                    if char.iid in entity.all_iids
++                ],
++            }
++    return None
++
++
+ @callback
+ def _async_get_diagnostics(
+     hass: HomeAssistant, entry: ConfigEntry, device: DeviceEntry | None = None
+@@ -122,6 +175,10 @@ def _async_get_diagnostics(
+ 
+     if device:
+         data["device"] = _async_get_diagnostics_for_device(hass, device)
++        if availability := _async_get_recurrence_availability(
++            hass, entry, device, connection
++        ):
++            data["recurrence-availability"] = availability
+     else:
+         device_registry = dr.async_get(hass)
+ 
+diff --git a/tests/components/homekit_controller/test_diagnostics.py b/tests/components/homekit_controller/test_diagnostics.py
+index c13db1d..f62255c 100644
+--- a/tests/components/homekit_controller/test_diagnostics.py
++++ b/tests/components/homekit_controller/test_diagnostics.py
+@@ -1,5 +1,12 @@
+ """Test homekit_controller diagnostics."""
+ 
++from unittest.mock import patch
++
++from aiohomekit.model import Accessory
++from aiohomekit.model.characteristics import CharacteristicsTypes
++from aiohomekit.model.services import ServicesTypes
++from aiohomekit.protocol.statuscodes import HapStatusCode
++import pytest
+ from pytest_homeassistant.components.diagnostics import (
+     get_diagnostics_for_config_entry,
+     get_diagnostics_for_device,
+@@ -10,7 +17,7 @@ from syrupy.filters import props
+ 
+ from homeassistant.components.homekit_controller.const import KNOWN_DEVICES
+ from homeassistant.core import HomeAssistant
+-from homeassistant.helpers import device_registry as dr
++from homeassistant.helpers import device_registry as dr, entity_registry as er
+ 
+ from .common import setup_accessories_from_file, setup_test_accessories
+ 
+@@ -40,6 +47,102 @@ async def test_config_entry(
+     )
+ 
+ 
++@pytest.mark.parametrize(
++    ("entity_id", "connected", "status_code", "characteristic_available"),
++    [
++        pytest.param("climate.master_suite", True, 0, True, id="healthy"),
++        pytest.param("climate.master_suite", False, 0, True, id="connection-only"),
++        pytest.param(
++            "climate.master_suite", True, -70402, False, id="characteristic-only"
++        ),
++        pytest.param("climate.master_suite", False, -70402, False, id="both"),
++        pytest.param("climate.master_suite", True, -70410, True, id="other-status"),
++        pytest.param("climate.main_floor", True, -70402, False, id="main-floor"),
++    ],
++)
++async def test_recurrence_cached_status(
++    hass: HomeAssistant,
++    hass_client: ClientSessionGenerator,
++    device_registry: dr.DeviceRegistry,
++    entity_registry: er.EntityRegistry,
++    entity_id: str,
++    connected: bool,
++    status_code: int,
++    characteristic_available: bool,
++) -> None:
++    """Device HTTP diagnostics distinguish cached connection and characteristic status."""
++    accessory = Accessory.create_with_info(
++        1, "TestDevice", "example.com", "Test", "private-serial", "0.1"
++    )
++    service = accessory.add_service(ServicesTypes.THERMOSTAT)
++    for char_type, value in (
++        (CharacteristicsTypes.HEATING_COOLING_CURRENT, 0),
++        (CharacteristicsTypes.HEATING_COOLING_TARGET, 0),
++        (CharacteristicsTypes.TEMPERATURE_CURRENT, 19.5),
++        (CharacteristicsTypes.TEMPERATURE_TARGET, 23.0),
++        (CharacteristicsTypes.SERIAL_NUMBER, "private-secondary-serial"),
++    ):
++        service.add_char(char_type).value = value
++    config_entry, pairing = await setup_test_accessories(hass, [accessory])
++    entity_registry.async_update_entity("climate.testdevice", new_entity_id=entity_id)
++    await hass.async_block_till_done()
++
++    connection = hass.data[KNOWN_DEVICES]["00:00:00:00:00:00"]
++    cached_service = connection.entity_map.aid(1).services.first(
++        service_type=ServicesTypes.THERMOSTAT
++    )
++    cached_service.characteristics.first(
++        char_types=[CharacteristicsTypes.SERIAL_NUMBER]
++    ).status = HapStatusCode.UNABLE_TO_COMMUNICATE
++    characteristic = cached_service.characteristics.first(
++        char_types=[CharacteristicsTypes.TEMPERATURE_CURRENT]
++    )
++    characteristic.status = HapStatusCode(status_code)
++    connection.async_set_available_state(connected)
++    device = device_registry.async_get(connection.devices[1])
++
++    with patch.object(
++        pairing, "get_characteristics", side_effect=AssertionError("Diagnostics polled")
++    ):
++        diag = await get_diagnostics_for_device(hass, hass_client, config_entry, device)
++
++    assert diag["recurrence-availability"] == {
++        "entity_id": entity_id,
++        "connection_available": connected,
++        "characteristics": [
++            {
++                "type": "current_heating_cooling_state",
++                "status_code": 0,
++                "available": True,
++            },
++            {
++                "type": "target_heating_cooling_state",
++                "status_code": 0,
++                "available": True,
++            },
++            {
++                "type": "current_temperature",
++                "status_code": status_code,
++                "available": characteristic_available,
++            },
++            {"type": "target_temperature", "status_code": 0, "available": True},
++        ],
++    }
++
++    neighbor = device_registry.async_get_or_create(
++        config_entry_id=config_entry.entry_id,
++        identifiers={("homekit_controller", "unrelated-device")},
++    )
++    neighbor_diag = await get_diagnostics_for_device(
++        hass, hass_client, config_entry, neighbor
++    )
++    assert "recurrence-availability" not in neighbor_diag
++    config_diag = await get_diagnostics_for_config_entry(
++        hass, hass_client, config_entry
++    )
++    assert "recurrence-availability" not in config_diag
++
++
+ async def test_device(
+     hass: HomeAssistant,
+     hass_client: ClientSessionGenerator,

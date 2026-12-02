@@ -1107,7 +1107,7 @@ class ClimateEntityDiagnosticsTests(unittest.TestCase):
     def test_cached_availability_does_not_conflate_characteristic_and_connection_failure(self):
         records = [self.record("2026-11-01T07:00:00+00:00", "unrelated")]
         args = ["--incident-start", "2026-11-01T07:00:00Z", "--incident-cutoff", "2026-11-01T07:01:00Z"]
-        for connected, char_available, code in [(True, False, -70402), (False, True, 0)]:
+        for connected, char_available, code in [(True, False, -70402), (False, True, 0), (False, True, -1)]:
             diagnostic = {
                 "home_assistant": {"version": "2026.11.0"},
                 "data": {
