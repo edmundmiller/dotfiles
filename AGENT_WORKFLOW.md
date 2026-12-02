@@ -52,6 +52,19 @@ Cross-model review is optional and runs only on explicit request. It is not a
 quality gate. `hey check` never applies repairs to source; use `nix fmt` for
 intentional formatting. Model-driven repairs are explicit agent work.
 
+## Multi-stage migrations
+
+For migrations that span deployments or observation waits, load
+[driving-migrations](skills/catalog/driving-migrations/SKILL.md). Keep its stage
+plan and checkpoints in the existing issue, goal, or worklog. Routine single-step
+updates do not need this procedure.
+
+Prepare later stages separately from the revision eligible for main publication
+and rollout. Follow the publication and activation boundaries above; a migration
+plan does not authorize an entire sequence to land at once. For NUC stages, retain
+the [deployment runbook](docs/runbooks/deploy-nuc.md)'s green-main selection and
+HA-preservation rules, including the exact-revision path for a required HA restart.
+
 ## Durable handoff when needed
 
 Before a handoff or session limit, update the existing issue, goal, or worklog
