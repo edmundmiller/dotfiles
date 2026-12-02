@@ -1,0 +1,6 @@
+{
+  "source": "https://github.com/fazxes/rex-durable.git",
+  "ref": "0300f09d455e1bc398419acfa9057af2464cbe24",
+  "patches": ["patches/0001-managed-pi-and-amp-attachment.patch"],
+  "checks": [["bash", "test/e2e.sh", "--unit"]]
+}

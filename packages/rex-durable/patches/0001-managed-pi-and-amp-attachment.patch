@@ -1,0 +1,436 @@
+diff --git a/durable.lua b/durable.lua
+index d7c3008..d362ee6 100644
+--- a/durable.lua
++++ b/durable.lua
+@@ -73,7 +73,8 @@ M.CHATS = {
+                  ["--yolo"] = true, ["--search"] = true, ["--oss"] = true },
+   },
+   pi = {
+-    values = { ["--model"] = true, ["--provider"] = true, ["--thinking"] = true },
++    values = { ["--provider"] = true, ["--model"] = true,
++               ["--thinking"] = true, ["--name"] = true },
+     switches = {},
+   },
+ }
+@@ -136,10 +137,11 @@ end
+ local function write_file(path, data)
+   local tmp = path .. ".tmp"
+   local f, err = io.open(tmp, "wb")
+-  if not f then return nil, err end
+-  f:write(data)
+-  f:close()
+-  return os.rename(tmp, path)
++  assert(f, err)
++  assert(f:write(data))
++  assert(f:close())
++  assert(run({ "chmod", "600", tmp }).ok)
++  return assert(os.rename(tmp, path))
+ end
+ 
+ local function read_json(path)
+@@ -300,6 +302,17 @@ end
+ -- The exact command line on Linux; on macOS, ps's words, which is enough for
+ -- the options rex-durable keeps.
+ local function argv_of(pid, ps)
++  if IS_MAC and args.argv_helper then
++    local result = run({ args.argv_helper, tostring(pid) })
++    if not (result and result.ok) then return {} end
++    local out, from = {}, 1
++    while from <= #result.stdout do
++      local nul = result.stdout:find("\0", from, true) or (#result.stdout + 1)
++      out[#out + 1] = result.stdout:sub(from, nul - 1)
++      from = nul + 1
++    end
++    return out -- Never guess token boundaries from ps on macOS.
++  end
+   if not IS_MAC then
+     local raw = read_file("/proc/" .. pid .. "/cmdline")
+     if raw and #raw > 0 then
+@@ -513,14 +526,80 @@ local function chat_in(p, info)
+   end
+ end
+ 
++local function managed_transcript(path)
++  local rest = type(path) == "string" and args.pi_dir and under(path, args.pi_dir .. "/")
++  return rest and rest:match("^[^/]+%.jsonl$") and file_exists(path)
++    and read_file(path .. ".active") == path and not file_exists(path .. ".disabled")
++end
++
++local function coordinator_command(argv)
++  for _, word in ipairs(list(argv)) do
++    if word:find("space.lua", 1, true) or word:find("command=_worker", 1, true) then return true end
++  end
++  return false
++end
++
++-- Only our interactive launcher opts Pi into recovery. Bare Pi, head/worker
++-- transcripts at arbitrary roots, print/RPC sessions and prompts are not replayed.
++local function managed_pi(argv)
++  if not (args.pi_dir and basename(argv[2]) == "runtime.py" and argv[3] == "pi") then return nil end
++  local path, kept, i = nil, { "pi" }, 4
++  while i <= #argv do
++    local name, value = argv[i]:match("^(%-%-[%w%-]+)=(.*)$")
++    if name then i = i + 1 else name, value = argv[i], argv[i + 1]; i = i + 2 end
++    if not value then return nil end
++    if name == "--session" or name == "--new-session" then
++      if path then return nil end
++      path = value
++    elseif M.CHATS.pi.values[name] then
++      kept[#kept + 1], kept[#kept + 2] = name, value
++    else
++      return nil
++    end
++  end
++  if not managed_transcript(path) then return nil end
++  return { kind = "chat", app = "pi", id = path, session_file = path, argv = kept }
++end
++
++local function amp_attachment(argv)
++  if basename(argv[1]) ~= "amp" or #argv ~= 4
++    or argv[2] ~= "threads" or argv[3] ~= "continue" then return nil end
++  local id = argv[4]:match("^(T%-" .. UUID .. ")$")
++    or argv[4]:match("^https://ampcode%.com/threads/(T%-" .. UUID .. ")$")
++  if id then
++    -- Amp owns thread durability. Only prepare an exact reattachment command;
++    -- no newline, prompt, --last, execute mode, or automatic continuation.
++    return { kind = "program", app = "amp", argv = { argv[1], "threads", "continue", id } }
++  end
++end
++
+ -- What a tab is running: a chat, another program, or just its shell.
+ function M.describe(proc, info)
+   local home = HOME
+   local chain = M.chain_of(proc)
+-  if #chain == 0 then return { kind = "shell", cwd = home } end
++  if #chain == 0 then return { kind = "unknown", cwd = home } end
+   local outer = chain[#chain]
+   local inner = {}
+   for i = 1, is_shell(outer) and #chain - 1 or #chain do inner[i] = chain[i] end
++  -- Coordinator ownership wins even if a descendant looks recoverable.
++  for _, p in ipairs(inner) do
++    if coordinator_command(argv_of(p.pid, info.ps[p.pid])) then
++      return { kind = "unknown", cwd = p.cwd or outer.cwd or home, note = "coordinator owns recovery" }
++    end
++  end
++  -- Look for the opt-in supervisor before Pi itself in the process chain.
++  for _, p in ipairs(inner) do
++    local argv = argv_of(p.pid, info.ps[p.pid])
++    local chat = managed_pi(argv) or amp_attachment(argv)
++    if chat then chat.cwd = p.cwd or outer.cwd or home; return chat end
++  end
++  for _, p in ipairs(inner) do
++    local argv = argv_of(p.pid, info.ps[p.pid])
++    if M.is_app("pi", p.name, argv) or M.is_app("amp", p.name, argv)
++      or (basename(argv[2]) == "runtime.py" and argv[3] == "pi") then
++      return { kind = "unknown", cwd = p.cwd or outer.cwd or home, note = "unmanaged agent; not restored" }
++    end
++  end
+   for _, p in ipairs(inner) do
+     local chat = chat_in(p, info)
+     if chat then
+@@ -640,19 +719,19 @@ end
+ 
+ local function collect()
+   local status = assert(rex.call("server.status"))
+-  local listing = rex.call("session.list") or {}
++  local listing = assert(rex.call("session.list"))
+   local raw, pids = {}, {}
+   for _, s in ipairs(list(listing.sessions)) do
+     rex.session.attach{ session_id = s.session_id }
+     local view, err = rex.session.view{ session_id = s.session_id }
+     local entry = { id = s.session_id, label = s.label, view = view, procs = {} }
+-    if not view then log("couldn't read session " .. tostring(s.label) .. ": " .. tostring(err)) end
++    assert(view, "couldn't read session " .. tostring(s.label) .. ": " .. tostring(err))
+     for _, w in ipairs(list(view and view.windows)) do
+       for _, layer in ipairs(list(w.layers)) do
+         for _, b in ipairs(list(layer.blocks)) do
+           if b.creator_name == TERMINAL then
+-            local proc = rex.block.call(TERMINAL, "process",
+-              { session_id = s.session_id, block_id = b.block_id }) or {}
++            local proc = assert(rex.block.call(TERMINAL, "process",
++              { session_id = s.session_id, block_id = b.block_id }))
+             entry.procs[b.block_id] = proc
+             for _, p in ipairs(M.chain_of(proc)) do pids[#pids + 1] = p.pid end
+           end
+@@ -702,7 +781,10 @@ M.collect = collect
+ ---------------------------------------------------------------------------
+ -- Saves
+ 
+-local function ensure_dirs() run({ "mkdir", "-p", SNAP_DIR, CHECKPOINT_DIR, HISTORY_DIR }) end
++local function ensure_dirs()
++  assert(run({ "mkdir", "-p", SNAP_DIR, CHECKPOINT_DIR, HISTORY_DIR }).ok)
++  assert(run({ "chmod", "700", STATE_DIR, SNAP_DIR, CHECKPOINT_DIR, HISTORY_DIR }).ok)
++end
+ 
+ local function snapshot_path(instance) return SNAP_DIR .. "/" .. instance .. ".json" end
+ 
+@@ -899,6 +981,11 @@ end
+ 
+ function M.resume_argv(pane, accepts)
+   accepts = accepts or fx_accepts
++  if pane.app == "pi" then
++    local argv = { args.pi_launcher or "rex-durable-pi", "--session", pane.id }
++    for _, word in ipairs(M.kept_options(pane.argv, M.CHATS.pi)) do argv[#argv + 1] = word end
++    return argv
++  end
+   local exe = chat_executable(pane)
+   local argv = { exe }
+   if pane.app == "codex" then argv[#argv + 1] = "resume" end
+@@ -927,15 +1014,18 @@ function M.resume_argv(pane, accepts)
+   return argv
+ end
+ 
+--- pi keeps no lock, so a pi whose session isn't known may be this very chat:
+--- then the chat is typed, not run, and two pi never write one session.
+-local function command_for(pane, open)
++local function command_for(pane)
++  -- All recovery paths, including repair/rebuild of old checkpoints, share
++  -- these ownership checks before producing any terminal input.
++  if pane.app == "pi" and not managed_transcript(pane.id) then return nil end
+   if pane.kind == "chat" then
+-    local command = M.join(M.resume_argv(pane))
+-    if pane.app == "pi" and open.unknown_pi then return command end
+-    return command .. "\n"
++    return M.join(M.resume_argv(pane)) .. "\n"
+   end
+-  if pane.kind == "program" and #list(pane.argv) > 0 then return M.join(pane.argv) end
++  local argv = list(pane.argv)
++  if coordinator_command(argv) or M.is_app("pi", nil, argv)
++    or (basename(argv[2]) == "runtime.py" and argv[3] == "pi")
++    or (M.is_app("amp", nil, argv) and not amp_attachment(argv)) then return nil end
++  if pane.kind == "program" and #argv > 0 then return M.join(argv) end
+ end
+ 
+ -- Chats already running, in Rex or anywhere else, so none is opened twice.
+@@ -955,12 +1045,13 @@ local function open_chats(saved, live)
+       for _, p in ipairs(M.panes(w.layout)) do
+         if p.kind == "chat" then
+           local path = p.session_file
++          if p.app == "pi" then path = p.id:gsub("%.jsonl$", ".lock") end
+           if p.app == "fx" then
+             path = HOME .. "/.fx/sessions/" ..
+               (p.store == "v2" and ("v2/" .. p.id .. "/lock") or (p.id .. "/session.lock"))
+           end
+-          -- Claude and pi hold no file open, so only the tabs show them.
+-          if path and p.app ~= "claude" and p.app ~= "pi" then
++          -- Managed Pi holds its supervisor lock even outside Rex.
++          if path and p.app ~= "claude" then
+             paths[#paths + 1] = path
+             owner[path] = p.app .. ":" .. p.id
+           end
+@@ -1141,7 +1232,7 @@ local function create_layout(node, open, leaves, typed)
+   if not (key and open[key]) then
+     local command = command_for(p, open)
+     if command and (p.kind == "chat" or args.programs ~= false) then options.initial_input = command end
+-    if key then
++    if key and command then
+       open[key] = true
+       typed[#leaves] = { app = p.app, id = p.id }
+     end
+@@ -1269,8 +1360,7 @@ end
+ -- the save doesn't have go after them.
+ local function reorder_windows(session_id, saved_session, made)
+   rex.session.attach{ session_id = session_id }
+-  local view = rex.session.view{ session_id = session_id }
+-  if not view then return end
++  local view = assert(rex.session.view{ session_id = session_id })
+   local window_of = {}
+   for _, w in ipairs(list(view.windows)) do
+     for _, layer in ipairs(list(w.layers)) do
+@@ -1351,7 +1441,7 @@ local function repair(saved, dry_run)
+     end
+     -- Sessions keep their saved order; sessions the save doesn't have go after them.
+     local current = {}
+-    for _, s in ipairs(list((rex.call("session.list") or {}).sessions)) do current[s.label or ""] = s.session_id end
++    for _, s in ipairs(list(assert(rex.call("session.list")).sessions)) do current[s.label or ""] = s.session_id end
+     if sessions > 0 then
+       local moved = {}
+       for _, s in ipairs(list(saved.sessions)) do
+@@ -1361,7 +1451,7 @@ local function repair(saved, dry_run)
+           moved[id] = true
+         end
+       end
+-      for _, s in ipairs(list((rex.call("session.list") or {}).sessions)) do
++      for _, s in ipairs(list(assert(rex.call("session.list")).sessions)) do
+         if not moved[s.session_id] then rex.call("session.move", { session_id = s.session_id }) end
+       end
+     end
+@@ -1451,8 +1541,13 @@ local function watch()
+   local script = script_path()
+   local function child(mode)
+     local argv = { rex_bin, "--autostart=false" }
+-    if args.server then argv[#argv + 1] = "--server"; argv[#argv + 1] = args.server end
+-    for _, word in ipairs({ "do", script, "mode=" .. mode }) do argv[#argv + 1] = word end
++    if args.runner then
++      argv = { args.runner, "mode=" .. mode }
++      if args.server then argv[#argv + 1] = "server=" .. args.server end
++    else
++      if args.server then argv[#argv + 1] = "--server"; argv[#argv + 1] = args.server end
++      for _, word in ipairs({ "do", script, "mode=" .. mode }) do argv[#argv + 1] = word end
++    end
+     for _, key in ipairs({ "state_dir", "programs", "notify" }) do
+       if args[key] ~= nil then argv[#argv + 1] = key .. "=" .. tostring(args[key]) end
+     end
+diff --git a/test/unit.lua b/test/unit.lua
+index 0800404..a52b2d2 100644
+--- a/test/unit.lua
++++ b/test/unit.lua
+@@ -178,7 +178,7 @@ check("codex resume with model",
+   "codex resume -m gpt-5 " .. uuid)
+ check("pi keeps model, drops the rest",
+   cmd({ app = "pi", id = pi_id, argv = { "pi", "--model", "m1", "--verbose", "--thinking", "high" } }),
+-  "pi --model m1 --thinking high --session " .. pi_id)
++  "rex-durable-pi --session " .. pi_id .. " --model m1 --thinking high")
+ check("codex --yolo kept on resume",
+   cmd({ app = "codex", id = uuid, argv = { "codex", "--yolo" } }),
+   "codex resume --yolo " .. uuid)
+@@ -278,7 +278,7 @@ live.sessions[1].windows[1].layout.split.after.pane = { block_id = "b2", kind =
+ writes, notes = plan({})
+ check("a program still running in its tab is left alone quietly",
+   { writes[1], notes }, { "b4=fx --resume C\n", { "work tab 2: the tab is busy, left alone" } })
+--- pi keeps no lock: next to a pi of unknown session, a pi chat is only typed.
++-- Upstream heuristic Pi identities are not managed transcripts, even in old saves.
+ local pi_saved = { sessions = { { session_id = "s1", label = "work", windows = {
+   { layout = leaf({ block_id = "p1", kind = "chat", app = "pi", id = pi_id, argv = { "pi" }, cwd = "/w" }) },
+   { layout = leaf({ block_id = "p2", kind = "chat", app = "fx", id = "F", store = "v2", argv = { "fx" }, cwd = "/w" }) },
+@@ -291,9 +291,138 @@ local pi_writes = {}
+ for _, w in ipairs((M.plan_reopen(pi_saved, pi_live, { unknown_pi = true }, opts))) do
+   pi_writes[#pi_writes + 1] = w.block_id .. "=" .. w.data
+ end
+-check("pi typed, not run, next to a pi of unknown session", pi_writes,
+-  { "p1=pi --session " .. pi_id, "p2=fx --resume F\n" })
++check("unmanaged Pi from an upstream save is not replayed", pi_writes,
++  { "p2=fx --resume F\n" })
+ rex.exec = real_exec
+ 
++-- Opt-in Pi identity and Amp reattachment are distinct from arbitrary replay.
++local pi_dir = os.tmpname()
++os.remove(pi_dir)
++assert(rex.exec({ "mkdir", "-p", pi_dir }).ok)
++local transcript = pi_dir .. "/saved.jsonl"
++local f = assert(io.open(transcript, "w")); f:write("saved conversation\n"); f:close()
++f = assert(io.open(transcript .. ".active", "w")); f:write(transcript); f:close()
++rex.args.pi_dir = pi_dir
++local function describe(command, name)
++  return M.describe({ foreground = { pid = 90000101, name = name or "python", cwd = "/work" },
++    ancestors = { { pid = 90000100, name = "zsh", cwd = "/work" } } },
++    { ps = { [90000101] = { args = command } }, files = {} })
++end
++local pi = describe("python /pkg/runtime.py pi --new-session " .. transcript .. " --model m1")
++check("Pi saves exact opt-in conversation", { pi.kind, pi.app, pi.id }, { "chat", "pi", transcript })
++check("Pi resumes without replaying its new-session flag", M.resume_argv(pi),
++  { "rex-durable-pi", "--session", transcript, "--model", "m1" })
++check("bare Pi never guesses latest", describe("pi", "pi").kind, "unknown")
++check("custom coordinator root never auto-resumes", describe("pi --session /custom/head.jsonl", "pi").kind, "unknown")
++check("coordinator worker never gets typed", describe("rex do /custom/space.lua command=_worker").kind, "unknown")
++check("print worker cannot opt in", describe("python /pkg/runtime.py pi --session " .. transcript .. " --print goal").kind, "unknown")
++check("unknown transcript cannot opt in", describe("python /pkg/runtime.py pi --session " .. pi_dir .. "/missing.jsonl").kind, "unknown")
++local amp_id = "T-cccccccc-4444-4555-8666-dddddddddddd"
++local amp = describe("amp threads continue https://ampcode.com/threads/" .. amp_id, "amp")
++check("Amp stores only exact attachment", { amp.kind, amp.argv },
++  { "program", { "amp", "threads", "continue", amp_id } })
++check("bare Amp never guesses latest", describe("amp", "amp").kind, "unknown")
++check("Amp --last is not durable identity", describe("amp threads continue --last", "amp").kind, "unknown")
++check("Amp execute is never replayed", describe("amp threads continue " .. amp_id .. " -x prompt", "amp").kind, "unknown")
++local saved_agents = { sessions = { { session_id = "agents", windows = {
++  { layout = { pane = { block_id = "pi", kind = pi.kind, app = pi.app, id = pi.id, argv = pi.argv } } },
++  { layout = { pane = { block_id = "amp", kind = amp.kind, app = amp.app, argv = amp.argv } } },
++} } } }
++local live_agents = { sessions = { { session_id = "agents", windows = {
++  { layout = { pane = { block_id = "pi", kind = "shell" } } },
++  { layout = { pane = { block_id = "amp", kind = "shell" } } },
++} } } }
++local planned = M.plan_reopen(saved_agents, live_agents, {})
++check("Pi runs an exact resume", planned[1].data, "rex-durable-pi --session " .. transcript .. " --model m1\n")
++check("Amp requires Enter", planned[2].data, "amp threads continue " .. amp_id)
++check("an already-open Pi is skipped", #M.plan_reopen(saved_agents, live_agents, { ["pi:" .. transcript] = true }), 1)
++live_agents.sessions[1].windows[1].layout.pane = describe("pi", "pi")
++live_agents.sessions[1].windows[1].layout.pane.block_id = "pi"
++check("recovery never types a command into unmanaged Pi", #M.plan_reopen(saved_agents, live_agents, {}), 1)
++live_agents.sessions[1].windows[1].layout.pane = { block_id = "pi", kind = "shell" }
++f = assert(io.open(transcript .. ".disabled", "w")); f:close()
++check("an old snapshot cannot restore a revoked branch", #M.plan_reopen(saved_agents, live_agents, {}), 1)
++os.remove(transcript .. ".disabled")
++
++-- Exercise both dispatch paths, not only their planner. Old checkpoints can
++-- contain worker commands or foreign Pi transcripts that predate this port.
++local state_dir = pi_dir .. "/durable"
++assert(rex.exec({ "mkdir", "-p", state_dir .. "/checkpoints" }).ok)
++local foreign = os.tmpname() .. ".jsonl"
++f = assert(io.open(foreign, "w")); f:write("worker conversation\n"); f:close()
++f = assert(io.open(foreign .. ".active", "w")); f:write(foreign); f:close()
++local recovery = { saved_at = "2026-11-23T00:00:00Z", sessions = { { session_id = "saved", label = "recovery", windows = {
++  { layout = leaf(pi) },
++  { layout = leaf(amp) },
++  { layout = leaf({ kind = "program", argv = { "sh", "-c", "rex do /custom/space.lua command=_worker" } }) },
++  { layout = leaf({ kind = "chat", app = "pi", id = foreign, argv = { "pi", "--session", foreign } }) },
++  { layout = leaf({ kind = "program", argv = { "pi", "--print", "repeat worker" } }) },
++  { layout = leaf({ kind = "program", argv = { "amp", "threads", "continue", amp_id, "-x", "prompt" } }) },
++} } } }
++f = assert(io.open(state_dir .. "/checkpoints/safety.json", "w")); f:write(rex.json.encode(recovery)); f:close()
++local old_call, old_focus, old_attach, old_sleep = rex.call, rex.session.focus_block, rex.session.attach, rex.sleep
++local old_args = rex.args
++local made
++rex.call = function(method, request)
++  if method == "server.status" then return { instance_id = "fixture" } end
++  if method == "session.list" then return { sessions = {} } end
++  if method == "session.create" then
++    made = request.initial_windows
++    return { session_id = "made", initial_windows = {} }
++  end
++  return true
++end
++rex.session.focus_block = function() return true end
++rex.session.attach = function() return true end
++rex.sleep = function() end
++rex.args = { pi_dir = pi_dir, state_dir = state_dir, from = "safety", notify = false }
++REX_DURABLE_LIB = nil
++for _, mode in ipairs({ "repair", "rebuild" }) do
++  rex.args.mode = mode
++  dofile(here .. "/durable.lua")
++  local inputs = {}
++  for i, w in ipairs(made) do inputs[i] = (w.layout.block.options or {}).initial_input or "untouched" end
++  check(mode .. " only resumes owned Pi and drafts exact Amp", inputs, {
++    "rex-durable-pi --session " .. transcript .. " --model m1\n", "amp threads continue " .. amp_id,
++    "untouched", "untouched", "untouched", "untouched",
++  })
++  f = assert(io.open(transcript .. ".disabled", "w")); f:close()
++  dofile(here .. "/durable.lua")
++  check(mode .. " rechecks revocation before creating a pane", (made[1].layout.block.options or {}).initial_input, nil)
++  os.remove(transcript .. ".disabled")
++end
++rex.args = old_args
++REX_DURABLE_LIB = true
++rex.call, rex.session.focus_block, rex.sleep = old_call, old_focus, old_sleep
++rex.session.attach = old_attach
++os.remove(foreign)
++os.remove(foreign .. ".active")
++assert(rex.exec({ "rm", "-r", state_dir }).ok)
++os.remove(transcript)
++os.remove(transcript .. ".active")
++check("missing Pi transcript is not recreated", #M.plan_reopen(saved_agents, live_agents, {}), 1)
++assert(rex.exec({ "rmdir", pi_dir }).ok)
++
++check("an unknown process is not an idle shell", M.describe({}, { ps = {}, files = {} }).kind, "unknown")
++local real_call, real_view, real_attach, real_block = rex.call, rex.session.view, rex.session.attach, rex.block.call
++rex.call = function(method)
++  if method == "server.status" then return { instance_id = "fixture" } end
++  return nil, "connection lost"
++end
++check("a failed session listing is not an empty server", pcall(M.collect), false)
++rex.call = function(method)
++  if method == "server.status" then return { instance_id = "fixture" } end
++  return { sessions = { { session_id = "fixture" } } }
++end
++rex.session.attach = function() return true end
++rex.session.view = function() return nil, "connection lost" end
++check("a failed layout read cannot overwrite a snapshot", pcall(M.collect), false)
++rex.session.view = function() return { windows = { { layers = { { blocks = {
++  { creator_name = "com.superlogical.terminal", block_id = "fixture" },
++} } } } } } end
++rex.block.call = function() return nil, "connection lost" end
++check("a failed process read cannot look idle", pcall(M.collect), false)
++rex.call, rex.session.view, rex.session.attach, rex.block.call = real_call, real_view, real_attach, real_block
++
+ print(string.format("%d passed, %d failed", passed, failed))
+ if failed > 0 then rex.stop(1) end

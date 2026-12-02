@@ -57,6 +57,8 @@
     },
     // Thimble's Pi-native TypeScript evidence, labeling, and coverage tools.
     "~/.pi/agent/packages/pi-thimble",
+    // Dillon Mulroy's mpl_render codemode charts, pinned and built by Nix.
+    "~/.pi/agent/packages/pi-mpl",
     // Force non-interactive bash defaults + block interactive hang patterns
     "~/.config/dotfiles/packages/pi-packages/pi-non-interactive",
     // Cross-agent thread reader (agents:// URIs)

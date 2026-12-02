@@ -374,6 +374,7 @@ in
             ;
           piPstack = pkgs.my.pistack;
           piThimble = pkgs.my.pi-thimble;
+          piMpl = pkgs.my.pi-mpl;
           inherit (settings) piSettingsValidated;
         };
 

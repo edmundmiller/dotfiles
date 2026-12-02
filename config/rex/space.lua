@@ -103,11 +103,14 @@ local function configure_intercom(state)
   state.intercom = { extension = extension, scope = scope, head_id = scope .. ":head" }
 end
 
-local function space_command(space, state, command, task)
+local function space_command(space, state, command, task, attempt)
   local values = { space = space, command = command }
   if task then values.task = task end
-  return { "rex", "-S", state.endpoint, "do", "-s", state.session_id,
-    SCRIPT, "--args", assert(rex.json.encode(values)) }
+  if attempt then values.attempt = attempt end
+  -- -s alone can resolve the currently focused head block. The new terminal's
+  -- exact block is only known after creation, so bind its REX_BLOCK at exec time.
+  return { "sh", "-c", 'exec rex -S "$1" do -s "$2" -b "${REX_BLOCK:?missing worker block}" "$3" --args "$4"',
+    "rex-space-worker", state.endpoint, state.session_id, SCRIPT, assert(rex.json.encode(values)) }
 end
 
 local function shell_quote(value) return "'" .. value:gsub("'", "'\"'\"'") .. "'" end
@@ -279,12 +282,13 @@ local function delegate_task(space, state)
   local directory = space .. "/tasks/" .. name
   exec({ "mkdir", "-m", "700", directory })
   write_file(directory .. "/prompt.txt", prompt)
-  local task = { name = name, status = "launching", prompt = prompt }
+  local task = { name = name, status = "launching", prompt = prompt,
+    attempt = exec({ "uuidgen" }):gsub("%s", "") }
   write_json(directory .. "/task.json", task)
   local created = rpc("session.new_window", {
     session_id = state.session_id, window_label = name, focus = false,
     layout = rex.layout.block({ flavor = "com.superlogical.terminal.shell", label = name,
-      options = { command = space_command(space, state, "_worker", name), shell = "none", login = false, cwd = state.cwd,
+      options = { command = space_command(space, state, "_worker", name, task.attempt), shell = "none", login = false, cwd = state.cwd,
         exit = { on_completion = false } } }),
   })
   task.status, task.block_id, task.window_id = "running", created.block_ids[1], created.window_id
@@ -297,6 +301,20 @@ local function run_worker(space)
   local state = assert(rex.json.decode(exec({ "lockf", "-k", space .. "/lock", "cat", space .. "/space.json" })))
   local name = slug(args.task)
   local directory = space .. "/tasks/" .. name
+  local task = read_json(directory .. "/task.json")
+  if task.name ~= name or task.status ~= "running" or not task.attempt or args.attempt ~= task.attempt
+    or not state.session_id or rex.session_id ~= state.session_id
+    or not task.block_id or rex.block_id ~= task.block_id then
+    fail("worker identity does not match the recorded session, block and attempt; inspect saved state")
+  end
+  for _, file in ipairs({ "result.json", "output.txt", "session.jsonl" }) do
+    if exists(directory .. "/" .. file) then fail("worker evidence already exists; refusing replay") end
+  end
+  -- An atomic, permanent claim serializes competing launches and survives crashes.
+  -- Never remove it to retry: even an empty output can conceal an unknown effect.
+  local claim, claim_error = rex.exec({ "mkdir", "-m", "700", directory .. "/started" })
+  if not claim or not claim.ok then fail("worker attempt already claimed or unavailable; refusing replay: " ..
+    tostring(claim_error or claim.stderr)) end
   local clarification = "If blocked, stop and report the blocker."
   if state.intercom then
     clarification = 'If a task detail is unclear, ask before guessing:\nintercom({action: "ask", to: "' ..

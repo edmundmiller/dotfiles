@@ -57,6 +57,24 @@ let
     }
     rex.bind("ctrl+c>shift+s", "slack_open")
   '';
+  durable = pkgs.my.rex-durable;
+  durableSetup = optionalString cfg.durable.enable ''
+    dofile("${../../config/rex/durable.lua}")("${durable}/bin/rex-durable")
+  '';
+  headSetup = optionalString cfg.head.enable ''
+    dofile("${../../config/rex/head.lua}"){
+      rex = "${if isDarwin then "${rexCli}/bin/rex" else "rex"}",
+      script = "${../../config/rex/space.lua}",
+    }
+  '';
+  rexImage = pkgs.writeShellApplication {
+    name = "rex-image";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.chafa
+    ];
+    text = builtins.readFile ../../config/rex/image.sh;
+  };
   themeFile =
     {
       catppuccin = ../../config/rex/themes-catppuccin.json;
@@ -139,6 +157,10 @@ in
     leaf.enable = mkBoolOpt false;
     # Terminal Slack client (macOS: credentials live in the login Keychain).
     slack.enable = mkBoolOpt false;
+    head.enable = mkBoolOpt false;
+    image.enable = mkBoolOpt false;
+    durable.enable = mkBoolOpt false;
+    durable.watch = mkBoolOpt false;
   };
 
   config = mkIf cfg.enable (
@@ -148,8 +170,15 @@ in
       # The Linux Rex server is configured separately through services.rex.
       home.configFile."rex/init.lua".text =
         builtins.replaceStrings
-          [ "@rexJj@" "@rexOrchestrate@" "-- @rexUndo@" "-- @rexLeaf@" ]
-          [ "${rexJj}/bin/rex-jj" "${config.dotfiles.configDir}/rex/orchestrate.lua" undoSetup leafSetup ]
+          [ "@rexJj@" "@rexOrchestrate@" "-- @rexUndo@" "-- @rexLeaf@" "-- @rexDurable@" "-- @rexHead@" ]
+          [
+            "${rexJj}/bin/rex-jj"
+            "${config.dotfiles.configDir}/rex/orchestrate.lua"
+            undoSetup
+            leafSetup
+            durableSetup
+            headSetup
+          ]
           (builtins.readFile "${config.dotfiles.configDir}/rex/init.lua")
         + slackSetup
         # Load only the patched component. A second rexd install would bind
@@ -180,7 +209,9 @@ in
         rexCli
       ]
       ++ optionals cfg.leaf.enable [ pkgs.my.leaf-reader ]
-      ++ optionals cfg.slack.enable [ slackRex ];
+      ++ optionals cfg.slack.enable [ slackRex ]
+      ++ optionals cfg.image.enable [ rexImage ]
+      ++ optionals cfg.durable.enable [ durable ];
       modules.shell.bypane.enable = mkDefault true;
       # Rex SDK tools for Claude's Code Mode; Pi loads them natively.
       modules.agents.mcp.servers.rex.enable = mkDefault config.modules.agents.claude.enable;
@@ -199,6 +230,21 @@ in
           KeepAlive = true;
           ThrottleInterval = 3;
           ProcessType = "Background";
+        };
+      };
+      launchd.user.agents.rex-durable = mkIf (cfg.durable.enable && cfg.durable.watch) {
+        command = "${durable}/bin/rex-durable mode=watch";
+        serviceConfig = {
+          RunAtLoad = true;
+          KeepAlive = true;
+          ThrottleInterval = 10;
+          ProcessType = "Background";
+          EnvironmentVariables = {
+            HOME = config.user.home;
+            PATH = "${config.user.home}/.nix-profile/bin:/etc/profiles/per-user/${config.user.name}/bin:/run/current-system/sw/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+          };
+          StandardOutPath = "${config.user.home}/Library/Logs/rex-durable.log";
+          StandardErrorPath = "${config.user.home}/Library/Logs/rex-durable.err.log";
         };
       };
       system.defaults.CustomUserPreferences."com.superlogical.rex" = {

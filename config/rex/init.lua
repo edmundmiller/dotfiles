@@ -5,6 +5,8 @@
 -- The Nix module loads the pinned macOS extension here. A source-only config
 -- leaves this marker inert, so validation never starts an unmanaged watcher.
 -- @rexUndo@
+-- @rexDurable@
+-- @rexHead@
 
 -- Leaf is opt-in; Nix loads the pinned native palette without its installer.
 -- @rexLeaf@

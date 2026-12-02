@@ -306,6 +306,44 @@ the orchestrator and `<task>.md` from each worker.
 - The CLI example runs the script from this checkout. The palette action uses the
   copy the Nix module installs, so it changes only after a rebuild.
 
+## Native head worker picker
+
+`modules.shell.rex.head.enable` defaults to `false`. With Rex enabled, opting in
+registers **Head: inspect worker** in the native command palette. Invoke it
+directly in the head's session. It finds that session's saved space under
+`$XDG_DATA_HOME/rex/spaces`, or `~/.local/share/rex/spaces`. For a custom root,
+pass the action's `space` argument as an absolute path. Ambiguous session mappings
+fail instead of choosing a head. No agent or watcher starts when the config loads.
+
+The picker shows one snapshot of worker names and process/report states, not
+acceptance decisions or inferred pending questions. Selecting a row rechecks the
+recorded session, block and attempt, then focuses that exact worker. Missing or
+detached blocks fail visibly. It never falls back to the currently focused pane,
+types into a terminal, sends a message, or starts a replacement. Cancellation
+changes nothing. Busy, timeout, no-client and unsupported prompt errors also
+leave state unchanged and report the reason.
+
+This needs control API revision 17 and a capable connected Rex app. Call the
+action directly, not through `rex.invoke`, an event callback or `pcall`.
+Prompts can appear on every capable connected app, and the first answer wins.
+They provide neither persistent panels nor rich cards. A prompt answer is not
+secure authorization to publish, deploy or accept work.
+
+Worker attempts are single-use. Before starting Pi or opening evidence for write,
+the coordinator checks the saved session, block, attempt and running state,
+refuses existing output/transcript/result files, then atomically creates a
+permanent `started` directory. A competing launch or a crash cannot release that
+claim. Existing task records without an attempt are inspect-only. Do not delete
+the claim or evidence to retry. Inspect uncertain effects and delegate a new,
+separately named task when a deliberate rerun is justified. This is replay
+protection, not a sandbox against another process with the same user's access.
+
+`python3 -m unittest tests.test_rex_head_contract -v` exercises the Lua actions
+and worker entrypoint with a deterministic Rex contract fixture. It does not
+certify the native palette. Native acceptance still needs a real API-17+ app,
+competing workers and changed focus, a closed worker block, cancellation and
+unavailable/busy clients. Do not infer Mac rendering from the Linux checks.
+
 ## Leaf document and diff reader
 
 Leaf is disabled by default. To install the reader and its native Rex palette,
@@ -366,6 +404,94 @@ palette contract. `pkg-check leaf-reader` checks the Lua contract against a
 fresh pinned checkout. These mocks do not prove routing or rendering in Rex;
 native smoke checks still need an opened document/diff, palette controls and
 delivery to a disposable pinned pane with a worker present.
+
+## Recover conversations after a server restart
+
+`packages/rex-durable` pins [fazxes/rex-durable at 0300f09](https://github.com/fazxes/rex-durable/tree/0300f09d455e1bc398419acfa9057af2464cbe24).
+It saves layouts, directories and program identities every 30 seconds and after
+terminal events. Rex restores the terminals; durable recovery starts the programs
+in idle shells. It does not preserve processes, scrollback, in-flight replies or
+background commands. Snapshots older than 30 days need explicit recovery.
+
+Both new module options default to false. `modules.shell.rex.durable.enable`
+installs the commands and six palette actions, including dry-run previews.
+Each preview opens a retained terminal tab with its plan, errors and exit status.
+It never runs recovery or types into an existing conversation.
+`modules.shell.rex.durable.watch` additionally declares a macOS login service.
+Neither is enabled on any host. Installing, starting the service and reloading
+Rex each require authorization. Nix never runs upstream's installer.
+
+Start a recoverable interactive conversation with `rex-durable-pi`, optionally
+passing `--provider`, `--model`, `--thinking` or `--name`. It owns an exact JSONL
+path and holds a kernel lock for the conversation's lifetime. Restore uses that
+path and those options, with no initial prompt. A missing transcript or live lock
+refuses launch. Print/RPC modes and positional prompts are rejected.
+
+Bare Pi sessions are not opted in. The launcher's bundled Pi extension validates
+the active transcript. Switching sessions, forking or navigating the conversation
+tree disables automatic recovery, even if a snapshot predates the change or the
+extension reloads. Resume the desired conversation manually in that case; this
+version does not checkpoint Pi's selected branch. It requires Pi's 1.x extension
+API, checked against the repo's pinned 1.1.0 and 1.3.0.
+
+Amp already saves threads on its server. For an explicit `amp threads continue
+T-…` invocation, recovery prepares that exact command without pressing Enter.
+It never submits a prompt, uses `--last`, starts an executor or copies Amp's
+transcript store. Bare Amp and execute-mode invocations are not restored.
+Upstream fx, Claude and Codex recovery remains available; other programs are
+typed but never run. `programs=false` suppresses those drafts, including Amp.
+
+The Spaces coordinator owns recovery of its head and workers. Its transcripts
+cannot enter the managed Pi directory through this launcher, regardless of a
+space's custom root. Saved commands naming `space.lua` or `command=_worker`
+are excluded too, including shell-wrapped commands in older checkpoints. These
+guards apply to reopen, missing-tab repair and full rebuild. Recovery may recreate
+their layout as empty shells, but never relaunches their commands. This does
+not repair rex-undo's separate worker-replay risk; do not use undo to resume a
+coordinator worker.
+
+Commands use Rex's `key=value` syntax. `rex-durable` alone shows status:
+
+```sh
+rex-durable mode=save
+rex-durable mode=reopen dry_run=true
+rex-durable mode=checkpoint name=before-update
+rex-durable mode=reopen from=before-update
+rex-durable mode=repair from=before-update dry_run=true
+rex-durable mode=repair from=before-update
+```
+
+`repair` deliberately recreates missing tabs and sessions and reopens eligible
+conversations in surviving tabs. It records replacement IDs so repeating it does
+not duplicate tabs. It does not run automatically when a tab closes. Use an
+explicit checkpoint when choosing which layout to recover. Without `from`,
+upstream selects the latest pre-drop checkpoint, or the latest snapshot.
+
+Upstream keeps up to 144 history copies at ten-minute intervals and ten automatic
+checkpoints from before large drops in tab or chat counts. These join the existing
+ten per-server snapshots and manual checkpoints in the private state directory.
+The port also retains upstream's fx parent-session selection, Claude PID/start-time
+identity checks and Codex `--yolo` retention.
+
+Run the watcher beside its Rex server. An explicit `server=unix:///path/to/socket`
+also requires a separate `state_dir=/path/to/state`; remote URLs are refused.
+Palette actions address the default local server. The wrapper serializes
+operations and prevents duplicate watchers. Failed session, layout or process
+reads abort rather than replacing the snapshot or treating an unknown pane as
+idle. Writes check errors and rename private temporary files, but are not
+fsync-backed power-loss recovery.
+
+State and Pi transcripts live under `${XDG_STATE_HOME:-~/.local/state}/rex-durable`
+with owner-only permissions. Snapshots can contain sensitive command arguments.
+Disabling the module does not delete them. To roll back after an authorized
+activation, disable both options and rebuild; stop the login service separately
+if it is still running. Preserve transcripts and checkpoints unless deletion is
+explicitly requested. An already running watcher keeps its old code until stopped.
+
+`pkg-check rex-durable` runs the pinned-source Lua tests on an isolated Rex
+server. The package build checks the launcher with fake CLIs, the Pi lifecycle
+guard, Lua syntax and Linux process inspection. These are separate from real Pi
+restart checks and native macOS activation tests.
 
 ## Reopen closed panes
 
@@ -695,3 +821,43 @@ In resize mode, check that unbound keys do not type into the terminal and that
 both `Enter` and `Escape` exit the mode.
 
 Reference: [Rex configuration](https://www.superlogical.com/rex/docs/customize/config).
+
+## Visual explanations
+
+`rex-image /path/to/example.svg` opens an image in a right split beside the
+invoking pane, without moving focus. The default-false
+`modules.shell.rex.image.enable` option installs this helper and Chafa.
+Chafa sends the image through the Kitty graphics protocol; it does not
+open a browser or send pixels into the agent's terminal output.
+
+Ask Pi to "draw a concrete example beside you". The `pi-rex` extension teaches
+it to create a labeled SVG or PNG and call `rex-image` through its existing
+Bash tool. Other agents can use the same command. This implements the
+[Rex visual-explanation example](https://x.com/amadeus/status/2120673662156354002)
+without depending on the head-agent coordinator.
+
+Run it inside Rex with both `REX_SESSION` and `REX_BLOCK` set. The file and
+helper must exist on the server host; this command does not transfer files to
+remote servers. Relative paths and paths containing spaces work. SVG, PNG,
+and other Chafa-supported images are accepted; animations show one still frame.
+The image fits the pane at launch. To change the drawing or its size, open it
+again. Each call creates a new pane, retained after the renderer exits.
+
+The command prints Rex's creation JSON with the new pane IDs. Save those IDs;
+close only the panes you created, when asked. An uncertain launch must be
+inspected before retrying. A successful launch is not proof that the renderer
+succeeded or that the drawing is correct. Inspect the image before presenting
+it, and keep runtime verification separate from the illustration.
+
+Source checks: `python3 -m unittest tests.test_rex_image` and
+`hey check config/rex modules/shell/rex.nix packages/pi-packages/pi-rex
+tests/test_rex_image.py`. Native acceptance after an authorized activation:
+open a labeled SVG and a PNG, confirm both remain visible after Chafa exits,
+confirm the original pane keeps focus, and check that resizing/reopening still
+leaves labels readable. No model configuration changes are required.
+
+Known native limitation from the original helper inspection: the right edge of
+the SVG's Head agent box was clipped. The cause is unresolved and this integration
+does not change the renderer. PNG post-exit and narrow-pane acceptance remain
+incomplete. Source tests and successful pane creation do not prove native Mac
+rendering or remove those limitations.

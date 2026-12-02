@@ -6,6 +6,7 @@
   piPkgDeps,
   piPstack,
   piThimble,
+  piMpl,
   piSettingsValidated,
   piPermissionSystemConfig,
   promptLinks,
@@ -43,6 +44,7 @@ promptLinks
   };
   ".pi/agent/packages/pistack".source = piPstack;
   ".pi/agent/packages/pi-thimble".source = piThimble;
+  ".pi/agent/packages/pi-mpl".source = piMpl;
   ".pi/agent/extensions/process-info.ts".source = "${piExtensions}/process-info.ts";
   ".pi/agent/extensions/selective-discovery.ts".source = "${piExtensions}/selective-discovery.ts";
   ".pi/agent/extensions/tool-feedback.ts".source = "${piExtensions}/tool-feedback.ts";
