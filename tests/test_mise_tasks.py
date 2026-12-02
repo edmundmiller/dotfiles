@@ -22,7 +22,10 @@ class AgentContextTaskTests(unittest.TestCase):
             tools = root / "tools"
             tools.mkdir()
             for name in ("bash", "uname", "tr", "sw_vers"):
-                if command := shutil.which(name):
+                # Nix's Darwin build PATH omits the system version probe.
+                if command := shutil.which(
+                    name, path=os.defpath if name == "sw_vers" else None
+                ):
                     (tools / name).symlink_to(command)
             command = root / "bin/hey.d/agent/context"
             command.parent.mkdir(parents=True)
