@@ -657,6 +657,26 @@ Repair preserves configured accounts, removes blank setup rows, adds missing
 Gmail rows, and saves the previous account list under
 `~/.local/state/omamail-recovery/`.
 
+## 1Password shutdown crash
+
+The autostart service drop-in sets `KillMode=mixed`. Systemd sends SIGTERM
+only to the main process, allowing Electron to stop its GPU and zygote
+children itself. The existing five-second timeout still bounds shutdown,
+after which systemd kills remaining processes.
+
+On December 2, 2026, 1Password 8.12.48 reproduced SIGILL on both isolated
+service stops with the default `control-group` policy. Four stops with
+`mixed` exited successfully without new reports. The earlier session-exit
+journal recorded GPU-process launch failures followed by
+`GPU process isn't usable. Goodbye.`. The crash dialog on the next launch
+was reporting a previous shutdown failure. A full session-exit test remains
+unverified; no logout, suspend, or shutdown was used to test the fix.
+
+Pending reports were moved, not deleted or submitted, to a timestamped
+directory under `~/.local/state/1password-crash-backup/`. They are private
+diagnostic data and are not included in recovery snapshots. Graphics
+settings, sandboxing, and crash reporting remain unchanged.
+
 ## 1Password recovery items
 
 Create a secure item named `meshify-omarchy` in the `Private` vault. Add these
