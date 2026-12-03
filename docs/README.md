@@ -32,6 +32,8 @@ update_when: A canonical doc is added, moved, or changes ownership.
   adjacent slop-tool boundaries
 - [agents/oxlint.md](./agents/oxlint.md) — default anti-slop Oxlint and
   opt-in TypeSafe Jev rules
+- [agents/home-assistant-mcp.md](./agents/home-assistant-mcp.md) — existing Pi
+  Home Assistant access, Casita evaluation, and Family Ops migration handoff
 - [../.agents/skills/nix-darwin-reference/SKILL.md](../.agents/skills/nix-darwin-reference/SKILL.md)
   — Darwin/macOS Nix workflow; keep it out of global agent prompts
 
