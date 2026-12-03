@@ -58,7 +58,26 @@ class OrbDispatchTests(unittest.TestCase):
             (1, "NAS second orb resume rejected", {"amp-existing": small, "amp-test": dict(small, running=False)}, 20 * gib // 1024, 12, 20 * 1024 ** 2, False),
             (1, "NAS already running under pressure", {"amp-test": small}, 1, 12, 20 * 1024 ** 2, True),
         ]
-        for max_active, name, containers, available, cpus, disk, accepted in cases:
+        cases = [(2, *case) for case in cases]
+        large = dict(small, memory=8 * gib)
+        # A running 8-GiB orb using 0.5 GiB can still grow by 7.5 GiB.
+        # Adding 8 GiB and the host reserve needs 17.5 GiB available.
+        large_required_kib = 35 * gib // 2 // 1024
+        cases += [(8, 2, name, containers, available, cpus, 20 * 1024 ** 2, accepted)
+            for name, containers, available, cpus, accepted in (
+                ("NUC first orb", {}, 10 * gib // 1024, 8, True),
+                ("NUC first orb headroom short", {}, 10 * gib // 1024 - 1, 8, False),
+                ("NUC second orb", {"amp-existing": large}, large_required_kib, 8, True),
+                ("NUC second orb headroom short", {"amp-existing": large}, large_required_kib - 1, 8, False),
+                ("NUC aggregate cap", {"amp-existing": dict(large, memory=8 * gib + 1)}, 30 * gib // 1024, 8, False),
+                ("NUC third orb", {"amp-one": small, "amp-two": small}, 30 * gib // 1024, 8, False),
+                ("NUC resume grows stopped target", {"amp-test": dict(small, running=False), "amp-existing": small}, 23 * gib // 2 // 1024, 8, True),
+                ("NUC rejected resume leaves target intact", {"amp-test": dict(small, running=False)}, 10 * gib // 1024 - 1, 8, False),
+                ("NUC running target unchanged", {"amp-test": small}, 1, 8, True),
+                ("NUC CPU reserve", {}, 30 * gib // 1024, 5, False),
+                ("NUC aggregate CPU cap", {"amp-existing": dict(large, cpu=3000000000)}, 30 * gib // 1024, 12, False),
+            )]
+        for memory_gib, max_active, name, containers, available, cpus, disk, accepted in cases:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 tools = root / "bin"
@@ -127,6 +146,7 @@ elif args[0] != 'exec':
                         HOME=str(root), XDG_STATE_HOME=str(root / 'state'),
                         FIXTURE_ROOT=str(root), ORB_ID='amp-test',
                         AMP_ORB_MAX_ACTIVE=str(max_active),
+                        AMP_ORB_MEMORY_GIB=str(memory_gib),
                         ORB_OPERATION='spawn', ORB_IMAGE='fixture', ORB_TOKEN='fixture'),
                     capture_output=True, text=True, timeout=5)
                 self.assertEqual(result.returncode == 0, accepted, result.stderr)
@@ -134,7 +154,7 @@ elif args[0] != 'exec':
                 if accepted:
                     self.assertTrue(after['amp-test']['running'])
                     if not containers.get('amp-test', {}).get('running', False):
-                        self.assertEqual(after['amp-test']['memory'], 2 * gib)
+                        self.assertEqual(after['amp-test']['memory'], memory_gib * gib)
                         self.assertEqual(after['amp-test']['cpu'], 2000000000)
                     else:
                         self.assertEqual(after['amp-test'], containers['amp-test'])

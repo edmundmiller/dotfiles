@@ -1,4 +1,4 @@
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 let
   home = "/var/lib/amp-orbs";
   note4cNode = pkgs.writeShellApplication {
@@ -18,6 +18,15 @@ let
 in
 {
   imports = [ ../_amp-orbs.nix ];
+
+  # Two 8-GiB orbs at most; dispatcher retains CPU and host-memory reserves.
+  systemd.user.units."amp-orb-provider.service".text = lib.mkForce (
+    builtins.readFile ../../config/amp-orbs/provider.service
+    + ''
+      [Service]
+      Environment=AMP_ORB_MEMORY_GIB=8
+    ''
+  );
 
   # Explicit opt-in at creation through Amp's orb type, enabled on NUC only.
   # Keep small as the provider default. Never grant dialout or the HA radio.

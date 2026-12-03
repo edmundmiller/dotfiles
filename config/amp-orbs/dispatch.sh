@@ -18,6 +18,14 @@ podman() {
 max_active=${AMP_ORB_MAX_ACTIVE:-2}
 [[ $max_active == 1 || $max_active == 2 ]] || fail "invalid active orb limit"
 
+# NUC opts into 8 GiB; other hosts retain the small-orb policy.
+memory_gib=${AMP_ORB_MEMORY_GIB:-2}
+case "$memory_gib" in
+  2) aggregate_memory_gib=5 ;;
+  8) aggregate_memory_gib=16 ;;
+  *) fail "invalid orb memory limit" ;;
+esac
+
 [[ ${ORB_ID:-} =~ ^amp-[a-zA-Z0-9_.-]+$ ]] || fail "invalid ORB_ID"
 case "${ORB_OPERATION:-}" in spawn | pause | delete | serial-enable | dji-capture-enable) ;; *) fail "invalid operation" ;; esac
 [[ $(id -u) != 0 ]] || fail "run as a dedicated non-root account"
@@ -79,13 +87,13 @@ create_orb() {
     devices=(--runtime crun --group-add keep-groups "${devices[@]}")
   fi
   podman create --name "$ORB_ID" --label "$label=true" \
-    --platform linux/amd64 --init --cpus 2 --memory 2g --memory-swap 2g \
+    --platform linux/amd64 --init --cpus 2 --memory "${memory_gib}g" --memory-swap "${memory_gib}g" \
     --pids-limit 512 --shm-size 1g "${devices[@]}" --entrypoint sleep "$1" infinity
 }
 
 check_capacity() {
   local running_orbs running memory cpu extra used available cpus
-  local count=1 assigned_memory=$((2 * 1024 * 1024 * 1024)) assigned_cpu=2000000000
+  local count=1 assigned_memory=$((memory_gib * 1024 * 1024 * 1024)) assigned_cpu=2000000000
   # Repeated spawn of an already running orb allocates no additional resources.
   if [[ $target_running == true ]]; then return; fi
   local remaining=$assigned_memory
@@ -105,8 +113,8 @@ check_capacity() {
     remaining=$((remaining + memory - used))
   done <<<"$running_orbs"
   ((count <= max_active)) || fail "provider already has $max_active active orbs"
-  # Existing running 3-GiB orbs stay intact; stopped orbs adopt 2 GiB on resume.
-  ((assigned_memory <= 5 * 1024 * 1024 * 1024 && assigned_cpu <= 4000000000)) || fail "aggregate orb limits exceed 5 GiB or 4 CPUs"
+  # Running orbs stay intact; stopped orbs adopt the host policy on resume.
+  ((assigned_memory <= aggregate_memory_gib * 1024 * 1024 * 1024 && assigned_cpu <= 4000000000)) || fail "aggregate orb limits exceed $aggregate_memory_gib GiB or 4 CPUs"
   cpus=$(getconf _NPROCESSORS_ONLN)
   [[ $cpus =~ ^[0-9]+$ ]] && ((assigned_cpu <= (cpus - 4) * 1000000000)) || fail "less than four CPUs reserved for the host"
   available=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
@@ -148,7 +156,7 @@ case "$ORB_OPERATION" in
     elif [[ $target_running == false ]]; then
       # Apply the small type's current limits before restart, never during work.
       # Podman update changes resource configuration without replacing the disk.
-      podman update --cpus 2 --memory 2g --memory-swap 2g "$ORB_ID"
+      podman update --cpus 2 --memory "${memory_gib}g" --memory-swap "${memory_gib}g" "$ORB_ID"
     fi
     podman start "$ORB_ID"
     # Do not store the short-lived token in container configuration or images.
