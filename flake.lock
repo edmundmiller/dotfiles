@@ -658,6 +658,22 @@
         "type": "github"
       }
     },
+    "family-ops": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796337440,
+        "narHash": "sha256-Q8ZI4g6L1AXzOGdlkfqswx/msuNvjxV+/Qg7q4gthhI=",
+        "owner": "edmundmiller",
+        "repo": "family-ops",
+        "rev": "defcf57ee32273365b7c1a12191be26905d61267",
+        "type": "github"
+      },
+      "original": {
+        "owner": "edmundmiller",
+        "repo": "family-ops",
+        "type": "github"
+      }
+    },
     "firefox-gnome-theme": {
       "flake": false,
       "locked": {
@@ -2318,6 +2334,7 @@
         "determinate": "determinate",
         "disko": "disko",
         "emacs-overlay": "emacs-overlay",
+        "family-ops": "family-ops",
         "flake-parts": "flake-parts_4",
         "ghostty": "ghostty",
         "ghui": "ghui",

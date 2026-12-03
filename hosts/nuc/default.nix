@@ -1579,6 +1579,7 @@ in
     ./ups.nix
     ./hermes-cadu.nix
     ./amp-orbs.nix
+    ./note4c-voice.nix
     {
       systemd.services = lib.mkMerge [
         # Keep the native gateway's provider and Buzz credentials explicit at

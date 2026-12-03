@@ -197,6 +197,10 @@ in
     edmundmiller
     nuc
   ];
+  "note4c-openrouter-api-key.age".publicKeys = [
+    edmundmiller
+    nuc
+  ];
   "perplexity-api-key.age".publicKeys = [
     edmundmiller
     nuc

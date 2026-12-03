@@ -57,6 +57,10 @@
       url = "github:dmmulroy/anti-slop";
       flake = false;
     };
+    family-ops = {
+      url = "github:edmundmiller/family-ops";
+      flake = false;
+    };
     # Approved zero-conflict additions run alongside the original gate.
     # The full incoming rule set remains an explicit proposal.
     anti-slop-incoming = {

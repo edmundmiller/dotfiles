@@ -852,8 +852,25 @@ jobs:
           def service(unit):
               result = subprocess.run(['systemctl', 'show', unit, '-p', 'LoadState',
                   '-p', 'ActiveState', '-p', 'SubState', '-p', 'MainPID',
-                  '-p', 'ExecMainStartTimestampMonotonic'], text=True, capture_output=True, check=True)
+                  '-p', 'ExecMainStartTimestampMonotonic', '-p', 'InvocationID'], text=True, capture_output=True, check=True)
               return dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
+          voice = service('note4c-voice.service')
+          progress = []
+          allowed = {'production-starting', 'ready-hold-BOOT', 'microphone-admitted',
+              'reply-transferred', 'reply-delivered', 'playlist-restored', 'production-refused'}
+          if voice.get('InvocationID'):
+              journal = subprocess.check_output(['journalctl', '--quiet', '--no-pager',
+                  '--output=json', '-u', 'note4c-voice.service', '-n', '80',
+                  '_SYSTEMD_INVOCATION_ID=' + voice['InvocationID']], text=True, timeout=5)
+              for line in journal.splitlines():
+                  entry = json.loads(line)
+                  try:
+                      message = json.loads(entry.get('MESSAGE', ''))
+                  except (ValueError, TypeError):
+                      continue
+                  if (isinstance(message, dict) and set(message) == {'status'}
+                          and isinstance(message['status'], str) and message['status'] in allowed):
+                      progress.append({'status': message['status'], 'timestamp': entry.get('__REALTIME_TIMESTAMP')})
           paths = {
               'notionToken': '/home/emiller/.config/note4c/notion-token',
               'notionSources': '/home/emiller/.config/note4c/sources.json',
@@ -862,13 +879,15 @@ jobs:
               'deepgramOpnix': '/var/lib/opnix/secrets/deepgramApiKey',
               'openai': '/run/agenix/openai-api-key',
               'openrouter': '/run/agenix/openrouter-api-key',
+              'note4cOpenrouter': '/run/agenix/note4c-openrouter-api-key',
               'elevenlabs': '/run/agenix/elevenlabs-api-key',
               'anthropic': '/run/agenix/anthropic-api-key',
               'homeAssistant': '/run/agenix/ha-hermes-token',
           }
           print(json.dumps({
               'revision': subprocess.check_output(['nixos-version', '--configuration-revision'], text=True).strip(),
-              'voice': service('note4c-voice.service'),
+              'voice': voice,
+              'voiceProgress': progress,
               'homeAssistant': service('home-assistant.service'),
               'nonemptyCredentialFiles': {name: Path(path).is_file() and Path(path).stat().st_size > 0
                   for name, path in paths.items()},
