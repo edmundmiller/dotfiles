@@ -36,16 +36,8 @@ _refresh_token_val = None
 _client_id = None
 
 
-def _headers():
-    h = {"Content-Type": "application/json"}
-    if _token:
-        h["Authorization"] = f"Bearer {_token}"
-    return h
-
-
 def _api(machine, method, path, data=None):
     """Make an HA API call from inside the VM."""
-    headers_json = json.dumps(_headers())
     data_arg = ""
     if data is not None:
         payload = json.dumps(data).replace("'", "'\\''")
