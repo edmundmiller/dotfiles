@@ -160,6 +160,7 @@ class RexWorkspaceTests(unittest.TestCase):
         receipt = json.loads(Path(state["receiptPath"]).read_text())
         self.assertEqual(receipt["workspaceRoot"], str(child))
         self.assertEqual(receipt["runtime"], "../selected agent")
+        self.assertEqual(receipt["task"], "task-one")
         view = json.loads(
             self.run_ok("rex", "session", "inspect", state["session_id"], "--json")
         )
@@ -193,6 +194,10 @@ class RexWorkspaceTests(unittest.TestCase):
         self.assertFalse(reopened["reused"])
         self.assertNotEqual(reopened["session_id"], state["session_id"])
         self.assertEqual(reopened["receiptPath"], state["receiptPath"])
+        view = json.loads(
+            self.run_ok("rex", "session", "inspect", reopened["session_id"], "--json")
+        )
+        self.assertEqual(view["label"], "task-one")
         # Creation from a child uses the same repository namespace and explicit stack base.
         (child / "value.txt").write_text("stack-parent\n")
         self.run_ok("jj", "status", cwd=child)

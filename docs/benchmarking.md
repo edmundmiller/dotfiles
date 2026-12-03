@@ -263,6 +263,15 @@ for reopen and 336.82 ms for creation. It uses jj 0.47.1 and Rex
 and 330.23 ms, passing both budgets and the 20% regression limit. The existing
 baseline files remain unchanged.
 
+After skipping session listing without a saved session ID and passing the known
+task name through creation, a December 3 UTC before/after comparison measured
+332.05 ms versus 299.95 ms for creation, a 9.7% reduction. Reopening measured
+111.00 ms versus 109.42 ms; its live-session reuse path is unchanged. Each run
+used 30 samples per case and three warmups, with the unchanged launcher measured
+first. These sequential runs retain existing caches and do not isolate all load
+variation. Both candidate cases passed the saved baseline comparison and budgets;
+the baseline was not replaced.
+
 These cases isolate launcher orchestration in a tiny repository. They do not
 measure large-checkout snapshot costs, dependencies, paid-model startup, app
 selection, or terminal rendering. Rex and jj CLI costs remain real dependencies

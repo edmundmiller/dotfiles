@@ -58,7 +58,7 @@ def review_workspace(root):
     return subprocess.call(command, cwd=root)
 
 
-def open_workspace(root, agent):
+def open_workspace(root, agent, task=None):
     """Reuse a recorded live session; preserve the workspace if Rex cannot open it."""
     # Metadata stays outside the tracked tree. Lock serializes concurrent opens.
     with (root / ".jj" / "rex-session.lock").open("w") as lock:
@@ -71,7 +71,11 @@ def open_workspace(root, agent):
             raise RuntimeError(
                 "Run rex-jj on the workspace host against its local Rex socket."
             )
-        sessions = json.loads(run_command("rex", "ls", "--json"))["sessions"]
+        sessions = (
+            json.loads(run_command("rex", "ls", "--json"))["sessions"]
+            if state.get("session_id")
+            else []
+        )
         if state.get("endpoint") == server["endpoint"] and any(
             item["session_id"] == state.get("session_id") for item in sessions
         ):
@@ -83,15 +87,16 @@ def open_workspace(root, agent):
                 "Set AGENT to one executable, or pass --agent PATH. Use a wrapper for flags."
             )
         executable = str(Path(executable).absolute())
-        task = run_command(
-            "jj",
-            "--ignore-working-copy",
-            "workspace",
-            "list",
-            "-T",
-            "if(self.target().current_working_copy(), self.name())",
-            cwd=root,
-        )
+        if task is None:
+            task = run_command(
+                "jj",
+                "--ignore-working-copy",
+                "workspace",
+                "list",
+                "-T",
+                "if(self.target().current_working_copy(), self.name())",
+                cwd=root,
+            )
         receipt_path = state.get("receiptPath")
         if receipt_path is None:
             receipt = json.loads(
@@ -243,7 +248,9 @@ def main():
             root = workspace_root(args.path)
         if args.command == "review":
             return review_workspace(root)
-        state = open_workspace(root, args.agent)
+        state = open_workspace(
+            root, args.agent, args.task if args.command == "new" else None
+        )
         print(json.dumps(state), flush=True)
         if args.client:
             try:
