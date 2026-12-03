@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Register new ~/src checkouts with Amp Desktop without starting a runner."""
+
+import json
+import subprocess
+from pathlib import Path
+
+
+def checkouts(root: Path, depth: int = 2):
+    if not root.is_dir():
+        return
+    for path in sorted(root.iterdir()):
+        if path.name.startswith(".") or path.name == "node_modules":
+            continue
+        if path.is_symlink() or not path.is_dir():
+            continue
+        if (path / ".git").exists():
+            yield path
+        elif depth > 1:
+            yield from checkouts(path, depth - 1)
+
+
+def main():
+    home = Path.home()
+    settings_file = home / ".config/amp-desktop/runner.json"
+    if not settings_file.exists():
+        return
+    settings = json.loads(settings_file.read_text())
+    if not settings.get("enabled"):
+        return
+    runner_id = settings["runnerID"]
+    result = subprocess.run(
+        ["amp", "runner", "list", "--json"], check=True, capture_output=True, text=True
+    )
+    runner = next(
+        (r for r in json.loads(result.stdout)["runners"] if r["runnerId"] == runner_id),
+        None,
+    )
+    if runner is None:
+        return
+    registered = {d["path"] for d in runner["directories"]}
+    pending = []
+    for path in checkouts(home / "src"):
+        if str(path) in registered:
+            continue
+        valid = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "--is-inside-work-tree"],
+            capture_output=True,
+            text=True,
+        )
+        if valid.returncode == 0 and valid.stdout.strip() == "true":
+            pending.append(str(path))
+    if pending:
+        subprocess.run(
+            ["amp", "runner", "dirs", "add", "--runner-id", runner_id, *pending],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+        print(f"Registered {len(pending)} new checkouts with {runner_id}")
+
+
+if __name__ == "__main__":
+    main()

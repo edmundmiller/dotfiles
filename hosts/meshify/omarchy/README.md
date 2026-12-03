@@ -517,39 +517,58 @@ Do not restore the old AirPods daemon alongside Pods. Rollback requires
 explicitly restoring the earlier service and plugin declarations; the old
 Voxtype package, model, and live unit are not deleted by this migration.
 
-## Amp runner
+## Amp desktop and runner
 
-`config/systemd/user/amp-runner.service` serves meshify's repositories through
-one personal runner named `meshify`. It discovers Git checkouts two levels below
-`~/src` and explicitly serves `~/.config/dotfiles`. New repositories and linked
-worktrees appear automatically. New folders created through Amp go in `~/src`.
-In Amp's directory picker, select a main checkout and press Tab to create a
-sibling worktree; no separate runner or worktree flag is needed.
+The AUR `amp-desktop-bin` package provides Amp's Linux app, including native
+Omarchy theme integration. The manifest installs the package; Amp owns its
+sign-in state, login autostart entry, and `amp-desktop-runner.service`.
+Do not copy that generated service into this repository.
 
-The service enables remote terminals, but not workspace sharing or cloud-secret
-injection. Amp's native auto-update remains enabled by default. Install Amp at
-`~/.amp/bin/amp`, sign in with `amp login`, and create `~/src` before restoring
-on a fresh host. Credentials are runtime state and are not stored here.
+On a fresh host, open `amp-desktop`, sign in, and enable **Run threads on this
+computer**, **Serve Home Folder**, and **Allow Terminal Access** in App Settings.
+Enable **Open at Login** and keep **Show in Tray** on. Meshify's app-managed
+runner is `meshify-amp-app`. Its service keeps running when the app window
+closes and starts with the user session. It is unavailable while meshify sleeps.
 
-To install only this service without restoring unrelated Omarchy state:
+The old standalone `meshify` runner is retired. Restore stops and disables
+`amp-runner.service` if an old installation still has it. Its repository entries
+were copied to the desktop runner during migration.
+
+`amp-desktop-discover.timer` scans `~/src` every minute and registers new Git
+checkouts with the app's configured runner. It searches two levels deep,
+including ordinary linked worktrees, and skips hidden directories, symlinks,
+`node_modules`, and incomplete repositories. It does not descend into a checkout.
+It only adds missing registrations, so manual folder selections remain intact.
+Deleted repository entries are not removed automatically.
+
+The helper does nothing when the app's runner is disabled or offline. It never
+starts or restarts a runner and leaves Amp's generated service unchanged.
+Restore installs the helper and enables its timer. Add folders outside this
+search in App Settings or register them directly:
 
 ```bash
-install -Dm644 config/systemd/user/amp-runner.service ~/.config/systemd/user/amp-runner.service
-systemctl --user daemon-reload
-systemctl --user enable --now amp-runner.service
+amp runner dirs add --runner-id meshify-amp-app ~/.config/dotfiles ~/src/personal/example
 ```
 
-After changing an already-running service, install it again, reload the user
-manager, and restart it when its threads are idle. Verify with:
+Registrations persist across runner restarts. Serve Home Folder also allows
+threads to work elsewhere under home without registering each directory, but
+explicit registrations populate the repository picker. In that picker, select
+a main checkout and press Tab to create a sibling worktree.
+
+Verify the app-managed runner and the retired unit with:
 
 ```bash
-systemctl --user status amp-runner.service
-amp runner dirs list --runner-id meshify
-journalctl --user -u amp-runner.service -n 30
+systemctl --user status amp-desktop-runner.service
+systemctl --user is-enabled amp-desktop-runner.service
+systemctl --user list-timers amp-desktop-discover.timer
+amp runner dirs list --runner-id meshify-amp-app
+systemctl --user is-active amp-runner.service
+systemctl --user is-enabled amp-runner.service
 ```
 
-The service starts with the user session. It is unavailable while meshify sleeps;
-user lingering is not enabled by this configuration.
+The old unit must be inactive and disabled or absent. Runner logs live under
+`~/.config/amp-desktop/logs/`. Credentials, generated services, and runner
+registrations are runtime state and are not snapshotted into Git.
 
 ## Amp self-hosted orbs
 

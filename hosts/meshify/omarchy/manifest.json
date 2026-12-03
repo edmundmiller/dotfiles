@@ -104,14 +104,20 @@
       "sourceMode": "0644"
     },
     {
-      "source": "config/systemd/user/amp-runner.service",
-      "target": ".config/systemd/user/amp-runner.service",
+      "source": "config/systemd/user/rex.service.d/override.conf",
+      "target": ".config/systemd/user/rex.service.d/override.conf",
       "mode": "0644",
       "sourceMode": "0644"
     },
     {
-      "source": "config/systemd/user/rex.service.d/override.conf",
-      "target": ".config/systemd/user/rex.service.d/override.conf",
+      "source": "config/systemd/user/amp-desktop-discover.service",
+      "target": ".config/systemd/user/amp-desktop-discover.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/systemd/user/amp-desktop-discover.timer",
+      "target": ".config/systemd/user/amp-desktop-discover.timer",
       "mode": "0644",
       "sourceMode": "0644"
     },
@@ -158,6 +164,12 @@
       "sourceMode": "0755"
     },
     {
+      "source": "local/bin/amp-desktop-discover",
+      "target": ".local/bin/amp-desktop-discover",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
       "source": "local/bin/omarchy-plugin-watch",
       "target": ".local/bin/omarchy-plugin-watch",
       "mode": "0755",
@@ -181,6 +193,11 @@
       "name": "ai-usagebar-bin",
       "manager": "aur",
       "command": "ai-usagebar"
+    },
+    {
+      "name": "amp-desktop-bin",
+      "manager": "aur",
+      "command": "amp-desktop"
     },
     {
       "name": "bun",
@@ -396,7 +413,12 @@
     {
       "name": "amp-runner.service",
       "setup": "none",
-      "commands": ["amp"]
+      "enabled": false
+    },
+    {
+      "name": "amp-desktop-discover.timer",
+      "setup": "none",
+      "commands": ["amp", "python3", "git"]
     },
     {
       "name": "omarchy-plugin-watch.timer",
@@ -465,6 +487,10 @@
     }
   ],
   "manualRecovery": [
+    {
+      "id": "amp-desktop-runner",
+      "message": "Sign in to Amp Desktop, enable its built-in runner, Serve Home Folder, Allow Terminal Access, and Open at Login; register repository folders as described in README.md#amp-desktop-and-runner. The app owns amp-desktop-runner.service."
+    },
     {
       "id": "hex-install",
       "message": "Install Hex's signed Linux build and speech model before restore; see README.md#dictation. Voxtype remains installed as a stopped fallback."

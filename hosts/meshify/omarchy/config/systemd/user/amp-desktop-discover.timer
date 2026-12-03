@@ -1,0 +1,9 @@
+[Unit]
+Description=Discover repositories for Amp Desktop every minute
+
+[Timer]
+OnStartupSec=30s
+OnUnitInactiveSec=1min
+
+[Install]
+WantedBy=timers.target

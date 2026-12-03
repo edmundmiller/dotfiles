@@ -1,0 +1,13 @@
+[Unit]
+Description=Register new repositories with the Amp desktop runner
+After=amp-desktop-runner.service
+ConditionPathIsDirectory=%h/src
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/amp-desktop-discover
+Environment=PATH=%h/.amp/bin:/usr/local/bin:/usr/bin
+TimeoutStartSec=45s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
