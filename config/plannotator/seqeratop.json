@@ -1,0 +1,135 @@
+{
+  "inboxTailscale": false,
+  "inboxNotifications": {
+    "enabled": true,
+    "dismissed": false,
+    "allowedOrigin": "http://localhost:61134"
+  },
+  "inboxSound": {
+    "dialogShownFor": "0.28.60",
+    "when": "asks"
+  },
+  "inboxListIntro": {
+    "dueAt": "2026-11-16T13:56:58.380Z",
+    "version": 2
+  },
+  "inboxReveals": {
+    "tab_icon": {
+      "dueAt": "2026-11-16T13:56:58.381Z",
+      "shownAt": "2026-11-16T19:45:42.018Z",
+      "key": "fc3138fc-f819-4aa1-84cf-dd58168779aa"
+    },
+    "waitingSince": {
+      "tab_icon": "2026-11-16T19:44:51.295Z",
+      "sound": "2026-11-16T20:36:45.941Z",
+      "snooze": "2026-11-20T18:04:44.643Z"
+    },
+    "dayShownAt": "2026-11-20T18:05:02.561Z",
+    "lastShownAt": "2026-11-16T20:36:46.743Z",
+    "shownLoad": "eeb72b7a-e85d-4f9a-b0ac-ea747bdec91d",
+    "agentNote": {
+      "shownFor": ["cursor"]
+    },
+    "star": {
+      "shownAt": "2026-11-21T19:36:55.912Z",
+      "key": "3785fc7e-41b0-44d6-90d4-10348bb6c9a8"
+    },
+    "sidebar_tip": {
+      "shownAt": "2026-11-24T21:17:34.836Z",
+      "key": "dfe81ccf-5006-4dbe-8232-2e849b28c0c1"
+    }
+  },
+  "inboxThemeChooser": {
+    "dueAt": "2026-11-16T13:56:58.382Z",
+    "notNeededAt": "2026-11-16T19:52:50.023Z"
+  },
+  "inboxSnoozeIntro": {
+    "firstUseAt": "2026-10-12T22:42:08.476Z"
+  },
+  "inboxVoiceIntro": {
+    "dueAt": "2026-11-16T13:56:58.407Z",
+    "shownAt": "2026-11-16T19:49:52.248Z"
+  },
+  "inboxAgentNotes": {
+    "asked": ["claude-code", "codex", "pi", "cursor"],
+    "offered": true
+  },
+  "inboxVoice": {
+    "on": true,
+    "phonesOnly": true
+  },
+  "inboxBoard": true,
+  "inboxSteps": true,
+  "experimental": {
+    "decisionMode": true,
+    "grid": true
+  },
+  "inboxBro": true,
+  "inboxFloatDrafts": true,
+  "inboxLaunch": {
+    "fullPermissions": true
+  },
+  "inboxTool": {
+    "pi": true,
+    "opencode": true
+  },
+  "inboxRows": ["compact", "smallNames", "relativeTime"],
+  "inboxRowsRev": 44,
+  "inboxRowsDefaults": 2,
+  "inboxRowsPrev": ["compact", "hideAgents", "smallNames", "relativeTime"],
+  "inboxRowsBy": null,
+  "theme": {
+    "mode": "system",
+    "dark": "catppuccin"
+  },
+  "inboxBoardIntro": {
+    "shownAt": "2026-11-16T20:37:10.986Z"
+  },
+  "starAsk": {
+    "shownAt": "2026-11-21T19:36:55.912Z",
+    "surface": "inbox",
+    "canStar": false,
+    "checkedAt": "2026-11-21T19:36:55.905Z",
+    "answer": "not-now",
+    "answeredAt": "2026-11-21T19:36:58.318Z"
+  },
+  "inboxSidebar": {
+    "top": [
+      "search",
+      "new-message",
+      "inbox",
+      "drafts",
+      "board",
+      "scheduled",
+      "artifacts",
+      "reviews"
+    ],
+    "bottom": ["copy-prompt", "usage", "settings"],
+    "hidden": ["copy-prompt"],
+    "v": 2
+  },
+  "inboxSidebarRev": 1,
+  "inboxCapabilityFlips": {
+    "scheduled_threads": {
+      "at": 1796248358003,
+      "by": "ibx_01M7JAB4EFNRCGH12SF9472EKN"
+    },
+    "code_review": {
+      "at": 1796314791831,
+      "by": "ibx_01M7JAB4EFNRCGH12SF9472EKN"
+    },
+    "grid": {
+      "at": 1796314795530,
+      "by": "ibx_01M7JAB4EFNRCGH12SF9472EKN"
+    }
+  },
+  "inboxScheduledThreads": true,
+  "inboxSplitView": false,
+  "inboxAgentStatus": true,
+  "inboxCodeReview": true,
+  "diffOptions": {
+    "powerUp": true,
+    "powerUpMotion": "stream"
+  },
+  "usageMetrics": false
+}
