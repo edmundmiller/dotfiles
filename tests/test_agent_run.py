@@ -118,6 +118,38 @@ class AgentRunTests(unittest.TestCase):
             self.assertEqual(receipt["metrics"], {"retries": 0, "userCorrections": 0})
             self.assertTrue(Path(receipt["receiptPath"]).is_file())
 
+            # An installed jj must still fall back when this is a Git-only repo.
+            nested = repo / "nested"
+            nested.mkdir()
+            fallback = self.run_cli(
+                "start",
+                "--repo",
+                str(nested),
+                "--task",
+                "demo-task",
+                "--state-dir",
+                str(state),
+            )
+            self.assertEqual(fallback.returncode, 0, fallback.stderr)
+            git_receipt = json.loads(fallback.stdout)
+            self.assertEqual(git_receipt["backend"], "git")
+            self.assertEqual(git_receipt["repositoryRoot"], str(repo.resolve()))
+            self.assertEqual(git_receipt["workspaceRoot"], str(nested.resolve()))
+            self.assertEqual(
+                git_receipt["vcs"],
+                {"commitId": None, "branch": "main", "isWorktree": False},
+            )
+            self.assertEqual(
+                git_receipt["provenance"],
+                {
+                    "lateAdopted": False,
+                    "startRevision": None,
+                    "destinationAtStart": None,
+                    "remoteAtStart": None,
+                },
+            )
+            self.assertFalse((repo / ".jj").exists())
+
     @unittest.skipUnless(shutil.which("jj"), "jj is not installed")
     def test_start_creates_an_isolated_jj_workspace_and_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -126,13 +158,37 @@ class AgentRunTests(unittest.TestCase):
             repo = root / "repo"
             workspace = root / "workspaces" / "demo"
             state = root / "state"
+            config = root / "jj.toml"
+            config.write_text(
+                '[user]\nname = "Test"\nemail = "test@example.invalid"\n'
+                '[signing]\nbehavior = "drop"\n'
+                '[revset-aliases]\n"trunk()" = "main"\n'
+            )
+            env = os.environ | {"JJ_CONFIG": str(config)}
             subprocess.run(["git", "init", "-b", "main", str(repo)], check=True)
             subprocess.run(
                 ["jj", "git", "init", "--colocate", str(repo)],
+                env=env,
                 check=True,
                 capture_output=True,
                 text=True,
             )
+            (repo / "base.txt").write_text("base\n")
+            for command in (
+                ["jj", "commit", "-m", "base"],
+                ["jj", "bookmark", "create", "main", "-r", "@-"],
+                [
+                    "jj",
+                    "git",
+                    "remote",
+                    "add",
+                    "upstream",
+                    "https://example.invalid/repo.git",
+                ],
+            ):
+                subprocess.run(
+                    command, cwd=repo, env=env, check=True, capture_output=True
+                )
 
             result = self.run_cli(
                 "start",
@@ -146,6 +202,7 @@ class AgentRunTests(unittest.TestCase):
                 "pi",
                 "--state-dir",
                 str(state),
+                env=env,
             )
 
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -155,6 +212,93 @@ class AgentRunTests(unittest.TestCase):
             self.assertTrue((workspace / ".jj").exists())
             self.assertTrue(receipt["vcs"]["changeId"])
             self.assertTrue(receipt["vcs"]["operationId"])
+
+            non_colocated = root / "non-colocated"
+            help_text = subprocess.check_output(
+                ["jj", "workspace", "add", "--help"], cwd=repo, env=env, text=True
+            )
+            flags = ["--no-colocate"] if "--no-colocate" in help_text else []
+            subprocess.run(
+                [
+                    "jj",
+                    "workspace",
+                    "add",
+                    *flags,
+                    "--name",
+                    "plain",
+                    str(non_colocated),
+                ],
+                cwd=repo,
+                env=env,
+                check=True,
+                capture_output=True,
+            )
+
+            # Primary and linked workspaces have different roots and revisions.
+            for checkout in (repo, workspace, non_colocated):
+                nested = checkout / "nested"
+                nested.mkdir()
+                change, commit = subprocess.check_output(
+                    [
+                        "jj",
+                        "log",
+                        "--ignore-working-copy",
+                        "-r",
+                        "@",
+                        "--no-graph",
+                        "-T",
+                        'change_id ++ "\\n" ++ commit_id',
+                    ],
+                    cwd=checkout,
+                    env=env,
+                    text=True,
+                ).splitlines()
+                operation = subprocess.check_output(
+                    ["jj", "op", "log", "--limit", "1", "--no-graph", "-T", "id"],
+                    cwd=checkout,
+                    env=env,
+                    text=True,
+                ).strip()
+                for command in ("start", "adopt"):
+                    with self.subTest(checkout=checkout, command=command):
+                        result = self.run_cli(
+                            command,
+                            "--repo",
+                            str(nested),
+                            "--task",
+                            "nested-task",
+                            "--state-dir",
+                            str(state),
+                            *(
+                                ["--start-revision", commit, "--task-revision", commit]
+                                if command == "adopt"
+                                else []
+                            ),
+                            env=env,
+                        )
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        recorded = json.loads(result.stdout)
+                        self.assertEqual(recorded["repositoryRoot"], str(checkout))
+                        self.assertEqual(recorded["workspaceRoot"], str(checkout))
+                        self.assertEqual(
+                            recorded["vcs"],
+                            {
+                                "changeId": change,
+                                "commitId": commit,
+                                "operationId": operation,
+                            },
+                        )
+                        self.assertEqual(
+                            recorded["provenance"],
+                            {
+                                "lateAdopted": command == "adopt",
+                                "startRevision": commit,
+                                "startChangeId": change,
+                                "startOperationId": operation,
+                                "destinationAtStart": "main",
+                                "remoteAtStart": "upstream",
+                            },
+                        )
 
     def test_start_refuses_to_invent_jj_inside_a_git_worktree_without_jj(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -183,6 +327,46 @@ class AgentRunTests(unittest.TestCase):
                 ["git", "-C", str(repo), "worktree", "add", str(worktree)], check=True
             )
 
+            revision = subprocess.check_output(
+                ["git", "-C", str(worktree), "rev-parse", "HEAD"], text=True
+            ).strip()
+            git_env = self.git_only_env(root)
+            for env in (git_env, None):
+                with self.subTest(jj_available=env is None):
+                    recorded = self.run_cli(
+                        "start",
+                        "--repo",
+                        str(worktree),
+                        "--task",
+                        "git-worktree",
+                        "--state-dir",
+                        str(root / "state"),
+                        env=env,
+                    )
+                    self.assertEqual(recorded.returncode, 0, recorded.stderr)
+                    receipt = json.loads(recorded.stdout)
+                    self.assertEqual(receipt["backend"], "git")
+                    self.assertEqual(receipt["repositoryRoot"], str(worktree.resolve()))
+                    self.assertEqual(receipt["workspaceRoot"], str(worktree.resolve()))
+                    self.assertEqual(
+                        receipt["vcs"],
+                        {
+                            "commitId": revision,
+                            "branch": "worktree",
+                            "isWorktree": True,
+                        },
+                    )
+                    self.assertEqual(
+                        receipt["provenance"],
+                        {
+                            "lateAdopted": False,
+                            "startRevision": revision,
+                            "destinationAtStart": "main",
+                            "remoteAtStart": None,
+                        },
+                    )
+                    self.assertFalse((worktree / ".jj").exists())
+
             result = self.run_cli(
                 "start",
                 "--repo",
@@ -193,7 +377,7 @@ class AgentRunTests(unittest.TestCase):
                 "boundary",
                 "--state-dir",
                 str(root / "state"),
-                env=self.git_only_env(root),
+                env=git_env,
             )
 
             self.assertEqual(result.returncode, 2)

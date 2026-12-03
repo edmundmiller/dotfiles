@@ -228,7 +228,9 @@ def start(args: argparse.Namespace) -> int:
         return 2
 
     jj_root = output_line(["jj", "root", "--ignore-working-copy"], repo)
-    git_root = output_line(["git", "rev-parse", "--show-toplevel"], repo)
+    git_root = (
+        None if jj_root else output_line(["git", "rev-parse", "--show-toplevel"], repo)
+    )
     if not jj_root and not git_root:
         print(f"not a jj or Git repository: {repo}", file=sys.stderr)
         return 2
@@ -264,9 +266,7 @@ def start(args: argparse.Namespace) -> int:
             return created.returncode
         workspace_root = destination
     elif backend == "jj":
-        current_workspace = output_line(["jj", "workspace", "root"], repo)
-        if current_workspace:
-            workspace_root = Path(current_workspace).resolve()
+        workspace_root = repository_root
 
     if backend == "jj":
         vcs = jj_ids(workspace_root)
@@ -297,7 +297,9 @@ def adopt(args: argparse.Namespace) -> int:
         print(f"repository path does not exist: {repo}", file=sys.stderr)
         return 2
     jj_root = output_line(["jj", "root", "--ignore-working-copy"], repo)
-    git_root = output_line(["git", "rev-parse", "--show-toplevel"], repo)
+    git_root = (
+        None if jj_root else output_line(["git", "rev-parse", "--show-toplevel"], repo)
+    )
     if not jj_root and not git_root:
         print(f"not a jj or Git repository: {repo}", file=sys.stderr)
         return 2
@@ -305,9 +307,7 @@ def adopt(args: argparse.Namespace) -> int:
     repository_root = Path(jj_root or git_root or repo).resolve()
     workspace_root = repo
     if backend == "jj":
-        current_workspace = output_line(["jj", "workspace", "root"], repo)
-        if current_workspace:
-            workspace_root = Path(current_workspace).resolve()
+        workspace_root = repository_root
         vcs = jj_ids(workspace_root)
         valid_start = output_line(
             [

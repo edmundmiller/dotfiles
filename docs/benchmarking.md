@@ -272,6 +272,16 @@ first. These sequential runs retain existing caches and do not isolate all load
 variation. Both candidate cases passed the saved baseline comparison and budgets;
 the baseline was not replaced.
 
+Receipt startup and adoption now reuse the current workspace root returned by
+`jj root` and only probe Git root when jj discovery fails. Existing-workspace jj
+receipt startup needs five VCS queries instead of seven; revision, operation,
+destination and remote provenance collection is unchanged. Nested jj checkouts
+and Git-only repositories and worktrees retain their receipt behavior.
+A separate 30-sample comparison with three warmups measured creation at
+296.36 ms before and 287.98 ms after this change, a 2.8% reduction. Reopening
+measured 112.41 ms and 111.74 ms. This comparison was also sequential on a warm
+host; both cases passed the unchanged baseline comparison and budgets.
+
 These cases isolate launcher orchestration in a tiny repository. They do not
 measure large-checkout snapshot costs, dependencies, paid-model startup, app
 selection, or terminal rendering. Rex and jj CLI costs remain real dependencies
