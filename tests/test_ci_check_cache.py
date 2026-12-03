@@ -123,6 +123,30 @@ class CheckCacheTests(unittest.TestCase):
                 {path.relative_to(root) for path in root.rglob("*")}, before
             )
 
+    def test_compiler_budget_exists_before_nix_installer_builds(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml").read_text()
+        before_installer = workflow.split("      - uses: DeterminateSystems/nix-installer-action@", 1)[0]
+        marker = "      - name: Forward compiler memory budget into Nix sandboxes\n"
+        self.assertIn(marker, before_installer, "The installer builds with extra-sandbox-paths already configured")
+        step = before_installer.split(marker, 1)[1].split("      - ", 1)[0]
+        command = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tools = root / "bin"
+            tools.mkdir()
+            sudo = tools / "sudo"
+            sudo.write_text(f"#!{shutil.which('bash')}\nexec \"$@\"\n")
+            sudo.chmod(0o755)
+            subprocess.run(
+                [shutil.which("bash"), "-euc", command.replace("/etc/nix", str(root / "nix"))],
+                cwd=Path(__file__).resolve().parents[1],
+                env=os.environ | {"PATH": f"{tools}:{os.environ['PATH']}"},
+                check=True, capture_output=True, text=True,
+            )
+            budget = root / "nix/bend-memory-max"
+            self.assertGreater(int(budget.read_text()), 0)
+            self.assertEqual(budget.stat().st_mode & 0o777, 0o444)
+
     def test_public_hey_export_drops_previous_runtime_roots(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml").read_text()
         step = workflow.split("      - name: Export public Hey outputs\n", 1)[1].split("      - name:", 1)[0]

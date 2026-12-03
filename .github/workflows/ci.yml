@@ -63,16 +63,17 @@ jobs:
         with:
           node-version: "22"
       - uses: oven-sh/setup-bun@v2
+      - name: Forward compiler memory budget into Nix sandboxes
+        run: |
+          memory_max=$(source packages/bend/memory-limit.sh; printf '%s\n' "$memory_bytes")
+          sudo mkdir -p /etc/nix
+          printf '%s\n' "$memory_max" | sudo tee /etc/nix/bend-memory-max >/dev/null
+          sudo chmod 444 /etc/nix/bend-memory-max
       - uses: DeterminateSystems/nix-installer-action@main
         with:
           extra-conf: |
             accept-flake-config = true
             extra-sandbox-paths = /etc/nix/bend-memory-max
-      - name: Forward compiler memory budget into Nix sandboxes
-        run: |
-          memory_max=$(source packages/bend/memory-limit.sh; printf '%s\n' "$memory_bytes")
-          printf '%s\n' "$memory_max" | sudo tee /etc/nix/bend-memory-max >/dev/null
-          sudo chmod 444 /etc/nix/bend-memory-max
       # Evaluate only public recipes. Never archive the runner's whole store
       # or root-flake checks, host configurations and private inputs.
       - name: Identify public Hey outputs
