@@ -40,6 +40,20 @@ command = ["rex", "--autostart=false", "ls", "--json"]
 budget_ms = 50
 default = false
 
+[cases.rex-open]
+description = "Reopen a recorded live session through rex-jj in an isolated fixture"
+command = ["python3", "config/rex/jj-workspace.py", "open", "{workspace}"]
+fixture = "rex-open"
+budget_ms = 300
+default = false
+
+[cases.rex-new]
+description = "Create a jj workspace, bookmark, receipt and ready terminal in an isolated fixture"
+command = ["python3", "config/rex/jj-workspace.py", "new", "bench-task", "--repo", "{repo}", "--base", "main"]
+fixture = "rex-new"
+budget_ms = 2000
+default = false
+
 [cases.jj-status]
 description = "jj status in this checkout, requires an initialized jj repository"
 command = ["jj", "status"]

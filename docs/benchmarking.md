@@ -22,6 +22,7 @@ hey bench check
 hey bench run git-status --runs 30 --warmups 3
 hey bench check shell-readiness
 hey bench run mise-env rex-list --runs 30
+hey bench run rex-open rex-new --runs 30
 hey bench run nix-shell
 ```
 
@@ -174,6 +175,8 @@ Do not raise them automatically when a run fails.
 | `mise-tasks` | 50 ms | Mise has returned the task catalog as JSON. |
 | `mise-env` | 100 ms | A child process sees `BEADS_NO_DAEMON=1` and the checkout's `bin` on PATH. |
 | `rex-list` | 50 ms | The selected running Rex server has returned its session list as JSON. |
+| `rex-open` | 300 ms | The workspace helper has reused the recorded live session and receipt. |
+| `rex-new` | 2,000 ms | The workspace helper has created a checkout, bookmark, receipt and live terminal process in that checkout. |
 
 Git status has the tightest budget because it is a frequent building block.
 Task and session discovery should finish within 50 ms before a picker does any
@@ -214,3 +217,56 @@ and 17.97 ms for mise discovery in a 20-sample check. Both met their absolute
 budgets, but exceeded the November medians by 34.2% and 42.0%. That comparison
 failed and was not reset. The OS, checkout revision and installed tools have
 changed since the old baseline; these observations do not identify a cause.
+
+### Isolated workspace benchmarks
+
+`rex-open` and `rex-new` measure the dotfiles-owned `config/rex/jj-workspace.py`
+commands. Both are explicit-only and require installed Rex, jj and Git. They use
+real subprocesses, not mocked Rex APIs. The budgets above are enforced; the
+runner still reports rather than fails budget violations in `run` mode.
+
+Every observation, including warmups, gets a fresh temporary jj repository,
+an isolated foreground Rex server and Unix socket, and private HOME/XDG state.
+The fixture uses an empty Rex config and a small PATH containing only the required
+tools. Live Rex endpoints, shell customization, Hunk, credentials and model
+clients are not part of these samples. Fixture files and the owned server are
+cleaned up on success, command failure, readiness failure and timeout.
+
+The timing boundaries focus on code we control:
+
+- Fixture creation, repository initialization, base commit creation, server
+  startup and cleanup happen outside the timer. For reopen, creating the original
+  workspace and session also happens outside the timer.
+- The timer starts before launching the actual workspace helper. New-workspace
+  timing includes waiting for a deterministic executable in the terminal to
+  publish its working directory and live PID. The command timeout also bounds
+  that readiness wait.
+- Correctness checks happen after timing but before a sample can succeed.
+  The fixture verifies the requested committed parent, task bookmark, receipt,
+  saved session state, and preservation of uncommitted primary-checkout changes.
+  Reopen must keep the original session ID and receipt after a session rename,
+  without duplicating the session.
+
+The `fixture` field selects `rex-open` or `rex-new`; whole argv elements
+`{repo}` and `{workspace}` resolve to fixture-owned paths where applicable.
+Reports retain these templates and the fixture name, not disposable paths.
+Baseline comparisons reject a changed command or fixture. Ordinary cases keep
+their existing timing behavior and do not import or start Rex.
+
+```sh
+hey bench check rex-open rex-new --baseline benchmarks/baselines/meshify-rex-workspaces.json
+```
+
+The initial Meshify baseline has 30 samples per case, with medians of 108.69 ms
+for reopen and 336.82 ms for creation. It uses jj 0.47.1 and Rex
+`0.0.1794951079-gc914c9`. An independent 30-sample check measured 112.29 ms
+and 330.23 ms, passing both budgets and the 20% regression limit. The existing
+baseline files remain unchanged.
+
+These cases isolate launcher orchestration in a tiny repository. They do not
+measure large-checkout snapshot costs, dependencies, paid-model startup, app
+selection, or terminal rendering. Rex and jj CLI costs remain real dependencies
+inside the timer, so compare like versions and use these cases to evaluate
+changes to the helper and receipt workflow, not to claim Rex itself got faster.
+Correctness tests exercise both workflows and reject false readiness without
+enforcing machine-speed thresholds; they skip when Rex or jj is unavailable.

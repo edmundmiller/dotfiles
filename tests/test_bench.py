@@ -95,6 +95,10 @@ class BenchTests(unittest.TestCase):
         self.baseline.write_text(json.dumps(baseline))
         self.assertIn("changed command", self.run_bench("check").stderr)
         case["command"] = [sys.executable, "-c", "pass"]
+        case["fixture"] = "rex-open"
+        self.baseline.write_text(json.dumps(baseline))
+        self.assertIn("command/fixture", self.run_bench("check").stderr)
+        del case["fixture"]
         baseline["machine"]["host"] = platform.node() + "-other"
         self.baseline.write_text(json.dumps(baseline))
         self.assertIn("different host", self.run_bench("check").stderr)
@@ -133,6 +137,8 @@ class BenchTests(unittest.TestCase):
         self.assertEqual(self.run_bench("run", "opt-in").returncode, 1)
         self.assertEqual(self.run_bench("run", "typo").returncode, 2)
         self.assertEqual(self.run_bench("check").returncode, 2)
+        self.configure(extra='fixture = "typo"\n')
+        self.assertIn("unknown fixture", self.run_bench("run").stderr)
 
     def test_metric_budgets_use_reported_latency_not_process_duration(self):
         for value, expected in [(9, 0), (10, 0), (11, 1)]:
@@ -200,6 +206,87 @@ class BenchTests(unittest.TestCase):
         )
         self.assertEqual(self.run_bench("save").returncode, 0)
         self.assertEqual(self.run_bench("check").returncode, 0)
+
+
+@unittest.skipUnless(shutil.which("rex") and shutil.which("jj"), "requires Rex and jj")
+class RexBenchTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.baseline = self.root / "baseline.json"
+        self.output = self.root / "report.json"
+
+    def run_bench(self, *args):
+        return subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts/bench.py"),
+                *args,
+                "--baseline",
+                str(self.baseline),
+                "--output",
+                str(self.output),
+                "--runs",
+                "2",
+                "--warmups",
+                "0",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=90,
+            check=False,
+        )
+
+    def test_reopen_and_create_validate_real_workflows_without_latency_gates(self):
+        result = self.run_bench("run", "rex-open", "rex-new")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(self.output.read_text())
+        self.assertEqual(set(report["cases"]), {"rex-open", "rex-new"})
+        for name, case in report["cases"].items():
+            self.assertEqual(case["fixture"], name)
+            self.assertEqual(len(case["samples_ms"]), 2)
+            self.assertGreater(case["median_ms"], 0)
+
+    def test_zero_exit_is_not_enough_to_save_a_workspace_baseline(self):
+        # These commands exit zero but violate session reuse or terminal readiness.
+        code = f"""
+import json, os, pathlib, subprocess, sys, time
+operation, path = sys.argv[1:]
+if operation == 'rex-open':
+    state = json.loads((pathlib.Path(path) / '.jj/rex-session.json').read_text())
+    state['reused'] = False
+else:
+    state = json.loads(subprocess.check_output([
+        sys.executable, {str(ROOT / "config/rex/jj-workspace.py")!r},
+        'new', 'bench-task', '--repo', path, '--base', 'main',
+    ], stderr=subprocess.PIPE))
+    ready = pathlib.Path(os.environ['AGENT']).parent / 'ready.json'
+    while not ready.exists():
+        time.sleep(0.005)
+    ready.unlink()
+print(json.dumps(state))
+"""
+        for fixture, path, error in [
+            ("rex-open", "{workspace}", "ValueError"),
+            ("rex-new", "{repo}", "TimeoutExpired"),
+        ]:
+            with self.subTest(fixture=fixture):
+                config = self.root / "cases.toml"
+                config.write_text(
+                    '[cases.broken]\ndescription = "false readiness"\n'
+                    f"command = {json.dumps([sys.executable, '-c', code, fixture, path])}\n"
+                    f'fixture = "{fixture}"\ntimeout_s = 3\n'
+                )
+                self.baseline.write_text("keep the reviewed baseline")
+                result = self.run_bench("save", "--config", str(config))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                report = json.loads(self.output.read_text())
+                self.assertEqual(report["cases"]["broken"]["error"], error)
+                self.assertEqual(
+                    self.baseline.read_text(), "keep the reviewed baseline"
+                )
 
 
 if __name__ == "__main__":

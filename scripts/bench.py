@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import tomllib
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -47,20 +48,36 @@ def load_cases(path):
                 raise ValueError(f"{name}: {field} must be an integer >= {minimum}")
         for metric, budget in case.get("metric_budgets_ms", {}).items():
             case["metric_budgets_ms"][metric] = positive(budget)
+        if case.get("fixture") not in (None, "rex-open", "rex-new"):
+            raise ValueError(f"{name}: unknown fixture")
     return cases
 
 
-def measure(command, timeout, metrics):
-    start = time.perf_counter_ns()
-    # Do not retain command output: it can contain private paths or secrets.
-    process = subprocess.run(
-        command,
-        cwd=ROOT,
-        capture_output=True,
-        timeout=timeout,
-        check=True,
-    )
-    elapsed = (time.perf_counter_ns() - start) / 1_000_000
+def measure(command, timeout, metrics, fixture=None):
+    context = nullcontext(None)
+    if fixture:
+        from bench_rex import rex_sample
+
+        context = rex_sample(fixture, command)
+    with context as sample:
+        start = time.perf_counter_ns()
+        # Do not retain command output: it can contain private paths or secrets.
+        process = subprocess.run(
+            sample.command if sample else command,
+            cwd=ROOT,
+            env=sample.env if sample else None,
+            capture_output=True,
+            timeout=timeout,
+            check=True,
+        )
+        if sample:
+            remaining = max(
+                0, timeout - (time.perf_counter_ns() - start) / 1_000_000_000
+            )
+            sample.wait_ready(process.stdout, remaining)
+        elapsed = (time.perf_counter_ns() - start) / 1_000_000
+        if sample:
+            sample.validate(process.stdout)
     values = {}
     for line in process.stdout.decode(errors="replace").splitlines():
         key, separator, value = line.partition("=")
@@ -146,9 +163,13 @@ def main():
         for name in selected:
             if baseline is not None:
                 old = baseline["cases"].get(name)
-                if old is None or old["command"] != cases[name]["command"]:
+                if (
+                    old is None
+                    or old["command"] != cases[name]["command"]
+                    or old.get("fixture") != cases[name].get("fixture")
+                ):
                     parser.error(
-                        f"{name}: missing or changed command; save a new baseline"
+                        f"{name}: missing or changed command/fixture; save a new baseline"
                     )
                 if set(old.get("metrics_ms", {})) != set(
                     cases[name].get("metric_budgets_ms", {})
@@ -179,15 +200,30 @@ def main():
         warmups = args.warmups if args.warmups is not None else case.get("warmups", 2)
         metric_budgets = case.get("metric_budgets_ms", {})
         result = {"command": case["command"], "runs": runs, "warmups": warmups}
+        if "fixture" in case:
+            result["fixture"] = case["fixture"]
         report["cases"][name] = result
         try:
             result["first_ms"], result["first_metrics_ms"] = measure(
-                case["command"], case.get("timeout_s", 30), metric_budgets
+                case["command"],
+                case.get("timeout_s", 30),
+                metric_budgets,
+                case.get("fixture"),
             )
             for _ in range(warmups):
-                measure(case["command"], case.get("timeout_s", 30), metric_budgets)
+                measure(
+                    case["command"],
+                    case.get("timeout_s", 30),
+                    metric_budgets,
+                    case.get("fixture"),
+                )
             observations = [
-                measure(case["command"], case.get("timeout_s", 30), metric_budgets)
+                measure(
+                    case["command"],
+                    case.get("timeout_s", 30),
+                    metric_budgets,
+                    case.get("fixture"),
+                )
                 for _ in range(runs)
             ]
             samples = [elapsed for elapsed, _ in observations]
@@ -254,7 +290,13 @@ def main():
                 print(f"  {violation}")
             if args.mode in ("check", "save") and violations:
                 failed = True
-        except (OSError, subprocess.SubprocessError, ValueError) as error:
+        except (
+            OSError,
+            subprocess.SubprocessError,
+            ValueError,
+            TypeError,
+            KeyError,
+        ) as error:
             result["error"] = type(error).__name__
             print(
                 f"{name}: FAILED ({type(error).__name__}); check the command manually",
