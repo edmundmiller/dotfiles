@@ -21,6 +21,7 @@ hey bench save
 hey bench check
 hey bench run git-status --runs 30 --warmups 3
 hey bench check shell-readiness
+hey bench run mise-env rex-list --runs 30
 hey bench run nix-shell
 ```
 
@@ -28,7 +29,7 @@ hey bench run nix-shell
 
 | Case              | Budget                                                                 | Measurement boundary                                                                                  |
 | ----------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `git-status`      | 50 ms median                                                           | `git status --porcelain`, including untracked files in this checkout                                  |
+| `git-status`      | 25 ms median                                                           | `git status --porcelain`, including untracked files in this checkout                                  |
 | `mise-tasks`      | 50 ms median                                                           | Discovery of this checkout's task catalog                                                             |
 | `shell-readiness` | Prompt 50 ms, first command 150 ms, command lag 10 ms, input lag 10 ms | Reported interactive latencies from `zsh-bench --iters 4`                                             |
 | `jj-prompt`       | 100 ms median                                                          | Execute the repository's real `jj_status` function, excluding shell startup and configuration loading |
@@ -157,3 +158,59 @@ before optimizing. Successful process exit may not mean a workspace is usable.
 Keep fixture creation and cleanup outside the measured command. Alternate
 baseline and candidate order when caches or load may bias results, and do not
 accept a one-run improvement as evidence.
+
+Environment execution is explicit because mise can execute configured
+environment hooks. Rex discovery needs an already running server.
+
+## Rex and mise latency budgets
+
+These are warm-median ceilings, separate from the 20% regression limit. They
+apply to the entire configured command, including any child-shell assertion.
+Do not raise them automatically when a run fails.
+
+| Case | Budget | What counts as ready |
+| ---- | -----: | -------------------- |
+| `git-status` | 25 ms | Git has returned status, including untracked files. |
+| `mise-tasks` | 50 ms | Mise has returned the task catalog as JSON. |
+| `mise-env` | 100 ms | A child process sees `BEADS_NO_DAEMON=1` and the checkout's `bin` on PATH. |
+| `rex-list` | 50 ms | The selected running Rex server has returned its session list as JSON. |
+
+Git status has the tightest budget because it is a frequent building block.
+Task and session discovery should finish within 50 ms before a picker does any
+rendering. Environment entry gets 100 ms for config loading and a usable child
+process. These are command budgets, not promises about prompt or app latency.
+
+`mise-env` unsets the inherited `BEADS_NO_DAEMON` before calling mise, so a shell
+already activated by mise cannot satisfy that assertion on its behalf. It checks
+the actual dotfiles project environment, not just generated shell code. Automatic
+tool installation is disabled for this case. Existing caches remain intact, and
+configured environment hooks still run. This does not measure Nix shell entry.
+
+`rex-list` disables autostart and only reads server state. It does not create,
+select, close, or restart sessions. Use the same Rex endpoint and a comparable
+session inventory for comparisons. CLI/server round trips are not app switching,
+terminal rendering, or agent readiness. Do not carry over the retired tmux switch
+budget to Rex.
+
+The new cases have a separate baseline, leaving the November default-case
+baseline intact. The December 3 UTC baseline has 30 samples per case, with
+medians of 15.23 ms for mise environment execution and 28.75 ms for Rex discovery.
+An independent 30-sample check measured 14.76 ms and 27.37 ms and passed both
+budgets and regression limits. This used mise 2026.11.16 and Rex
+`0.0.1794951079-gc914c9` against Meshify's local server with zero sessions. It
+does not establish discovery latency with a populated session inventory.
+
+```sh
+hey bench check mise-env rex-list --baseline benchmarks/baselines/meshify-rex-mise.json
+```
+
+To enforce only absolute budgets without comparing against a saved baseline,
+pass `--baseline` with a path that does not exist. `check` otherwise requires
+every selected case to be present in the selected baseline, even if it has a
+budget. A plain `save` replaces the whole selected baseline, not individual cases.
+
+On December 3 UTC, the unchanged default commands measured 14.72 ms for Git status
+and 17.97 ms for mise discovery in a 20-sample check. Both met their absolute
+budgets, but exceeded the November medians by 34.2% and 42.0%. That comparison
+failed and was not reset. The OS, checkout revision and installed tools have
+changed since the old baseline; these observations do not identify a cause.

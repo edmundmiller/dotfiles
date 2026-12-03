@@ -1,8 +1,9 @@
 # Commands run from the checkout root, without an implicit shell.
+# Warm-median budgets; see docs/benchmarking.md for readiness boundaries.
 [cases.git-status]
 description = "Git status, including untracked files, in this checkout"
 command = ["git", "status", "--porcelain"]
-budget_ms = 50
+budget_ms = 25
 
 [cases.mise-tasks]
 description = "Discover the dotfiles task catalog"
@@ -22,6 +23,22 @@ first_prompt_lag_ms = 50
 first_command_lag_ms = 150
 command_lag_ms = 10
 input_lag_ms = 10
+
+[cases.mise-env]
+description = "Execute with the project environment; verify BEADS_NO_DAEMON and bin on PATH"
+command = [
+  "env", "-u", "BEADS_NO_DAEMON", "MISE_AUTO_INSTALL=false", "MISE_EXEC_AUTO_INSTALL=false",
+  "mise", "exec", "--", "sh", "-c",
+  'test "$BEADS_NO_DAEMON" = 1 && case ":$PATH:" in *":$PWD/bin:"*) exit 0;; *) exit 1;; esac',
+]
+budget_ms = 100
+default = false
+
+[cases.rex-list]
+description = "List sessions on the selected running Rex server without autostart"
+command = ["rex", "--autostart=false", "ls", "--json"]
+budget_ms = 50
+default = false
 
 [cases.jj-status]
 description = "jj status in this checkout, requires an initialized jj repository"
