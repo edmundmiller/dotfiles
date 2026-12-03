@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Apply the tested TinyTouch PIV configuration, preserving the password stack.
+set -euo pipefail
+umask 022
+
+[[ $(hostname) == meshify && $(id -u) == 0 ]] || {
+  echo 'Run as root on Meshify only' >&2
+  exit 1
+}
+source_dir=$(realpath "$(dirname "$0")/tinytouch")
+pacman -Q ccid opensc pam_pkcs11 openssl-3 >/dev/null
+exec 9>/run/lock/meshify-tinytouch.lock
+flock -n 9
+
+install -d -m 0700 /var/lib/tinytouch
+backup=$(mktemp -d /var/lib/tinytouch/backup.XXXXXX)
+install -d -m 0755 /etc/tinytouch /etc/systemd/system/pcscd.service.d
+install -m 0644 "$source_dir/pam_pkcs11.conf" "$source_dir/digest_mapping" /etc/tinytouch/
+install -Dm 0755 "$source_dir/prepare-ccid" /usr/local/libexec/tinytouch-prepare-ccid
+cat >/etc/systemd/system/pcscd.service.d/tinytouch.conf <<'EOF'
+[Service]
+RuntimeDirectory=pcscd tinytouch-pcsc
+Environment=PCSCLITE_HP_DROPDIR=/run/tinytouch-pcsc
+ExecStartPre=/usr/local/libexec/tinytouch-prepare-ccid /usr/lib/pcsc/drivers /run/tinytouch-pcsc
+EOF
+chmod 0644 /etc/systemd/system/pcscd.service.d/tinytouch.conf
+# Remove only the temporary registration used during initial compatibility tests.
+rm -f /run/systemd/system/pcscd.service.d/tinytouch-probe.conf
+systemctl daemon-reload
+systemctl enable --now pcscd.socket
+systemctl restart pcscd.service
+
+# Refuse to enroll an arbitrary connected token or a regenerated identity.
+certificate=$(mktemp)
+trap 'rm -f "$certificate"' EXIT
+pkcs11-tool --module /usr/lib/opensc-pkcs11.so --read-object --type cert \
+  --id 01 --output-file "$certificate"
+fingerprint=$(openssl x509 -inform DER -in "$certificate" -noout -fingerprint -sha256)
+grep -Fxq "${fingerprint#*=} -> edmundmiller" /etc/tinytouch/digest_mapping
+
+pam_line='auth sufficient pam_pkcs11.so config_file=/etc/tinytouch/pam_pkcs11.conf'
+for service in sudo polkit-1 omarchy-lock-password greetd; do
+  original=/etc/pam.d/$service
+  [[ -f $original ]] || original=/usr/lib/pam.d/$service
+  cp -p "$original" "$backup/$service"
+  if grep -Fxq "$pam_line" "$original"; then
+    continue
+  fi
+  # Keep greetd's nologin/securetty checks and the lock's faillock precheck first.
+  # Inserting before the existing authentication chain leaves its jumps intact.
+  awk -v line="$pam_line" '
+    !added && ($0 ~ /^auth[[:space:]]+include[[:space:]]/ ||
+               $0 ~ /^-auth[[:space:]].*pam_systemd_home[.]so/) {
+      print line
+      added = 1
+    }
+    { print }
+    END { if (!added) exit 1 }
+  ' "$original" >"$backup/$service.new"
+  install -m 0644 "$backup/$service.new" "/etc/pam.d/$service"
+done
+printf 'TinyTouch enabled; original PAM files are backed up in %s\n' "$backup"

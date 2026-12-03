@@ -1,0 +1,27 @@
+# Based on the AUR pam_pkcs11 0.6.13-1 recipe.
+# OpenSSL 4 makes ASN1_STRING opaque; this release needs the installed 3.x LTS.
+pkgname=pam_pkcs11
+pkgver=0.6.13
+pkgrel=1.1
+pkgdesc='PAM module for X.509 smart-card authentication'
+arch=('x86_64')
+url='https://opensc.github.io/pam_pkcs11/'
+license=('LGPL')
+depends=('pcsclite' 'openssl-3' 'pam')
+makedepends=('autoconf' 'automake' 'libtool' 'gettext' 'pkgconf')
+source=("https://github.com/OpenSC/${pkgname}/archive/${pkgname}-${pkgver}.tar.gz")
+sha256sums=('8a853f4e6e136ceecdcffad798570e3d6af2fde08e975656b2dc931989c35aff')
+
+build() {
+  cd "${pkgname}-${pkgname}-${pkgver}"
+  export PKG_CONFIG_PATH=/usr/lib/openssl-3/pkgconfig
+  ./bootstrap
+  ./configure --prefix=/usr --sysconfdir=/etc --with-ldap=no \
+    --without-docbook --disable-static
+  make
+}
+
+package() {
+  cd "${pkgname}-${pkgname}-${pkgver}"
+  make DESTDIR="$pkgdir" install
+}

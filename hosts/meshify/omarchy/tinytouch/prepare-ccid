@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Extend the packaged CCID reader list without changing package-owned files."""
+
+import plistlib
+import sys
+from pathlib import Path
+
+
+def prepare(source: Path, target: Path) -> None:
+    contents = target / "ifd-ccid.bundle/Contents"
+    contents.mkdir(parents=True, exist_ok=True)
+    (contents / "Linux").mkdir(exist_ok=True)
+    config = plistlib.loads(
+        (source / "ifd-ccid.bundle/Contents/Info.plist").read_bytes()
+    )
+    ids = zip(config["ifdVendorID"], config["ifdProductID"])
+    if not any(int(vid, 16) == 0x303A and int(pid, 16) == 0x4001 for vid, pid in ids):
+        config["ifdVendorID"].append("0x303A")
+        config["ifdProductID"].append("0x4001")
+        config["ifdFriendlyName"].append("tinyTouch PIV")
+    (contents / "Info.plist").write_bytes(plistlib.dumps(config))
+    links = [
+        (
+            source / "ifd-ccid.bundle/Contents/Linux/libccid.so",
+            contents / "Linux/libccid.so",
+        )
+    ]
+    links.extend(
+        (entry, target / entry.name)
+        for entry in source.iterdir()
+        if entry.name != "ifd-ccid.bundle"
+    )
+    for original, link in links:
+        if not link.is_symlink():
+            link.symlink_to(original)
+
+
+if __name__ == "__main__":
+    prepare(Path(sys.argv[1]), Path(sys.argv[2]))
