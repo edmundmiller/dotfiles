@@ -28,6 +28,7 @@ on:
           - gatus-email-diagnostic
           - gatus-email-client-diagnostic
           - orb-diagnostics
+          - note4c-voice-diagnostics
           - orb-note4c-serial
           - orb-dji-capture
           - headset-diagnostics
@@ -835,6 +836,43 @@ jobs:
         run: |
           set -euo pipefail
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'bash -s -- diagnostics' < scripts/amp-orb-pilot.sh
+      - name: Inspect Note4C voice prerequisites without device or provider contact
+        if: inputs.operation == 'note4c-voice-diagnostics'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'sudo -n uv run --no-project python -' <<'PY'
+          import json
+          from pathlib import Path
+          import socket
+          import subprocess
+
+          assert socket.gethostname() == 'nuc'
+          def service(unit):
+              result = subprocess.run(['systemctl', 'show', unit, '-p', 'LoadState',
+                  '-p', 'ActiveState', '-p', 'SubState', '-p', 'MainPID',
+                  '-p', 'ExecMainStartTimestampMonotonic'], text=True, capture_output=True, check=True)
+              return dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
+          paths = {
+              'notionToken': '/home/emiller/.config/note4c/notion-token',
+              'notionSources': '/home/emiller/.config/note4c/sources.json',
+              'deepgramAgenix': '/run/agenix/deepgram-api-key',
+              'deepgramNote4c': '/home/emiller/.config/note4c/deepgram-api-key',
+              'deepgramOpnix': '/var/lib/opnix/secrets/deepgramApiKey',
+              'openai': '/run/agenix/openai-api-key',
+              'anthropic': '/run/agenix/anthropic-api-key',
+              'homeAssistant': '/run/agenix/ha-hermes-token',
+          }
+          print(json.dumps({
+              'revision': subprocess.check_output(['nixos-version', '--configuration-revision'], text=True).strip(),
+              'voice': service('note4c-voice.service'),
+              'homeAssistant': service('home-assistant.service'),
+              'nonemptyCredentialFiles': {name: Path(path).is_file() and Path(path).stat().st_size > 0
+                  for name, path in paths.items()},
+              'deviceExportPresent': Path('/dev/amp-note4c-port/serial').exists(),
+              'deviceOpened': False, 'providersContacted': False,
+          }))
+          PY
       - name: Inspect approved analog headset controls without PCM or setting changes
         if: inputs.operation == 'headset-diagnostics'
         shell: bash
