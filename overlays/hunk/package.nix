@@ -40,6 +40,13 @@ inputs.hunk.packages.${pkgs.stdenv.hostPlatform.system}.default.overrideAttrs (
     # These are disk-loaded user extensions, not Hunk's compiled-in capabilities.
     # Keep stable entry names for IDs/config and honor --no-extensions normally.
     postInstall = (old.postInstall or "") + ''
+      # Preserve upstream's environment wrapper, but give the native process its
+      # public name so terminal tabs show hunk instead of .hunk-wrapped.
+      mkdir -p $out/libexec/hunk
+      mv $out/bin/.hunk-wrapped $out/libexec/hunk/hunk
+      substituteInPlace $out/bin/hunk \
+        --replace-fail "$out/bin/.hunk-wrapped" "$out/libexec/hunk/hunk"
+
       mkdir -p $out/share/hunk
       ln -s ${extensions} $out/share/hunk/extensions
       wrapProgram $out/bin/hunk --run ${pkgs.lib.escapeShellArg ''

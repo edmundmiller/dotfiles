@@ -18,9 +18,9 @@ let
         postInstall = (old.postInstall or "") + ''
           # Upstream wraps hunk during install and disables fixup. Sign the
           # compiled payload, not the shell wrapper, after installation.
-          chmod u+w $out/bin/.hunk-wrapped
-          /usr/bin/codesign -f -s - $out/bin/.hunk-wrapped
-          /usr/bin/codesign --verify $out/bin/.hunk-wrapped
+          chmod u+w $out/libexec/hunk/hunk
+          /usr/bin/codesign -f -s - $out/libexec/hunk/hunk
+          /usr/bin/codesign --verify $out/libexec/hunk/hunk
         '';
       })
     else

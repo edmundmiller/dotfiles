@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createPtyHarness } from "./test/pty/harness";
 
 const executable = process.env.HUNK_TEST_EXECUTABLE!;
@@ -53,6 +53,10 @@ beforeAll(() => {
   writeFileSync(
     join(repo, "session/index.ts"),
     `export default function(hunk) {
+    hunk.registerCliCommand({ name: "executable-path", summary: "Report native executable" }, async (_args, ctx) => {
+      await ctx.stdout.write(process.execPath);
+      return { kind: "exit", code: 0 };
+    });
     hunk.registerCliCommand({ name: "probe", summary: "Echo arguments" }, async (args, ctx) => {
       await ctx.stdout.write(JSON.stringify(args));
       return { kind: "exit", code: 0 };
@@ -92,6 +96,12 @@ test.each([[["--extension", "session"]], [["--extension=session"]]])(
     expect(disabled.exitCode).not.toBe(0);
   }
 );
+
+test("installed native executable keeps its public terminal process name", () => {
+  const result = run(["--extension", "session", "executable-path"]);
+  expect(result.exitCode).toBe(0);
+  expect(basename(result.stdout.toString().trim())).toBe("hunk");
+});
 
 test("installed wrapper does not discard unsupported caller flags", () => {
   const result = run(["--extension", "session", "skill", "path"]);
