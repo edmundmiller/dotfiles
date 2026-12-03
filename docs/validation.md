@@ -161,6 +161,14 @@ otherwise lack these custom outputs in the configured public substituters.
 Orb setup retains its own GC-rooted outputs in the project snapshot; it does not
 need GitHub credentials to restore a tool environment.
 
+Green main pushes also sign the same roots and upload their closure to the
+`dotfiles-nix-cache` R2 bucket, served at
+`https://nix-cache.edmundmiller.dev`. Orb setup trusts only its committed public
+key, so a cold Orb substitutes Hey instead of building Bend and generating C.
+Branch work and revisions CI has not published yet still compile locally.
+Publication needs the `NIX_CACHE_SIGNING_KEY`, `NIX_CACHE_R2_ACCESS_KEY_ID` and
+`NIX_CACHE_R2_SECRET_ACCESS_KEY` repository secrets and skips itself without them.
+
 Selection includes committed branch changes relative to the merge-base with
 `origin/main`, plus staged, unstaged and untracked files. Without `origin/main`,
 it uses `HEAD` and checks working changes. `--base-ref REF` makes the baseline

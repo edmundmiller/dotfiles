@@ -229,6 +229,12 @@ esac""",
                     ),
                     1,
                 )
+                self.assertEqual(
+                    (nix_config / "nix.conf").read_text().count(
+                        "extra-substituters = https://nix-cache.edmundmiller.dev\n"
+                    ),
+                    1,
+                )
                 # Model a shared snapshot dropping shell profiles, then prove
                 # resume restores them without building or fetching anything.
                 (home / ".bash_profile").unlink(missing_ok=True)

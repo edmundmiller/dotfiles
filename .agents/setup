@@ -66,6 +66,9 @@ for setting in \
   "extra-substituters = https://cache.numtide.com" \
   "extra-trusted-substituters = https://cache.numtide.com" \
   "extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=" \
+  "extra-substituters = https://nix-cache.edmundmiller.dev" \
+  "extra-trusted-substituters = https://nix-cache.edmundmiller.dev" \
+  "extra-trusted-public-keys = nix-cache.edmundmiller.dev-1:y1Xb7piv+7+ilWesMpYdou7g5qx/pmCjkZHh+avDWn4=" \
   "eval-cores = 1" \
   "max-jobs = 1" \
   "cores = 1"; do
