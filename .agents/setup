@@ -49,10 +49,20 @@ nix_custom_conf="/etc/nix/nix.conf"
 if grep -Eq '^[[:space:]]*!?include[[:space:]]+(/etc/nix/)?nix\.custom\.conf([[:space:]]|$)' "$nix_custom_conf"; then
   nix_custom_conf="/etc/nix/nix.custom.conf"
 fi
+# Detect the enclosing budget before Nix hides cgroupfs. Only this root-owned,
+# read-only numeric file enters the sandbox, not the cgroup control hierarchy.
+memory_max="$(
+  # shellcheck disable=SC1091
+  source "$repo_root/packages/bend/memory-limit.sh"
+  printf '%s\n' "$memory_bytes"
+)"
+printf '%s\n' "$memory_max" | sudo tee /etc/nix/bend-memory-max >/dev/null
+sudo chmod 444 /etc/nix/bend-memory-max
 nix_config_changed=0
 # Full flake evaluation can exhaust a small orb when Nix uses every core.
 for setting in \
   "trusted-users = root $(id -un)" \
+  "extra-sandbox-paths = /etc/nix/bend-memory-max" \
   "extra-substituters = https://cache.numtide.com" \
   "extra-trusted-substituters = https://cache.numtide.com" \
   "extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=" \

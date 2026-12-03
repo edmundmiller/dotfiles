@@ -123,6 +123,40 @@ class CheckCacheTests(unittest.TestCase):
                 {path.relative_to(root) for path in root.rglob("*")}, before
             )
 
+    def test_public_hey_export_drops_previous_runtime_roots(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml").read_text()
+        step = workflow.split("      - name: Export public Hey outputs\n", 1)[1].split("      - name:", 1)[0]
+        command = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            restored = root / "public-hey-cache"
+            restored.mkdir()
+            (restored / "old-runtime").touch()
+            tools = root / "bin"
+            tools.mkdir()
+            nix = tools / "nix"
+            nix.write_text(
+                f"#!{shutil.which('bash')}\nset -eu\n"
+                'if [[ "$1" == path-info ]]; then exit 0; fi\n'
+                'cache=${3#file://}; cache=${cache%%\\?*}\n'
+                'mkdir -p "$cache"\nshift 3\n'
+                'for output in "$@"; do touch "$cache/${output##*/}"; done\n'
+            )
+            nix.chmod(0o755)
+            for runtime in ("current-runtime", "next-runtime"):
+                subprocess.run(
+                    [shutil.which("bash"), "-euc", command],
+                    env=os.environ | {
+                        "PATH": f"{tools}:{os.environ['PATH']}",
+                        "RUNNER_TEMP": str(root),
+                        "GITHUB_OUTPUT": str(root / "outputs"),
+                        "HEY_RUNTIME": f"/nix/store/{runtime}",
+                        "HEY_GENERATED": "/nix/store/generated-c",
+                    },
+                    check=True, capture_output=True, text=True,
+                )
+                self.assertEqual({path.name for path in restored.iterdir()}, {runtime, "generated-c"})
+
     def test_successful_candidate_imports_empty_output(self):
         imported, output = self.restore()
         self.assertEqual(imported, [base64.b64decode(self.entry["export"])])

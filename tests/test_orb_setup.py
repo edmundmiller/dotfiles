@@ -69,6 +69,22 @@ class OrbSetupTests(unittest.TestCase):
             (repo / ".agents").mkdir(parents=True)
             for name in ("setup", "resume", "nix-env.sh", "orb-tools.nix", "mise-binary.nix"):
                 shutil.copy2(ROOT / ".agents" / name, repo / ".agents" / name)
+            nix_config = root / "nix"
+            nix_config.mkdir()
+            (nix_config / "nix.conf").touch()
+            setup = repo / ".agents/setup"
+            setup.write_text(setup.read_text().replace("/etc/nix/", f"{nix_config}/"))
+            detector = repo / "packages/bend/memory-limit.sh"
+            detector.parent.mkdir(parents=True)
+            (root / "meminfo").write_text(f"MemTotal: {16 * 1024 ** 2} kB\n")
+            (root / "membership").write_text("0::/\n")
+            (root / "memory.max").write_text(f"{3 * 1024 ** 3}\n")
+            detector.write_text(
+                (ROOT / "packages/bend/memory-limit.sh").read_text()
+                .replace("/proc/meminfo", str(root / "meminfo"))
+                .replace("/proc/self/cgroup", str(root / "membership"))
+                .replace("/sys/fs/cgroup", str(root))
+            )
             tools = root / "tools"
             tools.mkdir()
             bash = shutil.which("bash")
@@ -89,6 +105,10 @@ class OrbSetupTests(unittest.TestCase):
     fi ;;
 esac
 case "$*" in
+  *'/nix/bend-memory-max')
+    if [[ "$1" == tee && -e "${@: -1}" ]]; then chmod u+w "${@: -1}"; fi
+    exec "$@" ;;
+  *'/nix/nix.conf') exec "$@" ;;
   'sysctl -w vm.overcommit_memory=1')
     echo 'sysctl: permission denied on key "vm.overcommit_memory"' >&2
     exit 1 ;;
@@ -201,6 +221,14 @@ esac""",
                 env["ORB_TEST_CONTAINER"] = container
                 env["ORB_TEST_BUILD_STATUS"] = "0"
                 self.assertRegex(run(bash, ".agents/setup"), r"Orb setup complete in \d+s\.")
+                self.assertEqual((nix_config / "bend-memory-max").read_text(), f"{3 * 1024 ** 3}\n")
+                self.assertEqual((nix_config / "bend-memory-max").stat().st_mode & 0o777, 0o444)
+                self.assertEqual(
+                    (nix_config / "nix.conf").read_text().count(
+                        f"extra-sandbox-paths = {nix_config}/bend-memory-max\n"
+                    ),
+                    1,
+                )
                 # Model a shared snapshot dropping shell profiles, then prove
                 # resume restores them without building or fetching anything.
                 (home / ".bash_profile").unlink(missing_ok=True)

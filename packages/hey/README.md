@@ -94,8 +94,12 @@ nix build .#hey
 hey check packages/hey bin/hey.d
 ```
 
-The package runs routing proofs and process, filesystem, policy and task acceptance
-checks. Privileged, remote and hardware effects terminate at disposable fixtures.
+The package checks routing proofs while generating C once for all nine native
+programs. `hey check` runs process, filesystem, policy and task acceptance tests
+against that same package, without a second runtime build. Documentation and
+test-only edits do not invalidate native binaries. Fixtures that change OS or
+privileged boundaries still compile their changed sources.
+Privileged, remote and hardware effects terminate at disposable fixtures.
 Caller checks separately exercise mise discovery, aliases and the packaged Pi
 updater. Passing these checks does not authorize or prove host activation.
 

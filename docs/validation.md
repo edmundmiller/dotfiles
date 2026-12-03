@@ -83,8 +83,10 @@ when changing the lifecycle or its public package recipe.
 
 Setup builds `.agents/orb-tools.nix` from only the public locked Nixpkgs source,
 existing Hey/Bend recipes, and the hash-pinned upstream Mise release in
-`.agents/mise-binary.nix`. Its GC-rooted tool environment survives snapshots;
-Nix rechecks the recipes on repeated setup. Resume only repairs command links,
+`.agents/mise-binary.nix`. Its GC-rooted tool environment survives snapshots and
+retains generated C through its `hey-generated-c` link. A runtime-only root does
+not retain build-time inputs after store collection. Nix rechecks the recipes on
+repeated setup. Resume only repairs command links,
 trusts this checkout and restores the login hook. Missing tools fail with a request
 to rerun setup, not a background install. Rerun setup after changing those recipes
 in an existing Orb. The full `#agent` login environment still resolves the root
@@ -97,9 +99,20 @@ status on ordinary command failure. A kernel OOM kill can terminate the entire
 setup process group without running its exit trap. Check kernel logs and the
 workload's cgroup memory limit, not only the Orb's total RAM, in that case.
 The public tool build still downloads the locked Nixpkgs source and compiler
-dependencies on a cold store, then compiles native Hey through Bend. Bend code
-generation can fill available RAM on a 4 GiB Orb and use swap; `max-jobs = 1`
-limits concurrent builds, not a single compiler's memory. The GC root avoids
+dependencies on a cold store, then compiles native Hey through Bend. On Linux
+builders with at most 4 GiB of physical or cgroup-limited memory, the Bend wrapper
+sets `BUN_JSC_forceRAMSize=1073741824` unless the caller already set it. This
+changes garbage-collection scheduling, not the hard heap limit. It trades slower
+cold code generation for a lower peak; larger CI builders keep the normal policy.
+Nix sandboxes hide cgroupfs. Orb setup and Linux CI detect the effective budget
+outside the sandbox and expose only `/etc/nix/bend-memory-max`, root-owned with
+mode 0444, through `extra-sandbox-paths`. The wrapper reads that budget when
+cgroupfs is hidden. Other cgroup-limited Nix builders need the same handoff.
+Setup refreshes the budget on each run; no cgroup controls are exposed to builds.
+Small builders also lock the shared compiler executable, queuing independent
+Nix builds instead of running multiple large compilers in the same memory budget.
+`max-jobs = 1` limits concurrent builds, not a single compiler's memory. Setup's
+existing swap provision remains for full-flake evaluation. The GC root avoids
 rebuilding unchanged outputs on a warm store. Resume's login hook separately
 evaluates the full `#agent` shell after activation, so time spent there is not
 part of `.agents/setup`.
@@ -112,20 +125,41 @@ The Bend package and `pkg-check bend` compile and run upstream fixtures through
 both native and JavaScript backends. No package-manager install is needed to
 build the compiler from its TypeScript sources.
 
-The headless agent environment, `hey-native`, `validation-tests` and
+The headless agent environment, `hey-native`, `hey-mise-tests`, `validation-tests` and
 `orb-setup-tests` use that same Mise binary
 pin, matching the locked Nixpkgs Mise version when introduced. They still build
-the native Hey launcher and exercise real task dispatch and checkout trust.
-They do not compile Mise or its Rust dependencies. Nix-managed hosts select
+the native Hey launcher where needed and exercise real task dispatch and checkout
+trust. `validation-tests` covers metadata without a Hey or Bend build dependency.
+These checks do not compile Mise or its Rust dependencies. Nix-managed hosts select
 Mise 2026.11.8 from the same binary recipe; tooling keeps its 2026.7.5 default.
 Hosts configured to use Homebrew keep that selection. Updating the binary recipe
-selects all three checks. Linux uses the upstream static musl binary; Darwin
+selects the tooling checks. Linux uses the upstream static musl binary; Darwin
 uses the upstream ARM64 executable.
 
-`hey-native` builds the native dispatcher and task controllers, including their
-process, policy, snapshot, transient-service and cleanup fixtures. Caller tests
-cover mise discovery, aliases and the Pi updater separately. Nu task modules and
-the former `hey-nuc-deploy-mode` check are retired; no task check needs Nushell.
+`hey-native` runs acceptance tests against the same native Hey package used by
+the agent environment and `hey-mise-tests`. The latter owns caller and rebuild
+fixtures separately from the whole-checkout `validation-tests`, so unrelated
+source changes do not recompile those fixtures. Its rebuild cases share one
+compiled controller while keeping per-test files isolated. Tests that substitute
+privileged or OS paths still compile their modified controllers. Generated C
+depends only on Bend/C/header inputs; native binaries exclude package docs and test sources.
+Acceptance-test inputs also exclude documentation and Nix recipes. A package
+README edit therefore rebuilds neither the runtime nor its acceptance fixtures.
+The process, policy, snapshot, transient-service and cleanup assertions remain.
+Caller tests cover mise discovery, aliases and the Pi updater separately. Nu
+task modules and the former `hey-nuc-deploy-mode` check are retired; no task check
+needs Nushell.
+
+Linux CI restores the public Hey runtime and generated C from a file binary
+cache keyed by both exact store paths. A generated-C fallback reuses the expensive
+Bend output when only the native runtime changes. Only successful main pushes
+save that cache. Each save exports current roots into a fresh file cache before
+replacing the restored archive, so runtime-only updates do not retain old roots.
+Its roots come from `.agents/orb-tools.nix`, never the private root
+flake, host configurations or the entire runner store. Fresh GitHub runners
+otherwise lack these custom outputs in the configured public substituters.
+Orb setup retains its own GC-rooted outputs in the project snapshot; it does not
+need GitHub credentials to restore a tool environment.
 
 Selection includes committed branch changes relative to the merge-base with
 `origin/main`, plus staged, unstaged and untracked files. Without `origin/main`,

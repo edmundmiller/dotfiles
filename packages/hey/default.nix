@@ -1,7 +1,6 @@
 {
   clang,
   coreutils,
-  doCheck ? false,
   git,
   jq,
   lib,
@@ -52,19 +51,18 @@ let
     dontInstall = true;
   };
 in
-stdenvNoCC.mkDerivation {
+stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "hey";
   version = "2.1.0";
 
-  src = ./.;
+  src = lib.fileset.toSource {
+    root = ./.;
+    fileset = lib.fileset.fileFilter (
+      file: file.hasExt "c" || file.hasExt "h" || file.name == "build"
+    ) ./.;
+  };
 
   nativeBuildInputs = [ clang ];
-  nativeCheckInputs = [
-    my.bend
-    git
-    jq
-    python3
-  ];
   dontConfigure = true;
 
   buildPhase = ''
@@ -82,34 +80,6 @@ stdenvNoCC.mkDerivation {
     HEY_GENERATED_C=${generated}/nuc.c bash build hey-nuc ${misePath} nuc-main.bend
     HEY_GENERATED_C=${generated}/snapshot.c bash build hey-snapshot ${misePath} snapshot-main.bend
     runHook postBuild
-  '';
-
-  inherit doCheck;
-  checkPhase = ''
-    runHook preCheck
-    # Exercise the same native boundary with a disposable mise executable.
-    HEY_TEST_LAUNCHER=${../../bin/hey} python3 -B test_hey.py
-    python3 -B -m unittest test_freshness
-    python3 -B test_process.py
-    python3 -B test_posix.py
-    python3 -B test_gateway_status.py
-    HEY_TEST_TASK_BINARY=$PWD/hey-task python3 -B test_tasks.py
-    HEY_TEST_PREPARE_BINARY=$PWD/hey-prepare python3 -B test_sup_tasks.py
-    python3 -B test_task_text.py
-    python3 -B test_desktop_tasks.py
-    python3 -B test_macos_tasks.py
-    python3 -B test_hermes_tasks.py
-    python3 -B test_login_tasks.py
-    HEY_TEST_PREPARE_BINARY=$PWD/hey-prepare python3 -B test_prepare_tasks.py
-    python3 -B test_nuc_workers.py
-    HEY_TEST_NUC_PRUNER=${../../bin/prune-nuc-deploy-snapshots} \
-      HEY_TEST_NUC_REVISION_WRITER=${../../bin/write-nuc-deploy-revision} \
-      python3 -B test_nuc_tasks.py
-    HEY_TEST_NUC_PRUNER=${../../bin/prune-nuc-deploy-snapshots} python3 -B test_nuc_snapshots.py
-    python3 -B test_evaluation_lock.py
-    python3 -B test_system_guards.py
-    python3 -B test_sudo_prompt.py
-    runHook postCheck
   '';
 
   installPhase = ''
@@ -144,7 +114,64 @@ stdenvNoCC.mkDerivation {
     runHook postInstall
   '';
 
-  passthru = { inherit generated; };
+  passthru = {
+    inherit generated;
+    tests = stdenvNoCC.mkDerivation {
+      name = "hey-tests";
+      src = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.fileFilter (
+          file:
+          file.hasExt "bend"
+          || file.hasExt "c"
+          || file.hasExt "h"
+          || file.hasExt "py"
+          || file.hasExt "sh"
+          || file.name == "build"
+        ) ./.;
+      };
+      nativeBuildInputs = [
+        clang
+        my.bend
+        git
+        jq
+        python3
+      ];
+      dontConfigure = true;
+      dontBuild = true;
+      doCheck = true;
+      checkPhase = ''
+        runHook preCheck
+        # Runtime and checks consume the same compiled controllers. Fixtures
+        # that rewrite OS boundaries still compile their changed sources.
+        export HEY_TEST_TASK_BINARY=${finalAttrs.finalPackage}/libexec/hey/task
+        export HEY_TEST_PREPARE_BINARY=${finalAttrs.finalPackage}/libexec/hey/prepare
+        HEY_GENERATED_C=${generated}/hey.c HEY_TEST_LAUNCHER=${../../bin/hey} python3 -B test_hey.py
+        python3 -B -m unittest test_freshness
+        python3 -B test_process.py
+        python3 -B test_posix.py
+        python3 -B test_gateway_status.py
+        python3 -B test_tasks.py
+        python3 -B test_sup_tasks.py
+        python3 -B test_task_text.py
+        python3 -B test_desktop_tasks.py
+        python3 -B test_macos_tasks.py
+        python3 -B test_hermes_tasks.py
+        python3 -B test_login_tasks.py
+        python3 -B test_prepare_tasks.py
+        python3 -B test_nuc_workers.py
+        HEY_TEST_NUC_PRUNER=${../../bin/prune-nuc-deploy-snapshots} \
+          HEY_TEST_NUC_REVISION_WRITER=${../../bin/write-nuc-deploy-revision} \
+          python3 -B test_nuc_tasks.py
+        HEY_TEST_NUC_PRUNER=${../../bin/prune-nuc-deploy-snapshots} python3 -B test_nuc_snapshots.py
+        python3 -B test_evaluation_lock.py
+        python3 -B test_system_guards.py
+        python3 -B test_sudo_prompt.py
+        runHook postCheck
+      '';
+      installPhase = "touch $out";
+    };
+  };
 
   meta = with lib; {
     description = "Compatibility spelling for project-local mise tasks";
@@ -154,4 +181,4 @@ stdenvNoCC.mkDerivation {
     mainProgram = "hey";
     platforms = my.bend.meta.platforms;
   };
-}
+})

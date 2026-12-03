@@ -937,10 +937,31 @@ exec "$@"
 class SystemRebuildTests(unittest.TestCase):
     """Run native rebuild policy with remapped host and privilege boundaries."""
 
+    @classmethod
+    def setUpClass(cls):
+        cls.fixture = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.fixture.cleanup)
+        base = Path(cls.fixture.name).resolve()
+        cls.current_case = base / "case"
+        cls.native = base / "hey-task"
+        compile_native_tasks(
+            cls.native,
+            {
+                "/run/current-system/sw/bin": cls.current_case / "current-system-bin",
+                "/run/wrappers/bin": cls.current_case / "wrappers",
+                "/nix/var/nix/profiles/default/bin": cls.current_case / "no-profile",
+                "/usr/bin/sudo": cls.current_case / "wrappers/sudo",
+            },
+            fake_platform=True,
+        )
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         base = Path(self.temp.name).resolve()
+        # Reuse compiled code, but never another test's files or operations.
+        self.current_case.symlink_to(base, target_is_directory=True)
+        self.addCleanup(self.current_case.unlink)
         self.flake = base / "flake with spaces"
         self.tools = base / "tools"
         self.profile = base / "current-system-bin"
@@ -954,17 +975,6 @@ class SystemRebuildTests(unittest.TestCase):
         lib.mkdir(parents=True)
         self.bash = shutil.which("bash")
         (lib / "wait-homebrew-idle.sh").write_text(f"#!{self.bash}\nexit 0\n")
-        self.native = base / "hey-task"
-        compile_native_tasks(
-            self.native,
-            {
-                "/run/current-system/sw/bin": self.profile,
-                "/run/wrappers/bin": self.wrappers,
-                "/nix/var/nix/profiles/default/bin": base / "no-profile",
-                "/usr/bin/sudo": self.wrappers / "sudo",
-            },
-            fake_platform=True,
-        )
         # Each stub logs: tool, whether it runs under (fake) sudo, arguments.
         record = (
             'args="$*"\n'

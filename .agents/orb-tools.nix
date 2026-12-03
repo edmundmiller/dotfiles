@@ -36,4 +36,9 @@ pkgs.buildEnv {
     pkgs.prek
     pkgs.jujutsu
   ];
+  # Build-time inputs are not retained by the runtime's GC root. Keep the C
+  # output too, so later acceptance tests can reuse it after store collection.
+  postBuild = ''
+    ln -s ${hey.generated} "$out/hey-generated-c"
+  '';
 }

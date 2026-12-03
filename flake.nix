@@ -1133,7 +1133,7 @@
             # deploy-rs checks - validates deployment configurations (merge attrset)
             (lib.optionalAttrs (system == "x86_64-linux") (deploy-rs.lib.${system}.deployChecks self.deploy))
             // {
-              hey-native = toolingHey.override { doCheck = true; };
+              hey-native = toolingHey.tests;
 
               callstack-diff = self.packages.${system}.callstack-diff.overrideAttrs (old: {
                 pname = "callstack-diff-checks";
@@ -1241,6 +1241,7 @@
                         ./.agents/nix-env.sh
                         ./.agents/orb-tools.nix
                         ./.agents/mise-binary.nix
+                        ./packages/bend/memory-limit.sh
                         ./tests/test_orb_setup.py
                       ];
                     };
@@ -1261,9 +1262,22 @@
                     touch $out
                   '';
 
-              validation-tests =
-                pkgs.runCommand "validation-tests"
+              hey-mise-tests =
+                pkgs.runCommand "hey-mise-tests"
                   {
+                    src = lib.fileset.toSource {
+                      root = ./.;
+                      fileset = lib.fileset.unions [
+                        ./tests/test_mise_tasks.py
+                        ./mise.toml
+                        ./bin/hey
+                        ./bin/hey.d
+                        ./scripts/validation.py
+                        (lib.fileset.fileFilter (
+                          file: file.hasExt "bend" || file.hasExt "c" || file.hasExt "h" || file.name == "build"
+                        ) ./packages/hey)
+                      ];
+                    };
                     HEY_TEST_TASK_BINARY = "${toolingHey}/libexec/hey/task";
                     PI_SELF_UPDATE_TEST_LAUNCHER =
                       (import ./modules/agents/pi/lib/_runtime-wrapper.nix {
@@ -1293,6 +1307,33 @@
                     export GIT_CONFIG_COUNT=1
                     export GIT_CONFIG_KEY_0=commit.gpgsign
                     export GIT_CONFIG_VALUE_0=false
+                    cp -R "$src" "$TMPDIR/source"
+                    chmod -R u+w "$TMPDIR/source"
+                    cd "$TMPDIR/source"
+                    patchShebangs bin/hey bin/hey.d
+                    git init --quiet
+                    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v tests/test_mise_tasks.py
+                    touch $out
+                  '';
+
+              validation-tests =
+                pkgs.runCommand "validation-tests"
+                  {
+                    nativeBuildInputs = [
+                      pkgs.bash
+                      pkgs.git
+                      pkgs.jq
+                      toolingMise
+                      pkgs.python3
+                      pkgs.ripgrep
+                    ]
+                    ++ lib.optionals pkgs.stdenv.isLinux [ pkgs.util-linux ];
+                  }
+                  ''
+                    export HOME=$TMPDIR
+                    export GIT_CONFIG_COUNT=1
+                    export GIT_CONFIG_KEY_0=commit.gpgsign
+                    export GIT_CONFIG_VALUE_0=false
                     cp -R ${./.} "$TMPDIR/source"
                     chmod -R u+w "$TMPDIR/source"
                     cd "$TMPDIR/source"
@@ -1301,7 +1342,6 @@
                     # Start the longest modules first; each keeps its own process and HOME/TMPDIR.
                     PYTHONDONTWRITEBYTECODE=1 python3 scripts/run_validation_tests.py \
                       tests/test_renovate_admission.py \
-                      tests/test_mise_tasks.py \
                       tests/test_bench.py \
                       tests/test_nuc_shipping.py \
                       tests/test_amp_orb_dispatch.py \

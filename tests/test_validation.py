@@ -97,11 +97,11 @@ class ValidationTests(unittest.TestCase):
 
     def test_native_task_sources_select_native_and_caller_checks_without_the_retired_nu_gate(self):
         cases = {
-            "packages/hey/nuc-policy.bend": {"hey-native", "validation-tests", "nuc-deployment-provenance"},
-            "bin/hey-task-nuc": {"hey-native", "validation-tests"},
+            "packages/hey/nuc-policy.bend": {"hey-native", "hey-mise-tests", "validation-tests", "nuc-deployment-provenance"},
+            "bin/hey-task-nuc": {"hey-native", "hey-mise-tests", "validation-tests"},
             "bin/prune-nuc-deploy-snapshots": {"hey-native"},
             "bin/write-nuc-deploy-revision": {"hey-native", "nuc-deployment-provenance"},
-            "bin/hey.d/agent/start": {"agent-run-tests", "validation-tests"},
+            "bin/hey.d/agent/start": {"agent-run-tests", "hey-mise-tests", "validation-tests"},
         }
         for path, required in cases.items():
             with self.subTest(path=path):
@@ -482,7 +482,7 @@ class ValidationTests(unittest.TestCase):
         self.write(".agents/mise-binary.nix", "probe\n")
         self.assertEqual(
             set(self.selection(".agents/mise-binary.nix")["checks"]),
-            {"orb-setup-tests", "validation-tests", "hey-native"},
+            {"orb-setup-tests", "validation-tests", "hey-native", "hey-mise-tests"},
         )
 
     def test_unas_vm_checks_are_excluded_from_portable_plans(self):

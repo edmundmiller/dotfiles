@@ -6,6 +6,8 @@
   makeWrapper,
   bun,
   clang,
+  python3,
+  util-linux,
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "bend";
@@ -22,7 +24,11 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     makeWrapper
   ]
   ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ autoPatchelfHook ];
-  nativeCheckInputs = [ clang ];
+  nativeCheckInputs = [
+    clang
+    python3
+  ]
+  ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ util-linux ];
   dontStrip = true;
   doCheck = true;
 
@@ -41,6 +47,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   checkPhase = ''
     runHook preCheck
     bun tools/check-codegen.ts "$PWD/bin/bend"
+    BEND_MEMORY_LIMIT_SCRIPT=${./memory-limit.sh} python3 -B ${./test_memory_limit.py}
     runHook postCheck
   '';
 
@@ -54,7 +61,9 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     mv "$out/bin/bend" "$out/libexec/bend"
     makeWrapper "$out/libexec/bend" "$out/bin/bend" \
       --set BEND_NO_TELEMETRY 1 \
-      --prefix PATH : ${lib.makeBinPath [ clang ]}
+      --prefix PATH : ${lib.makeBinPath [ clang ]} \
+      ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''--run "bend_compiler=\"$out/libexec/bend\"; bend_flock=\"${util-linux}/bin/flock\""''} \
+      ${lib.optionalString stdenvNoCC.hostPlatform.isLinux "--run ${lib.escapeShellArg (builtins.readFile ./memory-limit.sh)}"}
     runHook postInstall
   '';
 

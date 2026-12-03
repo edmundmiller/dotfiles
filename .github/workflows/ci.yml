@@ -65,7 +65,51 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - uses: DeterminateSystems/nix-installer-action@main
         with:
-          extra-conf: accept-flake-config = true
+          extra-conf: |
+            accept-flake-config = true
+            extra-sandbox-paths = /etc/nix/bend-memory-max
+      - name: Forward compiler memory budget into Nix sandboxes
+        run: |
+          memory_max=$(source packages/bend/memory-limit.sh; printf '%s\n' "$memory_bytes")
+          printf '%s\n' "$memory_max" | sudo tee /etc/nix/bend-memory-max >/dev/null
+          sudo chmod 444 /etc/nix/bend-memory-max
+      # Evaluate only public recipes. Never archive the runner's whole store
+      # or root-flake checks, host configurations and private inputs.
+      - name: Identify public Hey outputs
+        id: public-hey
+        run: |
+          selection=$(python3 scripts/validation.py --ci --plan)
+          if ! jq -e '.checks | any(. == "hey-native" or . == "hey-mise-tests")' <<< "$selection" >/dev/null; then
+            exit 0
+          fi
+          outputs=$(nix eval --impure --json --file .agents/orb-tools.nix paths \
+            --apply 'ps: let hey = builtins.head ps; in { runtime = hey.outPath; generated = hey.generated.outPath; }')
+          runtime=$(jq -r .runtime <<< "$outputs")
+          generated=$(jq -r .generated <<< "$outputs")
+          printf 'runtime=%s\ngenerated=%s\nkey=%s\ngeneration=%s\n' \
+            "$runtime" "$generated" "${runtime##*/}" "${generated##*/}" >> "$GITHUB_OUTPUT"
+      - name: Restore public Hey build cache
+        id: public-hey-restore
+        if: steps.public-hey.outputs.key != ''
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/public-hey-cache
+          key: public-hey-v1-${{ runner.os }}-${{ steps.public-hey.outputs.generation }}-${{ steps.public-hey.outputs.key }}
+          restore-keys: public-hey-v1-${{ runner.os }}-${{ steps.public-hey.outputs.generation }}-
+      - name: Import public Hey outputs
+        if: steps.public-hey-restore.outputs.cache-matched-key != ''
+        continue-on-error: true
+        env:
+          HEY_RUNTIME: ${{ steps.public-hey.outputs.runtime }}
+          HEY_GENERATED: ${{ steps.public-hey.outputs.generated }}
+        run: |
+          cache="file://$RUNNER_TEMP/public-hey-cache"
+          nix copy --no-check-sigs --from "$cache" "$HEY_GENERATED"
+          # A generation-only hit still avoids Bend when the native runtime changed.
+          if nix path-info --store "$cache" "$HEY_RUNTIME" >/dev/null 2>&1; then
+            nix copy --no-check-sigs --from "$cache" "$HEY_RUNTIME"
+          fi
       - name: Select public HA dependency cache
         id: public-ha-plan
         if: github.event_name == 'push' && github.repository == 'edmundmiller/dotfiles'
@@ -148,6 +192,27 @@ jobs:
             flags+=(--package-builds)
           fi
           nix shell .#validation-tools --command python3 scripts/validation.py "${flags[@]}"
+      - name: Export public Hey outputs
+        id: public-hey-export
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'edmundmiller/dotfiles' && steps.public-hey.outputs.key != '' && steps.public-hey-restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        env:
+          HEY_RUNTIME: ${{ steps.public-hey.outputs.runtime }}
+          HEY_GENERATED: ${{ steps.public-hey.outputs.generated }}
+        run: |
+          if nix path-info "$HEY_RUNTIME" "$HEY_GENERATED" >/dev/null 2>&1; then
+            nix copy --to "file://$RUNNER_TEMP/public-hey-cache-export?compression=zstd" "$HEY_RUNTIME" "$HEY_GENERATED"
+            rm -rf -- "$RUNNER_TEMP/public-hey-cache"
+            mv "$RUNNER_TEMP/public-hey-cache-export" "$RUNNER_TEMP/public-hey-cache"
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save public Hey build cache
+        if: steps.public-hey-export.outputs.ready == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/public-hey-cache
+          key: public-hey-v1-${{ runner.os }}-${{ steps.public-hey.outputs.generation }}-${{ steps.public-hey.outputs.key }}
       - name: Export only realized public HA dependencies
         id: public-ha-export
         if: steps.public-ha-plan.outputs.enabled == 'true' && steps.public-ha-restore.outputs.cache-hit != 'true'
