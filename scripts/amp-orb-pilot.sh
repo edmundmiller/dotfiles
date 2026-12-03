@@ -197,6 +197,15 @@ CAPTURE
       CONTAINERS_STORAGE_CONF=/etc/amp-orbs/storage.conf bash -s <<'DIAGNOSTICS'
     set -euo pipefail
     cd "$HOME"
+    graphroot=$(podman info --format '{{.Store.GraphRoot}}')
+    printf 'graphroot=%s\n' "$graphroot"
+    df -Pk "$graphroot"
+    available=$(df -Pk "$graphroot" | awk 'END {print $4}')
+    if [[ $available =~ ^[0-9]+$ ]] && ((available >= 20 * 1024 * 1024)); then
+      echo 'containerStorageReserve=pass minimumGiB=20'
+    else
+      echo 'containerStorageReserve=fail minimumGiB=20'
+    fi
     systemctl --user show amp-orb-provider.service -p ActiveState -p SubState -p MainPID
     lock="$HOME/.local/state/amp-orbs/dispatch.lock"
     if test -f "$lock"; then
