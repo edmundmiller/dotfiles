@@ -29,6 +29,7 @@ on:
           - gatus-email-client-diagnostic
           - orb-diagnostics
           - note4c-voice-diagnostics
+          - note4c-voice-provider-check
           - orb-note4c-serial
           - orb-dji-capture
           - headset-diagnostics
@@ -860,6 +861,8 @@ jobs:
               'deepgramNote4c': '/home/emiller/.config/note4c/deepgram-api-key',
               'deepgramOpnix': '/var/lib/opnix/secrets/deepgramApiKey',
               'openai': '/run/agenix/openai-api-key',
+              'openrouter': '/run/agenix/openrouter-api-key',
+              'elevenlabs': '/run/agenix/elevenlabs-api-key',
               'anthropic': '/run/agenix/anthropic-api-key',
               'homeAssistant': '/run/agenix/ha-hermes-token',
           }
@@ -872,6 +875,49 @@ jobs:
               'deviceExportPresent': Path('/dev/amp-note4c-port/serial').exists(),
               'deviceOpened': False, 'providersContacted': False,
           }))
+          PY
+      - name: Check ElevenLabs speech roundtrip using existing NUC OpenRouter key
+        if: inputs.operation == 'note4c-voice-provider-check'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'sudo -n uv run --no-project python -' <<'PY'
+          import base64
+          import json
+          from pathlib import Path
+          import socket
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError
+
+          assert socket.gethostname() == 'nuc'
+          path = Path('/run/agenix/openrouter-api-key')
+          if not path.is_file() or not path.read_text().strip():
+              print(json.dumps({'status': 'missing-openrouter-key', 'deviceOpened': False}))
+              raise SystemExit(1)
+          key = path.read_text().strip()
+          def post(endpoint, body):
+              request = Request('https://openrouter.ai/api/v1/audio/' + endpoint,
+                  data=json.dumps(body).encode(), headers={
+                      'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}, method='POST')
+              try:
+                  with urlopen(request, timeout=30) as response:
+                      data = response.read(1024 * 1024 + 1)
+                      assert 0 < len(data) <= 1024 * 1024
+                      return data
+              except HTTPError as error:
+                  print(json.dumps({'status': 'provider-refused', 'endpoint': endpoint, 'http': error.code}))
+                  raise SystemExit(1)
+          audio = post('speech', {'model': 'elevenlabs/eleven-flash-v2.5', 'input': 'Ready.',
+              'voice': 'sarah', 'response_format': 'mp3', 'provider': {'only': ['elevenlabs']}})
+          transcript = json.loads(post('transcriptions', {'model': 'elevenlabs/scribe-v2',
+              'input_audio': {'data': base64.b64encode(audio).decode(), 'format': 'mp3'},
+              'provider': {'only': ['elevenlabs']}}))
+          recognized = 'ready' in transcript.get('text', '').lower()
+          print(json.dumps({'status': 'passed' if recognized else 'transcription-mismatch',
+              'speechModel': 'elevenlabs/eleven-flash-v2.5', 'transcriptionModel': 'elevenlabs/scribe-v2',
+              'audioBytes': len(audio), 'syntheticSpeechRecognized': recognized,
+              'deviceOpened': False, 'privateAudioSent': False}))
+          raise SystemExit(0 if recognized else 1)
           PY
       - name: Inspect approved analog headset controls without PCM or setting changes
         if: inputs.operation == 'headset-diagnostics'
