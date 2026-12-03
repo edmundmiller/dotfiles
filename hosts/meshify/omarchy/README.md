@@ -430,6 +430,49 @@ journalctl --user -u omarchy-plugin-watch.service --since today
 Fullscreen Steam games inhibit the screensaver, lock, and suspend because
 game-controller input does not reset Hyprland's idle timer.
 
+## Steam crash notifications
+
+On December 1, 2026, crash notifications for `steamwebhelper` were muted at
+the user's request. The mute command succeeded, and the persistent flag was
+verified. Earlier Steam crash investigations had only offered to mute it.
+
+The latest crash was a deliberate SIGTRAP in Steam's bundled CEF library
+after a browser-frame connection retry failed with `BROWSER_FRAME_DISCONNECT`.
+Steam recovered. The original disconnect cause remains unknown, and muting
+notifications does not fix the crashes or disable core capture. Other programs'
+crash notifications remain enabled.
+
+Omarchy stores this mute in
+`~/.local/state/omarchy/toggles/crash-ignore/steamwebhelper`. It persists across
+reboots. `manifest.json` declares the empty marker under `local/state/`, so
+`manage restore` recreates it on a fresh home, including with `--no-system
+--no-secrets`. `manage check` reports a missing marker. No crash-watcher restart
+is needed. To reapply the mute directly:
+
+```bash
+omarchy crash mute steamwebhelper on
+```
+
+List current mutes and verify this flag with:
+
+```bash
+omarchy crash mute
+omarchy-toggle-enabled crash-ignore/steamwebhelper
+```
+
+Restore notifications with:
+
+```bash
+omarchy crash mute steamwebhelper off
+```
+
+This is temporary while the marker remains declared: the next `manage restore`
+will mute it again. To keep notifications enabled across restores, remove the
+marker entry from `manifest.json` and its source file, then run the command above.
+
+Diagnosis, the earlier-offer investigation, and authorization are in the
+[Steam crash conversation](https://ampcode.com/threads/T-01a23374-e35b-7732-93ac-1fdece3594a7).
+
 ## Syncthing
 
 The Syncshell bar widget monitors Meshify's user-level `syncthing.service`.

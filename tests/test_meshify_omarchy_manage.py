@@ -400,6 +400,46 @@ class ManageCliTest(unittest.TestCase):
             )
         )
 
+    def test_restore_recovers_declared_steamwebhelper_mute(self) -> None:
+        self.write_minimal_module()
+        target_path = ".local/state/omarchy/toggles/crash-ignore/steamwebhelper"
+        declared = json.loads((MANAGE.parent / "manifest.json").read_text())
+        entries = [
+            entry for entry in declared["files"] if entry["target"] == target_path
+        ]
+        self.assertEqual(len(entries), 1, "Steam crash mute must be declared")
+        entry = entries[0]
+        source = self.module / entry["source"]
+        source.parent.mkdir(parents=True)
+        shutil.copy2(MANAGE.parent / entry["source"], source)
+        manifest = json.loads((self.module / "manifest.json").read_text())
+        manifest["files"].append(entry)
+        self.write_json("manifest.json", manifest)
+        target = self.home / target_path
+        unrelated = target.with_name("another-program")
+        unrelated.parent.mkdir(parents=True)
+        unrelated.touch()
+        arguments = ("--home", str(self.home), "--no-system", "--no-secrets")
+
+        for _ in range(2):
+            restored = self.run_manage("restore", *arguments)
+            self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
+            self.assertTrue(target.is_file())
+            self.assertEqual(target.read_bytes(), b"")
+            self.assertTrue(unrelated.is_file())
+            if _ == 0:
+                first_mtime = target.stat().st_mtime_ns
+            else:
+                self.assertEqual(target.stat().st_mtime_ns, first_mtime)
+
+        target.unlink()
+        checked = self.run_manage("check", *arguments)
+        self.assertNotEqual(checked.returncode, 0)
+        self.assertIn(f"missing declared file: {target_path}", checked.stderr)
+        restored = self.run_manage("restore", *arguments)
+        self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
+        self.assertTrue(target.is_file())
+
     def test_restore_pins_plugins_and_check_detects_revision_drift(self) -> None:
         self.write_minimal_module()
         remote, locked_revision, newer_revision = self.create_plugin_remote()

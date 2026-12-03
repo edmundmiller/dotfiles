@@ -204,6 +204,12 @@
       "target": ".local/share/applications/Blip.desktop",
       "mode": "0644",
       "sourceMode": "0644"
+    },
+    {
+      "source": "local/state/omarchy/toggles/crash-ignore/steamwebhelper",
+      "target": ".local/state/omarchy/toggles/crash-ignore/steamwebhelper",
+      "mode": "0644",
+      "sourceMode": "0644"
     }
   ],
   "packages": [
