@@ -180,6 +180,48 @@ Plugin repositories, build output, logs, backups, lock files, and session state
 are generated and intentionally excluded from Git. AirPods hardware pairing is
 a documented human recovery gate rather than exported secret material.
 
+## Window-management shortcuts
+
+`config/hypr/bindings.lua` supports the former sxhkd Super bindings and
+Spaceman's Hyper modifier, Ctrl+Alt+Super without Shift. In this table, Mod
+means either Super or Hyper. The stock launcher and application shortcuts stay
+available unless listed as replaced below.
+
+| Action | Shortcut |
+| ------ | -------- |
+| Focus left/down/up/right | Mod+H/J/K/L |
+| Swap left/down/up/right | Mod+Shift+H/J/K/L |
+| Focus workspace 1 through 10 | Mod+1 through Mod+0 |
+| Send window without following | Mod+Shift+1 through Mod+Shift+0 |
+| Previous workspace on this monitor | Mod+Tab |
+| Toggle floating | Mod+F |
+| Toggle split direction | Mod+/ |
+| Shrink/grow width by 40 pixels | Mod+- / Mod+= |
+| Toggle scratchpad | Mod+Backslash or Super+Grave |
+| Send to scratchpad without following | Mod+Shift+Backslash or Super+Shift+Grave |
+| Next window | Hyper+Grave |
+| True fullscreen | Super+Ctrl+F |
+| Maximize while keeping the bar | Hyper+Shift+F |
+| Cycle workspace layout | Super+T |
+| Grow width/height by 40 pixels | Super+Left/Right or Super+Up/Down |
+| Shrink width/height by 40 pixels | Super+Ctrl+Left/Right or Super+Ctrl+Up/Down |
+| Move floating window by 40 pixels | Super+Shift+Arrow |
+
+Workspace numbers retain Omarchy's per-monitor mapping. Hyprland swaps tiles
+rather than nesting them like Spaceman, resizes dimensions rather than a
+specific BSPWM edge, and maximizes one window rather than enabling Spaceman's
+workspace-wide fullscreen layout. BSPWM preselection and its old helper
+scripts are not restored.
+
+These overrides replace Omarchy's Super+J split toggle, Super+K keybinding
+menu, Super+L layout cycle, Super+T float toggle, Super+F fullscreen,
+Super+Ctrl+F tiled fullscreen, Super+/ scaling, Super+Tab next workspace,
+Super+Grave Quake console, and the stock arrow focus/swap/group-focus actions.
+Hyper+F replaces the full-screen desktop toggle. Super+Shift+number no longer
+follows the sent window. Super+Shift+F still opens the file manager,
+Super+Q still closes windows, and Super+Space still opens the launcher.
+The keybinding menu remains available through `omarchy menu keybindings`.
+
 ## Herdr and Hermes version locks
 
 `manifest.json` owns these exceptions to Omarchy stable:

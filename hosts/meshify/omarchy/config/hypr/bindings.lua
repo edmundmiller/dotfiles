@@ -39,6 +39,58 @@ o.bind("SUPER + CTRL + X", "Toggle Hex dictation", "hex dictation toggle")
 hl.unbind("SUPER + SHIFT + M")
 o.bind("SUPER + SHIFT + M", "Music", "omarchy shell -q quickshell.spotify.player togglePlayer")
 
+-- Window management: sxhkd's Super and Spaceman's three-modifier Hyper.
+-- Use Omarchy's workspace helpers so numbers still target the current monitor.
+-- Shift sends windows without following, matching Spaceman and the old bspwmrc.
+for _, modifier in ipairs({ "SUPER", "SUPER + CTRL + ALT" }) do
+  for _, direction in ipairs({
+    { "H", "l", "left" }, { "J", "d", "down" },
+    { "K", "u", "up" }, { "L", "r", "right" },
+  }) do
+    o.rebind(modifier .. " + " .. direction[1], "Focus window " .. direction[3], hl.dsp.focus({ direction = direction[2] }))
+    o.rebind(modifier .. " + SHIFT + " .. direction[1], "Swap window " .. direction[3], hl.dsp.window.swap({ direction = direction[2] }))
+  end
+
+  for workspace = 1, 10 do
+    local key = "code:" .. tostring(workspace + 9)
+    o.rebind(modifier .. " + " .. key, "Switch to workspace " .. workspace, o.workspaces.focus(workspace))
+    o.rebind(modifier .. " + SHIFT + " .. key, "Send window to workspace " .. workspace, o.workspaces.move_window(workspace, false))
+  end
+
+  o.rebind(modifier .. " + F", "Toggle window floating/tiling", hl.dsp.window.float({ action = "toggle" }))
+  o.rebind(modifier .. " + TAB", "Former workspace", hl.dsp.focus({ workspace = "previous_per_monitor" }))
+  o.rebind(modifier .. " + SLASH", "Toggle window split", hl.dsp.layout("togglesplit"))
+  o.rebind(modifier .. " + BACKSLASH", "Toggle scratchpad", hl.dsp.workspace.toggle_special("scratchpad"))
+  o.rebind(modifier .. " + SHIFT + BACKSLASH", "Send window to scratchpad", hl.dsp.window.move({ workspace = "special:scratchpad", follow = false }))
+  o.rebind(modifier .. " + code:20", "Shrink window width", hl.dsp.window.resize({ x = -40, y = 0, relative = true }))
+  o.rebind(modifier .. " + code:21", "Grow window width", hl.dsp.window.resize({ x = 40, y = 0, relative = true }))
+end
+
+-- sxhkd toggles: F floats, Ctrl+F is true fullscreen, T cycles layouts.
+-- Keep Super+Shift+F for Omarchy's file manager.
+o.rebind("SUPER + CTRL + F", "Full screen", hl.dsp.window.fullscreen({ mode = "fullscreen" }))
+o.rebind("SUPER + T", "Cycle workspace layout", "omarchy-hyprland-workspace-layout-toggle")
+o.rebind("SUPER + grave", "Toggle scratchpad", hl.dsp.workspace.toggle_special("scratchpad"))
+o.rebind("SUPER + SHIFT + grave", "Send window to scratchpad", hl.dsp.window.move({ workspace = "special:scratchpad", follow = false }))
+
+-- Spaceman's fullscreen layout has no exact equivalent: maximize the tile,
+-- keeping the bar visible. Directional moves swap rather than nest tiles.
+o.rebind("SUPER + CTRL + ALT + SHIFT + F", "Maximize window", hl.dsp.window.fullscreen({ mode = "maximized" }))
+o.rebind("SUPER + CTRL + ALT + grave", "Focus next window", hl.dsp.window.cycle_next())
+
+-- sxhkd arrow resizing and floating-window movement, in 40-pixel steps.
+-- Hyprland resizes width/height rather than selecting a particular BSPWM edge.
+for _, direction in ipairs({
+  { "LEFT", -40, 0 }, { "DOWN", 0, 40 },
+  { "UP", 0, -40 }, { "RIGHT", 40, 0 },
+}) do
+  local key, x, y = direction[1], direction[2], direction[3]
+  local axis = x == 0 and "height" or "width"
+  o.rebind("SUPER + " .. key, "Grow window " .. axis, hl.dsp.window.resize({ x = math.abs(x), y = math.abs(y), relative = true }))
+  o.rebind("SUPER + CTRL + " .. key, "Shrink window " .. axis, hl.dsp.window.resize({ x = -math.abs(x), y = -math.abs(y), relative = true }))
+  o.rebind("SUPER + SHIFT + " .. key, "Move window " .. key:lower(), hl.dsp.window.move({ x = x, y = y, relative = true }))
+end
+
 -- Keep Super+Space as the stock menu while trying omacast.
 o.bind("ALT + SPACE", "omacast launcher", hl.dsp.global("omacast:toggle"), { submap_universal = true })
 hl.define_submap("omacast", function()
