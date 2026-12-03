@@ -113,6 +113,14 @@ class PlannotatorModuleTests(unittest.TestCase):
         for scenario in ("missingLogins", "serviceWithoutAgent"):
             self.assertFalse(all(a["assertion"] for a in self.config[scenario]["assertions"]))
 
+    def test_homepage_links_to_the_tailnet_inbox_not_localhost(self):
+        card = self.config["linux"]["homepage"]
+        self.assertEqual(card["name"], "Plannotator Inbox")
+        self.assertEqual(card["group"], "Home")
+        self.assertEqual(card["href"], "https://inbox-test.cinnamon-rooster.ts.net:46033/")
+        for scenario in ("darwin", "linuxLocal"):
+            self.assertIsNone(self.config[scenario]["homepage"])
+
     def test_allowlist_merge_preserves_settings_and_rejects_malformed_config(self):
         script = self.config["linux"]["services"]["plannotator-inbox"]["preStart"]
         for original in (None, '{"theme":"dark","inboxTailscaleAllow":["old"]}', "[]", "broken"):

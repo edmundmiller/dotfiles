@@ -47,6 +47,20 @@ in
       description = "Publish the Inbox on the tailnet. Keep disabled on Seqeratop.";
     };
     allowedLogins = mkOpt (types.listOf types.str) [ ];
+  }
+  // mkRegistry {
+    homepage =
+      if cfg.tailscale.enable then
+        {
+          name = "Plannotator Inbox";
+          group = "Home";
+          order = 45;
+          description = "Agent questions and reviews";
+          icon = "mdi-inbox-outline";
+          href = "https://${config.networking.hostName}.cinnamon-rooster.ts.net:46033/";
+        }
+      else
+        null;
   };
 
   config = mkMerge [

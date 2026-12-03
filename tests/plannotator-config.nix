@@ -17,7 +17,7 @@ let
     "amp"
   ];
   moduleLib = lib // {
-    my = import ../lib/options.nix { inherit lib; };
+    my = (import ../lib/options.nix { inherit lib; }) // (import ../lib/registry.nix { inherit lib; });
   };
   hmLib = lib // {
     hm.dag = {
@@ -69,6 +69,7 @@ let
                 type = lib.types.attrsOf lib.types.str;
                 default = { };
               };
+              networking.hostName = lib.mkOption { default = "inbox-test"; };
               dotfiles.configDir = lib.mkOption { default = root + /config; };
               home.file = lib.mkOption {
                 type = lib.types.attrs;
@@ -191,6 +192,7 @@ let
       migration = hm.home.activation.plannotator-note-migration.data or "";
       inherit (cfg) assertions;
       services = if darwin then cfg.launchd.user.agents else cfg.systemd.services;
+      homepage = cfg.modules.services.plannotator.registry.homepage;
     };
   perAgentOff = lib.genAttrs runtimes (
     name:
