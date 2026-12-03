@@ -10,6 +10,18 @@
   },
   "files": [
     {
+      "source": "config/ssh/config",
+      "target": ".ssh/config",
+      "mode": "0600",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/blip/bridge.conf",
+      "target": ".config/blip/bridge.conf",
+      "mode": "0600",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/uwsm/env.d/90-pi-self-update",
       "target": ".config/uwsm/env.d/90-pi-self-update",
       "mode": "0644",
@@ -504,6 +516,14 @@
     {
       "id": "onepassword-bootstrap",
       "message": "Sign in to 1Password before restoring private state on a fresh host."
+    },
+    {
+      "id": "onepassword-prompt-policy",
+      "message": "Verify the app-owned Security and Developer settings in README.md#1password-prompt-policy. Authenticated settings must be changed in 1Password, not copied from settings.json."
+    },
+    {
+      "id": "blip-bridge-key",
+      "message": "Recover ~/.ssh/blip_ed25519 privately with mode 0600 and enroll its public key with the Mac's confined blip-dispatch command. Install the Blip bridge shims in ~/bin. The managed blip-mac alias deliberately refuses 1Password fallback; see README.md#1password-prompt-policy."
     },
     {
       "id": "airpods-pairing",

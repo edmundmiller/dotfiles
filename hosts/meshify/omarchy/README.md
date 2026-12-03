@@ -677,6 +677,102 @@ directory under `~/.local/state/1password-crash-backup/`. They are private
 diagnostic data and are not included in recovery snapshots. Graphics
 settings, sandboxing, and crash reporting remain unchanged.
 
+## 1Password prompt policy
+
+On December 3, 2026, process ancestry traced repeating SSH requests to Blip's
+background collector, through `~/bin/imsg`. Its stale `tailscale-ssh` transport
+connected to an OpenSSH server and tried the global 1Password agent. Logs
+recorded unauthorized SSH sessions about every 29 seconds, timed-out approval
+dialogs, and temporary automated-unlock suppression after repeated denials.
+`BatchMode=yes` did not prevent SSH-agent approval prompts.
+
+The managed bridge now uses `transport=openssh` and the `blip-mac` SSH alias.
+That alias uses only the existing `~/.ssh/blip_ed25519` key, with
+`IdentityAgent none`, `IdentitiesOnly yes`, and `BatchMode yes`. It precedes
+`Host *` because OpenSSH uses the first value for each option. Other hosts,
+including GitHub, retain their 1Password agent and approval requirements.
+The dedicated connection has its own multiplexing socket. No shell restart
+is needed because new bridge processes reread the configuration.
+
+The live key returned `pong` for `ssh blip-mac ping` and rejected
+`ssh blip-mac true` with exit 64, confirming the Mac's `blip-dispatch`
+restriction. It cannot run arbitrary commands, but it can use the bridge's
+message tools without an interactive approval. A process running as this user
+can read the local key and exercise those permitted tools. Keep its mode
+`0600`; never commit or snapshot it. There is deliberately no agent fallback
+if the key disappears or the server changes. Recover the key privately or
+enroll a replacement with the same forced-command restrictions.
+
+The manifest owns `.ssh/config` and `.config/blip/bridge.conf`, both installed
+with mode `0600`. The recovery path permits exactly `.ssh/config` outside its
+normal `.config` and `.local` roots, not other `.ssh` files. Initial bridge-shim
+installation and private-key recovery remain explicit manual gates. Existing
+SSH rules were preserved; make future local SSH edits in the tracked source.
+
+The other prompt types are separate from this polling failure:
+
+| Prompt | Observed state and policy |
+| ------ | ------------------------- |
+| App unlock | Idle timeout was already 60 minutes. System-auth unlock was already enabled, with account-password confirmation every 30 days. These were left unchanged. An app restart still requires the account password before system-auth unlock becomes available. Recent logs showed password failures followed by a successful unlock and system-unlock enrollment. |
+| Polkit | The installed actions distinguish `unlock`, `authorizeCLI`, and `authorizeSshAgent`, all using `auth_self`. No passwordless rule, cached polkit authorization, PAM change, or fingerprint enrollment was added. |
+| SSH approval | No explicit approval-scope override was present in settings. Keep the documented default, approval per application until 1Password locks. Do not select approval for all applications to solve background polling. The effective advanced GUI controls were not visually verified. |
+| CLI authorization | Desktop integration was enabled and one linked account was visible. `op whoami` reported not signed in. A bounded `op signin` reached an authorization prompt but it was dismissed, so successful session reuse was not proved. The nonterminal runner also logged that it could not find a top-level process and fell back to the caller process. |
+| Browser unlock | Desktop browser integration was enabled. No browser-specific repeating authorization failure was established. Keep the extension integrated with the app rather than creating a separately locking browser session. Extension-side settings were not inspected. |
+
+For interactive CLI work, run `op signin` once in the terminal that will run
+the commands, then reuse that terminal for the batch, including `./manage
+restore`. App-integrated authorization normally lasts ten idle minutes,
+refreshes on use, has a twelve-hour maximum, and is revoked when 1Password
+locks. A different terminal or a runner with no stable terminal identity may
+need a new approval. Do not put `op signin` in shell startup, poll `op` to keep
+it alive, export session tokens into dotfiles, or treat `--cache` as an
+authorization cache.
+
+Security-sensitive settings in `~/.config/1Password/settings/settings.json`
+have authentication tags. Do not copy that file or hand-edit those values.
+The manifest records a manual policy-verification gate instead. Keep lock on
+computer lock enabled in the app. No lock, logout, suspend, or shutdown was
+used for this investigation, and the existing `KillMode=mixed` fix was retained.
+
+### Auto-lock on native Wayland
+
+The December 3 follow-up separated the logged X11 error from native Wayland
+idle detection. On Xwayland 24.1.15, ordinary XCB connections and `xset q`
+succeeded, but an XCB `QueryExtension` reported `MIT-SCREEN-SAVER` absent.
+An XScreenSaver idle query failed. This identifies an unavailable legacy
+screen-saver interface, not a general display connection outage, and is
+consistent with 1Password's `XcbEventError` during X-monitor startup.
+
+1Password 8.12.48 also had a live `wayland-idle-mo` thread. Its installed
+native module contains the separate `op_auto_lock::linux::wayland_idle`
+implementation. Two runs of a temporary, read-only Wayland client bound
+`ext_idle_notifier_v1` version 1 on Hyprland 0.57.2 and received an `idled`
+event after a one-second notification timeout. Hyprland advertised protocol
+version 2. This probe requested notifications only; it could not lock or
+suspend the computer. Upstream added support for this idle protocol in
+[1Password 8.12.34](https://releases.1password.com/linux/stable/#1password-for-linux-8.12.34).
+No Wayland idle-monitor termination was recorded in the current app log.
+
+These observations establish that native idle notifications work and that
+1Password has its native monitor running. They do not prove the app's full
+60-minute timeout. No display override, X-server permission change, app
+restart, or extra lock watcher was justified or applied to silence the X11
+error. A future end-to-end timeout test must distinguish native idle events
+from the app actually locking and must allow the user to unlock afterward.
+
+Computer locking also has a separate explicit path. The installed
+`omarchy-system-lock` command requests the shell lock, then runs a bounded,
+serialized `1password --lock` when 1Password is running. The packaged
+Super+Ctrl+L binding and shell idle-lock service use that wrapper. Its local
+runtime-directory and command prerequisites were present. This path does not
+depend on XScreenSaver, but it was inspected rather than executed. Direct
+`omarchy-shell lock lock` calls bypass the wrapper's explicit 1Password step.
+Stay Awake was already active and was left unchanged.
+
+References: [SSH approval and scope](https://www.1password.dev/ssh/agent/authorization),
+[CLI session security](https://www.1password.dev/cli/app-integration-security),
+and [Linux system authentication](https://support.1password.com/system-authentication-linux/).
+
 ## 1Password recovery items
 
 Create a secure item named `meshify-omarchy` in the `Private` vault. Add these

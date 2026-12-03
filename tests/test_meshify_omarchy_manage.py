@@ -348,6 +348,58 @@ class ManageCliTest(unittest.TestCase):
         self.assertEqual(target.stat().st_mtime_ns, first_mtime)
         self.assertIn("restore: unchanged", second.stdout)
 
+    @unittest.skipUnless(shutil.which("ssh"), "OpenSSH is required")
+    def test_restored_blip_bridge_cannot_fall_back_to_onepassword(self) -> None:
+        self.write_minimal_module()
+        declared = json.loads((MANAGE.parent / "manifest.json").read_text())
+        manifest = json.loads((self.module / "manifest.json").read_text())
+        for target in (".ssh/config", ".config/blip/bridge.conf"):
+            entry = next(e for e in declared["files"] if e["target"] == target)
+            source = self.module / entry["source"]
+            source.parent.mkdir(parents=True)
+            shutil.copy2(MANAGE.parent / entry["source"], source)
+            manifest["files"].append(entry)
+        self.write_json("manifest.json", manifest)
+        arguments = ("--home", str(self.home), "--no-system", "--no-secrets")
+        for _ in range(2):
+            restored = self.run_manage("restore", *arguments)
+            self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
+        bridge = dict(
+            line.split("=", 1)
+            for line in (self.home / ".config/blip/bridge.conf")
+            .read_text()
+            .splitlines()
+            if line and not line.startswith("#")
+        )
+        self.assertEqual(bridge["transport"], "openssh")
+        self.assertEqual(bridge["automation"], "off")
+        config = self.home / ".ssh/config"
+        for target in (config, self.home / ".config/blip/bridge.conf"):
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
+
+        def effective_options(host: str) -> dict[str, str]:
+            result = subprocess.run(
+                ["ssh", "-F", str(config), "-G", host],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            return dict(line.split(" ", 1) for line in result.stdout.splitlines())
+
+        blip = effective_options(bridge["host"])
+        self.assertEqual(blip["identityagent"], "none")
+        self.assertEqual(blip["identityfile"], "~/.ssh/blip_ed25519")
+        self.assertEqual(blip["identitiesonly"], "yes")
+        self.assertEqual(blip["batchmode"], "yes")
+        github = effective_options("github.com")
+        self.assertEqual(github["user"], "git")
+        self.assertTrue(github["identityagent"].endswith("/.1password/agent.sock"))
+        self.assertTrue(
+            effective_options("another-host")["identityagent"].endswith(
+                "/.1password/agent.sock"
+            )
+        )
+
     def test_restore_pins_plugins_and_check_detects_revision_drift(self) -> None:
         self.write_minimal_module()
         remote, locked_revision, newer_revision = self.create_plugin_remote()
@@ -1116,6 +1168,16 @@ class ManageCliTest(unittest.TestCase):
 
         self.assertNotEqual(unsafe.returncode, 0)
         self.assertIn("unsafe declared file path", unsafe.stderr)
+
+        for target in (".ssh/id_ed25519", ".ssh/config.bak"):
+            with self.subTest(target=target):
+                manifest["files"][0]["target"] = target
+                self.write_json("manifest.json", manifest)
+                rejected = self.run_manage(
+                    "check", "--home", str(self.home), "--no-system", "--no-secrets"
+                )
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertIn("target must be under", rejected.stderr)
 
 
 if __name__ == "__main__":

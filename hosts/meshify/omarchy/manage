@@ -239,8 +239,9 @@ validate_metadata() {
         report_error "declared source is not a regular file: $source"
         failed=1
       fi
-      if [[ $target != .config/* && $target != .local/* ]]; then
-        report_error "target must be under .config or .local: $target"
+      # Only the non-secret SSH config is recoverable, never keys or other SSH state.
+      if [[ $target != .config/* && $target != .local/* && $target != .ssh/config ]]; then
+        report_error "target must be under .config or .local, or be .ssh/config: $target"
         failed=1
       fi
     done < <(jq -r '.files[] | [.source, .target, .mode] | @tsv' "$MANIFEST")

@@ -1,0 +1,26 @@
+# Keep this before Host *: OpenSSH uses the first value for each option.
+# Blip's dedicated, server-confined key must never fall back to 1Password.
+Host blip-mac
+    HostName mactraitor-pro
+    User emiller
+    IdentityAgent none
+    IdentityFile ~/.ssh/blip_ed25519
+    IdentitiesOnly yes
+    BatchMode yes
+    ControlMaster auto
+    ControlPath ~/.ssh/cm-blip-%r@%h:%p
+    ControlPersist 10m
+    ServerAliveInterval 30
+
+Host *
+    IdentityAgent ~/.1password/agent.sock
+
+Host github.com
+    User git
+
+# blip-setup: multiplexed sessions so Blip's polling costs ~50 ms, not a handshake
+Host mactraitor-pro
+  ControlMaster auto
+  ControlPath ~/.ssh/cm-%r@%h:%p
+  ControlPersist 10m
+  ServerAliveInterval 30
