@@ -169,14 +169,14 @@ These are warm-median ceilings, separate from the 20% regression limit. They
 apply to the entire configured command, including any child-shell assertion.
 Do not raise them automatically when a run fails.
 
-| Case | Budget | What counts as ready |
-| ---- | -----: | -------------------- |
-| `git-status` | 25 ms | Git has returned status, including untracked files. |
-| `mise-tasks` | 50 ms | Mise has returned the task catalog as JSON. |
-| `mise-env` | 100 ms | A child process sees `BEADS_NO_DAEMON=1` and the checkout's `bin` on PATH. |
-| `rex-list` | 50 ms | The selected running Rex server has returned its session list as JSON. |
-| `rex-open` | 300 ms | The workspace helper has reused the recorded live session and receipt. |
-| `rex-new` | 2,000 ms | The workspace helper has created a checkout, bookmark, receipt and live terminal process in that checkout. |
+| Case         |   Budget | What counts as ready                                                                                       |
+| ------------ | -------: | ---------------------------------------------------------------------------------------------------------- |
+| `git-status` |    25 ms | Git has returned status, including untracked files.                                                        |
+| `mise-tasks` |    50 ms | Mise has returned the task catalog as JSON.                                                                |
+| `mise-env`   |   100 ms | A child process sees `BEADS_NO_DAEMON=1` and the checkout's `bin` on PATH.                                 |
+| `rex-list`   |    50 ms | The selected running Rex server has returned its session list as JSON.                                     |
+| `rex-open`   |   300 ms | The workspace helper has reused the recorded live session and receipt.                                     |
+| `rex-new`    | 2,000 ms | The workspace helper has created a checkout, bookmark, receipt and live terminal process in that checkout. |
 
 Git status has the tightest budget because it is a frequent building block.
 Task and session discovery should finish within 50 ms before a picker does any

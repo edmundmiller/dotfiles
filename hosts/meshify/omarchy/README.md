@@ -187,25 +187,25 @@ Spaceman's Hyper modifier, Ctrl+Alt+Super without Shift. In this table, Mod
 means either Super or Hyper. The stock launcher and application shortcuts stay
 available unless listed as replaced below.
 
-| Action | Shortcut |
-| ------ | -------- |
-| Focus left/down/up/right | Mod+H/J/K/L |
-| Swap left/down/up/right | Mod+Shift+H/J/K/L |
-| Focus workspace 1 through 10 | Mod+1 through Mod+0 |
-| Send window without following | Mod+Shift+1 through Mod+Shift+0 |
-| Previous workspace on this monitor | Mod+Tab |
-| Toggle floating | Mod+F |
-| Toggle split direction | Mod+/ |
-| Shrink/grow width by 40 pixels | Mod+- / Mod+= |
-| Toggle scratchpad | Mod+Backslash or Super+Grave |
-| Send to scratchpad without following | Mod+Shift+Backslash or Super+Shift+Grave |
-| Next window | Hyper+Grave |
-| True fullscreen | Super+Ctrl+F |
-| Maximize while keeping the bar | Hyper+Shift+F |
-| Cycle workspace layout | Super+T |
-| Grow width/height by 40 pixels | Super+Left/Right or Super+Up/Down |
-| Shrink width/height by 40 pixels | Super+Ctrl+Left/Right or Super+Ctrl+Up/Down |
-| Move floating window by 40 pixels | Super+Shift+Arrow |
+| Action                               | Shortcut                                    |
+| ------------------------------------ | ------------------------------------------- |
+| Focus left/down/up/right             | Mod+H/J/K/L                                 |
+| Swap left/down/up/right              | Mod+Shift+H/J/K/L                           |
+| Focus workspace 1 through 10         | Mod+1 through Mod+0                         |
+| Send window without following        | Mod+Shift+1 through Mod+Shift+0             |
+| Previous workspace on this monitor   | Mod+Tab                                     |
+| Toggle floating                      | Mod+F                                       |
+| Toggle split direction               | Mod+/                                       |
+| Shrink/grow width by 40 pixels       | Mod+- / Mod+=                               |
+| Toggle scratchpad                    | Mod+Backslash or Super+Grave                |
+| Send to scratchpad without following | Mod+Shift+Backslash or Super+Shift+Grave    |
+| Next window                          | Hyper+Grave                                 |
+| True fullscreen                      | Super+Ctrl+F                                |
+| Maximize while keeping the bar       | Hyper+Shift+F                               |
+| Cycle workspace layout               | Super+T                                     |
+| Grow width/height by 40 pixels       | Super+Left/Right or Super+Up/Down           |
+| Shrink width/height by 40 pixels     | Super+Ctrl+Left/Right or Super+Ctrl+Up/Down |
+| Move floating window by 40 pixels    | Super+Shift+Arrow                           |
 
 Workspace numbers retain Omarchy's per-monitor mapping. Hyprland swaps tiles
 rather than nesting them like Spaceman, resizes dimensions rather than a
@@ -754,13 +754,13 @@ SSH rules were preserved; make future local SSH edits in the tracked source.
 
 The other prompt types are separate from this polling failure:
 
-| Prompt | Observed state and policy |
-| ------ | ------------------------- |
-| App unlock | Idle timeout was already 60 minutes. System-auth unlock was already enabled, with account-password confirmation every 30 days. These were left unchanged. An app restart still requires the account password before system-auth unlock becomes available. Recent logs showed password failures followed by a successful unlock and system-unlock enrollment. |
-| Polkit | The installed actions distinguish `unlock`, `authorizeCLI`, and `authorizeSshAgent`, all using `auth_self`. No passwordless rule, cached polkit authorization, PAM change, or fingerprint enrollment was added. |
-| SSH approval | No explicit approval-scope override was present in settings. Keep the documented default, approval per application until 1Password locks. Do not select approval for all applications to solve background polling. The effective advanced GUI controls were not visually verified. |
-| CLI authorization | Desktop integration was enabled and one linked account was visible. `op whoami` reported not signed in. A bounded `op signin` reached an authorization prompt but it was dismissed, so successful session reuse was not proved. The nonterminal runner also logged that it could not find a top-level process and fell back to the caller process. |
-| Browser unlock | Desktop browser integration was enabled. No browser-specific repeating authorization failure was established. Keep the extension integrated with the app rather than creating a separately locking browser session. Extension-side settings were not inspected. |
+| Prompt            | Observed state and policy                                                                                                                                                                                                                                                                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| App unlock        | Idle timeout was already 60 minutes. System-auth unlock was already enabled, with account-password confirmation every 30 days. These were left unchanged. An app restart still requires the account password before system-auth unlock becomes available. Recent logs showed password failures followed by a successful unlock and system-unlock enrollment. |
+| Polkit            | The installed actions distinguish `unlock`, `authorizeCLI`, and `authorizeSshAgent`, all using `auth_self`. No passwordless rule, cached polkit authorization, PAM change, or fingerprint enrollment was added.                                                                                                                                              |
+| SSH approval      | No explicit approval-scope override was present in settings. Keep the documented default, approval per application until 1Password locks. Do not select approval for all applications to solve background polling. The effective advanced GUI controls were not visually verified.                                                                           |
+| CLI authorization | Desktop integration was enabled and one linked account was visible. `op whoami` reported not signed in. A bounded `op signin` reached an authorization prompt but it was dismissed, so successful session reuse was not proved. The nonterminal runner also logged that it could not find a top-level process and fell back to the caller process.           |
+| Browser unlock    | Desktop browser integration was enabled. No browser-specific repeating authorization failure was established. Keep the extension integrated with the app rather than creating a separately locking browser session. Extension-side settings were not inspected.                                                                                              |
 
 For interactive CLI work, run `op signin` once in the terminal that will run
 the commands, then reuse that terminal for the batch, including `./manage

@@ -27,8 +27,16 @@ input_lag_ms = 10
 [cases.mise-env]
 description = "Execute with the project environment; verify BEADS_NO_DAEMON and bin on PATH"
 command = [
-  "env", "-u", "BEADS_NO_DAEMON", "MISE_AUTO_INSTALL=false", "MISE_EXEC_AUTO_INSTALL=false",
-  "mise", "exec", "--", "sh", "-c",
+  "env",
+  "-u",
+  "BEADS_NO_DAEMON",
+  "MISE_AUTO_INSTALL=false",
+  "MISE_EXEC_AUTO_INSTALL=false",
+  "mise",
+  "exec",
+  "--",
+  "sh",
+  "-c",
   'test "$BEADS_NO_DAEMON" = 1 && case ":$PATH:" in *":$PWD/bin:"*) exit 0;; *) exit 1;; esac',
 ]
 budget_ms = 100
@@ -49,7 +57,16 @@ default = false
 
 [cases.rex-new]
 description = "Create a jj workspace, bookmark, receipt and ready terminal in an isolated fixture"
-command = ["python3", "config/rex/jj-workspace.py", "new", "bench-task", "--repo", "{repo}", "--base", "main"]
+command = [
+  "python3",
+  "config/rex/jj-workspace.py",
+  "new",
+  "bench-task",
+  "--repo",
+  "{repo}",
+  "--base",
+  "main",
+]
 fixture = "rex-new"
 budget_ms = 2000
 default = false
