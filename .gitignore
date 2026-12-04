@@ -36,6 +36,9 @@ workspaces/
 .worktrees/
 worktrees/
 
+# Python bytecode caches
+__pycache__/
+
 # Node.js dependencies (including Nix store symlinks)
 **/node_modules
 **/node_modules.bkup
