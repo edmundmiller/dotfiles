@@ -201,24 +201,30 @@ but reloadable configuration still refuses if the old unit would reload HA.
 When the requested change truly needs a restart, obtain Edmund Miller's explicit
 approval naming the exact full target revision and the Home Assistant restart.
 General shipping or deployment approval does not authorize downtime. Isolate
-unrelated pending drift and retain the approval-message permalink. Submit the
-manual exact-main request with `--ha-restart-authority` in this exact format:
+unrelated pending drift. Edmund must post a comment on an issue in this repository
+whose complete body is `Edmund Miller explicitly approves Home Assistant restart for <40-character lowercase target SHA>`.
+Agents must not post approval comments on his behalf. A conversational approval
+without a revision cannot be translated to one or carried across advancing main.
+Submit the manual exact-main request with `--ha-restart-authority` in this format:
 
 ```text
-Edmund Miller explicitly approves Home Assistant restart for <40-character lowercase target SHA>; approval=<HTTPS approval-message permalink>
+Edmund Miller explicitly approves Home Assistant restart for <40-character lowercase target SHA>; approval=https://github.com/edmundmiller/dotfiles/issues/<issue>#issuecomment-<id>
 ```
 
 The shipping client, workflow preflight and host wrapper share one validator.
-Missing names, another SHA, general wording such as `ship`, and missing HTTPS
-message references fail before activation. The receipt retains the attestation
-and sets `preserve_ha=false` explicitly. Direct guarded revision execution uses
+Each reads the comment from GitHub and requires its canonical permalink, Edmund's
+numeric account ID and login, a User author, and the exact approval body. Missing,
+deleted, inaccessible, malformed or differently scoped comments fail closed.
+An Amp thread link or an operator's self-attestation is insufficient. The receipt
+retains the comment reference and sets `preserve_ha=false` explicitly. Direct guarded revision execution uses
 `NUC_PRESERVE_HA=false` with the same `NUC_HA_RESTART_AUTHORITY` format. Continuous
 rollout, local snapshots, mutable flakes and rollback cannot opt out. The target
 must be the exact pinned NUC flake and still match live main under the host lock.
-Validation checks the attestation's structure and target, not the linked message's
-authorship or consent. The operator must verify the actual message is Edmund's
-explicit restart approval for that revision; never manufacture an attestation
-from general shipping permission. Inspect an uncertain dispatch before retrying.
+This verifies a GitHub account and its recorded text, not who was at the keyboard;
+an agent with write access to that account must still obey the prohibition on
+creating consent. Public API reads need no exported host token; unavailable or
+rate-limited GitHub approval reads block downtime without blocking HA-preserving
+deployment. Inspect an uncertain dispatch before retrying.
 
 The system-level climate capture hook can install without a changed HA package.
 Actual HomeKit connection/characteristic internals still require HA-side
@@ -377,6 +383,12 @@ and the deployed-revision announcement. It prints the running host revision and
 HA service metadata, then streams the tested `hass-health.py` reader through the
 existing SSH connection. NUC's `uv` runs the reader with its declared dependency;
 this can populate the tool cache but does not activate a system configuration.
+
+`incident_since_hours` selects a 2-hour default, 24-hour or 48-hour journal window.
+The incident reader exports categorized lifecycle, Roomba scope, known exception
+classes and error codes, never raw messages. Its general and focused HA event
+tails are each capped at 300 records with omitted counts. An integration/library
+log is not entry-specific evidence; absent events do not prove health.
 
 The existing HA token stays in `/run/agenix/ha-hermes-token`. The report omits
 config-entry titles and data, trace payloads, and free-form errors. It includes

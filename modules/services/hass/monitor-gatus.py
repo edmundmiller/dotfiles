@@ -89,10 +89,12 @@ def fetch(url):
         return json.load(response)
 
 
-def incident_diagnostics():
-    """Fixed loopback reads and categorized two-hour journals; no raw log export."""
+def incident_diagnostics(since_hours=2):
+    """Fixed loopback reads and bounded categorized journals; no raw log export."""
+    if type(since_hours) is not int or not 1 <= since_hours <= 48:
+        raise ValueError("Incident window must be 1 through 48 hours")
     now = datetime.now(UTC)
-    since = now - timedelta(hours=2)
+    since = now - timedelta(hours=since_hours)
     result = {"since": since.isoformat(), "until": now.isoformat(), "http": {}, "units": {}}
     for port in (8084, 8124, 8126):
         item = {"observed_at": datetime.now(UTC).isoformat()}
@@ -144,6 +146,7 @@ def incident_diagnostics():
             {"name": name, "pid": int(pid)}
             for name, pid in re.findall(r'\("([A-Za-z0-9_-]+)",pid=(\d+),', listeners.stdout)
         ]
+    # journalctl -u includes both _SYSTEMD_UNIT output and PID 1 UNIT records.
     records = subprocess.run(
         ["journalctl", "-u", "home-assistant.service", "-u", "gatus.service", "-u", "gatus-email.service",
          "-u", "homebridge.service", "-u", "nixos-upgrade.service", "-u", "systemd-oomd.service",
@@ -157,19 +160,40 @@ def incident_diagnostics():
         "connection_lost": r"connection.*(?:reset|closed|broken)|network.*unreachable",
         "authentication": r"unauthori[sz]ed|authentication|invalid.auth|forbidden",
         "missing_dependency": r"no module named|modulenotfounderror|importerror|cannot import name",
-        "bluetooth": r"org\.bluez|bluetooth|dbus", "setup_retry": r"not ready yet|setup_retry",
+        "bluetooth": r"org\.bluez|bluetooth|dbus", "setup_retry": r"not ready yet|setup_retry|configentrynotready",
         "setup_error": r"error setting up|setup failed|setup_error",
         "delivery_error": r"email delivery:|receiver rejected pending transition",
         "service_reload": r"\bReload(?:ing|ed)\b",
         "service_start": r"\bStart(?:ing|ed)\b",
         "service_stop": r"\bStopp?(?:ing|ed)\b|Deactivated successfully",
-        "process_exit": r"Main process exited|Failed with result|Scheduled restart job",
+        "process_exit": r"Main process exited|Failed with result|Scheduled restart job|Failed to start",
         "homebridge_listening": r"Homebridge.*running on port",
         "address_in_use": r"EADDRINUSE|address already in use",
         "dependency_missing": r"Cannot find module|ERR_MODULE_NOT_FOUND|ENOENT",
         "homebridge_error": r"error|fatal|crash|failed",
         "oom": r"out of memory|oom.kill|killed process",
     }
+    # Never export arbitrary exception names, error arguments or logger suffixes.
+    exception_classes = {
+        "OSError", "TimeoutError", "ConnectionError",
+        "ConnectionRefusedError", "ConnectionResetError", "ConnectionAbortedError",
+        "BrokenPipeError", "PermissionError", "ModuleNotFoundError", "ImportError",
+        "ValueError", "TypeError", "RuntimeError", "KeyError", "AttributeError",
+        "JSONDecodeError", "SSLError", "ClientConnectorError", "ClientConnectionError",
+        "ConfigEntryNotReady", "ConfigEntryAuthFailed", "CannotConnect", "RoombaConnectionError", "RoombaError",
+    }
+    error_codes = {"ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH",
+                   "ENETUNREACH", "EACCES", "EPERM", "EAI_AGAIN", "EAI_NONAME"}
+    # NUC is Linux. Normalize only these known errno values, not arbitrary numbers.
+    errno_codes = {"1": "EPERM", "13": "EACCES", "101": "ENETUNREACH", "104": "ECONNRESET",
+                   "110": "ETIMEDOUT", "111": "ECONNREFUSED", "113": "EHOSTUNREACH"}
+    component_domains = {"roomba", "matter", "homekit_controller", "bluetooth", "zha",
+                         "backup", "automation", "script"}
+    service_results = {"success", "exit-code", "signal", "core-dump", "watchdog",
+                       "timeout", "oom-kill", "resources", "protocol", "start-limit-hit"}
+    exit_codes = {"exited", "killed", "dumped"}
+    exit_signals = {"HUP", "INT", "QUIT", "ILL", "ABRT", "BUS", "FPE", "KILL",
+                    "SEGV", "PIPE", "ALRM", "TERM", "XCPU", "XFSZ", "SYS"}
     kernel = subprocess.run(
         ["journalctl", "-k", "--since", since.isoformat(), "--until", now.isoformat(),
          "--all", "-o", "json", "--no-pager"],
@@ -177,7 +201,8 @@ def incident_diagnostics():
     )
     for line in (records.stdout + kernel.stdout).splitlines():
         record = json.loads(line)
-        unit = record.get("UNIT", record.get("_SYSTEMD_UNIT"))
+        is_manager = record.get("_PID") == "1"
+        unit = record.get("UNIT") if is_manager else record.get("_SYSTEMD_UNIT")
         is_kernel = record.get("_TRANSPORT") == "kernel"
         if is_kernel:
             unit = "kernel"
@@ -195,7 +220,21 @@ def incident_diagnostics():
                       and (not is_kernel or code == "oom")
                       and (code not in {"homebridge_listening", "homebridge_error", "address_in_use", "dependency_missing"}
                            or unit == "homebridge.service")
-                      and (not code.startswith("service_") or record.get("_PID") == "1")]
+                      and (not (code.startswith("service_") or code == "process_exit") or is_manager)]
+        if is_manager and any(isinstance(record.get(field), str) and record[field] in allowed
+                              for field, allowed in (("RESULT", service_results),
+                                                     ("SERVICE_RESULT", service_results),
+                                                     ("EXIT_CODE", exit_codes))):
+            categories.append("service_result")
+        roomba_scope = None
+        if unit == "home-assistant.service" and not is_manager:
+            # A name containing "roomba" in an unrelated integration is not attribution.
+            integration = bool(re.search(r"\[homeassistant\.components\.roomba(?:[.\]])|"
+                                         r"\[homeassistant\.config_entries\].*(?:for roomba\b|Setup of roomba\b)", message))
+            library = bool(re.search(r"\[roombapy(?:[.\]])", message))
+            if integration or library:
+                roomba_scope = "integration_wide" if integration else "library_not_entry_specific"
+                categories.append("roomba_log")
         if unit == "homebridge.service":
             names = re.findall(r"\((Homebridge [A-Fa-f0-9]{4})\).*running on port (\d+)", message)
             if names:
@@ -204,12 +243,42 @@ def incident_diagnostics():
                 )
         if not categories:
             continue
-        events.append({
+        matched_codes = {code for code in error_codes if re.search(r"\b" + code + r"\b", message)}
+        matched_codes.update(errno_codes[value] for value in re.findall(r"\[Errno ([0-9]{1,3})\]", message)
+                             if value in errno_codes)
+        event = {
             "observed_at": datetime.fromtimestamp(int(record["__REALTIME_TIMESTAMP"]) / 1_000_000, UTC).isoformat(),
             "unit": unit, "categories": categories,
-            "component_domains": sorted(set(re.findall(r"homeassistant\.components\.([a-z0-9_]+)", message))),
-            "exception_classes": sorted(set(re.findall(r"\b([A-Za-z]+(?:Error|Exception))\b", message))),
-        })
+            "component_domains": sorted(component_domains.intersection(re.findall(r"homeassistant\.components\.([a-z0-9_]+)", message))),
+            "exception_classes": sorted(name for name in exception_classes if re.search(r"\b" + name + r"\b", message)),
+            "error_codes": sorted(matched_codes),
+        }
+        if roomba_scope:
+            event["roomba_scope"] = roomba_scope
+        if is_manager:
+            lifecycle = {}
+            for field, allowed in (("RESULT", service_results), ("SERVICE_RESULT", service_results),
+                                   ("JOB_RESULT", {"done", "failed", "dependency", "timeout", "canceled", "skipped"}),
+                                   ("EXIT_CODE", exit_codes)):
+                value = record.get(field)
+                if isinstance(value, str) and value in allowed:
+                    lifecycle[field.lower()] = value
+            # systemd versions also put these fields only in MESSAGE. Extract
+            # known values, never the surrounding service description or reason.
+            result_match = re.search(r"Failed with result '([^']+)'", message)
+            if result_match and result_match[1] in service_results:
+                lifecycle.setdefault("service_result", result_match[1])
+            code_match = re.search(r"\bcode=(exited|killed|dumped)\b", message)
+            if code_match:
+                lifecycle.setdefault("exit_code", code_match[1])
+            status_match = re.search(r"\bstatus=([0-9]{1,3}|[A-Z]+)\b", message)
+            status = record.get("EXIT_STATUS", status_match[1] if status_match else None)
+            if isinstance(status, str) and status.isascii() and status.isdecimal() and 0 <= int(status) <= 255:
+                lifecycle["exit_status"] = int(status)
+            elif isinstance(status, str) and status.removeprefix("SIG") in exit_signals:
+                lifecycle["exit_signal"] = status.removeprefix("SIG")
+            event["lifecycle"] = lifecycle
+        events.append(event)
     # hb-service redirects both its own and its child process output here,
     # rather than to journald. Never read its config, pairing or startup files.
     log_summary = {"byte_limit": 65536}
@@ -260,10 +329,15 @@ def incident_diagnostics():
     except OSError as error:
         log_summary["error_type"] = type(error).__name__
     result["homebridge_log"] = log_summary
+    # Keep focused evidence even when unrelated recurring errors fill the general tail.
+    focused = [event for event in events if "roomba_scope" in event
+               or (event["unit"] == "home-assistant.service" and "lifecycle" in event)]
     result["journal"] = {"retained_records": dict(retained), "nontext_omissions": nontext,
                          "matched_records": len(events), "events": events[-300:],
                          "events_not_exported": max(0, len(events) - 300),
-                         "coverage": "Categorized retained messages only; raw reasons, addresses, titles and credentials never exported. No matching event is not proof of health."}
+                         "ha_lifecycle_and_roomba_events": focused[-300:],
+                         "ha_focused_events_not_exported": max(0, len(focused) - 300),
+                         "coverage": "Categorized retained messages only; raw reasons, addresses, titles and credentials never exported. Roomba integration/library scope does not identify an entry. Separate traceback records are not associated. No matching event is not proof of health."}
     return result
 
 
@@ -428,15 +502,17 @@ def main():
     parser.add_argument("--ready-file", type=Path, default=READY)
     parser.add_argument("--status-file", type=Path, default=STATUS)
     parser.add_argument("--port", type=int, default=8124)
-    parser.add_argument("--since-hours", type=int, choices=range(1, 25), default=2)
+    parser.add_argument("--since-hours", type=int, choices=range(1, 49), default=2)
     parser.add_argument("--require-live", action="store_true")
     args = parser.parse_args()
+    if args.action != "incident" and args.since_hours > 24:
+        parser.error("--since-hours above 24 is only supported for incident")
     try:
         if args.action == "serve":
             serve(args)
             return 0
         if args.action == "incident":
-            result = incident_diagnostics()
+            result = incident_diagnostics(args.since_hours)
         else:
             result = publish(args) if args.action == "publish" else inspect(args)
         print(json.dumps(result, sort_keys=True))

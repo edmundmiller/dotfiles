@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -22,6 +23,12 @@ class NucDeployGuardTest(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.token = self.root / "token"
         self.token.write_text("test-token\n", encoding="utf-8")
+        self.approval = self.root / "approval.json"
+        self.approval.write_text(json.dumps({
+            "html_url": "https://github.com/edmundmiller/dotfiles/issues/123#issuecomment-456",
+            "user": {"id": 20095261, "login": "edmundmiller", "type": "User"},
+            "body": f"Edmund Miller explicitly approves Home Assistant restart for {'a' * 40}",
+        }))
         self.marker = self.root / "ran"
         self.ready = self.root / "ready"
         self.command = self.root / "nixos-rebuild"
@@ -71,6 +78,8 @@ class NucDeployGuardTest(unittest.TestCase):
         self.env = os.environ | {
             "PATH": f"{self.git_bin}{os.pathsep}{os.environ['PATH']}",
             "GITHUB_NIX_TOKEN_FILE": str(self.token),
+            "APPROVAL_FIXTURE": str(self.approval),
+            "BASH_FUNC_curl%%": '() { cat "$APPROVAL_FIXTURE"; }',
             "NIXOS_DEPLOY_LOCK_FILE": str(self.root / "deploy.lock"),
             "NIXOS_DEPLOY_OWNER_FILE": str(self.root / "deploy.owner"),
             "NIXOS_DEPLOY_GIT": str(self.fake_git),
@@ -114,7 +123,7 @@ class NucDeployGuardTest(unittest.TestCase):
         sha = "a" * 40
         return [
             f"--nuc-deploy-expected-main={sha}",
-            f"--nuc-deploy-ha-restart-authority=Edmund Miller explicitly approves Home Assistant restart for {sha}; approval=https://example.org/message/123",
+            f"--nuc-deploy-ha-restart-authority=Edmund Miller explicitly approves Home Assistant restart for {sha}; approval=https://github.com/edmundmiller/dotfiles/issues/123#issuecomment-456",
             "--nuc-deploy-source-owner=test-owner",
             str(self.command), "switch", "--flake",
             f"github:edmundmiller/dotfiles/{sha}#nuc",
@@ -225,6 +234,21 @@ class NucDeployGuardTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(self.marker.exists())
+
+    def test_operator_cannot_turn_generic_consent_into_exact_approval(self) -> None:
+        comment = json.loads(self.approval.read_text())
+        for change in (
+            {"body": "Yes, authorize the HA restart and complete the deployment"},
+            {"body": comment["body"].replace("a" * 40, "b" * 40)},
+            {"user": {"id": 17, "login": "another-user", "type": "User"}},
+        ):
+            with self.subTest(change=change):
+                self.approval.write_text(json.dumps(comment | change))
+                result = self.run_wrapper(
+                    *self.approved_switch(), env={"FAKE_GIT_REMOTE_MAIN": "a" * 40}
+                )
+                self.assertEqual(result.returncode, 64, result.stderr)
+                self.assertFalse(self.marker.exists())
 
     def test_restart_rejects_general_or_other_revision_approval(self) -> None:
         args = self.approved_switch()

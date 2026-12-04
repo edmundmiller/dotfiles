@@ -1662,8 +1662,10 @@
                     name = "nix-private-github";
                     runtimeInputs = [
                       pkgs.coreutils
+                      pkgs.curl
                       pkgs.flock
                       pkgs.git
+                      pkgs.jq
                     ];
                     text = builtins.readFile ./bin/nix-private-github;
                   };
@@ -1806,6 +1808,7 @@
                     export PYTHONDONTWRITEBYTECODE=1
                     python3 ${./modules/services/hass/_tests/test_hass_health.py} ${./modules/services/hass/hass-health.py}
                     python3 ${./modules/services/hass/_tests/test_reload_config.py} ${./modules/services/hass/reload-config.py}
+                    python3 ${./modules/services/hass/_tests/test_monitor_gatus_incident.py} ${./modules/services/hass/monitor-gatus.py}
                     touch "$out"
                   '';
             }

@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/nuc_shipping.py"
 SHA = "a" * 40
+APPROVAL_URL = "https://github.com/edmundmiller/dotfiles/issues/123#issuecomment-456"
 CI_SUCCESS = {
     "id": 41,
     "run_attempt": 2,
@@ -115,7 +116,13 @@ class NucShippingTests(unittest.TestCase):
         self.env = os.environ | {
             "PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}",
             "GITHUB_FIXTURE": str(self.root),
+            "BASH_FUNC_curl%%": '() { cat "$GITHUB_FIXTURE/approval.json"; }',
         }
+        (self.root / "approval.json").write_text(json.dumps({
+            "html_url": APPROVAL_URL,
+            "user": {"id": 20095261, "login": "edmundmiller", "type": "User"},
+            "body": f"Edmund Miller explicitly approves Home Assistant restart for {SHA}",
+        }))
 
     def save_github(self):
         (self.root / "github.json").write_text(json.dumps(self.github))
@@ -203,7 +210,7 @@ class NucShippingTests(unittest.TestCase):
     def test_specific_ha_restart_authority_is_bound_to_the_request(self):
         self.github["ha_restart_authority"] = (
             f"Edmund Miller explicitly approves Home Assistant restart for {SHA}; "
-            "approval=https://ampcode.com/threads/T-approval?message=123"
+            f"approval={APPROVAL_URL}"
         )
         self.save_github()
         result = self.request(
@@ -215,7 +222,7 @@ class NucShippingTests(unittest.TestCase):
         self.assertNotEqual(
             self.request(
                 "--ha-restart-authority",
-                self.github["ha_restart_authority"].replace("message=123", "message=456"),
+                self.github["ha_restart_authority"].replace("issuecomment-456", "issuecomment-789"),
             ).returncode, 0
         )
         self.assertEqual(len((self.root / "dispatches").read_text().splitlines()), 1)
@@ -228,6 +235,7 @@ class NucShippingTests(unittest.TestCase):
             f"Edmund Miller explicitly approves Home Assistant restart for {'b' * 40}; approval=https://example.org/message/1",
             f"Edmund Miller explicitly approves Home Assistant restart for {SHA}",
             f"Edmund Miller explicitly approves Home Assistant restart for {SHA}; approval=http://example.org/message/1",
+            f"Edmund Miller explicitly approves Home Assistant restart for {SHA}; approval=https://ampcode.com/threads/T-00000000-0000-0000-0000-000000000000",
         ):
             with self.subTest(authority=authority):
                 self.receipt.write_text(original)
@@ -241,7 +249,7 @@ class NucShippingTests(unittest.TestCase):
     def test_ha_downtime_gate_refuses_missing_approval_and_automatic_rollout(self):
         authority = (
             f"Edmund Miller explicitly approves Home Assistant restart for {SHA}; "
-            "approval=https://example.org/message/123"
+            f"approval={APPROVAL_URL}"
         )
         for operation, authority, accepted in (
             ("deploy", "", False),
@@ -257,6 +265,31 @@ class NucShippingTests(unittest.TestCase):
                 setup=f'export OPERATION="{operation}" HA_RESTART_AUTHORITY="{authority}"\n',
             )
             self.assertEqual(result.returncode == 0, accepted, result.stderr)
+
+    def test_restart_checks_comment_content_author_and_api_failure(self):
+        authority = f"Edmund Miller explicitly approves Home Assistant restart for {SHA}; approval={APPROVAL_URL}"
+        path = self.root / "approval.json"
+        original = json.loads(path.read_text())
+        for change in (
+            {"body": "Yes, authorize the HA restart and complete the deployment"},
+            {"body": original["body"].replace(SHA, "b" * 40)},
+            {"user": {"id": 17, "login": "edmundmiller", "type": "User"}},
+            {"user": {"id": 20095261, "login": "another-user", "type": "User"}},
+            {"user": {"id": 20095261, "login": "edmundmiller", "type": "Bot"}},
+            {"html_url": APPROVAL_URL.replace("/issues/123", "/issues/999")},
+        ):
+            with self.subTest(change=change):
+                path.write_text(json.dumps(original | change))
+                result = self.request("--ha-restart-authority", authority)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((self.root / "dispatches").exists())
+        for response in ("not JSON", "{}", "[]", "null"):
+            path.write_text(response)
+            self.assertNotEqual(self.request("--ha-restart-authority", authority).returncode, 0)
+        path.write_text(json.dumps(original))
+        self.env["BASH_FUNC_curl%%"] = '() { return 22; }'
+        self.assertNotEqual(self.request("--ha-restart-authority", authority).returncode, 0)
+        self.assertFalse((self.root / "dispatches").exists())
 
     def test_no_deploy_is_offline_and_cannot_be_rearmed_by_replay(self):
         self.github["auth_error"] = True
@@ -352,6 +385,37 @@ class NucShippingTests(unittest.TestCase):
             # A hang guard, not a speed check on a loaded machine.
             timeout=120,
         )
+
+    def test_incident_lookback_is_bounded_before_host_access(self):
+        sudo = self.root / "sudo"
+        sudo.write_text(f"#!{sys.executable}\n" + textwrap.dedent('''
+            import json, os, sys
+            hours = os.environ["INCIDENT_SINCE_HOURS"]
+            assert sys.argv[1:] == ["-n", "uv", "run", "--no-project", "python", "-", "incident", "--since-hours", hours]
+            print(json.dumps({"lookback": int(hours)}))
+        '''))
+        sudo.chmod(0o755)
+        setup = '''
+            hostname() { echo nuc; }
+            nixos-version() { echo retained-revision; }
+            tailscale() {
+                test "$1" = ssh && test "$2" = emiller@nuc.cinnamon-rooster.ts.net || return 98
+                bash -c "$3"
+            }
+            export -f hostname nixos-version tailscale
+        '''
+        for hours in ("2", "24", "48", "49", "0", "48; false"):
+            with self.subTest(hours=hours):
+                self.env["INCIDENT_SINCE_HOURS"] = hours
+                result = self.workflow_shell(
+                    "Inspect labelled health routes and bounded incident journal", setup=setup
+                )
+                if hours in ("2", "24", "48"):
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(json.loads(result.stdout), {"lookback": int(hours)})
+                else:
+                    self.assertEqual(result.returncode, 64)
+                    self.assertEqual(result.stdout, "")
 
     def test_hermes_readback_uses_active_host_revision_without_activation(self):
         active = "b" * 40

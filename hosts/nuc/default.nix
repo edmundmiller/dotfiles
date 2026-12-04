@@ -772,8 +772,10 @@ let
     name = "nix-private-github";
     runtimeInputs = [
       pkgs.coreutils
+      pkgs.curl
       pkgs.flock
       pkgs.git
+      pkgs.jq
     ];
     text = builtins.readFile ../../bin/nix-private-github;
   };

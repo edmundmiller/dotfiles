@@ -1,0 +1,205 @@
+"""Exercise the incident CLI with synthetic journal evidence, without host access."""
+
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import UTC, datetime, timedelta
+import importlib.util
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+from unittest.mock import patch
+
+
+SOURCE = (Path(sys.argv.pop(1)) if len(sys.argv) > 1
+          else Path(__file__).resolve().parents[1] / "monitor-gatus.py")
+SPEC = importlib.util.spec_from_file_location("monitor_gatus_incident", SOURCE)
+MONITOR = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MONITOR)
+PRIVATE = "PrivateSentinel"
+ENTRY = "SyntheticEntryIdentifier"
+NOW = datetime(2026, 12, 4, tzinfo=UTC)
+
+
+class FrozenDatetime(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return NOW
+
+
+class IncidentContractTest(unittest.TestCase):
+    def test_bounded_read_only_incident_preserves_scope_lifecycle_and_privacy(self):
+        def record(message, second, manager=False, **fields):
+            observed = datetime(2026, 12, 3, 13, 38, 52, tzinfo=UTC) + timedelta(seconds=second)
+            return {
+                "__REALTIME_TIMESTAMP": str(int(observed.timestamp() * 1_000_000)),
+                "_PID": "1" if manager else "333",
+                "_SYSTEMD_UNIT": "init.scope" if manager else "home-assistant.service",
+                **({"UNIT": "home-assistant.service"} if manager else {}),
+                "MESSAGE": message + f" {PRIVATE} 192.0.2.42 token={PRIVATE} pairing=123-45-678",
+                **fields,
+            }
+
+        logs = [
+            record("Stopping Home Assistant...", 0, manager=True),
+            record("Stopped Home Assistant.", 1, manager=True, RESULT="success"),
+            record("Starting Home Assistant...", 2, manager=True),
+            record("Started Home Assistant.", 28, manager=True, JOB_RESULT="done"),
+            record(f"[homeassistant.config_entries] Error setting up entry {PRIVATE} for roomba "
+                   f"({ENTRY}): setup_retry ConfigEntryNotReady: {PRIVATE}", 29),
+            record(f"[homeassistant.components.roomba.coordinator] ConnectionRefusedError: "
+                   f"[Errno 111] [Errno 987] {PRIVATE}Error({PRIVATE})", 30),
+            record("[roombapy.remote_client] TimeoutError: ETIMEDOUT", 31),
+            record(f"[homeassistant.config_entries] Error setting up entry roomba {PRIVATE} for matter: "
+                   "not ready yet ConnectionRefusedError", 32),
+            record(f"[homeassistant.components.{PRIVATE.lower()}] setup_retry {PRIVATE}Error", 33),
+            record("[homeassistant.components.roomba] Started Main process exited setup_retry", 34),
+            record("home-assistant.service: Main process exited, code=killed, status=9/KILL", 35,
+                   manager=True, EXIT_CODE="killed", EXIT_STATUS="9", SERVICE_RESULT="oom-kill"),
+            record("home-assistant.service: Failed with result 'exit-code'.", 36, manager=True),
+            record("home-assistant.service: Main process exited, code=exited, status=1/FAILURE", 37,
+                   manager=True),
+            record("home-assistant.service: Main process exited, code=dumped, status=SEGV", 38,
+                   manager=True),
+            record("home-assistant.service: Failed with result 'unknown'.", 39, manager=True,
+                   RESULT=PRIVATE, SERVICE_RESULT=PRIVATE, JOB_RESULT=PRIVATE,
+                   EXIT_CODE=PRIVATE, EXIT_STATUS=PRIVATE),
+            record("A process of this unit has been killed by the OOM killer.", 40, manager=True),
+            record("structured lifecycle only", 41, manager=True, RESULT="signal"),
+            record("unrelated", 42, UNIT="home-assistant.service", _SYSTEMD_UNIT="unrelated.service"),
+            record("nontext", 43, MESSAGE={"secret": PRIVATE}),
+        ]
+        kernel = [
+            record("Out of memory: Killed process 333 (hass)", 44, _TRANSPORT="kernel"),
+            record("Started private unrelated hardware", 45, _TRANSPORT="kernel"),
+        ]
+        # Exercise journald's byte-array MESSAGE decoding too.
+        logs[6]["MESSAGE"] = list(logs[6]["MESSAGE"].encode())
+        commands, urls = [], []
+
+        def command(argv, **kwargs):
+            commands.append(argv)
+            self.assertNotIn("shell", kwargs)
+            self.assertTrue(kwargs["check"])
+            self.assertLessEqual(kwargs["timeout"], 20)
+            if argv[:2] == ["systemctl", "show"]:
+                output = "ActiveState=active\nMainPID=0\nNRestarts=0\n"
+            elif argv[0] == "ss":
+                output = ""
+            else:
+                self.assertEqual(argv[0], "journalctl")
+                self.assertIn("--until", argv)
+                self.assertEqual(argv[argv.index("--until") + 1], NOW.isoformat())
+                self.assertIn("--no-pager", argv)
+                if "-k" in argv:
+                    selected = kernel
+                else:
+                    # -u selects app _SYSTEMD_UNIT and systemd manager UNIT logs.
+                    units = {argv[index + 1] for index, value in enumerate(argv) if value == "-u"}
+                    self.assertIn("home-assistant.service", units)
+                    self.assertIn("systemd-oomd.service", units)
+                    selected = [item for item in logs if item.get("UNIT") in units
+                                or item.get("_SYSTEMD_UNIT") in units]
+                since = datetime.fromisoformat(argv[argv.index("--since") + 1])
+                selected = [item for item in selected
+                            if since.timestamp() * 1_000_000 <= int(item["__REALTIME_TIMESTAMP"])
+                            <= NOW.timestamp() * 1_000_000]
+                output = "".join(json.dumps(item) + "\n" for item in selected)
+            return subprocess.CompletedProcess(argv, 0, stdout=output)
+
+        def health(url, **kwargs):
+            urls.append(url)
+            self.assertIn(url, {f"http://127.0.0.1:{port}/health" for port in (8084, 8124, 8126)})
+            self.assertEqual(kwargs, {"timeout": 5})
+            response = io.StringIO(json.dumps({"status": "UP", "private": PRIVATE}))
+            response.status, response.headers = 200, {"Content-Type": "application/json"}
+            return response
+
+        def invoke(*args):
+            output = io.StringIO()
+            with patch.object(sys, "argv", [str(SOURCE), *args]), redirect_stdout(output):
+                self.assertEqual(MONITOR.main(), 0, output.getvalue())
+            exported = output.getvalue()
+            for secret in (PRIVATE, PRIVATE.lower(), ENTRY, "192.0.2.42", "123-45-678"):
+                self.assertNotIn(secret, exported)
+            return json.loads(exported)
+
+        with patch.object(MONITOR, "datetime", FrozenDatetime), \
+                patch.object(MONITOR.subprocess, "run", side_effect=command), \
+                patch.object(MONITOR, "urlopen", side_effect=health), \
+                patch.object(MONITOR.Path, "open", side_effect=FileNotFoundError):
+            default = invoke("incident")
+            self.assertEqual(datetime.fromisoformat(default["until"]) - datetime.fromisoformat(default["since"]),
+                             timedelta(hours=2))
+            self.assertEqual(default["journal"]["events"], [])
+            for hours in (1, 24, 48):
+                with self.subTest(hours=hours):
+                    result = invoke("incident", "--since-hours", str(hours))
+                    self.assertEqual(datetime.fromisoformat(result["until"]) - datetime.fromisoformat(result["since"]),
+                                     timedelta(hours=hours))
+                    for argv in commands[-2:]:
+                        self.assertEqual(argv[argv.index("--since") + 1], result["since"])
+
+            events = result["journal"]["events"]
+            self.assertEqual(result["journal"]["nontext_omissions"], 1)
+            self.assertEqual(len(events), 18)  # One nontext, two unrelated/non-OOM records omitted.
+            self.assertEqual(events[0]["observed_at"], "2026-12-03T13:38:52+00:00")
+            self.assertEqual(events[3]["observed_at"], "2026-12-03T13:39:20+00:00")
+            self.assertIn("service_stop", events[0]["categories"])
+            self.assertIn("service_start", events[3]["categories"])
+            self.assertEqual(events[3]["lifecycle"], {"job_result": "done"})
+            self.assertEqual(events[4]["roomba_scope"], "integration_wide")
+            self.assertIn("setup_retry", events[4]["categories"])
+            self.assertEqual(events[4]["exception_classes"], ["ConfigEntryNotReady"])
+            self.assertEqual(events[5]["roomba_scope"], "integration_wide")
+            self.assertEqual(events[5]["exception_classes"], ["ConnectionRefusedError"])
+            self.assertEqual(events[5]["error_codes"], ["ECONNREFUSED"])
+            self.assertEqual(events[6]["roomba_scope"], "library_not_entry_specific")
+            self.assertIn("timeout", events[6]["categories"])
+            self.assertEqual(events[6]["error_codes"], ["ETIMEDOUT"])
+            self.assertNotIn("roomba_scope", events[7])
+            self.assertEqual(events[8]["component_domains"], [])
+            self.assertEqual(events[8]["exception_classes"], [])
+            self.assertNotIn("service_start", events[9]["categories"])
+            self.assertNotIn("process_exit", events[9]["categories"])
+            self.assertEqual(events[10]["lifecycle"], {
+                "exit_code": "killed", "exit_status": 9, "service_result": "oom-kill"})
+            self.assertEqual(events[11]["lifecycle"], {"service_result": "exit-code"})
+            self.assertEqual(events[12]["lifecycle"], {"exit_code": "exited", "exit_status": 1})
+            self.assertEqual(events[13]["lifecycle"], {"exit_code": "dumped", "exit_signal": "SEGV"})
+            self.assertEqual(events[14]["lifecycle"], {})
+            self.assertIn("oom", events[15]["categories"])
+            self.assertEqual(events[16]["lifecycle"], {"result": "signal"})
+            self.assertEqual(events[17]["unit"], "kernel")
+            self.assertEqual(events[17]["categories"], ["oom"])
+
+            count = len(commands)
+            for args in (("incident", "--since-hours", "0"), ("incident", "--since-hours", "49"),
+                         ("incident", "--since-hours", "2.5"), ("incident", "--since-hours", "2; id"),
+                         ("incident", "--since", "yesterday"), ("status", "--since-hours", "48")):
+                with self.subTest(rejected=args), redirect_stderr(io.StringIO()), \
+                        patch.object(sys, "argv", [str(SOURCE), *args]):
+                    with self.assertRaises(SystemExit) as error:
+                        MONITOR.main()
+                    self.assertEqual(error.exception.code, 2)
+            for invalid in (0, 49, 1.5, "48", True):
+                with self.assertRaises(ValueError):
+                    MONITOR.incident_diagnostics(invalid)
+            self.assertEqual(len(commands), count)
+            self.assertEqual(len(urls), 12)
+
+            # Unrelated repeated errors must not hide the earlier HA restart.
+            logs.extend(record("ConnectionRefusedError", second,
+                               _SYSTEMD_UNIT="homebridge.service") for second in range(100, 500))
+            crowded = invoke("incident", "--since-hours", "48")["journal"]
+            self.assertEqual(len(crowded["events"]), 300)
+            self.assertEqual(crowded["events_not_exported"], 118)
+            focused = crowded["ha_lifecycle_and_roomba_events"]
+            self.assertEqual(focused[0]["observed_at"], "2026-12-03T13:38:52+00:00")
+            self.assertTrue(any("roomba_scope" in event for event in focused))
+            self.assertEqual(crowded["ha_focused_events_not_exported"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

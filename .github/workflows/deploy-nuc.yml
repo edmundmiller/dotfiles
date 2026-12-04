@@ -61,6 +61,14 @@ on:
         description: HA diagnostics only; compare arrival trace and current Pura area targeting without service calls
         type: boolean
         default: false
+      incident_since_hours:
+        description: Read-only HA incident journal lookback; no recovery or service calls
+        type: choice
+        default: "2"
+        options:
+          - "2"
+          - "24"
+          - "48"
       climate_entity:
         description: Recurrence only; registry-linked thermostat to inspect without recovery
         type: choice
@@ -86,7 +94,7 @@ on:
         default: true
         type: boolean
       ha_restart_authority:
-        description: Named exact-SHA restart attestation and HTTPS approval permalink; see deploy-nuc runbook
+        description: Exact-SHA restart authority with Edmund's verifiable GitHub issue approval comment; see runbook
         type: string
       orb_pilot:
         description: Run NUC orb capacity preflight and live container-backend smoke tests
@@ -692,16 +700,19 @@ jobs:
           sleep 280
       - name: Inspect labelled health routes and bounded incident journal
         if: inputs.operation == 'ha-diagnostics' || inputs.operation == 'ha-homekit-retry' || inputs.operation == 'ha-homebridge-recovery'
+        env:
+          INCIDENT_SINCE_HOURS: ${{ inputs.incident_since_hours || '2' }}
         shell: bash
         run: |
           set -euo pipefail
+          case "$INCIDENT_SINCE_HOURS" in 2|24|48) ;; *) exit 64 ;; esac
           # Expand hostname and provenance on NUC, never on the GitHub runner.
           # shellcheck disable=SC2016
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net '
             set -eu
             test "$(hostname)" = nuc
             printf "configurationRevision=%s\n" "$(nixos-version --configuration-revision)" >&2
-            exec sudo -n uv run --no-project python - incident
+            exec sudo -n uv run --no-project python - incident --since-hours '"$INCIDENT_SINCE_HOURS"'
           ' < modules/services/hass/monitor-gatus.py | jq .
       - name: Restart only Homebridge when its configured HAP listener is missing
         id: homebridge_recovery
