@@ -1,24 +1,28 @@
 function stripJsonc(raw) {
   return String(raw || "")
     .replace(/^\s*\/\/[^\n]*(\n|$)/gm, "")
-    .replace(/,(\s*[}\]])/g, "$1")
+    .replace(/,(\s*[}\]])/g, "$1");
 }
 
 function normalizeAliases(value) {
-  if (Array.isArray(value)) return value.filter(function(v) { return v })
-  if (typeof value === "string" && value) return [value]
-  return []
+  if (Array.isArray(value))
+    return value.filter(function (v) {
+      return v;
+    });
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- QML JSON boundary: aliases accept a string or an array, without a TypeScript runtime.
+  if (typeof value === "string" && value) return [value];
+  return [];
 }
 
 function normalizeItem(id, raw) {
-  var value = raw || {}
-  var aliases = normalizeAliases(value.aliases)
-  var parent = value.parent
+  var value = raw || {};
+  var aliases = normalizeAliases(value.aliases);
+  var parent = value.parent;
   if (parent === undefined)
-    parent = id.indexOf(".") >= 0 ? id.split(".").slice(0, -1).join(".") : "root"
-  if (id === "root") parent = ""
+    parent = id.indexOf(".") >= 0 ? id.split(".").slice(0, -1).join(".") : "root";
+  if (id === "root") parent = "";
 
-  var kind = value.action ? "action" : (value.target ? "link" : "menu")
+  var kind = value.action ? "action" : value.target ? "link" : "menu";
 
   return {
     id: id,
@@ -40,39 +44,43 @@ function normalizeItem(id, raw) {
     when: value.when || "",
     checked: value.checked || "",
     disabled: value.disabled || "",
-    alt: value.alt || ""
-  }
+    alt: value.alt || "",
+  };
 }
 
 function parseMenuJsonc(raw) {
-  return readMenuJsonc(raw) || []
+  return readMenuJsonc(raw) || [];
 }
 
 // Like parseMenuJsonc, but null when the text is not a menu at all: what a
 // reader sees of a file caught mid-write by an update, a checkout or an
 // editor's save. A file of nothing but comments is still an empty menu.
 function readMenuJsonc(raw) {
-  var stripped = stripJsonc(raw)
-  if (!stripped.trim()) return []
+  var stripped = stripJsonc(raw);
+  if (!stripped.trim()) return [];
 
-  var parsed
+  var parsed;
   try {
-    parsed = JSON.parse(stripped)
+    parsed = JSON.parse(stripped);
   } catch (e) {
-    return null
+    return null;
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Validate JSON.parse output at the QML file boundary.
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
 
-  var source = (parsed.items && typeof parsed.items === "object" && !Array.isArray(parsed.items))
-    ? parsed.items
-    : parsed
-  var out = []
+  var source =
+    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- The optional JSON items envelope must be an object, not a scalar or array.
+    parsed.items && typeof parsed.items === "object" && !Array.isArray(parsed.items)
+      ? parsed.items
+      : parsed;
+  var out = [];
   for (var id in source) {
-    var entry = source[id]
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue
-    out.push(normalizeItem(id, entry))
+    var entry = source[id];
+    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Reject invalid JSON menu rows before normalization in QML.
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    out.push(normalizeItem(id, entry));
   }
-  return out
+  return out;
 }
 
 // The rows a watched menu file leaves after a read. An update, a checkout or
@@ -81,9 +89,9 @@ function readMenuJsonc(raw) {
 // the file whole. The shipped menu is never legitimately empty, so for it
 // (required) an empty read is mid-write too.
 function keepMenuRows(previous, raw, required) {
-  var items = readMenuJsonc(raw)
-  if (!items || (required && items.length === 0)) return previous
-  return items
+  var items = readMenuJsonc(raw);
+  if (!items || (required && items.length === 0)) return previous;
+  return items;
 }
 
 // The root row has no JSONC entry, so the merge injects it when neither
@@ -91,37 +99,56 @@ function keepMenuRows(previous, raw, required) {
 // of "Go") apply. A root row from either source keeps its own label, so a
 // user-supplied heading is never overwritten by the catalog.
 function mergeMenuSources(defaultItems, userItems, rootLabel) {
-  var nextItems = ({})
-  var nextOrder = []
-  var sources = [defaultItems || [], userItems || []]
+  var nextItems = {};
+  var nextOrder = [];
+  var sources = [defaultItems || [], userItems || []];
 
   for (var s = 0; s < sources.length; s++) {
-    var src = sources[s]
+    var src = sources[s];
     for (var i = 0; i < src.length; i++) {
-      var entry = src[i]
-      if (!entry || !entry.id) continue
+      var entry = src[i];
+      if (!entry || !entry.id) continue;
       // Keep removal commands out of both navigation and launcher search.
-      if (entry.id === "remove" || entry.id.indexOf("remove.") === 0) continue
-      if (!nextItems[entry.id]) nextOrder.push(entry.id)
-      var prior = nextItems[entry.id] || {}
-      var merged = {}
-      for (var k in prior) merged[k] = prior[k]
-      for (var k2 in entry) merged[k2] = entry[k2]
-      merged.id = entry.id
-      nextItems[entry.id] = merged
+      if (entry.id === "remove" || entry.id.indexOf("remove.") === 0) continue;
+      if (!nextItems[entry.id]) nextOrder.push(entry.id);
+      var prior = nextItems[entry.id] || {};
+      var merged = {};
+      for (var k in prior) merged[k] = prior[k];
+      for (var k2 in entry) merged[k2] = entry[k2];
+      merged.id = entry.id;
+      nextItems[entry.id] = merged;
     }
   }
 
   if (!nextItems.root) {
-    nextItems.root = { id: "root", parent: "", kind: "menu", icon: "", iconFont: "", label: (typeof rootLabel === "string" && rootLabel) ? rootLabel : "Go", title: "", target: "", description: "", aliases: [], searchTerms: [], when: "", checked: "", disabled: "", action: "", provider: "", alt: "" }
-    nextOrder.unshift("root")
+    nextItems.root = {
+      id: "root",
+      parent: "",
+      kind: "menu",
+      icon: "",
+      iconFont: "",
+      // oxlint-disable-next-line anti-slop/no-runtime-typeof -- QML supplies this optional translated heading as an untyped value.
+      label: typeof rootLabel === "string" && rootLabel ? rootLabel : "Go",
+      title: "",
+      target: "",
+      description: "",
+      aliases: [],
+      searchTerms: [],
+      when: "",
+      checked: "",
+      disabled: "",
+      action: "",
+      provider: "",
+      alt: "",
+    };
+    nextOrder.unshift("root");
   }
-  for (var k3 = 0; k3 < nextOrder.length; k3++) nextItems[nextOrder[k3]].order = k3
+  for (var k3 = 0; k3 < nextOrder.length; k3++) nextItems[nextOrder[k3]].order = k3;
 
   return {
     items: nextItems,
-    itemOrder: nextOrder
-  }
+    itemOrder: nextOrder,
+  };
 }
 
 // Both merges below return fresh items/itemOrder objects for the caller to
@@ -135,31 +162,31 @@ function mergeMenuSources(defaultItems, userItems, rootLabel) {
 // Swaps every app row for the current set. Rows keep the order they arrive in;
 // ids already claimed (including duplicate desktop ids) are listed once.
 function mergeAppRows(items, itemOrder, appRows) {
-  var source = items || ({})
-  var order = Array.isArray(itemOrder) ? itemOrder : []
-  var rows = Array.isArray(appRows) ? appRows : []
-  var nextItems = ({})
-  var nextOrder = []
+  var source = items || {};
+  var order = Array.isArray(itemOrder) ? itemOrder : [];
+  var rows = Array.isArray(appRows) ? appRows : [];
+  var nextItems = {};
+  var nextOrder = [];
 
   for (var i = 0; i < order.length; i++) {
-    var id = order[i]
-    var existing = source[id]
+    var id = order[i];
+    var existing = source[id];
     // Orphans (an id with no item) are dropped rather than carried forward,
     // so a single lost write cannot compound into a duplicate row.
-    if (!existing || existing.kind === "app") continue
-    nextItems[id] = existing
-    nextOrder.push(id)
+    if (!existing || existing.kind === "app") continue;
+    nextItems[id] = existing;
+    nextOrder.push(id);
   }
 
   for (var j = 0; j < rows.length; j++) {
-    var row = rows[j]
-    if (!row || !row.id || nextItems[row.id]) continue
-    row.order = nextOrder.length
-    nextItems[row.id] = row
-    nextOrder.push(row.id)
+    var row = rows[j];
+    if (!row || !row.id || nextItems[row.id]) continue;
+    row.order = nextOrder.length;
+    nextItems[row.id] = row;
+    nextOrder.push(row.id);
   }
 
-  return { items: nextItems, itemOrder: nextOrder }
+  return { items: nextItems, itemOrder: nextOrder };
 }
 
 // Swaps the rows one provider contributed, leaving every other item untouched.
@@ -167,34 +194,34 @@ function mergeAppRows(items, itemOrder, appRows) {
 // again drops its previous batch — a plugin that was just enabled disappears
 // from the Enable list — without disturbing static children declared in JSONC.
 function swapProviderRows(items, itemOrder, menuId, rows) {
-  var source = items || ({})
-  var order = Array.isArray(itemOrder) ? itemOrder : []
-  var incoming = Array.isArray(rows) ? rows : []
-  var nextItems = ({})
-  var nextOrder = []
+  var source = items || {};
+  var order = Array.isArray(itemOrder) ? itemOrder : [];
+  var incoming = Array.isArray(rows) ? rows : [];
+  var nextItems = {};
+  var nextOrder = [];
 
   for (var i = 0; i < order.length; i++) {
-    var id = order[i]
-    var existing = source[id]
-    if (!existing || existing.providerMenu === menuId) continue
-    nextItems[id] = existing
-    nextOrder.push(id)
+    var id = order[i];
+    var existing = source[id];
+    if (!existing || existing.providerMenu === menuId) continue;
+    nextItems[id] = existing;
+    nextOrder.push(id);
   }
 
   for (var j = 0; j < incoming.length; j++) {
-    var row = incoming[j]
-    if (!row || !row.id || nextItems[row.id]) continue
-    row.providerMenu = menuId
-    row.order = nextOrder.length
-    nextItems[row.id] = row
-    nextOrder.push(row.id)
+    var row = incoming[j];
+    if (!row || !row.id || nextItems[row.id]) continue;
+    row.providerMenu = menuId;
+    row.order = nextOrder.length;
+    nextItems[row.id] = row;
+    nextOrder.push(row.id);
   }
 
-  return { items: nextItems, itemOrder: nextOrder }
+  return { items: nextItems, itemOrder: nextOrder };
 }
 
 function item(items, id) {
-  return items && items[id] ? items[id] : null
+  return items && items[id] ? items[id] : null;
 }
 
 // Routes may name a real id (`system`, `setup.power`) or an alias declared in
@@ -204,81 +231,90 @@ function item(items, id) {
 // (htop ships `Keywords=system;...`). Unknown strings fall through as the
 // literal input so misspellings still attempt to open that id.
 function resolveRoute(items, itemOrder, input) {
-  var raw = String(input || "").toLowerCase().replace(/_/g, "-")
-  if (!raw || raw === "go" || raw === "menu") return "root"
-  if (item(items, raw)) return raw
-  var order = Array.isArray(itemOrder) ? itemOrder : []
+  var raw = String(input || "")
+    .toLowerCase()
+    .replace(/_/g, "-");
+  if (!raw || raw === "go" || raw === "menu") return "root";
+  if (item(items, raw)) return raw;
+  var order = Array.isArray(itemOrder) ? itemOrder : [];
   for (var i = 0; i < order.length; i++) {
-    var entry = item(items, order[i])
-    if (!entry || entry.kind === "app" || !entry.aliases) continue
+    var entry = item(items, order[i]);
+    if (!entry || entry.kind === "app" || !entry.aliases) continue;
     for (var j = 0; j < entry.aliases.length; j++) {
-      var alias = String(entry.aliases[j] || "").toLowerCase().replace(/_/g, "-")
-      if (alias === raw) return entry.id
+      var alias = String(entry.aliases[j] || "")
+        .toLowerCase()
+        .replace(/_/g, "-");
+      if (alias === raw) return entry.id;
     }
   }
-  return raw
+  return raw;
 }
 
 function slugify(value) {
-  return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "item"
+  return (
+    String(value || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "item"
+  );
 }
 
 function depthFor(items, id) {
-  var depth = 0
-  var current = item(items, id)
-  var guard = 0
+  var depth = 0;
+  var current = item(items, id);
+  var guard = 0;
 
   while (current && current.parent && current.parent !== "root" && guard < 32) {
-    depth += 1
-    current = item(items, current.parent)
-    guard += 1
+    depth += 1;
+    current = item(items, current.parent);
+    guard += 1;
   }
 
-  return depth
+  return depth;
 }
 
 function pathFor(items, id) {
-  var labels = []
-  var current = item(items, id)
-  var guard = 0
+  var labels = [];
+  var current = item(items, id);
+  var guard = 0;
 
   while (current && current.id !== "root" && guard < 32) {
-    labels.unshift(current.label)
-    current = item(items, current.parent)
-    guard += 1
+    labels.unshift(current.label);
+    current = item(items, current.parent);
+    guard += 1;
   }
 
-  return labels.join(" › ")
+  return labels.join(" › ");
 }
 
 function parentPathFor(items, id) {
-  var entry = item(items, id)
-  if (!entry || !entry.parent || entry.parent === "root") return ""
-  return pathFor(items, entry.parent)
+  var entry = item(items, id);
+  if (!entry || !entry.parent || entry.parent === "root") return "";
+  return pathFor(items, entry.parent);
 }
 
 function isDescendantOf(items, id, ancestorId) {
-  if (ancestorId === "root") return id !== "root"
+  if (ancestorId === "root") return id !== "root";
 
-  var current = item(items, id)
-  var guard = 0
+  var current = item(items, id);
+  var guard = 0;
   while (current && current.parent && guard < 32) {
-    if (current.parent === ancestorId) return true
-    current = item(items, current.parent)
-    guard += 1
+    if (current.parent === ancestorId) return true;
+    current = item(items, current.parent);
+    guard += 1;
   }
 
-  return false
+  return false;
 }
 
 function childCount(items, itemOrder, id) {
-  var count = 0
-  var order = Array.isArray(itemOrder) ? itemOrder : []
+  var count = 0;
+  var order = Array.isArray(itemOrder) ? itemOrder : [];
   for (var i = 0; i < order.length; i++) {
-    var entry = item(items, order[i])
-    if (entry && entry.parent === id) count += 1
+    var entry = item(items, order[i]);
+    if (entry && entry.parent === id) count += 1;
   }
-  return count
+  return count;
 }
 
 // `alt:` names another action entry that stands in for this row while
@@ -288,149 +324,186 @@ function childCount(items, itemOrder, id) {
 // replaces. A stand-in whose `when:` fails, or whose `disabled:` succeeds,
 // leaves the row as it is.
 function altVariant(items, whenResults, disabledResults, entry) {
-  if (!entry || !entry.alt) return null
-  var variant = item(items, entry.alt)
-  if (!variant || variant.kind !== "action") return null
-  if (variant.when && whenResults && whenResults[variant.id] === false) return null
-  if (isDisabled(disabledResults, variant)) return null
-  return variant
+  if (!entry || !entry.alt) return null;
+  var variant = item(items, entry.alt);
+  if (!variant || variant.kind !== "action") return null;
+  if (variant.when && whenResults && whenResults[variant.id] === false) return null;
+  if (isDisabled(disabledResults, variant)) return null;
+  return variant;
 }
 
 // Only an action can stand in, so a reference to anything else (a submenu,
 // a missing id) hides nothing.
 function altVariantIds(items, itemOrder) {
-  var ids = {}
-  var order = Array.isArray(itemOrder) ? itemOrder : []
+  var ids = {};
+  var order = Array.isArray(itemOrder) ? itemOrder : [];
   for (var i = 0; i < order.length; i++) {
-    var entry = item(items, order[i])
-    var variant = entry && entry.alt ? item(items, entry.alt) : null
-    if (variant && variant.kind === "action") ids[variant.id] = true
+    var entry = item(items, order[i]);
+    var variant = entry && entry.alt ? item(items, entry.alt) : null;
+    if (variant && variant.kind === "action") ids[variant.id] = true;
   }
-  return ids
+  return ids;
 }
 
 function isVisible(items, itemOrder, whenResults, entry, depth) {
-  if (!entry) return false
-  if (entry.when && whenResults && whenResults[entry.id] === false) return false
-  if (entry.kind !== "menu" && entry.kind !== "link") return true
-  if (entry.provider) return true
+  if (!entry) return false;
+  if (entry.when && whenResults && whenResults[entry.id] === false) return false;
+  if (entry.kind !== "menu" && entry.kind !== "link") return true;
+  if (entry.provider) return true;
 
-  var guard = depth || 0
-  if (guard >= 32) return false
+  var guard = depth || 0;
+  if (guard >= 32) return false;
 
-  var target = entry.kind === "link" ? entry.target : entry.id
-  var order = Array.isArray(itemOrder) ? itemOrder : []
+  var target = entry.kind === "link" ? entry.target : entry.id;
+  var order = Array.isArray(itemOrder) ? itemOrder : [];
   for (var i = 0; i < order.length; i++) {
-    var child = item(items, order[i])
-    if (child && child.parent === target && isVisible(items, itemOrder, whenResults, child, guard + 1)) return true
+    var child = item(items, order[i]);
+    if (
+      child &&
+      child.parent === target &&
+      isVisible(items, itemOrder, whenResults, child, guard + 1)
+    )
+      return true;
   }
 
-  return false
+  return false;
 }
 
 // A `disabled:` row stays listed but goes dim and unselectable. The
 // Install submenus use it so software already on the machine reads as
 // installed rather than disappearing from the list it was installed from.
 function isDisabled(disabledResults, entry) {
-  if (!entry || !entry.disabled) return false
-  return !!(disabledResults && disabledResults[entry.id])
+  if (!entry || !entry.disabled) return false;
+  return !!(disabledResults && disabledResults[entry.id]);
 }
 
 // A disabled row is software you already have, which is the same thing the ✓
 // says everywhere else in the menu, so it earns the same marker.
 function labelFor(entry, checkedResults, disabledResults) {
-  if (!entry) return ""
-  var marked = (entry.checked && checkedResults && checkedResults[entry.id]) || isDisabled(disabledResults, entry)
-  return marked ? entry.label + " ✓" : entry.label
+  if (!entry) return "";
+  var marked =
+    (entry.checked && checkedResults && checkedResults[entry.id]) ||
+    isDisabled(disabledResults, entry);
+  return marked ? entry.label + " ✓" : entry.label;
 }
 
 function searchableToken(value) {
-  return String(value || "").replace(/[._-]+/g, " ")
+  return String(value || "").replace(/[._-]+/g, " ");
 }
 
 function leafIdFor(id) {
-  var parts = String(id || "").split(".")
-  return parts.length > 0 ? parts[parts.length - 1] : id
+  var parts = String(id || "").split(".");
+  return parts.length > 0 ? parts[parts.length - 1] : id;
 }
 
 function snapshotTitleParts(title) {
-  var match = /^(Snapshot [0-9]+) \((.+)\)$/.exec(title)
-  if (!match) return [title, ""]
-  var separator = match[2].lastIndexOf(" · ")
-  if (separator < 0) return [match[1], match[2]]
-  return [match[1], match[2].slice(separator + 3) + " · " + match[2].slice(0, separator)]
+  var match = /^(Snapshot [0-9]+) \((.+)\)$/.exec(title);
+  if (!match) return [title, ""];
+  var separator = match[2].lastIndexOf(" · ");
+  if (separator < 0) return [match[1], match[2]];
+  return [match[1], match[2].slice(separator + 3) + " · " + match[2].slice(0, separator)];
 }
 
 function nameSearchText(entry) {
-  if (!entry) return ""
-  var aliases = []
-  var values = (Array.isArray(entry.aliases) ? entry.aliases : []).concat(Array.isArray(entry.searchTerms) ? entry.searchTerms : [])
-  for (var i = 0; i < values.length; i++) aliases.push(searchableToken(values[i]))
-  return [entry.label, entry.snapshotTitle || "", searchableToken(leafIdFor(entry.id)), aliases.join(" ")].join(" ").toLowerCase()
+  if (!entry) return "";
+  var aliases = [];
+  var values = (Array.isArray(entry.aliases) ? entry.aliases : []).concat(
+    Array.isArray(entry.searchTerms) ? entry.searchTerms : []
+  );
+  for (var i = 0; i < values.length; i++) aliases.push(searchableToken(values[i]));
+  return [
+    entry.label,
+    entry.snapshotTitle || "",
+    searchableToken(leafIdFor(entry.id)),
+    aliases.join(" "),
+  ]
+    .join(" ")
+    .toLowerCase();
 }
 
 function termInSearchWords(term, text) {
-  var words = String(text || "").toLowerCase().split(/\s+/)
+  var words = String(text || "")
+    .toLowerCase()
+    .split(/\s+/);
   for (var i = 0; i < words.length; i++) {
-    if (words[i] === term) return true
+    if (words[i] === term) return true;
   }
-  return false
+  return false;
 }
 
 function descriptionTextMatches(query, text) {
-  var terms = String(query || "").toLowerCase().trim().split(/\s+/)
+  var terms = String(query || "")
+    .toLowerCase()
+    .trim()
+    .split(/\s+/);
   for (var i = 0; i < terms.length; i++) {
-    if (terms[i] && !termInSearchWords(terms[i], text)) return false
+    if (terms[i] && !termInSearchWords(terms[i], text)) return false;
   }
-  return true
+  return true;
 }
 
 function matchesQuery(entry, query, visible) {
-  if (!entry || entry.id === "root") return false
-  if (!visible) return false
+  if (!entry || entry.id === "root") return false;
+  if (!visible) return false;
 
-  var nameText = nameSearchText(entry)
-  var descriptionText = String(entry.description || "").toLowerCase()
-  var terms = String(query || "").toLowerCase().trim().split(/\s+/)
+  var nameText = nameSearchText(entry);
+  var descriptionText = String(entry.description || "").toLowerCase();
+  var terms = String(query || "")
+    .toLowerCase()
+    .trim()
+    .split(/\s+/);
 
   for (var i = 0; i < terms.length; i++) {
-    if (!terms[i]) continue
-    if (nameText.indexOf(terms[i]) >= 0) continue
-    if (termInSearchWords(terms[i], descriptionText)) continue
-    return false
+    if (!terms[i]) continue;
+    if (nameText.indexOf(terms[i]) >= 0) continue;
+    if (termInSearchWords(terms[i], descriptionText)) continue;
+    return false;
   }
 
-  return true
+  return true;
 }
 
 function searchScore(items, entry, query) {
-  var needle = String(query || "").toLowerCase().trim()
-  var label = entry.label.toLowerCase()
-  var nameText = nameSearchText(entry)
-  var descriptionText = String(entry.description || "").toLowerCase()
-  var score = 80
+  var needle = String(query || "")
+    .toLowerCase()
+    .trim();
+  var label = entry.label.toLowerCase();
+  var nameText = nameSearchText(entry);
+  var descriptionText = String(entry.description || "").toLowerCase();
+  var score = 80;
 
-  if (label === needle) score = entry.parent === "root" ? 2 : 0
+  if (label === needle) score = entry.parent === "root" ? 2 : 0;
   // An installed app whose name contains the query as a whole word ("zen"
   // for Zen Browser) beats exact-labeled menu entries like Install > Zen.
-  else if (entry.kind === "app" && label.split(/\s+/).indexOf(needle) >= 0) score = 0
-  else if (label.indexOf(needle) === 0) score = 10
-  else if (label.indexOf(needle) >= 0) score = 30
-  else if (nameText.indexOf(needle) >= 0) score = 40
-  else if (descriptionTextMatches(needle, descriptionText)) score = 60
+  else if (entry.kind === "app" && label.split(/\s+/).indexOf(needle) >= 0) score = 0;
+  else if (label.indexOf(needle) === 0) score = 10;
+  else if (label.indexOf(needle) >= 0) score = 30;
+  else if (nameText.indexOf(needle) >= 0) score = 40;
+  else if (descriptionTextMatches(needle, descriptionText)) score = 60;
 
   // App rows sort after all menu items, so they lose the tiebreak below to an
   // equal match. Outrank those, but stay inside the tier so better ones win.
-  if (entry.kind === "app") score -= 5
+  if (entry.kind === "app") score -= 5;
 
   // Within a tier, a shallower entry wins ("abou" finds System > About before
   // Appearance > Branding > About); at equal depth a submenu beats an action.
-  var opensMenu = entry.kind === "menu" || entry.kind === "link"
-  return score * 10000000 + depthFor(items, entry.id) * 100000 + (opensMenu ? 0 : 50000) + entry.order
+  var opensMenu = entry.kind === "menu" || entry.kind === "link";
+  return (
+    score * 10000000 + depthFor(items, entry.id) * 100000 + (opensMenu ? 0 : 50000) + entry.order
+  );
 }
 
-function displayRow(items, itemOrder, checkedResults, disabledResults, entry, detail, score, section) {
-  var target = entry.kind === "link" ? entry.target : entry.id
+function displayRow(
+  items,
+  itemOrder,
+  checkedResults,
+  disabledResults,
+  entry,
+  detail,
+  score,
+  section
+) {
+  var target = entry.kind === "link" ? entry.target : entry.id;
   return {
     itemId: entry.id,
     disabled: isDisabled(disabledResults, entry),
@@ -443,12 +516,13 @@ function displayRow(items, itemOrder, checkedResults, disabledResults, entry, de
     target: target,
     detail: detail || "",
     path: pathFor(items, entry.id),
-    childCount: (entry.kind === "menu" || entry.kind === "link") ? childCount(items, itemOrder, target) : 0,
+    childCount:
+      entry.kind === "menu" || entry.kind === "link" ? childCount(items, itemOrder, target) : 0,
     action: entry.action || "",
     provider: entry.provider || "",
     score: score || 0,
-    section: section || ""
-  }
+    section: section || "",
+  };
 }
 
 // Commands a `checked:` expression reads a value out of. Every sibling row
@@ -481,8 +555,8 @@ var GUARD_READERS = [
   "omarchy-hyprland-workspace-layout-default",
   "omarchy-region",
   "omarchy-shell notifications isDnd",
-  "omarchy-toggle-nightlight --status"
-]
+  "omarchy-toggle-nightlight --status",
+];
 
 // Package and command presence account for most of what the guards ask, and
 // asked one at a time they are almost all fork: the shipped menu spends over
@@ -522,45 +596,56 @@ var GUARD_READERS = [
 // names the directory the stamp and lock are read from; one that cannot be
 // named is never cached.
 function guardPackageSnapshot() {
-  var build = '{ set -o pipefail; pacman -Qq && LC_ALL=C pacman -Qi'
-    + " | awk '/^[A-Za-z]/ { provides = ($0 ~ /^Provides/); sub(/^[^:]*: /, \"\") }"
-    + ' provides && $0 != "None" { n = split($0, p, " ");'
-    + ' for (i = 1; i <= n; i++) { sub(/[<>=].*/, "", p[i]); print p[i] } }\' && echo /; } 2>/dev/null'
-  var stamp = 'stat -c "%d:%i:%.9Y:%.9Z" -- "$__omarchy_pkg_db/local" 2>/dev/null'
+  var build =
+    "{ set -o pipefail; pacman -Qq && LC_ALL=C pacman -Qi" +
+    ' | awk \'/^[A-Za-z]/ { provides = ($0 ~ /^Provides/); sub(/^[^:]*: /, "") }' +
+    ' provides && $0 != "None" { n = split($0, p, " ");' +
+    ' for (i = 1; i <= n; i++) { sub(/[<>=].*/, "", p[i]); print p[i] } }\' && echo /; } 2>/dev/null';
+  var stamp = 'stat -c "%d:%i:%.9Y:%.9Z" -- "$__omarchy_pkg_db/local" 2>/dev/null';
 
-  return '__omarchy_pkg_db=${OMARCHY_PACMAN_DB_PATH:-$(pacman-conf DBPath 2>/dev/null)} || __omarchy_pkg_db=""\n'
-    + '__omarchy_pkg_db=${__omarchy_pkg_db%/}\n'
-    + '__omarchy_pkg_cache=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/omarchy-menu-packages}\n'
-    + '__omarchy_pkg_stamp=""\n'
-    + '[[ -z $__omarchy_pkg_db ]] || __omarchy_pkg_stamp=$(' + stamp + ') || __omarchy_pkg_stamp=""\n'
-    + '__omarchy_pkg_names=()\n'
-    + 'if [[ -n $__omarchy_pkg_cache && -n $__omarchy_pkg_stamp ]]'
-    + ' && { IFS= read -r __omarchy_pkg_line && [[ $__omarchy_pkg_line == "$__omarchy_pkg_stamp" ]]'
-    + ' && mapfile -t __omarchy_pkg_names; } 2>/dev/null <"$__omarchy_pkg_cache"; then :\n'
-    + 'else\n'
-    + '  __omarchy_pkg_names=()\n'
-    + '  [[ ! -e $__omarchy_pkg_db/db.lck ]] || __omarchy_pkg_stamp=""\n'
-    + '  mapfile -t __omarchy_pkg_names < <(' + build + ')\n'
-    + '  if ((${#__omarchy_pkg_names[@]})) && [[ ${__omarchy_pkg_names[-1]} == "/" ]]; then unset "__omarchy_pkg_names[-1]"; else __omarchy_pkg_stamp=""; fi\n'
-    + '  if [[ -n $__omarchy_pkg_cache && -n $__omarchy_pkg_stamp && ! -e $__omarchy_pkg_db/db.lck ]]'
-    + ' && [[ $(' + stamp + ') == "$__omarchy_pkg_stamp" ]]; then\n'
-    + '    { printf "%s\\n" "$__omarchy_pkg_stamp" "${__omarchy_pkg_names[@]}" >"$__omarchy_pkg_cache.$$"'
-    + ' && mv -f -- "$__omarchy_pkg_cache.$$" "$__omarchy_pkg_cache"; } 2>/dev/null'
-    + ' || rm -f -- "$__omarchy_pkg_cache.$$" 2>/dev/null || :\n'
-    + '  fi\n'
-    + 'fi\n'
+  return (
+    '__omarchy_pkg_db=${OMARCHY_PACMAN_DB_PATH:-$(pacman-conf DBPath 2>/dev/null)} || __omarchy_pkg_db=""\n' +
+    "__omarchy_pkg_db=${__omarchy_pkg_db%/}\n" +
+    "__omarchy_pkg_cache=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/omarchy-menu-packages}\n" +
+    '__omarchy_pkg_stamp=""\n' +
+    "[[ -z $__omarchy_pkg_db ]] || __omarchy_pkg_stamp=$(" +
+    stamp +
+    ') || __omarchy_pkg_stamp=""\n' +
+    "__omarchy_pkg_names=()\n" +
+    "if [[ -n $__omarchy_pkg_cache && -n $__omarchy_pkg_stamp ]]" +
+    ' && { IFS= read -r __omarchy_pkg_line && [[ $__omarchy_pkg_line == "$__omarchy_pkg_stamp" ]]' +
+    ' && mapfile -t __omarchy_pkg_names; } 2>/dev/null <"$__omarchy_pkg_cache"; then :\n' +
+    "else\n" +
+    "  __omarchy_pkg_names=()\n" +
+    '  [[ ! -e $__omarchy_pkg_db/db.lck ]] || __omarchy_pkg_stamp=""\n' +
+    "  mapfile -t __omarchy_pkg_names < <(" +
+    build +
+    ")\n" +
+    '  if ((${#__omarchy_pkg_names[@]})) && [[ ${__omarchy_pkg_names[-1]} == "/" ]]; then unset "__omarchy_pkg_names[-1]"; else __omarchy_pkg_stamp=""; fi\n' +
+    "  if [[ -n $__omarchy_pkg_cache && -n $__omarchy_pkg_stamp && ! -e $__omarchy_pkg_db/db.lck ]]" +
+    " && [[ $(" +
+    stamp +
+    ') == "$__omarchy_pkg_stamp" ]]; then\n' +
+    '    { printf "%s\\n" "$__omarchy_pkg_stamp" "${__omarchy_pkg_names[@]}" >"$__omarchy_pkg_cache.$$"' +
+    ' && mv -f -- "$__omarchy_pkg_cache.$$" "$__omarchy_pkg_cache"; } 2>/dev/null' +
+    ' || rm -f -- "$__omarchy_pkg_cache.$$" 2>/dev/null || :\n' +
+    "  fi\n" +
+    "fi\n"
+  );
 }
 
 function guardHelpers() {
-  return 'declare -A __omarchy_pkgs=()\n'
-    + guardPackageSnapshot()
-    + 'for __omarchy_pkg in "${__omarchy_pkg_names[@]}"; do __omarchy_pkgs[$__omarchy_pkg]=1; done\n'
-    + '__omarchy_pkg_has() { [[ -n ${__omarchy_pkgs[$1]-} ]] && return 0; '
-    + '[[ $1 == *[\\<\\>=]* ]] && { pacman -Q "$1" &>/dev/null; return; }; return 1; }\n'
-    + 'omarchy-pkg-present() { local p; for p in "$@"; do __omarchy_pkg_has "$p" || return 1; done; return 0; }\n'
-    + 'omarchy-pkg-missing() { local p; for p in "$@"; do __omarchy_pkg_has "$p" || return 0; done; return 1; }\n'
-    + 'omarchy-cmd-present() { local c; for c in "$@"; do command -v "$c" &>/dev/null || return 1; done; return 0; }\n'
-    + 'omarchy-cmd-missing() { local c; for c in "$@"; do command -v "$c" &>/dev/null || return 0; done; return 1; }\n'
+  return (
+    "declare -A __omarchy_pkgs=()\n" +
+    guardPackageSnapshot() +
+    'for __omarchy_pkg in "${__omarchy_pkg_names[@]}"; do __omarchy_pkgs[$__omarchy_pkg]=1; done\n' +
+    "__omarchy_pkg_has() { [[ -n ${__omarchy_pkgs[$1]-} ]] && return 0; " +
+    '[[ $1 == *[\\<\\>=]* ]] && { pacman -Q "$1" &>/dev/null; return; }; return 1; }\n' +
+    'omarchy-pkg-present() { local p; for p in "$@"; do __omarchy_pkg_has "$p" || return 1; done; return 0; }\n' +
+    'omarchy-pkg-missing() { local p; for p in "$@"; do __omarchy_pkg_has "$p" || return 0; done; return 1; }\n' +
+    'omarchy-cmd-present() { local c; for c in "$@"; do command -v "$c" &>/dev/null || return 1; done; return 0; }\n' +
+    'omarchy-cmd-missing() { local c; for c in "$@"; do command -v "$c" &>/dev/null || return 0; done; return 1; }\n'
+  );
 }
 
 // Substitute the captured answer into the expression rather than shadowing
@@ -576,40 +661,63 @@ function guardHelpers() {
 // another they were a quarter of the batch. Reading to EOF and dropping the
 // trailing newlines is what `$(...)` does with the same output.
 function guardPrelude(guards) {
-  var start = ""
-  var collect = ""
+  var start = "";
+  var collect = "";
 
   for (var i = 0; i < GUARD_READERS.length; i++) {
     // The guards arrive already substituted, so what marks a reader as wanted
     // is the slot standing in for it, not the call it replaced.
-    if (guards.indexOf(guardReaderSlot(i)) < 0) continue
-    var value = "__omarchy_read_" + i
-    var fd = "__omarchy_read_fd_" + i
-    start += "exec {" + fd + "}< <(" + GUARD_READERS[i] + " 2>/dev/null)\n"
+    if (guards.indexOf(guardReaderSlot(i)) < 0) continue;
+    var value = "__omarchy_read_" + i;
+    var fd = "__omarchy_read_fd_" + i;
+    start += "exec {" + fd + "}< <(" + GUARD_READERS[i] + " 2>/dev/null)\n";
     // `|| :` because read reports the EOF it stops at, and a login shell may
     // have turned on errexit.
-    collect += "IFS= read -r -d '' " + value + " <&$" + fd + " || :\n"
-      + "exec {" + fd + "}<&-\n"
-      + value + "=${" + value + "%\"${" + value + "##*[!$'\\n']}\"}\n"
+    collect +=
+      "IFS= read -r -d '' " +
+      value +
+      " <&$" +
+      fd +
+      " || :\n" +
+      "exec {" +
+      fd +
+      "}<&-\n" +
+      value +
+      "=${" +
+      value +
+      '%"${' +
+      value +
+      "##*[!$'\\n']}\"}\n";
   }
 
-  return start + guardHelpers() + collect
+  return start + guardHelpers() + collect;
 }
 
 function guardReaderSlot(index) {
-  return "${__omarchy_read_" + index + "}"
+  return "${__omarchy_read_" + index + "}";
 }
 
 function substituteGuardReaders(expression) {
   for (var i = 0; i < GUARD_READERS.length; i++)
-    expression = expression.split("$(" + GUARD_READERS[i] + ")").join(guardReaderSlot(i))
+    expression = expression.split("$(" + GUARD_READERS[i] + ")").join(guardReaderSlot(i));
 
-  return expression
+  return expression;
 }
 
 function guardLine(id, tag, expression) {
-  return "if { " + substituteGuardReaders(expression) + "; } >/dev/null 2>&1; then echo "
-    + id + ":" + tag + ":1; else echo " + id + ":" + tag + ":0; fi\n"
+  return (
+    "if { " +
+    substituteGuardReaders(expression) +
+    "; } >/dev/null 2>&1; then echo " +
+    id +
+    ":" +
+    tag +
+    ":1; else echo " +
+    id +
+    ":" +
+    tag +
+    ":0; fi\n"
+  );
 }
 
 // How many subshells share the guards. Most of what is left of the batch is
@@ -618,7 +726,7 @@ function guardLine(id, tag, expression) {
 // a core, so running them side by side is where the time comes back. Eight
 // took the shipped menu's batch from ~400ms to ~160ms on a 32-thread desktop
 // (~195ms to ~55ms once the package set was cached); more stopped paying.
-var GUARD_GROUPS = 8
+var GUARD_GROUPS = 8;
 
 // One bash script for every `when:`, `checked:` and `disabled:` in the menu,
 // reporting `<id>:<w|c|d>:<0|1>` per line. Speed is the whole point: the menu
@@ -636,29 +744,33 @@ var GUARD_GROUPS = 8
 // set only when the batch fails. So each group is waited for by pid, and the
 // batch's status is nonzero if any of them was.
 function guardScript(items) {
-  var lines = []
-  var ids = Object.keys(items || {})
+  var lines = [];
+  var ids = Object.keys(items || {});
 
   for (var i = 0; i < ids.length; i++) {
-    var entry = items[ids[i]]
-    if (!entry) continue
-    if (entry.when) lines.push(guardLine(ids[i], "w", entry.when))
-    if (entry.checked) lines.push(guardLine(ids[i], "c", entry.checked))
-    if (entry.disabled) lines.push(guardLine(ids[i], "d", entry.disabled))
+    var entry = items[ids[i]];
+    if (!entry) continue;
+    if (entry.when) lines.push(guardLine(ids[i], "w", entry.when));
+    if (entry.checked) lines.push(guardLine(ids[i], "c", entry.checked));
+    if (entry.disabled) lines.push(guardLine(ids[i], "d", entry.disabled));
   }
-  if (lines.length === 0) return ""
+  if (lines.length === 0) return "";
 
-  var groups = []
+  var groups = [];
   for (var j = 0; j < lines.length; j++) {
-    var group = j % GUARD_GROUPS
-    groups[group] = (groups[group] || "") + lines[j]
+    var group = j % GUARD_GROUPS;
+    groups[group] = (groups[group] || "") + lines[j];
   }
 
-  var script = guardPrelude(lines.join("")) + "__omarchy_groups=()\n"
-  for (var k = 0; k < groups.length; k++) script += "{\n" + groups[k] + "} &\n__omarchy_groups+=($!)\n"
-  return script + "__omarchy_failed=0\n"
-    + 'for __omarchy_group in "${__omarchy_groups[@]}"; do wait "$__omarchy_group" || __omarchy_failed=1; done\n'
-    + "((__omarchy_failed == 0))\n"
+  var script = guardPrelude(lines.join("")) + "__omarchy_groups=()\n";
+  for (var k = 0; k < groups.length; k++)
+    script += "{\n" + groups[k] + "} &\n__omarchy_groups+=($!)\n";
+  return (
+    script +
+    "__omarchy_failed=0\n" +
+    'for __omarchy_group in "${__omarchy_groups[@]}"; do wait "$__omarchy_group" || __omarchy_failed=1; done\n' +
+    "((__omarchy_failed == 0))\n"
+  );
 }
 
 // An action that only asks this shell to summon one of its own plugins can be
@@ -666,55 +778,63 @@ function guardScript(items) {
 // bare call, such as a second command or a shell-expanded payload, is left to
 // bash.
 function summonAction(action) {
-  var match = /^omarchy-shell shell summon ([A-Za-z0-9._-]+)(?: '([^']*)')?$/.exec(String(action || ""))
-  if (!match) return null
-  return { id: match[1], payload: match[2] || "{}" }
+  var match = /^omarchy-shell shell summon ([A-Za-z0-9._-]+)(?: '([^']*)')?$/.exec(
+    String(action || "")
+  );
+  if (!match) return null;
+  return { id: match[1], payload: match[2] || "{}" };
 }
-
 
 // Multi-select requests return stable values, without icons, in option order.
 function dmenuValue(option) {
-  var parts = String(option || "").split("\t")
-  if (parts.length > 1) parts.shift()
-  return parts.join("\t")
+  var parts = String(option || "").split("\t");
+  if (parts.length > 1) parts.shift();
+  return parts.join("\t");
 }
 
 function dmenuSelections(options, selected, preserveOrder) {
-  var available = options.map(dmenuValue)
-  return (preserveOrder ? selected : available).filter(function(value, index, values) {
-    return available.indexOf(value) !== -1 && selected.indexOf(value) !== -1 && values.indexOf(value) === index
-  })
+  var available = options.map(dmenuValue);
+  return (preserveOrder ? selected : available).filter(function (value, index, values) {
+    return (
+      available.indexOf(value) !== -1 &&
+      selected.indexOf(value) !== -1 &&
+      values.indexOf(value) === index
+    );
+  });
 }
 
 function toggleDmenuSelection(selected, value) {
-  return selected.indexOf(value) === -1 ? selected.concat([value])
-    : selected.filter(function(item) { return item !== value })
+  return selected.indexOf(value) === -1
+    ? selected.concat([value])
+    : selected.filter(function (item) {
+        return item !== value;
+      });
 }
 
 // Parses tab-separated records from `omarchy-menu-keybindings --records`:
 // "<display>\t<dispatcher>\t<arg>". Keeps any literal tabs inside <arg>.
 function parseKeybindingsRecords(raw) {
-  var lines = String(raw || "").split("\n")
-  var entries = []
-  var options = []
+  var lines = String(raw || "").split("\n");
+  var entries = [];
+  var options = [];
   for (var i = 0; i < lines.length; i++) {
-    var line = lines[i]
-    if (!line) continue
-    var firstTab = line.indexOf("\t")
+    var line = lines[i];
+    if (!line) continue;
+    var firstTab = line.indexOf("\t");
     if (firstTab < 0) {
-      entries.push({ label: line, dispatcher: "", arg: "" })
-      options.push(line)
-      continue
+      entries.push({ label: line, dispatcher: "", arg: "" });
+      options.push(line);
+      continue;
     }
-    var label = line.slice(0, firstTab)
-    var rest = line.slice(firstTab + 1)
-    var secondTab = rest.indexOf("\t")
-    var dispatcher = secondTab < 0 ? rest : rest.slice(0, secondTab)
-    var arg = secondTab < 0 ? "" : rest.slice(secondTab + 1)
-    entries.push({ label: label, dispatcher: dispatcher, arg: arg })
-    options.push(label)
+    var label = line.slice(0, firstTab);
+    var rest = line.slice(firstTab + 1);
+    var secondTab = rest.indexOf("\t");
+    var dispatcher = secondTab < 0 ? rest : rest.slice(0, secondTab);
+    var arg = secondTab < 0 ? "" : rest.slice(secondTab + 1);
+    entries.push({ label: label, dispatcher: dispatcher, arg: arg });
+    options.push(label);
   }
-  return { entries: entries, options: options }
+  return { entries: entries, options: options };
 }
 
 // Returns a copy of items with label/title/description replaced from a
@@ -727,33 +847,36 @@ function parseKeybindingsRecords(raw) {
 // catalog degrades to English row by row. Applied to the default items
 // before the user extension merges, so user rows and retitles always win.
 function applyTranslations(items, catalog) {
-  var source = Array.isArray(items) ? items : []
-  var strings = (catalog && typeof catalog === "object") ? catalog : ({})
-  var out = []
+  var source = Array.isArray(items) ? items : [];
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Validate the external translation JSON at its QML boundary.
+  var strings = catalog && typeof catalog === "object" ? catalog : {};
+  var out = [];
   for (var i = 0; i < source.length; i++) {
-    var entry = source[i]
-    var translated = entry && strings[entry.id]
+    var entry = source[i];
+    var translated = entry && strings[entry.id];
+    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Ignore malformed translation rows rather than replacing valid menu text.
     if (!translated || typeof translated !== "object") {
-      out.push(entry)
-      continue
+      out.push(entry);
+      continue;
     }
-    var next = {}
-    for (var k in entry) next[k] = entry[k]
+    var next = {};
+    for (var k in entry) next[k] = entry[k];
     if (translated.label) {
       if (translated.label !== entry.label && entry.label) {
-        var terms = Array.isArray(entry.searchTerms) ? entry.searchTerms.slice() : []
-        if (terms.indexOf(entry.label) < 0) terms.push(entry.label)
-        next.searchTerms = terms
+        var terms = Array.isArray(entry.searchTerms) ? entry.searchTerms.slice() : [];
+        if (terms.indexOf(entry.label) < 0) terms.push(entry.label);
+        next.searchTerms = terms;
       }
-      next.label = translated.label
+      next.label = translated.label;
     }
-    if (translated.title) next.title = translated.title
-    if (translated.description) next.description = translated.description
-    out.push(next)
+    if (translated.title) next.title = translated.title;
+    if (translated.description) next.description = translated.description;
+    out.push(next);
   }
-  return out
+  return out;
 }
 
+// oxlint-disable-next-line anti-slop/no-runtime-typeof -- QML has no CommonJS module global; expose the same helpers only when run by Node tests.
 if (typeof module !== "undefined") {
   module.exports = {
     summonAction: summonAction,
@@ -793,6 +916,6 @@ if (typeof module !== "undefined") {
     toggleDmenuSelection: toggleDmenuSelection,
     parseKeybindingsRecords: parseKeybindingsRecords,
     displayRow: displayRow,
-    applyTranslations: applyTranslations
-  }
+    applyTranslations: applyTranslations,
+  };
 }

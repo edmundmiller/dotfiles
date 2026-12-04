@@ -1,57 +1,65 @@
 // The dock's state that does not need Quickshell: where it sits, which apps it
 // shows, and which window a click brings forward.
 
-var POSITIONS = ["top", "bottom", "left", "right"]
+var POSITIONS = ["top", "bottom", "left", "right"];
 
 function normalizePosition(value) {
-  var position = String(value || "").trim().toLowerCase()
-  return POSITIONS.indexOf(position) >= 0 ? position : "bottom"
+  var position = String(value || "")
+    .trim()
+    .toLowerCase();
+  return POSITIONS.indexOf(position) >= 0 ? position : "bottom";
 }
 
 // When the dock is out: always, until the workspace has a window, only while
 // the pointer is at its edge, or never. A config from before this setting said
 // autohide instead, which hid it always.
-var VISIBILITIES = ["always", "first-app", "hidden", "off"]
+var VISIBILITIES = ["always", "first-app", "hidden", "off"];
 
 function normalizeVisibility(value, autohide) {
-  var visibility = String(value || "").trim().toLowerCase()
-  if (VISIBILITIES.indexOf(visibility) >= 0) return visibility
-  return autohide === true ? "hidden" : "first-app"
+  var visibility = String(value || "")
+    .trim()
+    .toLowerCase();
+  if (VISIBILITIES.indexOf(visibility) >= 0) return visibility;
+  return autohide === true ? "hidden" : "first-app";
 }
 
 // The screen edge a point is closest to, for the dock dragged by its apps
 // button. The bar's edge is left out: the dock would sit on top of the bar.
 function nearestEdge(x, y, width, height, excluded) {
-  var distances = { left: x, right: width - x, top: y, bottom: height - y }
-  var best = ""
+  var distances = { left: x, right: width - x, top: y, bottom: height - y };
+  var best = "";
   for (var i = 0; i < POSITIONS.length; i++) {
-    var edge = POSITIONS[i]
-    if (edge === excluded) continue
-    if (!best || distances[edge] < distances[best]) best = edge
+    var edge = POSITIONS[i];
+    if (edge === excluded) continue;
+    if (!best || distances[edge] < distances[best]) best = edge;
   }
-  return best
+  return best;
 }
 
 function isVertical(position) {
-  var normalized = normalizePosition(position)
-  return normalized === "left" || normalized === "right"
+  var normalized = normalizePosition(position);
+  return normalized === "left" || normalized === "right";
 }
 
 function normalizeId(value) {
-  var id = String(value || "").trim()
-  if (id.slice(-8) === ".desktop") id = id.slice(0, -8)
-  return id
+  var id = String(value || "").trim();
+  if (id.slice(-8) === ".desktop") id = id.slice(0, -8);
+  return id;
 }
 
 function pinnedIds(dockConfig, defaultsConfig) {
-  var source = dockConfig && Array.isArray(dockConfig.pinned) ? dockConfig.pinned
-    : (defaultsConfig && Array.isArray(defaultsConfig.pinned) ? defaultsConfig.pinned : [])
-  var ids = []
+  var source =
+    dockConfig && Array.isArray(dockConfig.pinned)
+      ? dockConfig.pinned
+      : defaultsConfig && Array.isArray(defaultsConfig.pinned)
+        ? defaultsConfig.pinned
+        : [];
+  var ids = [];
   for (var i = 0; i < source.length; i++) {
-    var id = normalizeId(source[i])
-    if (id && ids.indexOf(id) === -1) ids.push(id)
+    var id = normalizeId(source[i]);
+    if (id && ids.indexOf(id) === -1) ids.push(id);
   }
-  return ids
+  return ids;
 }
 
 // Only app windows on regular workspaces belong in the dock. Helpers without a
@@ -59,17 +67,17 @@ function pinnedIds(dockConfig, defaultsConfig) {
 // special workspace, such as the scratchpad, stay out of it. A minimized window
 // always belongs, entry or not, since the dock is the only way back to it.
 function isDockWindow(window) {
-  if (!window || !window.key) return false
-  if (window.minimized === true) return true
-  return window.hasEntry === true && window.workspaceId >= 1
+  if (!window || !window.key) return false;
+  if (window.minimized === true) return true;
+  return window.hasEntry === true && window.workspaceId >= 1;
 }
 
 // Minimizing moves a window to this special workspace, and the dock brings it
 // back.
-var MINIMIZED_WORKSPACE = "special:minimized"
+var MINIMIZED_WORKSPACE = "special:minimized";
 
 function isMinimizedWorkspace(name) {
-  return String(name || "") === MINIMIZED_WORKSPACE
+  return String(name || "") === MINIMIZED_WORKSPACE;
 }
 
 // A terminal app's window carries the app id its launcher gave the terminal,
@@ -78,21 +86,22 @@ function isMinimizedWorkspace(name) {
 // launcher named it after (org.omarchy.nvim for nvim). Entries are
 // { id, execString, command, runInTerminal }.
 function claimingEntryId(appId, entries) {
-  var id = String(appId || "")
-  if (!id) return ""
-  var list = entries || []
-  var flag = "--app-id=" + id
+  var id = String(appId || "");
+  if (!id) return "";
+  var list = entries || [];
+  var flag = "--app-id=" + id;
   for (var i = 0; i < list.length; i++) {
-    var words = String(list[i].execString || "").split(/\s+/)
-    if (words.indexOf(flag) >= 0) return list[i].id
+    var words = String(list[i].execString || "").split(/\s+/);
+    if (words.indexOf(flag) >= 0) return list[i].id;
   }
-  if (id.indexOf("org.omarchy.") !== 0) return ""
-  var command = id.slice("org.omarchy.".length)
+  if (id.indexOf("org.omarchy.") !== 0) return "";
+  var command = id.slice("org.omarchy.".length);
   for (var j = 0; j < list.length; j++) {
-    var program = String((list[j].command || [])[0] || "")
-    if (list[j].runInTerminal && program.slice(program.lastIndexOf("/") + 1) === command) return list[j].id
+    var program = String((list[j].command || [])[0] || "");
+    if (list[j].runInTerminal && program.slice(program.lastIndexOf("/") + 1) === command)
+      return list[j].id;
   }
-  return ""
+  return "";
 }
 
 // A web app's window is named after the address it opened at, and its launcher
@@ -101,15 +110,15 @@ function claimingEntryId(appId, entries) {
 // entry's class, so the entry whose own window is on the same host claims it.
 // Entries are { id, startupClass }.
 function webAppEntryId(appId, entries) {
-  var id = String(appId || "")
-  var end = id.indexOf("__")
-  if (id.indexOf("chrome-") !== 0 || end <= "chrome-".length) return ""
-  var host = id.slice(0, end + 2)
-  var list = entries || []
+  var id = String(appId || "");
+  var end = id.indexOf("__");
+  if (id.indexOf("chrome-") !== 0 || end <= "chrome-".length) return "";
+  var host = id.slice(0, end + 2);
+  var list = entries || [];
   for (var i = 0; i < list.length; i++) {
-    if (String(list[i].startupClass || "").indexOf(host) === 0) return list[i].id
+    if (String(list[i].startupClass || "").indexOf(host) === 0) return list[i].id;
   }
-  return ""
+  return "";
 }
 
 // Icon names to try for a dock slot in order, matching the titlebars plugin:
@@ -117,19 +126,19 @@ function webAppEntryId(appId, entries) {
 // unclaimed Omarchy windows (org.omarchy.<name> or Omarchy) the suffix and
 // then Omarchy's own icon.
 function iconCandidates(entryIcon, key) {
-  var icon = String(entryIcon || "").trim()
-  if (icon) return [icon]
-  var id = String(key || "").trim()
-  if (!id) return []
-  var names = [id]
+  var icon = String(entryIcon || "").trim();
+  if (icon) return [icon];
+  var id = String(key || "").trim();
+  if (!id) return [];
+  var names = [id];
   if (id.indexOf("org.omarchy.") === 0) {
-    var suffix = id.slice("org.omarchy.".length)
-    if (suffix && suffix !== "omarchy") names.push(suffix)
-    names.push("omarchy")
+    var suffix = id.slice("org.omarchy.".length);
+    if (suffix && suffix !== "omarchy") names.push(suffix);
+    names.push("omarchy");
   } else if (id.toLowerCase() === "omarchy" && id !== "omarchy") {
-    names.push("omarchy")
+    names.push("omarchy");
   }
-  return names
+  return names;
 }
 
 // The launcher's Terminal and Browser open the default terminal and browser,
@@ -137,18 +146,22 @@ function iconCandidates(entryIcon, key) {
 // the windows of any app in its category, unless that app is pinned itself.
 var STAND_INS = [
   { id: "omarchy-terminal", category: "TerminalEmulator" },
-  { id: "omarchy-browser", category: "WebBrowser" }
-]
+  { id: "omarchy-browser", category: "WebBrowser" },
+];
 
 function standInKey(key, categories, pinned) {
-  var pins = pinned || []
-  if (pins.indexOf(key) >= 0) return key
+  var pins = pinned || [];
+  if (pins.indexOf(key) >= 0) return key;
   for (var i = 0; i < STAND_INS.length; i++) {
-    var standIn = STAND_INS[i]
-    if (key !== standIn.id && pins.indexOf(standIn.id) >= 0 && (categories || []).indexOf(standIn.category) >= 0)
-      return standIn.id
+    var standIn = STAND_INS[i];
+    if (
+      key !== standIn.id &&
+      pins.indexOf(standIn.id) >= 0 &&
+      (categories || []).indexOf(standIn.category) >= 0
+    )
+      return standIn.id;
   }
-  return key
+  return key;
 }
 
 // Pinned apps come first, in pin order, whether or not they run. Running apps
@@ -156,27 +169,27 @@ function standInKey(key, categories, pinned) {
 // window is { key, hasEntry, workspaceId, ... } where key is the desktop id of
 // the entry that claims it.
 function buildItems(pinned, windows) {
-  var items = []
-  var byKey = {}
+  var items = [];
+  var byKey = {};
 
   function itemFor(key, isPinned) {
     if (!byKey[key]) {
-      byKey[key] = { key: key, pinned: isPinned, windows: [] }
-      items.push(byKey[key])
+      byKey[key] = { key: key, pinned: isPinned, windows: [] };
+      items.push(byKey[key]);
     }
-    return byKey[key]
+    return byKey[key];
   }
 
   for (var i = 0; i < (pinned || []).length; i++) {
-    if (pinned[i]) itemFor(pinned[i], true)
+    if (pinned[i]) itemFor(pinned[i], true);
   }
 
   for (var j = 0; j < (windows || []).length; j++) {
-    var window = windows[j]
-    if (isDockWindow(window)) itemFor(window.key, false).windows.push(window)
+    var window = windows[j];
+    if (isDockWindow(window)) itemFor(window.key, false).windows.push(window);
   }
 
-  return items
+  return items;
 }
 
 // Puts the items in the dock's own order, which the dock keeps for the
@@ -184,59 +197,66 @@ function buildItems(pinned, windows) {
 // joins goes at the end. Items the order does not know yet follow in the order
 // buildItems gave them.
 function orderItems(items, order) {
-  var byKey = {}
-  for (var i = 0; i < (items || []).length; i++) byKey[items[i].key] = items[i]
-  var result = []
-  var placed = {}
+  var byKey = {};
+  for (var i = 0; i < (items || []).length; i++) byKey[items[i].key] = items[i];
+  var result = [];
+  var placed = {};
   for (var j = 0; j < (order || []).length; j++) {
-    var key = order[j]
+    var key = order[j];
     if (byKey[key] && !placed[key]) {
-      result.push(byKey[key])
-      placed[key] = true
+      result.push(byKey[key]);
+      placed[key] = true;
     }
   }
   for (var k = 0; k < (items || []).length; k++) {
-    if (!placed[items[k].key]) result.push(items[k])
+    if (!placed[items[k].key]) result.push(items[k]);
   }
-  return result
+  return result;
 }
 
 // Whether the session order still shows the pins in the order they are saved
 // in. Pins set from outside the dock, such as a reset to the defaults, can
 // disagree with it.
 function orderKeepsPins(order, pins) {
-  var items = (pins || []).map(function(key) { return { key: key } })
-  var shown = orderItems(items, order)
+  var items = (pins || []).map(function (key) {
+    return { key: key };
+  });
+  var shown = orderItems(items, order);
   for (var i = 0; i < shown.length; i++) {
-    if (shown[i].key !== pins[i]) return false
+    if (shown[i].key !== pins[i]) return false;
   }
-  return true
+  return true;
 }
 
 // The order with key moved to index, counted once key has left its old slot.
 function orderWithKeyAt(order, key, index) {
-  var keys = (order || []).filter(function(other) { return other !== key })
-  keys.splice(Math.max(0, Math.min(keys.length, index)), 0, key)
-  return keys
+  var keys = (order || []).filter(function (other) {
+    return other !== key;
+  });
+  keys.splice(Math.max(0, Math.min(keys.length, index)), 0, key);
+  return keys;
 }
 
 // Where a dragged icon lands: its own slot moved by however many slots the
 // pointer has travelled, kept within the dock.
 function dropIndex(fromIndex, offset, slotSize, count) {
-  if (count <= 0 || !(slotSize > 0)) return fromIndex
-  var target = fromIndex + Math.round(offset / slotSize)
-  return Math.max(0, Math.min(count - 1, target))
+  if (count <= 0 || !(slotSize > 0)) return fromIndex;
+  var target = fromIndex + Math.round(offset / slotSize);
+  return Math.max(0, Math.min(count - 1, target));
 }
 
 // The pins to save for the dock's order: the pinned apps in that order, then
 // pins the dock is not showing, because their app is not installed, as they
 // were. pinned holds the pinned desktop ids as keys.
 function pinsInOrder(order, pinned, allPinned) {
-  var result = (order || []).filter(function(key) { return pinned[key] === true })
+  var result = (order || []).filter(function (key) {
+    return pinned[key] === true;
+  });
   for (var i = 0; i < (allPinned || []).length; i++) {
-    if (result.indexOf(allPinned[i]) === -1 && (order || []).indexOf(allPinned[i]) === -1) result.push(allPinned[i])
+    if (result.indexOf(allPinned[i]) === -1 && (order || []).indexOf(allPinned[i]) === -1)
+      result.push(allPinned[i]);
   }
-  return result
+  return result;
 }
 
 // The window a click on an app brings forward. Windows on the workspace in
@@ -245,23 +265,26 @@ function pinsInOrder(order, pinned, allPinned) {
 // is focused moves on to the next in that order. Windows are
 // { workspaceId, minimized, activated }.
 function pickWindow(windows, workspaceId) {
-  var list = windows || []
-  if (list.length === 0) return -1
+  var list = windows || [];
+  if (list.length === 0) return -1;
 
   function rank(window) {
-    if (window.minimized) return 1
-    return window.workspaceId === workspaceId ? 0 : 2
+    if (window.minimized) return 1;
+    return window.workspaceId === workspaceId ? 0 : 2;
   }
 
-  var order = list.map(function(window, index) { return index })
-  order.sort(function(a, b) { return rank(list[a]) - rank(list[b]) || a - b })
+  var order = list.map(function (window, index) {
+    return index;
+  });
+  order.sort(function (a, b) {
+    return rank(list[a]) - rank(list[b]) || a - b;
+  });
 
   for (var i = 0; i < order.length; i++) {
-    if (list[order[i]].activated) return order[(i + 1) % order.length]
+    if (list[order[i]].activated) return order[(i + 1) % order.length];
   }
-  return order[0]
+  return order[0];
 }
-
 
 // The window a click on the app brings forward, or -1 to launch it instead.
 // The mode is the app's X-Omarchy-Dock-Click: "new" launches, since each
@@ -270,17 +293,24 @@ function pickWindow(windows, workspaceId) {
 // work. Either way a minimized window comes back first, since the dock is
 // the only way back to it. Any other mode picks among all the app's windows.
 function pickClickWindow(mode, windows, workspaceId) {
-  var list = windows || []
-  if (mode !== "new" && mode !== "workspace") return pickWindow(list, workspaceId)
+  var list = windows || [];
+  if (mode !== "new" && mode !== "workspace") return pickWindow(list, workspaceId);
 
-  var candidates = []
+  var candidates = [];
   for (var i = 0; i < list.length; i++) {
-    if (list[i].minimized || (mode === "workspace" && list[i].workspaceId === workspaceId)) candidates.push(i)
+    if (list[i].minimized || (mode === "workspace" && list[i].workspaceId === workspaceId))
+      candidates.push(i);
   }
-  var picked = pickWindow(candidates.map(function(index) { return list[index] }), workspaceId)
-  return picked < 0 ? -1 : candidates[picked]
+  var picked = pickWindow(
+    candidates.map(function (index) {
+      return list[index];
+    }),
+    workspaceId
+  );
+  return picked < 0 ? -1 : candidates[picked];
 }
 
+// oxlint-disable-next-line anti-slop/no-runtime-typeof -- QML has no CommonJS module global; expose the same helpers only when run by Node tests.
 if (typeof module !== "undefined") {
   module.exports = {
     normalizePosition: normalizePosition,
@@ -302,6 +332,6 @@ if (typeof module !== "undefined") {
     dropIndex: dropIndex,
     pinsInOrder: pinsInOrder,
     pickWindow: pickWindow,
-    pickClickWindow: pickClickWindow
-  }
+    pickClickWindow: pickClickWindow,
+  };
 }
