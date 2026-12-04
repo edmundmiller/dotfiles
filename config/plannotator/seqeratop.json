@@ -67,7 +67,8 @@
   "inboxBro": true,
   "inboxFloatDrafts": true,
   "inboxLaunch": {
-    "fullPermissions": true
+    "fullPermissions": true,
+    "startIn": "rex"
   },
   "inboxTool": {
     "pi": true,
