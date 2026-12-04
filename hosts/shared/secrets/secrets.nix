@@ -2,7 +2,7 @@ let
   hostKeys = import ./host-keys.nix;
   mactraitor = hostKeys."MacTraitor-Pro";
   seqeratop = hostKeys."Seqeratop";
-  inherit (hostKeys) nuc;
+  inherit (hostKeys) nuc meshify;
 in
 {
   "wakatime-api-key.age".publicKeys = [
@@ -24,6 +24,14 @@ in
   "hex-vocabulary-personal.age".publicKeys = [
     mactraitor
     seqeratop
+    meshify
+  ];
+
+  # Phone export supplements the original personal vocabulary without replacing it.
+  "hex-words-personal.age".publicKeys = [
+    mactraitor
+    seqeratop
+    meshify
   ];
 
   # Work terms never decrypt on the personal Mac.
