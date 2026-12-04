@@ -84,6 +84,68 @@
       "format": "json"
     },
     {
+      "source": "config/omarchy/plugins/edmundmiller.menu/manifest.json",
+      "target": ".config/omarchy/plugins/edmundmiller.menu/manifest.json",
+      "mode": "0644",
+      "sourceMode": "0644",
+      "format": "json"
+    },
+    {
+      "source": "config/omarchy/plugins/edmundmiller.menu/BarWidget.qml",
+      "target": ".config/omarchy/plugins/edmundmiller.menu/BarWidget.qml",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/omarchy/plugins/edmundmiller.menu/Menu.qml",
+      "target": ".config/omarchy/plugins/edmundmiller.menu/Menu.qml",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/omarchy/plugins/edmundmiller.menu/MenuModel.js",
+      "target": ".config/omarchy/plugins/edmundmiller.menu/MenuModel.js",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/omarchy/plugins/edmundmiller.dock/manifest.json",
+      "target": ".config/omarchy/plugins/edmundmiller.dock/manifest.json",
+      "mode": "0644",
+      "sourceMode": "0644",
+      "format": "json"
+    },
+    {
+      "source": "config/omarchy/plugins/edmundmiller.dock/AppGrid.qml",
+      "target": ".config/omarchy/plugins/edmundmiller.dock/AppGrid.qml",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/omarchy/plugins/edmundmiller.dock/Dock.qml",
+      "target": ".config/omarchy/plugins/edmundmiller.dock/Dock.qml",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/omarchy/plugins/edmundmiller.dock/DockModel.js",
+      "target": ".config/omarchy/plugins/edmundmiller.dock/DockModel.js",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/omarchy/plugins/edmundmiller.dock/DockMovePreview.qml",
+      "target": ".config/omarchy/plugins/edmundmiller.dock/DockMovePreview.qml",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/omarchy/plugins/edmundmiller.dock/DockWindow.qml",
+      "target": ".config/omarchy/plugins/edmundmiller.dock/DockWindow.qml",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/omacast/config.json",
       "target": ".config/omacast/config.json",
       "mode": "0600",
@@ -202,6 +264,12 @@
     {
       "source": "local/share/applications/Blip.desktop",
       "target": ".local/share/applications/Blip.desktop",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "local/share/applications/omarchy-agent-amp.desktop",
+      "target": ".local/share/applications/omarchy-agent-amp.desktop",
       "mode": "0644",
       "sourceMode": "0644"
     },

@@ -176,9 +176,38 @@ Useful options:
 - `/usr/share/omarchy/` owns stock branding, extension templates, sample hooks,
   and packaged defaults.
 
-Plugin repositories, build output, logs, backups, lock files, and session state
-are generated and intentionally excluded from Git. AirPods hardware pairing is
-a documented human recovery gate rather than exported secret material.
+Third-party plugin checkouts, build output, logs, backups, lock files, and
+session state are generated and intentionally excluded from Git. Local plugin
+clones under `config/omarchy/plugins/` are declared source files, not external
+repositories. AirPods hardware pairing is a documented human recovery gate
+rather than exported secret material.
+
+## Launcher removal safeguards
+
+The `edmundmiller.menu` and `edmundmiller.dock` plugins are user-owned clones
+of Omarchy `4.6.0rc2-1` built-ins. The menu drops `remove` and `remove.*` entries
+from both default and user menu sources before navigation, search, or action
+selection. Both app launchers omit their uninstall buttons, context actions,
+Delete shortcuts, and confirmation handlers. Opening apps and pinning or
+unpinning them still work. Terminal removal commands remain available.
+
+The dock clone loads the packaged app library and watches the user and default
+dock configuration files because local service plugins do not receive those
+objects through the scoped shell API. Review these dependencies when upgrading
+Omarchy. Do not replace the clones with stock files without reapplying and
+testing the safeguards.
+
+`manifest.json` restores every clone file before `shell.json` selects the
+clones and disables the stock menu and dock. The hidden
+`omarchy-agent-amp.desktop` override removes only Amp's terminal launcher.
+Amp Desktop and the `amp` CLI remain installed and usable. No package-owned
+files under `/usr/share/omarchy/` are modified.
+
+Verify with `python3 tests/test_meshify_omarchy_manage.py` from the repository
+root. In the live launcher, search for Amp and press Delete, then right-click
+its tile. There should be no uninstall action or confirmation. The Omarchy menu
+should offer no Remove branch or removal search results. Reloading the shell
+with `omarchy restart shell` may be needed after restoring changed QML files.
 
 ## Window-management shortcuts
 

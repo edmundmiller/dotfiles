@@ -348,6 +348,90 @@ class ManageCliTest(unittest.TestCase):
         self.assertEqual(target.stat().st_mtime_ns, first_mtime)
         self.assertIn("restore: unchanged", second.stdout)
 
+    def test_restore_preserves_launcher_safeguards(self) -> None:
+        self.write_minimal_module()
+        declared = json.loads((MANAGE.parent / "manifest.json").read_text())
+        manifest = json.loads((self.module / "manifest.json").read_text())
+        shell_target = ".config/omarchy/shell.json"
+        desktop_target = ".local/share/applications/omarchy-agent-amp.desktop"
+        plugin_prefixes = (
+            ".config/omarchy/plugins/edmundmiller.menu/",
+            ".config/omarchy/plugins/edmundmiller.dock/",
+        )
+        manifest["files"] = [
+            entry
+            for entry in declared["files"]
+            if entry["target"] in (shell_target, desktop_target)
+            or entry["target"].startswith(plugin_prefixes)
+        ]
+        for entry in manifest["files"]:
+            source = self.module / entry["source"]
+            source.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(MANAGE.parent / entry["source"], source)
+        self.write_json("manifest.json", manifest)
+        arguments = ("--home", str(self.home), "--no-system", "--no-secrets")
+        for _ in range(2):
+            result = self.run_manage("restore", *arguments)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("restore: unchanged", result.stdout)
+
+        config = json.loads((self.home / shell_target).read_text())
+        self.assertIn(
+            "edmundmiller.menu",
+            {entry["id"] for entry in config["bar"]["layout"]["left"]},
+        )
+        self.assertIn("edmundmiller.dock", {p["id"] for p in config["plugins"]})
+        self.assertTrue(
+            {"omarchy.menu", "omarchy.dock"}.issubset(config["disabledPlugins"])
+        )
+        for prefix in plugin_prefixes:
+            # Every cloned file must survive a fresh-home restore, not just its manifest.
+            source_dir = MANAGE.parent / prefix.removeprefix(".")
+            for source in source_dir.iterdir():
+                target = self.home / prefix / source.name
+                self.assertEqual(target.read_bytes(), source.read_bytes())
+        self.assertIn("Hidden=true", (self.home / desktop_target).read_text())
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required")
+    def test_menu_excludes_removal_commands_from_both_sources(self) -> None:
+        model = MANAGE.parent / "config/omarchy/plugins/edmundmiller.menu/MenuModel.js"
+        result = subprocess.run(
+            [
+                "node",
+                "-e",
+                """
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const model = vm.createContext({});
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), model);
+const defaults = model.parseMenuJsonc(JSON.stringify({items: {
+  remove: {label: 'Remove'},
+  'remove.ai.amp': {action: 'omarchy-remove-ai-amp'},
+  'install.ai.amp': {action: 'omarchy-install-ai-amp'},
+  'personal.remove-notes': {action: 'open-notes'},
+}}));
+const overrides = model.parseMenuJsonc(JSON.stringify({items: {
+  'remove.ai.amp': {label: 'Override must not restore removal'},
+  'remove.custom': {action: 'custom-remove'},
+  'install.ai.amp': {label: 'Install Amp', action: 'omarchy-install-ai-amp'},
+}}));
+const merged = model.mergeMenuSources(defaults, overrides);
+assert.deepEqual(Array.from(merged.itemOrder),
+  ['root', 'install.ai.amp', 'personal.remove-notes']);
+assert.deepEqual(Object.keys(merged.items).sort(),
+  ['install.ai.amp', 'personal.remove-notes', 'root']);
+assert.equal(merged.items['install.ai.amp'].action, 'omarchy-install-ai-amp');
+assert.equal(merged.items['install.ai.amp'].label, 'Install Amp');
+""",
+                str(model),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     @unittest.skipUnless(shutil.which("ssh"), "OpenSSH is required")
     def test_restored_blip_bridge_cannot_fall_back_to_onepassword(self) -> None:
         self.write_minimal_module()
