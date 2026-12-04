@@ -1,8 +1,10 @@
 mod engine;
 mod host;
+mod protected_words;
 #[cfg(target_os = "macos")]
 mod status_item;
 mod ui;
+mod vocabulary;
 
 use std::sync::{Arc, atomic::AtomicU64, mpsc::sync_channel};
 

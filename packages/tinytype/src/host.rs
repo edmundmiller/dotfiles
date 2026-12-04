@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{engine::JsonChild, ui::Ui};
+use crate::{engine::JsonChild, ui::Ui, vocabulary};
 
 /// Only explicit UI actions cross into the native host.
 pub enum Request {
@@ -19,6 +19,7 @@ pub enum Request {
     Permission,
     KeyboardSettings,
     Undo,
+    ProtectedWords(Vec<String>),
     Shutdown,
 }
 
@@ -68,6 +69,7 @@ pub fn run(requests: Receiver<Request>, enabled: Arc<AtomicU64>, handle: rune::A
         handle.update(move |s, _| {
             s.enabled = false;
             s.busy = false;
+            s.saving_words = false;
             s.ready = false;
             s.apple_autocorrect = None;
             s.status = error;
@@ -81,12 +83,18 @@ fn work(
     handle: &rune::AppHandle<Ui>,
 ) -> Result<(), String> {
     let resources = resources()?;
+    let word_path = vocabulary::path()?;
+    let words = vocabulary::load(&word_path)?;
     let mut engine = start_engine(&resources)?;
+    if !words.is_empty() {
+        engine.request(json!({"op":"protected_words","words":words}))?;
+    }
     let mut native = JsonChild::start(&mut Command::new(resources.join("focused-text")))?;
     let status = native.request(json!({"op":"status"}))?;
     let trusted = status["trusted"].as_bool().unwrap_or(false);
     let apple_autocorrect = status["apple_autocorrect"].as_bool();
     handle.update(move |s, _| {
+        s.protected_words = words;
         s.ready = true;
         s.trusted = trusted;
         s.apple_autocorrect = apple_autocorrect;
@@ -188,6 +196,32 @@ fn work(
                     }
                     .into();
                 });
+            }
+            Ok(Request::ProtectedWords(words)) => {
+                // UI invalidates inference immediately. Clear native Undo too,
+                // without erasing the worker's session-only ignored words.
+                enabled.fetch_and(!1, Ordering::SeqCst);
+                previous = None;
+                pending = false;
+                native.request(json!({"op":"clear"}))?;
+                match vocabulary::save(&word_path, words) {
+                    Ok(words) => {
+                        engine.request(json!({"op":"protected_words","words":words}))?;
+                        handle.update(move |s, _| {
+                            s.protected_words = words;
+                            s.saving_words = false;
+                            s.word_draft.replace_text("");
+                            s.result = None;
+                            s.word_status = "Saved on this Mac. Autocorrect remains paused.".into();
+                            s.status = "Protected words updated. Autocorrect is paused.".into();
+                        });
+                    }
+                    Err(error) => handle.update(move |s, _| {
+                        s.saving_words = false;
+                        s.word_status = error;
+                        s.status = "Protected words unchanged. Autocorrect is paused.".into();
+                    }),
+                }
             }
             Ok(Request::Undo) => {
                 let reply = native.request(json!({"op":"undo"}))?;

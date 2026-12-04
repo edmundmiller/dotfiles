@@ -84,10 +84,40 @@ for the approved geometry and palette. No font or wordmark is bundled.
   a static chip instead. It never activates TinyType or takes keyboard focus.
   Pause and focus changes dismiss it sooner. If the app exposes no word or caret
   bounds, the chip appears near the bottom of the pointer's display.
-- Text, corrections, and ignored words stay in process memory. The app does not
-  save or transmit them. The Copy button writes playground results to the
-  clipboard only when pressed. An empty temporary lock file prevents duplicate
-  instances and remains after quit. Helper errors pause correction.
+- Text, corrections, and Undo's temporary ignored words stay in process memory.
+  The app does not save or transmit them. Explicitly approved protected words
+  are separate. They are saved locally in
+  `~/Library/Application Support/TinyType/protected-words.json`, outside the app
+  bundle, with owner-only file permissions. TinyFix matches them without regard
+  to case. Protecting an ordinary word also suppresses useful contextual fixes
+  involving that word. Removing it restores normal correction unless Undo still
+  protects it for this session. No vocabulary is collected from your writing.
+  The Copy button writes playground results to the clipboard only when pressed.
+  An empty temporary lock file prevents duplicate instances and remains after
+  quit. Helper errors pause correction.
+
+## Protected words
+
+Open **Protected words** from the main window. Enter a word and press Return or
+**Protect word**. Use **Remove** beside a word to restore normal correction, or
+**Clear saved list...** to review and confirm removing the whole list.
+
+The list accepts up to 1,000 words, each up to 64 ASCII letters or straight
+apostrophes, matching TinyFix's English word tokenizer. Phrases, accented words,
+hyphens, and other punctuation are rejected rather than partially protected.
+The display keeps your capitalization, but protection and duplicate checks
+ignore case. These protections apply to both live typing and sentence checks.
+
+Every saved-list change pauses live correction and invalidates pending
+inference. Resume explicitly when ready. Undo remains temporary and never saves
+a word here. Changing the list clears the native Undo record, as pausing does,
+but retains the session's temporary ignored words. Removing a saved word can
+therefore leave it ignored until quit if you also undid a correction to it.
+
+Words reload before the model becomes ready. If the saved file cannot be read,
+TinyType stays paused and does not overwrite it. Saving uses an atomic file
+replacement. Backups may retain words after you remove them. TinyType does not
+scan your writing, suggest vocabulary, sync words, or modify its model.
 
 ## Build without installing
 
@@ -224,7 +254,9 @@ shortcuts, or requesting permissions:
 target/debug/tinytype --snap /tmp/tinytype.png --scene corrected --theme dark
 ```
 
-Scenes are `paused`, `apple-autocorrect-on`, `corrected`, `enabled`, and `error`. The enabled scene is a
+Scenes are `paused`, `apple-autocorrect-on`, `corrected`, `enabled`, `error`,
+`protected-words`, `protected-words-empty`, `protected-words-clear`, and
+`protected-words-error`. The enabled scene is a
 visual fixture, not evidence of live edits. Live trials used existing runner
 permissions and disposable inputs, never existing documents. They verified
 replacement after an emoji, stale-text rejection, guarded undo, and rejection

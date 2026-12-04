@@ -22,13 +22,32 @@ globalThis.fetch = async (input) => {
   return new Response(await readFile(url));
 };
 
-const checker = await loadTinyfix({ baseUrl: modelDirectory, mode: "careful" });
+let checker = await loadTinyfix({ baseUrl: modelDirectory, mode: "careful" });
+const sessionIgnores = new Set();
 process.stdout.write(`${JSON.stringify({ ready: true })}\n`);
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
   try {
     const request = JSON.parse(line);
     if (request.op === "ignore") {
       checker.ignore(request.word);
+      sessionIgnores.add(request.word);
+      process.stdout.write("{}\n");
+      continue;
+    }
+    if (request.op === "protected_words") {
+      if (
+        !Array.isArray(request.words) ||
+        request.words.length > 1000 ||
+        !request.words.every((word) => /^[A-Za-z']{1,64}$/.test(word) && /[A-Za-z]/.test(word))
+      ) {
+        throw new Error("TinyType invalid protected words");
+      }
+      // TinyFix has no unignore API. Rebuild only for an explicit saved-list
+      // update, retaining Undo's independent, session-only protections.
+      const next = await loadTinyfix({ baseUrl: modelDirectory, mode: "careful" });
+      for (const word of [...request.words, ...sessionIgnores]) next.ignore(word);
+      await checker.dispose();
+      checker = next;
       process.stdout.write("{}\n");
       continue;
     }

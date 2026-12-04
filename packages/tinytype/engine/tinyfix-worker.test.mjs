@@ -68,6 +68,27 @@ test(
       assert.equal(beforeCaret.text, "🦀 receive and recieve");
       assert.deepEqual(await request({ op: "ignore", word: "recieve" }), {});
       assert.deepEqual((await request({ op: "check", text: "I did not recieve it." })).fixes, []);
+      const personal = "I got a letter form the bank and did not recieve it.";
+      assert.deepEqual(await request({ op: "protected_words", words: ["FoRm"] }), {});
+      assert.equal((await request({ op: "check", text: personal })).text, personal);
+      assert.equal(
+        (await request({ op: "check", text: "I got a letter FORM the bank." })).text,
+        "I got a letter FORM the bank."
+      );
+      // Protecting one word must not disable unrelated corrections.
+      assert.equal(
+        (await request({ op: "check", text: "This is teh result." })).text,
+        "This is the result."
+      );
+      assert.deepEqual(await request({ op: "protected_words", words: ["two words"] }), {
+        error: "TinyType could not check this text",
+      });
+      assert.equal((await request({ op: "check", text: personal })).text, personal);
+      assert.deepEqual(await request({ op: "protected_words", words: [] }), {});
+      assert.equal(
+        (await request({ op: "check", text: personal })).text,
+        "I got a letter from the bank and did not recieve it."
+      ); // Removing permanent protection must retain this session's Undo ignore.
       assert.deepEqual(await request({ op: "check", text: "secret".repeat(3000) }), {
         error: "TinyType could not check this text",
       });
