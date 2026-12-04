@@ -350,6 +350,7 @@
             callPackageWithInputs = lib.callPackageWith (pkgs // { inherit inputs; });
           in
           builtins.removeAttrs (mapModules ./packages (p: callPackageWithInputs p { })) [
+            "airband"
             "audio-priority-bar"
             "betteraudio"
             "dji-mic-mini-receiver-mute"

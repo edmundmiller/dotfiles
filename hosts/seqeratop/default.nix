@@ -235,6 +235,7 @@
 
     environment.systemPackages = with pkgs; [
       llm-agents.qmd
+      my.airband
       my.betteraudio
       my.emeraldian
       my.excalidraw-cli

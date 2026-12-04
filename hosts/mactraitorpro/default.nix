@@ -449,6 +449,7 @@ in
       clinWithVaultEnv
       llm-agents.qmd
       tmux # Amp runner Terminal tab dependency; no personal configuration.
+      my.airband
       my.betteraudio
       my.critique
       my.discrawl-backup
