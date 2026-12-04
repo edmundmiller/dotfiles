@@ -1337,6 +1337,17 @@ ssh nuc 'sudo systemctl start mill-docs-git-pull.timer'
 
 ### Private flake authentication fails
 
+From an orb without direct SSH, use Deploy NUC `operation=nix-source-recovery`
+with `expected_sha` set to the exact green main workflow revision. It probes
+GitHub identity and the pinned Family Ops commit using the existing host token,
+logging only HTTP status codes. A 401, 403 or 404 triggers one refresh through
+`opnix-secrets.service`, then the same probe. Successful API access must also
+pass a source fetch through `nix-private-github`. It does not activate NixOS,
+change permissions or replace credentials. Host revision and HA process identity
+must remain unchanged. A persistent identity 401 indicates rejected credentials;
+identity 200 with commit 404 leaves repository access unresolved. Do not infer
+token expiry from an archive 404 alone.
+
 ```bash
 set -euo pipefail
 ssh nuc 'set -eu; hostname="$(hostname)"; uname="$(uname -a)"; printf "hostname=%s\nuname=%s\n" "$hostname" "$uname"; test "$hostname" = "nuc"'

@@ -27,6 +27,7 @@ on:
           - gatus-email-client-acceptance
           - gatus-email-diagnostic
           - gatus-email-client-diagnostic
+          - nix-source-recovery
           - orb-diagnostics
           - note4c-voice-diagnostics
           - note4c-voice-provider-check
@@ -837,6 +838,72 @@ jobs:
         run: |
           set -euo pipefail
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'bash -s -- diagnostics' < scripts/amp-orb-pilot.sh
+      - name: Probe and refresh existing Nix source access without activation
+        if: inputs.operation == 'nix-source-recovery'
+        shell: bash
+        run: |
+          set -euo pipefail
+          family_revision=$(jq -er '.nodes["family-ops"].locked.rev' flake.lock)
+          [[ "$family_revision" =~ ^[0-9a-f]{40}$ ]]
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "sudo -n uv run --offline --no-project python - $family_revision" <<'PY'
+          from pathlib import Path
+          import platform
+          import socket
+          import subprocess
+          import sys
+          from urllib.error import HTTPError, URLError
+          from urllib.request import Request, urlopen
+
+          assert socket.gethostname() == 'nuc'
+          print('hostname=nuc', flush=True)
+          print('uname=' + str(platform.uname()), flush=True)
+          revision = sys.argv[1]
+          assert len(revision) == 40 and all(c in '0123456789abcdef' for c in revision)
+          def readback():
+              return (
+                  subprocess.check_output(['nixos-version', '--configuration-revision'], text=True),
+                  subprocess.check_output(['systemctl', 'show', 'home-assistant.service',
+                      '-p', 'ActiveState', '-p', 'MainPID', '-p', 'ExecMainStartTimestampMonotonic'], text=True),
+              )
+          before = readback()
+          assert 'ActiveState=active\n' in before[1]
+          print('configurationRevisionBefore=' + before[0].strip(), flush=True)
+          print(before[1], end='', flush=True)
+          def probe():
+              # The credential stays in this process on NUC. Never print HTTP bodies or exceptions.
+              token = Path('/var/lib/opnix/secrets/githubNixToken').read_text().strip()
+              statuses = []
+              for path in ('user', 'repos/edmundmiller/family-ops/commits/' + revision):
+                  request = Request('https://api.github.com/' + path,
+                      headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json'})
+                  try:
+                      with urlopen(request, timeout=20) as response:
+                          statuses.append(response.status)
+                  except HTTPError as error:
+                      statuses.append(error.code)
+                      error.close()
+                  except (URLError, TimeoutError):
+                      statuses.append(0)
+              print('githubUserStatus=%s familyCommitStatus=%s' % tuple(statuses), flush=True)
+              return statuses[1]
+          try:
+              status = probe()
+              if status in (401, 403, 404):
+                  refreshed = subprocess.run(['systemctl', 'restart', 'opnix-secrets.service'],
+                      capture_output=True, timeout=120)
+                  print('opnixRefreshExit=' + str(refreshed.returncode), flush=True)
+                  assert refreshed.returncode == 0, 'Existing opnix refresh failed'
+                  status = probe()
+              assert status == 200, 'Host credential still cannot read pinned Family Ops commit'
+              fetched = subprocess.run(['nix-private-github', 'nix', 'flake', 'prefetch',
+                  'github:edmundmiller/family-ops/' + revision, '--json'], capture_output=True, timeout=180)
+              print('nixSourceProbeExit=' + str(fetched.returncode), flush=True)
+              assert fetched.returncode == 0, 'Host Nix source fetch still fails'
+          finally:
+              after = readback()
+              print('configurationAndHaUnchanged=' + str(after == before).lower(), flush=True)
+              assert after == before, 'Host revision or HA process changed during recovery'
+          PY
       - name: Inspect Note4C voice prerequisites without device or provider contact
         if: inputs.operation == 'note4c-voice-diagnostics'
         shell: bash

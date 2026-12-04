@@ -559,6 +559,78 @@ gh() {
             deployment,
         )
 
+    def test_source_recovery_refreshes_stale_credentials_without_exposing_them(self):
+        workflow = (ROOT / ".github/workflows/deploy-nuc.yml").read_text()
+        step = workflow.split(
+            "      - name: Probe and refresh existing Nix source access without activation\n", 1
+        )[1].split("      - name:", 1)[0]
+        self.assertIn("if: inputs.operation == 'nix-source-recovery'", step)
+        source = textwrap.dedent(step.split("<<'PY'\n", 1)[1].rsplit("          PY", 1)[0])
+        for case, succeeds, refreshes in (
+            ("valid", True, False),
+            ("stale", True, True),
+            ("invalid", False, True),
+            ("scope", False, True),
+            ("network", False, False),
+            ("refresh-failure", False, True),
+            ("fetch-failure", False, False),
+            ("ha-changed", False, False),
+        ):
+            with self.subTest(case=case):
+                state = {"refreshed": False, "fetched": False}
+                output = io.StringIO()
+
+                def readback(command, **kwargs):
+                    if command[0] == "nixos-version":
+                        return "unchanged-revision\n"
+                    pid = 99 if case == "ha-changed" and state["fetched"] else 42
+                    return f"ActiveState=active\nMainPID={pid}\nExecMainStartTimestampMonotonic=123\n"
+
+                def run(command, **kwargs):
+                    if command == ["systemctl", "restart", "opnix-secrets.service"]:
+                        state["refreshed"] = True
+                        return subprocess.CompletedProcess(command, int(case == "refresh-failure"))
+                    self.assertEqual(command, ["nix-private-github", "nix", "flake", "prefetch",
+                        "github:edmundmiller/family-ops/" + SHA, "--json"])
+                    state["fetched"] = True
+                    return subprocess.CompletedProcess(command, int(case == "fetch-failure"))
+
+                def request(request, **kwargs):
+                    token = request.get_header("Authorization")
+                    if case == "network":
+                        raise TimeoutError("sensitive-error-body")
+                    status = 200
+                    if case == "invalid" or (case == "stale" and token.endswith("old-secret")):
+                        status = 401
+                    if case in ("scope", "refresh-failure") and "/commits/" in request.full_url:
+                        status = 404
+                    if status != 200:
+                        raise HTTPError(request.full_url, status, "sensitive-error-body", {}, None)
+                    response = MagicMock()
+                    response.__enter__.return_value.status = status
+                    return response
+
+                with (
+                    patch("socket.gethostname", return_value="nuc"),
+                    patch.object(sys, "argv", ["-", SHA]),
+                    patch.object(Path, "read_text", side_effect=lambda: "new-secret" if state["refreshed"] else "old-secret"),
+                    patch("subprocess.check_output", side_effect=readback),
+                    patch("subprocess.run", side_effect=run),
+                    patch("urllib.request.urlopen", side_effect=request),
+                    patch("sys.stdout", output),
+                    patch("sys.stderr", output),
+                ):
+                    if succeeds:
+                        exec(compile(source, "<source-recovery>", "exec"), {})
+                    else:
+                        with self.assertRaises(AssertionError):
+                            exec(compile(source, "<source-recovery>", "exec"), {})
+                self.assertEqual(state["refreshed"], refreshes)
+                self.assertEqual(state["fetched"], case in ("valid", "stale", "fetch-failure", "ha-changed"))
+                self.assertIn("configurationAndHaUnchanged=" + str(case != "ha-changed").lower(), output.getvalue())
+                for secret in ("old-secret", "new-secret", "sensitive-error-body"):
+                    self.assertNotIn(secret, output.getvalue())
+
     def test_bluetooth_recovery_checks_host_and_preserves_ha_process(self):
         setup = r"""
             sleep() { :; }
