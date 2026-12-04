@@ -343,7 +343,7 @@ class PlannotatorSourceContractTests(unittest.TestCase):
             (ROOT / "config/claude/settings.json").read_text(encoding="utf-8")
         )
 
-        self.assertIn('version = "0.29.17"', module)
+        self.assertIn('version = "0.29.18"', module)
         self.assertIn("piExtensionVersion = version;", module)
         self.assertIn('env.PLANNOTATOR_INBOX_TOOL = "1";', module)
         self.assertIn("npm:@plannotator/pi-extension@${piExtensionVersion}", module)
