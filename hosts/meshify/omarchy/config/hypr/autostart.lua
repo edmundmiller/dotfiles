@@ -37,5 +37,5 @@ o.window("^steam_app_252950$", { workspace = "5 silent" })
 -- Reserve the GPU for Rocket League whenever the game is running.
 o.launch_on_start("/home/edmundmiller/.local/bin/rocket-league-lmstudio-guard")
 
--- Retry because Steam can drop the initial launch request while applying updates.
-o.launch_on_start("/home/edmundmiller/.local/bin/rocket-league-autostart")
+-- Launch at login only between 17:00 and 22:00 Central, with Steam update retries.
+o.launch_on_start("/home/edmundmiller/.local/bin/rocket-league-autostart --auto")

@@ -728,12 +728,18 @@ Its host-level setup is separate from this directory's user-state restore.
 
 ## Rocket League autostart
 
-`local/bin/rocket-league-autostart` starts Rocket League at login. Steam can
-consume the first launch URI while applying startup updates, so the launcher
-retries every 15 seconds for up to 10 minutes and stops once the game runs.
+Hyprland calls `local/bin/rocket-league-autostart --auto` at login. It starts
+Rocket League only from 17:00 inclusive to 22:00 exclusive in `America/Chicago`,
+including daylight saving changes. This is a login-time check, not a daily
+17:00 timer or a resume hook. It does not stop a game at 22:00.
+
+Run `~/.local/bin/rocket-league-autostart` without `--auto` to launch at any
+hour from an existing desktop session, including through an agent after wake.
+Steam can consume the first launch URI while applying startup updates, so the
+launcher retries every 15 seconds for up to 10 minutes and stops once the game runs.
 After the first launch request, it stops retrying if Steam is no longer running,
 so exiting Steam does not reopen it on the next attempt.
-The retry behavior is covered by:
+The evening window and retry behavior are covered by:
 
 ```bash
 python3 tests/test_meshify_rocket_league_autostart.py

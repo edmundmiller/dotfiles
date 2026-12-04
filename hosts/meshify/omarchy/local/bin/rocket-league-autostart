@@ -2,6 +2,21 @@
 
 set -u
 
+case "${1:-}" in
+  --auto)
+    time_now="$(TZ=America/Chicago date +%H%M)" || exit 2
+    if ((10#$time_now < 1700 || 10#$time_now >= 2200)); then
+      printf 'rocket-league-autostart: outside 17:00-22:00 America/Chicago; skipping\n'
+      exit 0
+    fi
+    ;;
+  "") ;;
+  *)
+    printf 'Usage: rocket-league-autostart [--auto]\n' >&2
+    exit 2
+    ;;
+esac
+
 readonly RETRY_SECONDS="${ROCKET_LEAGUE_RETRY_SECONDS:-15}"
 readonly MAX_ATTEMPTS="${ROCKET_LEAGUE_MAX_ATTEMPTS:-40}"
 readonly GAME_URI="steam://rungameid/252950"
