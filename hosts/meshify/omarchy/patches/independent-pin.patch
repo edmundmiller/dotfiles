@@ -1,0 +1,12 @@
+--- a/src/pam_pkcs11/pam_pkcs11.c
++++ b/src/pam_pkcs11/pam_pkcs11.c
+@@ -465,7 +465,8 @@
+ 			rv = pam_get_pwd(pamh, &password, password_prompt, PAM_AUTHTOK,
+ 					PAM_AUTHTOK);
+ 		} else {
+-			rv = pam_get_pwd(pamh, &password, password_prompt, 0, PAM_AUTHTOK);
++			/* An independent card PIN must not replace the account password. */
++			rv = pam_get_pwd(pamh, &password, password_prompt, 0, 0);
+ 		}
+ 		if (rv != PAM_SUCCESS) {
+ 			if (!configuration->quiet) {

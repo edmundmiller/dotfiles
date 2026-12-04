@@ -2,15 +2,24 @@
 # OpenSSL 4 makes ASN1_STRING opaque; this release needs the installed 3.x LTS.
 pkgname=pam_pkcs11
 pkgver=0.6.13
-pkgrel=1.1
+pkgrel=1.2
 pkgdesc='PAM module for X.509 smart-card authentication'
 arch=('x86_64')
 url='https://opensc.github.io/pam_pkcs11/'
 license=('LGPL')
 depends=('pcsclite' 'openssl-3' 'pam')
 makedepends=('autoconf' 'automake' 'libtool' 'gettext' 'pkgconf')
-source=("https://github.com/OpenSC/${pkgname}/archive/${pkgname}-${pkgver}.tar.gz")
-sha256sums=('8a853f4e6e136ceecdcffad798570e3d6af2fde08e975656b2dc931989c35aff')
+source=("https://github.com/OpenSC/${pkgname}/archive/${pkgname}-${pkgver}.tar.gz"
+        "independent-pin.patch::file://$startdir/../patches/independent-pin.patch")
+sha256sums=('8a853f4e6e136ceecdcffad798570e3d6af2fde08e975656b2dc931989c35aff'
+            '76080e1d67e2550e50f81e926403fe5a2e568853e542426e787427ebf7678c5b')
+
+prepare() {
+  cd "${pkgname}-${pkgname}-${pkgver}"
+  # With try_first_pass=false, a rejected PIN must not suppress the next
+  # module's account-password prompt. Keep explicit pass-sharing modes intact.
+  patch -p1 -i "$srcdir/independent-pin.patch"
+}
 
 build() {
   cd "${pkgname}-${pkgname}-${pkgver}"
