@@ -52,6 +52,28 @@ Nix disables upstream's automatic agent connection, note writing, and binary
 updates. MCP-only clients read replies with `read_thread`; they are not promised
 Pi's native automatic reply wake. Start a fresh agent session after activation.
 
+### Native Claude sessions and routines
+
+Starting Claude from the Inbox requires Plannotator's native Claude plugin, not
+just the MCP connection. Install it through Claude's runtime-managed marketplace:
+
+```bash
+claude plugin marketplace add backnotprop/plannotator
+claude plugin install plannotator@plannotator --scope user
+claude plugin enable plannotator@plannotator --scope user
+```
+
+The companion `plannotator-run@plannotator` supports current Claude Code's tool
+hooks and can be installed from the same marketplace. These plugin installations
+are mutable Claude state, separate from the Nix-pinned CLI and Pi extension. The
+Claude settings bootstrap preserves their installed marketplace and enabled state;
+it still removes retired DuckDB and WakaTime entries. An explicit plugin disable
+is preserved too. Disabling the Nix integration does not uninstall these plugins.
+
+Check that Claude appears among the Inbox's launch-ready agents before choosing
+it for a routine. Existing sessions need a restart to load newly installed plugins.
+Changing a routine's agent resets its approval and requires Turn on in the Inbox.
+
 ## Host services
 
 `modules.services.plannotator` supervises `plannotator inbox --no-open` with

@@ -89,7 +89,7 @@ class PlannotatorSourceContractTests(unittest.TestCase):
         )
         self.assertFalse(marketplace["cursor-plugins"]["autoUpdate"])
 
-    def test_claude_bootstrap_keeps_runtime_hooks_and_replaces_retired_plugins(self):
+    def test_claude_bootstrap_keeps_native_plannotator_and_removes_retired_plugins(self):
         module = (ROOT / "modules/agents/claude/default.nix").read_text()
         bootstrap = module.split("home.activation.claude-settings-bootstrap", 1)[1]
         script = textwrap.dedent(
@@ -121,7 +121,10 @@ class PlannotatorSourceContractTests(unittest.TestCase):
                     }
                 )
             )
-            for _ in range(2):
+            for plugin_enabled in (True, False):
+                runtime = json.loads(target.read_text())
+                runtime["enabledPlugins"]["plannotator@plannotator"] = plugin_enabled
+                target.write_text(json.dumps(runtime))
                 subprocess.run(
                     [
                         sys.executable,
@@ -139,9 +142,13 @@ class PlannotatorSourceContractTests(unittest.TestCase):
                 template["extraKnownMarketplaces"]["cursor-plugins"]["source"]["path"] = str(
                     target.parent / "pstack-marketplace"
                 )
-                self.assertEqual(settings["enabledPlugins"], template["enabledPlugins"])
                 self.assertEqual(
-                    settings["extraKnownMarketplaces"], template["extraKnownMarketplaces"]
+                    settings["enabledPlugins"],
+                    {**template["enabledPlugins"], "plannotator@plannotator": plugin_enabled},
+                )
+                self.assertEqual(
+                    settings["extraKnownMarketplaces"],
+                    {**template["extraKnownMarketplaces"], "plannotator": {}},
                 )
                 self.assertEqual(settings["hooks"], hooks)
 
@@ -336,7 +343,7 @@ class PlannotatorSourceContractTests(unittest.TestCase):
             (ROOT / "config/claude/settings.json").read_text(encoding="utf-8")
         )
 
-        self.assertIn('version = "0.29.15"', module)
+        self.assertIn('version = "0.29.17"', module)
         self.assertIn("piExtensionVersion = version;", module)
         self.assertIn('env.PLANNOTATOR_INBOX_TOOL = "1";', module)
         self.assertIn("npm:@plannotator/pi-extension@${piExtensionVersion}", module)

@@ -100,16 +100,17 @@
       "new-message",
       "inbox",
       "drafts",
+      "grid",
       "board",
       "scheduled",
       "artifacts",
       "reviews"
     ],
     "bottom": ["copy-prompt", "usage", "settings"],
-    "hidden": ["copy-prompt"],
+    "hidden": ["logo", "copy-prompt"],
     "v": 2
   },
-  "inboxSidebarRev": 1,
+  "inboxSidebarRev": 4,
   "inboxCapabilityFlips": {
     "scheduled_threads": {
       "at": 1796248358003,
@@ -132,5 +133,14 @@
     "powerUp": true,
     "powerUpMotion": "stream"
   },
-  "usageMetrics": false
+  "usageMetrics": false,
+  "inboxPullRisk": {
+    "rules": "High risk: changes that could expose secrets; weaken authentication, authorization, or privacy; lose, corrupt, or disclose data; break public APIs or existing user workflows; disrupt production, deployments, recovery, or persistent services; cause incorrect billing or consequential calculations; introduce subtle concurrency, retry, or partial-failure bugs; or expand automated actions and bypass approval controls. Judge actual behavior and blast radius, not diff size or filenames. Consider reversibility and coverage of realistic failure cases. Documentation, formatting, and cosmetic-only changes are low risk unless they alter consequential instructions or behavior.",
+    "provider": "pi-sdk",
+    "model": "openai-codex/gpt-6-luna",
+    "auto": {
+      "level": "high",
+      "make": "guide"
+    }
+  }
 }

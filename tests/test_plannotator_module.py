@@ -60,7 +60,7 @@ class PlannotatorModuleTests(unittest.TestCase):
         self.assertEqual(server["args"], ["inbox", "mcp"])
         self.assertEqual(server["excludeAgents"], ["pi"])
         self.assertTrue(server["command"].endswith("/bin/plannotator"))
-        self.assertEqual(enabled["piPackages"][0]["source"], "npm:@plannotator/pi-extension@0.29.15")
+        self.assertEqual(enabled["piPackages"][0]["source"], "npm:@plannotator/pi-extension@0.29.17")
         self.assertEqual(enabled["piPackages"][0]["extensions"], [])
         self.assertIn(".pi/agent/extensions/lazy-plannotator.ts", enabled["files"])
 

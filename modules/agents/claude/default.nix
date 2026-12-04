@@ -211,9 +211,8 @@ in
               "enabledPlugins": {
                   "claude-code-wakatime@wakatime",
                   "duckdb-skills@claude-plugins-official",
-                  "plannotator@plannotator",
               },
-              "extraKnownMarketplaces": {"plannotator", "wakatime"},
+              "extraKnownMarketplaces": {"wakatime"},
           }
           applied_template = copy.deepcopy(data)
           if managed_settings and isinstance(existing, dict):
