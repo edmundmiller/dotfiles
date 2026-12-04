@@ -11,8 +11,13 @@ let
   signedApp = "${config.user.home}/Applications/Hex.app";
   hexExecutable =
     if cfg.signingIdentity == null then "${pkgs.my.hex}/bin/hex" else "${signedApp}/Contents/MacOS/hex";
-  vocabularyFiles = map (
-    name: "${../../../hosts/shared/secrets + "/hex-vocabulary-${name}.age"}"
+  vocabularyFiles = lib.concatMap (
+    name:
+    let
+      words = ../../../hosts/shared/secrets + "/hex-words-${name}.age";
+    in
+    [ "${../../../hosts/shared/secrets + "/hex-vocabulary-${name}.age"}" ]
+    ++ lib.optional (builtins.pathExists words) "${words}"
   ) cfg.vocabularySecrets;
   signingSource = pkgs.writeText "hex-signing-source" "${pkgs.my.hex}\n${cfg.signingIdentity}\n";
 in
@@ -41,9 +46,11 @@ in
         "work"
       ];
       description = ''
-        Encrypted vocabulary lists from hosts/shared/secrets/hex-vocabulary-<name>.age
-        to merge into Hex on activation. Lines are `Term | sounds, like`; `#` starts
-        a comment. Merging only adds: remove dropped terms with `hex vocabulary remove`.
+        Encrypted lists from hosts/shared/secrets/hex-vocabulary-<name>.age
+        and optional hex-words-<name>.age exports to merge on activation.
+        Legacy lines are `Term | sounds, like`; exports are Hex words v1 JSON.
+        Merging adds vocabulary and sets declared Global replacements, preserving
+        other local entries. Removing an entry does not remove it from Hex.
         The host's ~/.ssh/id_ed25519 must be a recipient in secrets.nix.
       '';
     };
@@ -89,36 +96,13 @@ in
             # Decrypt here, not via the agenix launchd agent, which is not ordered
             # with activation. Plaintext stays in memory; skip, never fail activation.
             hexVocabulary = lib.hm.dag.entryAfter [ "hexSettings" ] ''
-              (
-                if [[ -v DRY_RUN ]]; then
-                  echo "Hex vocabulary: would merge ${lib.concatStringsSep ", " cfg.vocabularySecrets}"
-                  exit 0
-                fi
-                trim() { local s=$1; s=''${s#"''${s%%[![:space:]]*}"}; printf '%s' "''${s%"''${s##*[![:space:]]}"}"; }
-                for file in ${lib.escapeShellArgs vocabularyFiles}; do
-                  if ! plain=$(${pkgs.age}/bin/age -d -i "$HOME/.ssh/id_ed25519" "$file"); then
-                    echo "Hex vocabulary: cannot decrypt $file; skipped" >&2
-                    continue
-                  fi
-                  while IFS='|' read -r term spellings || [[ -n $term ]]; do
-                    term=$(trim "$term")
-                    [[ -z $term || $term == "#"* ]] && continue
-                    args=()
-                    IFS=, read -ra parts <<<"$spellings"
-                    joined=""
-                    for p in "''${parts[@]}"; do
-                      p=$(trim "$p")
-                      [[ -n $p ]] && joined+="''${joined:+,}$p"
-                    done
-                    [[ -n $joined ]] && args=(--sounds-like "$joined")
-                    if ! ${lib.escapeShellArg hexExecutable} vocabulary add "$term" "''${args[@]}" >/dev/null; then
-                      echo "Hex vocabulary: add failed (is Hex running?); re-run activation with Hex open" >&2
-                      exit 0
-                    fi
-                  done <<<"$plain"
-                  echo "Hex vocabulary: merged ''${file##*hex-vocabulary-}"
-                done
-              )
+              if [[ -v DRY_RUN ]]; then
+                echo "Hex words: would merge ${lib.concatStringsSep ", " cfg.vocabularySecrets}"
+              else
+                ${pkgs.python3}/bin/python3 ${../../../config/hex/sync-words.py} \
+                  --age ${pkgs.age}/bin/age ${lib.escapeShellArgs vocabularyFiles} \
+                  || echo "Hex words: skipped; re-run activation with Hex open and its identity available" >&2
+              fi
             '';
           }
           // lib.optionalAttrs (cfg.signingIdentity != null) {

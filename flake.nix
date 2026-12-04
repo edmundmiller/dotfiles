@@ -1189,6 +1189,22 @@
                     touch $out
                   '';
 
+              hex-words =
+                pkgs.runCommand "hex-words"
+                  {
+                    nativeBuildInputs = [
+                      pkgs.python3
+                      pkgs.bash
+                      pkgs.age
+                    ];
+                  }
+                  ''
+                    cd ${./.}
+                    HEX_WORDS_TEST_AGE=${pkgs.age}/bin/age \
+                      PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v tests.test_hex_words
+                    touch $out
+                  '';
+
               package-policy-tests =
                 pkgs.runCommand "package-policy-tests"
                   {

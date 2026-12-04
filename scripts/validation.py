@@ -109,6 +109,15 @@ CHECKS = {
     "gatus-alerting-tests": ["modules/services/gatus/*", "overlays/gatus/*"],
     "gatus-native-tests": ["modules/services/gatus/*", "overlays/gatus/*"],
     "zunit-tests": ["config/zsh/*", "packages/zunit/*"],
+    "hex-words": [
+        "config/hex/*",
+        "modules/desktop/apps/hex.nix",
+        "hosts/shared/secrets/hex-*.age",
+        "hosts/shared/secrets/secrets.nix",
+        "hosts/meshify/omarchy/local/bin/hex-sync-words",
+        "hosts/meshify/omarchy/config/systemd/user/hex.service.d/*",
+        "tests/test_hex_words.py",
+    ],
     "package-harness-tests": [
         "packages/package-harness/*",
         "packages/*/default.nix",
