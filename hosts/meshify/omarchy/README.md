@@ -299,6 +299,10 @@ it for sensitive browsing.
 
 ## Focused recovery guides
 
+- [Fortnite, Secure Boot, and Easy Anti-Cheat](docs/fortnite-secure-boot.md):
+  records the working RC3 setup, systemd-boot migration, ASUS key enrollment
+  and enforcement, signed NVIDIA modules, Epic/Proton/EAC installation, and
+  verified gameplay. Firmware and game setup remain outside `manage restore`.
 - [Bluetooth and AirPods](docs/bluetooth-airpods.md): read when the adapter or
   bar state disagrees, pairing stalls, audio routing is wrong, or Pods does
   not follow a device switch.
