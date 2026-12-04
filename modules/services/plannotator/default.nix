@@ -17,7 +17,7 @@ let
     PLANNOTATOR_INBOX_TAILSCALE = if cfg.tailscale.enable then "1" else "0";
     PLANNOTATOR_INBOX_CONNECT = "0";
     PLANNOTATOR_INBOX_NOTES = "0";
-    PLANNOTATOR_AUTO_UPDATE = "0";
+    PLANNOTATOR_AUTO_UPDATE = if agentCfg.package == null then "1" else "0";
   };
   prepareConfig = optionalString (cfg.allowedLogins != [ ]) ''
     install -d -m 0700 ${escapeShellArg dataDir}
@@ -37,7 +37,7 @@ let
   darwinStart = pkgs.writeShellScript "plannotator-inbox-start" ''
     set -eu
     ${prepareConfig}
-    exec ${getExe agentCfg.package} inbox --no-open
+    exec ${escapeShellArg agentCfg.command} inbox --no-open
   '';
 in
 {
@@ -116,7 +116,7 @@ in
           serviceConfig = {
             User = config.user.name;
             WorkingDirectory = config.user.home;
-            ExecStart = "${getExe agentCfg.package} inbox --no-open";
+            ExecStart = "${escapeShellArg agentCfg.command} inbox --no-open";
             Restart = "always";
             RestartSec = "5s";
             UMask = "0077";

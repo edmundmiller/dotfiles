@@ -64,6 +64,34 @@ class PlannotatorModuleTests(unittest.TestCase):
         self.assertEqual(enabled["piPackages"][0]["extensions"], [])
         self.assertIn(".pi/agent/extensions/lazy-plannotator.ts", enabled["files"])
 
+    def test_native_cli_keeps_integrations_and_launches_the_writable_binary(self):
+        for scenario in ("nativeDarwin", "nativeLinux"):
+            native = self.config[scenario]
+            self.assertNotIn("plannotator", native["packages"])
+            expected_home = "/tmp/plannotator native-module-test" if scenario == "nativeDarwin" else "/tmp/plannotator-module-test"
+            self.assertEqual(native["command"], expected_home + "/.local/bin/plannotator")
+            self.assertEqual(native["mcp"]["servers"]["plannotator-inbox"]["command"], native["command"])
+            self.assertEqual(native["notes"], self.config["enabled"]["notes"])
+            self.assertEqual(native["piPackages"], self.config["enabled"]["piPackages"])
+            self.assertEqual(native["env"]["PLANNOTATOR_AUTO_UPDATE"], "1")
+        darwin = self.config["nativeDarwin"]["services"]["plannotator-inbox"]["serviceConfig"]
+        self.assertEqual(darwin["EnvironmentVariables"]["PLANNOTATOR_AUTO_UPDATE"], "1")
+        linux = self.config["nativeLinux"]["services"]["plannotator-inbox"]
+        self.assertEqual(linux["environment"]["PLANNOTATOR_AUTO_UPDATE"], "1")
+        self.assertEqual(linux["serviceConfig"]["ExecStart"], "/tmp/plannotator-module-test/.local/bin/plannotator inbox --no-open")
+        with tempfile.TemporaryDirectory(prefix="native inbox ") as directory:
+            executable = Path(directory) / ".local/bin/plannotator"
+            executable.parent.mkdir(parents=True)
+            executable.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            executable.chmod(0o755)
+            script = self.config["nativeDarwin"]["startScript"].replace("/tmp/plannotator native-module-test", directory)
+            result = subprocess.run(["/bin/sh", "-c", script], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines(), ["inbox", "--no-open"])
+        self.assertIn("plannotator", self.config["enabled"]["packages"])
+        self.assertTrue(self.config["enabled"]["command"].startswith("/nix/store/"))
+        self.assertEqual(self.config["enabled"]["env"]["PLANNOTATOR_AUTO_UPDATE"], "0")
+
     def test_module_off_removes_every_integration(self):
         for scenario in ("disabled", "noAgents"):
             with self.subTest(scenario=scenario):

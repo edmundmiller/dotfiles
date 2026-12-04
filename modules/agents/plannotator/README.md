@@ -8,9 +8,10 @@ update_when: Releases, integration switches, or machine-link contracts change.
 
 # Plannotator
 
-Nix pins the CLI and Pi extension to the same release. Do not run upstream's
-installer over the managed binary. `modules.agents.plannotator.enable` defaults
-on when a supported agent or Herdr is enabled.
+Nix pins the CLI and Pi extension to the same release by default.
+`modules.agents.plannotator.enable` defaults on when a supported agent or Herdr
+is enabled. Seqeratop uses the native CLI instead, with Nix retaining its agent
+integrations, pinned Pi extension, and launchd service.
 
 ## Agent setup and prompts
 
@@ -48,8 +49,8 @@ The existing stock Claude Inbox note is backed up under
 Edited notes are preserved; an edited file at the managed path needs the
 owner's resolution rather than being overwritten.
 
-Nix disables upstream's automatic agent connection, note writing, and binary
-updates. MCP-only clients read replies with `read_thread`; they are not promised
+Nix disables upstream's automatic agent connection and note writing. Binary
+updates are disabled only for the Nix-packaged CLI. MCP-only clients read replies with `read_thread`; they are not promised
 Pi's native automatic reply wake. Start a fresh agent session after activation.
 
 ### Native Claude sessions and routines
@@ -73,6 +74,28 @@ is preserved too. Disabling the Nix integration does not uninstall these plugins
 Check that Claude appears among the Inbox's launch-ready agents before choosing
 it for a routine. Existing sessions need a restart to load newly installed plugins.
 Changing a routine's agent resets its approval and requires Turn on in the Inbox.
+
+## Native CLI on Seqeratop
+
+Seqeratop sets `modules.agents.plannotator.package = null`. This removes the
+Nix CLI from the user profile and routes both MCP and the Inbox service to
+`~/.local/bin/plannotator`. Other hosts keep the pinned package. Native mode
+permits upstream binary updates, while Nix still owns integrations and service
+supervision.
+
+Install or update only the native binary with upstream's minimal installer:
+
+```sh
+curl -fsSL https://plannotator.ai/install.sh -o /tmp/plannotator-install.sh
+bash /tmp/plannotator-install.sh --minimal --non-interactive
+```
+
+Minimal mode records its install flags so subsequent updates preserve that
+scope. It does not replace the Nix-owned hooks, skills, or MCP configuration.
+After updating, restart the supervised Inbox and verify both `plannotator
+--version` and `plannotator inbox status --json`. Do not install over a Nix store
+binary. Before switching back to Nix, back up mutable Inbox state; a generation
+rollback does not restore it.
 
 ## Host services
 

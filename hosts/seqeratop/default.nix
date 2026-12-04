@@ -105,6 +105,8 @@
         claude.enable = true;
         # Use the native installer (~/.local/bin/claude); llm-agents lags releases.
         claude.package.enable = false;
+        # Keep the CLI self-updatable; Nix still owns integrations and launchd.
+        plannotator.package = null;
         codex = {
           enable = true;
         };

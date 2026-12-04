@@ -101,9 +101,16 @@ in
       };
     });
     package = mkOption {
-      type = types.package;
+      type = types.nullOr types.package;
       default = plannotator;
-      description = "Pinned Plannotator package.";
+      description = "Pinned CLI package, or null to use the native installation.";
+    };
+    command = mkOption {
+      type = types.str;
+      readOnly = true;
+      default =
+        if cfg.package == null then "${config.user.home}/.local/bin/plannotator" else getExe cfg.package;
+      description = "CLI executable shared by agent integrations and the Inbox service.";
     };
   };
 
@@ -138,22 +145,22 @@ in
     })
 
     (mkIf cfg.enable {
-      user.packages = [ cfg.package ];
+      user.packages = optional (cfg.package != null) cfg.package;
       modules.agents.mcp.enable = mkDefault true;
 
       # Upstream registers the Inbox tool and reply wake only when opted in.
       env.PLANNOTATOR_INBOX_TOOL = "1";
-      # Nix owns integrations and updates. Opening the Inbox must not add
+      # Nix owns integrations. Opening the Inbox must not add
       # Codex hooks or rewrite the host-owned MCP configuration.
       env.PLANNOTATOR_INBOX_CONNECT = "0";
       env.PLANNOTATOR_INBOX_NOTES = "0";
-      env.PLANNOTATOR_AUTO_UPDATE = "0";
+      env.PLANNOTATOR_AUTO_UPDATE = if cfg.package == null then "1" else "0";
 
       # All tools stay local. Machine links provide a combined view, not remote MCP.
       modules.agents.mcp.servers.plannotator-inbox = {
         enable = mkDefault (any mcpAgentEnabled runtimes);
         transport = mkDefault "stdio";
-        command = mkDefault (getExe cfg.package);
+        command = mkDefault cfg.command;
         args = mkDefault [
           "inbox"
           "mcp"

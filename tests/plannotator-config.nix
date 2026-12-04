@@ -180,6 +180,14 @@ let
     in
     {
       enabled = cfg.modules.agents.plannotator.enable;
+      command = cfg.modules.agents.plannotator.command;
+      startScript =
+        if darwin && service then
+          builtins.readFile (
+            builtins.head cfg.launchd.user.agents.plannotator-inbox.serviceConfig.ProgramArguments
+          )
+        else
+          null;
       packages = map (p: p.pname or p.name) cfg.user.packages;
       piPackages = cfg.modules.agents.pi.extraPackages;
       files = builtins.attrNames cfg.home.file;
@@ -212,6 +220,21 @@ in
   noMcp = evaluate { overrides.modules.agents.mcp.enable = false; };
   noServer = evaluate { overrides.modules.agents.mcp.servers.plannotator-inbox.enable = false; };
   darwin = evaluate { service = true; };
+  nativeDarwin = evaluate {
+    service = true;
+    overrides = {
+      modules.agents.plannotator.package = null;
+      user.home = "/tmp/plannotator native-module-test";
+    };
+  };
+  nativeLinux = evaluate {
+    darwin = false;
+    service = true;
+    overrides = {
+      modules.agents.plannotator.package = null;
+      modules.services.plannotator.tailscale.enable = false;
+    };
+  };
   linux = evaluate {
     darwin = false;
     service = true;
