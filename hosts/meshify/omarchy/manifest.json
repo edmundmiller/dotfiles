@@ -599,6 +599,10 @@
       "message": "Install Hex's signed Linux build and speech model before restore; see README.md#dictation. Voxtype remains installed as a stopped fallback."
     },
     {
+      "id": "hex-personal-words",
+      "message": "Recover ~/.ssh/hex_words_ed25519 privately with mode 0600, or enroll a replacement public key in host-keys.nix and both personal entries in secrets.nix and re-encrypt their ciphertext on an existing recipient Mac. Run hex-sync-words with Hex running; see README.md#encrypted-personal-words. Never put the private key in Git."
+    },
+    {
       "id": "onepassword-bootstrap",
       "message": "Sign in to 1Password before restoring private state on a fresh host."
     },
