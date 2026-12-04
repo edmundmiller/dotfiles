@@ -670,6 +670,13 @@ Enable **Open at Login** and keep **Show in Tray** on. Meshify's app-managed
 runner is `meshify-amp-app`. Its service keeps running when the app window
 closes and starts with the user session. It is unavailable while meshify sleeps.
 
+`config/hypr/autostart.lua` assigns Chrome to workspace 1, Amp Desktop to 2,
+the installed Discord web app to 4, and Rocket League to 5. New windows open
+there without switching the current workspace. Grok Bot stays on 10. These
+are initial placement rules, so windows can still be moved manually.
+Amp's existing app-owned login entry starts it in the tray; the workspace rule
+places its window when opened and does not add a second startup entry.
+
 The old standalone `meshify` runner is retired. Restore stops and disables
 `amp-runner.service` if an old installation still has it. Its repository entries
 were copied to the desktop runner during migration.
