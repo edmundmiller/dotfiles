@@ -5,6 +5,7 @@ import argparse
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -89,6 +90,62 @@ def fetch(url):
         return json.load(response)
 
 
+def roomba_network_snapshot():
+    """Read saved endpoints and passive kernel state; never export addresses/data."""
+    report = {"observed_at": datetime.now(UTC).isoformat(), "entries": []}
+    addresses = {}
+    try:
+        with Path("/var/lib/hass/.storage/core.config_entries").open() as source:
+            entries = json.load(source)["data"]["entries"]
+    except (OSError, ValueError, KeyError) as error:
+        report["error_type"] = type(error).__name__
+        return addresses, report
+    for entry in entries:
+        if entry["domain"] != "roomba":
+            continue
+        item = {"entry_id": entry["entry_id"], "saved_address_supported": False}
+        report["entries"].append(item)
+        try:
+            address = ipaddress.ip_address(entry["data"].get("host", ""))
+        except ValueError:
+            continue
+        # No DNS, discovery, active probes, credentials, or arbitrary command text.
+        if not any(address in ipaddress.ip_network(cidr)
+                   for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
+            continue
+        host = str(address)
+        addresses.setdefault(host, []).append(entry["entry_id"])
+        item["saved_address_supported"] = True
+        for name, argv in (
+            ("route", ["ip", "-j", "route", "get", host]),
+            ("neighbor", ["ip", "-j", "neigh", "show", "to", host]),
+            ("mqtt_sockets", ["ss", "-Htn", "dst", host, "dport", "=", ":8883"]),
+        ):
+            try:
+                output = subprocess.run(argv, check=True, capture_output=True, text=True, timeout=5).stdout
+                if name == "mqtt_sockets":
+                    states = {line.split()[0] for line in output.splitlines() if line.strip()}
+                    item[name] = sorted(states.intersection({
+                        "ESTAB", "SYN-SENT", "SYN-RECV", "FIN-WAIT-1", "FIN-WAIT-2",
+                        "TIME-WAIT", "CLOSE-WAIT", "LAST-ACK", "CLOSING", "CLOSE", "UNKNOWN",
+                    }))
+                elif name == "route":
+                    item[name] = [{"type": route.get("type", "unicast"),
+                                   "via_gateway": "gateway" in route} for route in json.loads(output)]
+                    for route in item[name]:
+                        if route["type"] not in {"unicast", "unreachable", "prohibit", "blackhole", "local", "broadcast"}:
+                            route["type"] = "unknown"
+                else:
+                    states = {state for neighbor in json.loads(output) for state in neighbor.get("state", [])}
+                    item[name] = sorted(states.intersection({
+                        "PERMANENT", "NOARP", "STALE", "REACHABLE", "NONE", "INCOMPLETE",
+                        "DELAY", "PROBE", "FAILED",
+                    }))
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                item[name] = {"error_type": type(error).__name__}
+    return addresses, report
+
+
 def incident_diagnostics(since_hours=2):
     """Fixed loopback reads and bounded categorized journals; no raw log export."""
     if type(since_hours) is not int or not 1 <= since_hours <= 48:
@@ -146,6 +203,7 @@ def incident_diagnostics(since_hours=2):
             {"name": name, "pid": int(pid)}
             for name, pid in re.findall(r'\("([A-Za-z0-9_-]+)",pid=(\d+),', listeners.stdout)
         ]
+    roomba_addresses, result["roomba_network"] = roomba_network_snapshot()
     # journalctl -u includes both _SYSTEMD_UNIT output and PID 1 UNIT records.
     records = subprocess.run(
         ["journalctl", "-u", "home-assistant.service", "-u", "gatus.service", "-u", "gatus-email.service",
@@ -255,6 +313,13 @@ def incident_diagnostics(since_hours=2):
         }
         if roomba_scope:
             event["roomba_scope"] = roomba_scope
+            # This is a match to today's saved address, not historical ownership
+            # or proof of which entry emitted an integration/library-wide log.
+            event["current_saved_address_matches"] = sorted(
+                entry_id for address, entry_ids in roomba_addresses.items()
+                if re.search(r"(?<![\d.])" + re.escape(address) + r"(?![\d.])", message)
+                for entry_id in entry_ids
+            )
         if is_manager:
             lifecycle = {}
             for field, allowed in (("RESULT", service_results), ("SERVICE_RESULT", service_results),

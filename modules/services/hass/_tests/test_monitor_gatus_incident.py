@@ -200,6 +200,82 @@ class IncidentContractTest(unittest.TestCase):
             self.assertTrue(any("roomba_scope" in event for event in focused))
             self.assertEqual(crowded["ha_focused_events_not_exported"], 0)
 
+    def test_incident_matches_saved_roomba_addresses_without_export_or_device_traffic(self):
+        hosts = {"failed": "192.168.40.3", "loaded": "192.168.40.30"}
+        entries = [{"entry_id": key, "domain": "roomba", "title": PRIVATE,
+                    "data": {"host": host, "password": PRIVATE}}
+                   for key, host in {**hosts, "alias": hosts["failed"],
+                                     "hostname": PRIVATE, "loopback": "127.0.0.1",
+                                     "public": "8.8.8.8", "unspecified": "0.0.0.0",
+                                     "ipv6": "fd00::1", "injection": "192.168.40.3; id"}.items()]
+        entries.append({"domain": "other", "data": {"host": PRIVATE}})
+
+        def storage(path, *args, **kwargs):
+            if str(path) == "/var/lib/hass/.storage/core.config_entries":
+                return io.StringIO(json.dumps({"data": {"entries": entries}}))
+            raise FileNotFoundError
+
+        def command(argv, **kwargs):
+            self.assertNotIn("shell", kwargs)
+            self.assertTrue(kwargs["check"])
+            if argv[:2] == ["systemctl", "show"]:
+                output = "MainPID=0\n"
+            elif argv[0] == "ip":
+                self.assertIn(argv[-1], hosts.values())
+                if argv[:4] == ["ip", "-j", "route", "get"]:
+                    output = json.dumps([{"dst": argv[-1], "dev": PRIVATE,
+                                          "type": PRIVATE if argv[-1] == hosts["loaded"] else "unicast"}])
+                else:
+                    self.assertEqual(argv[:-1], ["ip", "-j", "neigh", "show", "to"])
+                    output = json.dumps([{"dst": argv[-1], "lladdr": PRIVATE,
+                                          "state": ["FAILED" if argv[-1] == hosts["failed"] else "REACHABLE", PRIVATE]}])
+            elif argv[:3] == ["ss", "-Htn", "dst"]:
+                self.assertEqual(argv[4:], ["dport", "=", ":8883"])
+                self.assertIn(argv[3], hosts.values())
+                if argv[3] == hosts["failed"]:
+                    raise subprocess.CalledProcessError(1, argv, stderr=PRIVATE)
+                output = f"ESTAB 0 0 192.168.40.1:43210 {hosts['loaded']}:8883 {PRIVATE}\n{PRIVATE} secret\n"
+            elif argv[0] == "ss" or "-k" in argv:
+                output = ""
+            else:
+                self.assertEqual(argv[0], "journalctl")
+                output = "".join(json.dumps({
+                    "__REALTIME_TIMESTAMP": str(int(NOW.timestamp() * 1_000_000)),
+                    "_SYSTEMD_UNIT": "home-assistant.service", "_PID": "333",
+                    "MESSAGE": f"[roombapy.remote_client] OSError [Errno 113] ('{host}', 8883) {PRIVATE}",
+                }) + "\n" for host in (hosts["loaded"], hosts["failed"], "192.168.40.300"))
+            return subprocess.CompletedProcess(argv, 0, stdout=output)
+
+        def health(*args, **kwargs):
+            response = io.StringIO('{"status":"UP"}')
+            response.status, response.headers = 200, {}
+            return response
+
+        output = io.StringIO()
+        with patch.object(MONITOR, "datetime", FrozenDatetime), \
+                patch.object(MONITOR.subprocess, "run", side_effect=command), \
+                patch.object(MONITOR, "urlopen", side_effect=health), \
+                patch.object(MONITOR.Path, "open", autospec=True, side_effect=storage), \
+                patch.object(sys, "argv", [str(SOURCE), "incident"]), redirect_stdout(output):
+            self.assertEqual(MONITOR.main(), 0)
+        exported = output.getvalue()
+        for secret in (PRIVATE, *hosts.values(), "127.0.0.1", "8.8.8.8", "fd00::1", "password"):
+            self.assertNotIn(secret, exported)
+        report = json.loads(exported)
+        saved = {entry["entry_id"]: entry for entry in report["roomba_network"]["entries"]}
+        self.assertEqual(saved["failed"]["route"], [{"type": "unicast", "via_gateway": False}])
+        self.assertEqual(saved["failed"]["neighbor"], ["FAILED"])
+        self.assertEqual(saved["failed"]["mqtt_sockets"], {"error_type": "CalledProcessError"})
+        self.assertEqual(saved["loaded"]["route"], [{"type": "unknown", "via_gateway": False}])
+        self.assertEqual(saved["loaded"]["neighbor"], ["REACHABLE"])
+        self.assertEqual(saved["loaded"]["mqtt_sockets"], ["ESTAB"])
+        for key in ("hostname", "loopback", "public", "unspecified", "ipv6", "injection"):
+            self.assertEqual(saved[key], {"entry_id": key, "saved_address_supported": False})
+        events = report["journal"]["events"]
+        self.assertEqual([event["current_saved_address_matches"] for event in events],
+                         [["loaded"], ["alias", "failed"], []])
+        self.assertTrue(all(event["roomba_scope"] == "library_not_entry_specific" for event in events))
+
 
 if __name__ == "__main__":
     unittest.main()

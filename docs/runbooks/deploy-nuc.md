@@ -390,6 +390,15 @@ classes and error codes, never raw messages. Its general and focused HA event
 tails are each capped at 300 records with omitted counts. An integration/library
 log is not entry-specific evidence; absent events do not prove health.
 
+For Roomba, the reader also reads saved entry addresses on-host and reports only
+entry IDs, route type/gateway presence, cached neighbor states and existing MQTT
+socket states. It runs no DNS lookup, LAN scan or device connection. Only saved
+RFC1918 IPv4 addresses are supported; unavailable evidence stays unknown. Raw
+addresses, device names, MACs and credentials never leave the host. Journal
+address matches refer to the current saved configuration, not historical address
+ownership or the entry that emitted a library-wide error. An empty neighbor or
+socket result does not prove a vacuum is offline. Nothing edits `.storage`.
+
 The existing HA token stays in `/run/agenix/ha-hermes-token`. The report omits
 config-entry titles and data, trace payloads, and free-form errors. It includes
 enabled integration states and active Repairs, without dismissing them. With
