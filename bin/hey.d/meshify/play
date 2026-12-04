@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+#MISE description="Wake Meshify from the NUC and prepare Rocket League"
+#MISE alias="meshify-play"
+#MISE raw=true
+set -euo pipefail
+
+if [[ $(hostname -s) != nuc ]]; then
+  printf "Run meshify:play on the NUC, which can broadcast onto Meshify's LAN.\n" >&2
+  exit 2
+fi
+
+repo_root=${MISE_PROJECT_ROOT:-$(realpath "$(dirname "$0")/../../..")}
+ssh_options=(-F /dev/null -T -p 2222 -oBatchMode=yes -oIdentityAgent=none
+  -oIdentitiesOnly=yes -oConnectTimeout=5 -oStrictHostKeyChecking=yes
+  -oUpdateHostKeys=no -oGlobalKnownHostsFile=/dev/null
+  -oUserKnownHostsFile="$repo_root/hosts/nuc/meshify-play-known-hosts"
+  -i "$HOME/.ssh/meshify_play_ed25519")
+target=edmundmiller@100.81.11.67
+
+printf 'Waking Meshify...\n'
+wake-meshify
+
+deadline=$(( $(date +%s) + 300 ))
+while (( (remaining = deadline - $(date +%s)) > 0 )); do
+  if output=$(timeout "$((remaining < 8 ? remaining : 8))s" ssh "${ssh_options[@]}" "$target" check 2>&1); then
+    printf 'Desktop ready; starting Rocket League on workspace 5...\n'
+    if timeout 13m ssh "${ssh_options[@]}" "$target" start; then
+      printf 'Rocket League is running. The screen lock, if active, is unchanged.\n'
+      exit 0
+    fi
+    printf 'Launch failed or timed out; inspect rocket-league-ready.service on Meshify before retrying.\n' >&2
+    exit 1
+  fi
+  if [[ $output == *'Permission denied'* || $output == *'Host key verification failed'* ]]; then
+    printf 'Meshify rejected the dedicated SSH identity or pinned host key.\n' >&2
+    exit 1
+  fi
+  remaining=$((deadline - $(date +%s)))
+  if ((remaining > 0)); then
+    sleep "$((remaining < 2 ? remaining : 2))"
+  fi
+done
+
+printf "Meshify's desktop was not ready within five minutes. Check wake support, networking, and login.\n" >&2
+exit 1

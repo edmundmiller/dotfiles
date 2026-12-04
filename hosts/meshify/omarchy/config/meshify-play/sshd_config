@@ -1,0 +1,16 @@
+Port 2222
+ListenAddress 100.81.11.67
+HostKey /home/edmundmiller/.local/state/meshify-play/ssh_host_ed25519_key
+PidFile none
+AuthorizedKeysFile /home/edmundmiller/.config/meshify-play/authorized_keys
+AllowUsers edmundmiller
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+DisableForwarding yes
+PermitTTY no
+PermitUserRC no
+ForceCommand /home/edmundmiller/.local/bin/meshify-play-dispatch
+LoginGraceTime 20
+MaxAuthTries 1

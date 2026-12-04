@@ -745,6 +745,66 @@ The evening window and retry behavior are covered by:
 python3 tests/test_meshify_rocket_league_autostart.py
 ```
 
+### Remote ready to play
+
+Run this action on the always-on NUC, not on the sleeping Meshify runner:
+
+```bash
+mise --cd ~/.config/dotfiles run meshify:play
+```
+
+`bin/hey.d/meshify/play` uses the deployed `wake-meshify` command to send a
+magic packet to Ethernet MAC `a8:5e:45:51:a2:e0` through `192.168.1.255`.
+It waits up to five minutes for Meshify's graphical session and UWSM app daemon,
+then starts `rocket-league-ready.service`. The service uses the explicit launch,
+regardless of the evening window, and fails if no Rocket League process exists
+after the launcher exits. Concurrent requests share the same systemd start job.
+The launch can take up to 12 minutes while Steam updates. A launch failure or
+lost response is reported without automatically repeating the launch command.
+
+The connection uses normal OpenSSH on Meshify's Tailscale IP `100.81.11.67`,
+port 2222. Tailscale SSH cannot connect the tagged NUC to a user-owned desktop;
+neither machine's tags or ownership are changed. `meshify-play-ssh.service`
+instead runs an unprivileged listener bound only to that Tailscale address.
+It permits the dedicated NUC key only from `100.112.179.64` and forces
+`meshify-play-dispatch`, which accepts exactly `check` and `start`. Shell access,
+password authentication, PTYs, forwarding, and user SSH startup scripts are
+disabled. The NUC task bypasses its normal SSH config and 1Password agent, uses
+`~/.ssh/meshify_play_ed25519`, and pins the server key through
+`hosts/nuc/meshify-play-known-hosts`.
+
+Private keys remain on their hosts. Restore can generate a missing Meshify
+server key, but a regenerated key must be verified locally and re-pinned on the
+NUC before it connects. Recover the NUC key privately with mode `0600`, or
+generate a replacement and enroll its public key in
+`config/meshify-play/authorized_keys`. Do not disable host-key verification or
+fall back to a general-purpose identity. Update the listener, source-address
+restriction and pin together if either machine's Tailscale address changes.
+
+NetworkManager owns Ethernet wake configuration. The current
+`Wired connection 1` profile has `802-3-ethernet.wake-on-lan=magic`. Restore that
+setting with `nmcli connection modify 'Wired connection 1' 802-3-ethernet.wake-on-lan magic`,
+then `nmcli device reapply enp5s0` on Meshify.
+The Omarchy user-state restore does not recreate NetworkManager profiles.
+
+Prefer suspend because it preserves the desktop session. The action does not
+unlock the screen or launch on unrelated resumes. Cold-start readiness still
+depends on firmware wake support, encrypted-disk unlock, and desktop login.
+No passwordless boot or lock bypass is configured.
+
+Inspect failures on Meshify with
+`journalctl --user -u meshify-play-ssh.service -u rocket-league-ready.service`.
+Run `python3 tests/test_meshify_play.py` for the action's wait/failure and
+command-restriction regression tests.
+
+On December 4, 2026, the NUC action launched the real game on workspace 5. A
+separate round trip suspended Meshify at 08:26:00 Central, sent one NUC magic
+packet at 08:26:48, resumed at 08:26:52, and confirmed the remote start at
+08:26:59. The kernel's successful-suspend count increased from 0 to 1 with no
+failed suspends. The game remained on workspace 5 and the screen stayed securely
+locked. Live checks also accepted `check` and rejected an arbitrary command,
+PTY allocation and forwarding. Cold boot was not tested.
+
 Generate the current plugin inventory instead of copying it into documentation:
 
 ```bash

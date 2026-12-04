@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+XDG_RUNTIME_DIR="/run/user/$(id -u)"
+export XDG_RUNTIME_DIR
+
+case "${SSH_ORIGINAL_COMMAND:-}" in
+  check)
+    systemctl --user is-active --quiet graphical-session.target \
+      && systemctl --user is-active --quiet wayland-wm-app-daemon.service
+    ;;
+  start)
+    exec systemctl --user start rocket-league-ready.service
+    ;;
+  *)
+    printf 'Only check and start are permitted.\n' >&2
+    exit 64
+    ;;
+esac

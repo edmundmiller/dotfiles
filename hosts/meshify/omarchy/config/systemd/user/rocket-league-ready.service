@@ -1,0 +1,10 @@
+[Unit]
+Description=Prepare Rocket League in the existing desktop session
+Requisite=graphical-session.target wayland-wm-app-daemon.service
+After=graphical-session.target wayland-wm-app-daemon.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/rocket-league-autostart
+ExecStartPost=/usr/bin/pgrep --uid %U --full [R]ocketLeague.exe
+TimeoutStartSec=12min

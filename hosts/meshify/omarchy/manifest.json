@@ -214,6 +214,12 @@
       "sourceMode": "0644"
     },
     {
+      "source": "config/systemd/user/rocket-league-ready.service",
+      "target": ".config/systemd/user/rocket-league-ready.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/voxtype/config.toml",
       "target": ".config/voxtype/config.toml",
       "mode": "0644",
@@ -230,6 +236,30 @@
       "target": ".local/bin/rocket-league-lmstudio-guard",
       "mode": "0755",
       "sourceMode": "0755"
+    },
+    {
+      "source": "local/bin/meshify-play-dispatch",
+      "target": ".local/bin/meshify-play-dispatch",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "config/meshify-play/sshd_config",
+      "target": ".config/meshify-play/sshd_config",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/meshify-play/authorized_keys",
+      "target": ".config/meshify-play/authorized_keys",
+      "mode": "0600",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/systemd/user/meshify-play-ssh.service",
+      "target": ".config/systemd/user/meshify-play-ssh.service",
+      "mode": "0644",
+      "sourceMode": "0644"
     },
     {
       "source": "local/bin/omamail-doctor",
@@ -486,6 +516,11 @@
       "name": "wtype",
       "manager": "repo",
       "command": "wtype"
+    },
+    {
+      "name": "openssh",
+      "manager": "repo",
+      "command": "sshd"
     }
   ],
   "services": [
@@ -527,6 +562,11 @@
       "name": "omarchy-plugin-watch.timer",
       "setup": "none",
       "commands": ["pi"]
+    },
+    {
+      "name": "meshify-play-ssh.service",
+      "setup": "none",
+      "commands": ["sshd", "ssh-keygen"]
     }
   ],
   "privateState": [
@@ -591,6 +631,10 @@
   ],
   "manualRecovery": [
     {
+      "id": "meshify-play-keys",
+      "message": "Retain the NUC-only ~/.ssh/meshify_play_ed25519 private key and Meshify's ~/.local/state/meshify-play/ssh_host_ed25519_key outside Git. Re-enroll a replaced NUC key or pin a regenerated Meshify host key, and restore Ethernet magic-packet wake as described in README.md#remote-ready-to-play."
+    },
+    {
       "id": "amp-desktop-runner",
       "message": "Sign in to Amp Desktop, enable its built-in runner, Serve Home Folder, Allow Terminal Access, and Open at Login; register repository folders as described in README.md#amp-desktop-and-runner. The app owns amp-desktop-runner.service."
     },
@@ -624,7 +668,12 @@
     }
   ],
   "inventory": {
-    "roots": [".config/omarchy", ".config/ai-usagebar", ".config/AirPodsTrayApp"],
+    "roots": [
+      ".config/omarchy",
+      ".config/ai-usagebar",
+      ".config/AirPodsTrayApp",
+      ".config/meshify-play"
+    ],
     "omarchyDefaults": [
       ".config/omarchy/branding/about.txt",
       ".config/omarchy/branding/screensaver.txt",

@@ -218,6 +218,7 @@ class MiseTasksTests(unittest.TestCase):
             'hermes:local': ['hermes-local'],
             'login:betty': ['login-betty'],
             'login:scintillate': ['login-scintillate'],
+            'meshify:play': ['meshify-play'],
             'mole:upgrade': ['mole-upgrade'],
             'nuc': [],
             'nuc:generations': ['nuc-generations'],

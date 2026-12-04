@@ -1,0 +1,16 @@
+[Unit]
+Description=NUC-only Rocket League command listener
+StartLimitIntervalSec=0
+
+[Service]
+UMask=0077
+StateDirectory=meshify-play
+StateDirectoryMode=0700
+ExecStartPre=/usr/bin/sh -c 'test -f %h/.local/state/meshify-play/ssh_host_ed25519_key || exec /usr/bin/ssh-keygen -q -t ed25519 -N "" -f %h/.local/state/meshify-play/ssh_host_ed25519_key'
+ExecStart=/usr/bin/sshd -D -e -f %h/.config/meshify-play/sshd_config
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
