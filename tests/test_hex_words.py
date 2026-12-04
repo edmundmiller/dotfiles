@@ -216,6 +216,31 @@ class HexWordsTest(unittest.TestCase):
         self.assertNotIn("private reply", result.stdout + result.stderr)
         self.assertNotIn("PrivateTerm", result.stdout + result.stderr)
 
+    def test_meshify_wrapper_selects_only_personal_sources(self):
+        dotfiles = self.home / ".config/dotfiles"
+        (dotfiles / "config/hex").mkdir(parents=True)
+        (dotfiles / "config/hex/sync-words.py").write_text(
+            "import json, sys\nprint(json.dumps(sys.argv[1:]))\n"
+        )
+        result = subprocess.run(
+            ["bash", ROOT / "hosts/meshify/omarchy/local/bin/hex-sync-words"],
+            env={**os.environ, "HOME": str(self.home)},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(
+            json.loads(result.stdout),
+            [
+                "--identity",
+                str(self.home / ".ssh/hex_words_ed25519"),
+            ]
+            + [
+                str(dotfiles / "hosts/shared/secrets" / name)
+                for name in ("hex-vocabulary-personal.age", "hex-words-personal.age")
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

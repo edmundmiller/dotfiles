@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Meshify receives personal words only. Keep work ciphertext out of this command.
+dotfiles="$HOME/.config/dotfiles"
+exec python3 "$dotfiles/config/hex/sync-words.py" \
+  --identity "$HOME/.ssh/hex_words_ed25519" \
+  "$dotfiles/hosts/shared/secrets/hex-vocabulary-personal.age" \
+  "$dotfiles/hosts/shared/secrets/hex-words-personal.age"

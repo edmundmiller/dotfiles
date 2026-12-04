@@ -244,6 +244,12 @@
       "sourceMode": "0755"
     },
     {
+      "source": "local/bin/hex-sync-words",
+      "target": ".local/bin/hex-sync-words",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
       "source": "local/bin/amp-desktop-discover",
       "target": ".local/bin/amp-desktop-discover",
       "mode": "0755",
@@ -425,6 +431,11 @@
       "name": "python",
       "manager": "repo",
       "command": "python3"
+    },
+    {
+      "name": "age",
+      "manager": "repo",
+      "command": "age"
     },
     {
       "name": "python-hidapi",

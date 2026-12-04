@@ -578,6 +578,28 @@ hyprctl configerrors
 
 The backend must be `hex`, the listener enabled, and the model installed.
 
+### Encrypted personal words
+
+Meshify receives personal vocabulary and replacements only. The manifest
+installs `age` and `~/.local/bin/hex-sync-words`. The Hex service invokes the
+helper after startup; a failed sync does not stop dictation. The helper reads
+`hex-vocabulary-personal.age` and `hex-words-personal.age` from
+`~/.config/dotfiles/hosts/shared/secrets`, using the dedicated host-local
+`~/.ssh/hex_words_ed25519` identity. Keep that private key on Meshify with
+mode `0600`. Never reuse the confined `blip_ed25519` key.
+
+Enrollment requires that identity's public key in `host-keys.nix` and both
+personal entries in `secrets.nix`, followed by re-encryption on an existing
+recipient Mac. Keep work recipients unchanged. Recover the identity privately
+or enroll a replacement after reinstalling Meshify; restore does not generate
+or snapshot it.
+
+Run `hex-sync-words` with Hex running after updating the ciphertext. No app
+restart is needed. Decryption stays in memory; the loader merges vocabulary
+and Global replacements through Hex's authenticated loopback API without
+deleting local entries. Hex persists the result in its own private app state.
+Phone updates require another encrypted export, not automatic phone sync.
+
 ### Pods integration
 
 Restore installs the Omarchy `pods` package, enables `hex.service` and
