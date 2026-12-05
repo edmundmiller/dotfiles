@@ -211,6 +211,10 @@ in
           recursive = true;
         };
 
+        "zsh/zoxide-init.zsh".source = pkgs.runCommand "zoxide-init.zsh" { } ''
+          ${pkgs.zoxide}/bin/zoxide init zsh > "$out"
+        '';
+
         "atuin/config.toml" = {
           source = "${configDir}/atuin/config.toml";
           force = true;

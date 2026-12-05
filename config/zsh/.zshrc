@@ -123,9 +123,11 @@ if [[ $TERM != dumb ]]; then
   # P10k config already loaded above when P10k theme was loaded
   # [[ -f $ZDOTDIR/.p10k.zsh ]] && source $ZDOTDIR/.p10k.zsh
 
-  # Initialize zoxide with caching (needed for aliases)
-  if (( $+commands[zoxide] )); then
-    _cache zoxide init zsh
+  # zoxide bakes these two settings into its generated functions.
+  if [[ -r "$ZDOTDIR/zoxide-init.zsh" && ${_ZO_ECHO:-0} != 1 && ${_ZO_RESOLVE_SYMLINKS:-0} != 1 ]]; then
+    source "$ZDOTDIR/zoxide-init.zsh"
+  elif (( $+commands[zoxide] )); then
+    eval "$(command zoxide init zsh)"
   fi
   
   # Defer only autopair which is not immediately needed
