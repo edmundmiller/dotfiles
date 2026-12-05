@@ -180,6 +180,57 @@ exact revision and these steps. (Seqeratop was migrated first, at `90d503d61`
 on 2026-11-18, by owner decision; it passed these checks.) Neither a portable CI success nor local Darwin
 evaluation proves runtime acceptance on the second Mac.
 
+## Finder CPU usage during Nix builds
+
+Finder watches `/nix` through `fseventsd`. Opening a Finder directory containing
+a symlink into the store, such as a `nix build` result, can trigger the problem.
+Each store change then makes Finder scan the store directory, costing \(O(n)\)
+in store entries and consuming up to one full CPU core. Closing the window does
+not stop it. Builds, garbage collection, and other store changes can all trigger
+this work.
+
+[Sander Melnikov's report](https://sandydoo.me/writing/2026-12-finder-on-macos-is-slowing-down-your-nix-builds/)
+explains the mechanism. In the [accompanying thread](https://x.com/sandydoo/status/2128956251107471700),
+he measured at least a 10% build-time improvement in a four-core VM with 135,000
+store paths. Many small, quick builds were the worst case, with about 25%
+performance loss before the fix. These are his measurements, not benchmarks of
+our Macs.
+
+### Prefer the Determinate upgrade
+
+Both Macs run Determinate. [Graham Christensen announced merged automatic support](https://x.com/grhmc/status/2128961595044753813),
+and [confirmed that it ships in the next release after v3.24.5](https://x.com/grhmc/status/2128960350246826116).
+Upgrading applies the fix without reinstalling Nix. The plan is to upgrade each
+Mac to that release or later, record the installed runtime version, then check
+the marker exists:
+
+```sh
+test -f /nix/.fseventsd/ignore && echo 'FSEvents ignore marker exists'
+```
+
+The flake's module lock does not upgrade the installed runtime. Do not add a
+Nix configuration option or an activation script for this workaround.
+
+### Manual workaround
+
+If the fixed release is not yet available, these commands are safe to rerun and
+require no Nix configuration change:
+
+```sh
+sudo mkdir -p /nix/.fseventsd
+sudo touch /nix/.fseventsd/ignore
+```
+
+Check that `/nix/.fseventsd/no_log` is absent. If present, remove that marker
+before relying on `ignore`, because `no_log` takes precedence and only disables
+on-disk event history, not live events. Reboot after applying the manual fix.
+The report also describes remounting the volume and relaunching Finder, but that
+can require relaunching Nix services too.
+
+The `ignore` marker disables FSEvents for the entire Nix volume, so tools using
+FSEvents will no longer see changes there. The marker is undocumented. Its
+presence verifies installation of the workaround, not its runtime effect.
+
 ## Emergency recovery without deleting the store
 
 These are privileged recovery operations, not a routine generation rollback.
