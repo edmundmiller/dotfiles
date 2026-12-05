@@ -2472,6 +2472,8 @@ in
       codex.enable = true;
       opencode.enable = true;
       pi.enable = true;
+      # Personal Amp sessions should not send work to the Plannotator Inbox.
+      plannotator.agents.amp.enable = false;
     };
     services = {
       plannotator = {

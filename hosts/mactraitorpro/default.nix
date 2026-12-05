@@ -193,6 +193,8 @@ in
         };
         agentsview.enable = true;
         claude.enable = true;
+        # Personal Amp sessions should not send work to the Plannotator Inbox.
+        plannotator.agents.amp.enable = false;
         exo.enable = true;
         hermes-local = {
           enable = true;
