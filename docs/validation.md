@@ -51,7 +51,7 @@ ShellCheck selects `SC2086,SC2046,SC2155`. Ast-grep runs one single-threaded bat
 using `ast-grep/advisory.yml`, separate from the blocking `sgconfig.yml` scan:
 
 - `lua-argv-escaping` flags direct `fnameescape`/`shellescape` calls in literal argv tables passed to `vim.fn.system` or `systemlist`. Ex commands and shell command strings stay valid; aliases and argv assembled elsewhere are outside this initial rule.
-- `nix-darwin-mkif-option` flags a direct dotted `users.defaultUserShell` binding inside `mkIf (!isDarwin)` or `lib.mkIf (!isDarwin)`. It suggests `optionalAttrs` for shared Darwin modules. It does not infer option availability generally or cover every spelling of the guard or binding.
+- `nix-darwin-mkif-option` flags a direct `users.defaultUserShell`, `systemd`, or `boot` binding (dotted or nested) inside `mkIf (!isDarwin)` or `lib.mkIf (!isDarwin)`. It suggests `optionalAttrs` for shared Darwin modules and skips `modules/nixos-base.nix`, which only NixOS loads. It does not infer option availability generally, cover other NixOS-only options or files, or cover every spelling of the guard or binding; the `nix-platform-guards-use-optional-attrs` trait covers the judgment cases.
 
 Run the advisory rule fixtures explicitly with
 `ast-grep test --config ast-grep/advisory.yml --skip-snapshot-tests`.

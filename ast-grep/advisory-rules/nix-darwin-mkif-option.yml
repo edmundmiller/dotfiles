@@ -3,7 +3,10 @@ language: nix
 severity: warning
 files:
   - modules/**/*.nix
-message: In shared Darwin modules, use optionalAttrs to omit users.defaultUserShell; mkIf retains the option name.
+# Listed in nixosOnlyFiles in default.nix, so Darwin never evaluates it.
+ignores:
+  - modules/nixos-base.nix
+message: In shared Darwin modules, use optionalAttrs (!isDarwin) to omit NixOS-only options (users.defaultUserShell, systemd, boot); mkIf retains the option name.
 rule:
   all:
     - any:
@@ -18,4 +21,4 @@ rule:
             kind: binding
             has:
               field: attrpath
-              regex: ^users\.defaultUserShell$
+              regex: ^(users\.defaultUserShell|systemd|boot)(\.|$)

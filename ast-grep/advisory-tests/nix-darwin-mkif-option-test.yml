@@ -2,9 +2,14 @@ id: nix-darwin-mkif-option
 valid:
   - "optionalAttrs (!isDarwin) { users.defaultUserShell = pkgs.nu; }"
   - "lib.optionalAttrs (!isDarwin) { users.defaultUserShell = lib.mkForce pkgs.nu; }"
+  - "optionalAttrs (!isDarwin) { systemd.services.foo.enable = true; boot.kernelModules = [ ]; }"
   - "mkIf cfg.enable { home.packages = [ pkgs.nu ]; }"
+  - "mkIf cfg.enable { systemd.services.foo.enable = true; }"
   - "mkIf (!isDarwin) { home.packages = [ pkgs.nu ]; }"
   - "mkIf (!isDarwin) { value = users.defaultUserShell; }"
+  - "mkIf (!isDarwin) { value = systemd.services; }"
+  - "mkIf (!isDarwin) { bootstrap.enable = true; systemdUnits = [ ]; }"
+  - "mkIf (!isDarwin) { home-manager.users.me.systemd.user.startServices = true; }"
   - "mkIf (!isDarwin) { config = optionalAttrs (!isDarwin) { users.defaultUserShell = pkgs.nu; }; }"
 invalid:
   - "mkIf (!isDarwin) { users.defaultUserShell = pkgs.nu; }"
@@ -14,4 +19,14 @@ invalid:
       # A false module condition does not remove the option name.
       users.defaultUserShell = pkgs.nu;
       home.packages = [];
+    }
+  - 'mkIf (!isDarwin) { systemd.services.foo.wantedBy = [ "multi-user.target" ]; }'
+  - "lib.mkIf (!isDarwin) { systemd.user.services.foo.enable = true; }"
+  - 'mkIf (!isDarwin) { boot.kernelModules = [ "uinput" ]; }'
+  - |
+    lib.mkIf (!isDarwin) {
+      home.packages = [];
+      boot = {
+        kernelParams = [ "quiet" ];
+      };
     }
