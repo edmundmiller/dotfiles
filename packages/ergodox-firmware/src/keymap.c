@@ -12,14 +12,21 @@ enum custom_keycodes {
 // Spaceman's Hyper preset leaves Shift free for moving windows.
 #define SPACEMAN_HYPER LCTL(LALT(KC_LEFT_GUI))
 
+// LCAG(kc) sends that same modifier with a key. Spaceman on macOS and Hyprland
+// on Omarchy both bind it with 1-0 to workspaces and with Tab to the previous
+// workspace, so layer 1's A S D F G reach workspaces 1-5 on either host.
+//
+// KC_F13 is the hold-to-talk key Hex listens for on both hosts, the same signal
+// the foot pedal sends. Nothing else may bind bare F13.
+
 
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
   [0] = LAYOUT_ergodox_pretty(
     KC_GRAVE,       KC_1,           KC_2,           KC_3,           KC_4,           KC_5,           KC_MINUS,                                       KC_EQUAL,       KC_6,           KC_7,           KC_8,           KC_9,           KC_0,           KC_BSPC,
-    KC_TAB,         KC_Q,           KC_W,           KC_E,           KC_R,           KC_T,           KC_PSCR,                                        KC_LPRN,        KC_Y,           KC_U,           KC_I,           KC_O,           KC_P,           KC_BSLS,
+    KC_TAB,         KC_Q,           KC_W,           KC_E,           KC_R,           KC_T,           KC_PSCR,                                        LGUI(KC_SPACE), KC_Y,           KC_U,           KC_I,           KC_O,           KC_P,           KC_BSLS,
     MT(MOD_LCTL | MOD_LALT | MOD_LGUI, KC_ESCAPE),KC_A,           KC_S,           KC_D,           KC_F,           KC_G,                                                                           KC_H,           KC_J,           KC_K,           KC_L,           KC_SCLN,        KC_QUOTE,
-    KC_LEFT_SHIFT,  KC_Z,           KC_X,           KC_C,           KC_V,           KC_B,           KC_DELETE,                                      KC_RPRN,        KC_N,           KC_M,           KC_COMMA,       KC_DOT,         KC_SLASH,       KC_RIGHT_SHIFT,
-    KC_LEFT_CTRL,   KC_LEFT_ALT,    SPACEMAN_HYPER,  KC_HOME,        KC_END,                                                                                                         KC_LBRC,        KC_RBRC,        KC_LCBR,        KC_RCBR,        KC_RIGHT_CTRL,
+    KC_LEFT_SHIFT,  KC_Z,           KC_X,           KC_C,           KC_V,           KC_B,           KC_DELETE,                                      LCAG(KC_TAB),   KC_N,           KC_M,           KC_COMMA,       KC_DOT,         KC_SLASH,       KC_RIGHT_SHIFT,
+    KC_LEFT_CTRL,   KC_LEFT_ALT,    SPACEMAN_HYPER,  KC_LEFT_GUI,    KC_F13,                                                                                                         KC_F13,         KC_LEFT_GUI,    KC_LBRC,        KC_RBRC,        KC_RIGHT_CTRL,
                                                                                                     TT(2),          TT(3),          KC_AUDIO_VOL_UP,KC_AUDIO_MUTE,
                                                                                                                     KC_LEFT_GUI,    KC_AUDIO_VOL_DOWN,
                                                                                     KC_SPACE,       MO(1),          SPACEMAN_HYPER, SPACEMAN_HYPER, LT(1, KC_BSPC), KC_ENTER
@@ -27,7 +34,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
   [1] = LAYOUT_ergodox_pretty(
     KC_ESCAPE,      KC_F1,          KC_F2,          KC_F3,          KC_F4,          KC_F5,          KC_TRANSPARENT,                                 KC_TRANSPARENT, KC_F6,          KC_F7,          KC_F8,          KC_F9,          KC_F10,         KC_BSPC,
     KC_TRANSPARENT, KC_EXLM,        KC_AT,          KC_HASH,        KC_DLR,         KC_PERC,        KC_PAUSE,                                       KC_LBRC,        KC_CIRC,        KC_AMPR,        KC_ASTR,        KC_LPRN,        KC_RPRN,        KC_PIPE,
-    KC_TRANSPARENT, KC_EXLM,        KC_AT,          KC_HASH,        KC_DLR,         KC_PERC,                                                                        KC_LEFT,        KC_DOWN,        KC_UP,          KC_RIGHT,       RSFT(KC_SCLN),  KC_DQUO,
+    KC_TRANSPARENT, LCAG(KC_1),     LCAG(KC_2),     LCAG(KC_3),     LCAG(KC_4),     LCAG(KC_5),                                                                     KC_LEFT,        KC_DOWN,        KC_UP,          KC_RIGHT,       RSFT(KC_SCLN),  KC_DQUO,
     KC_TRANSPARENT, KC_1,           KC_2,           KC_3,           KC_4,           KC_5,           KC_BSPC,                                        KC_RBRC,        KC_6,           KC_7,           KC_8,           KC_9,           KC_0,           KC_RIGHT_SHIFT,
     KC_TRANSPARENT, KC_TRANSPARENT, KC_TRANSPARENT, KC_PAGE_UP,     KC_PGDN,                                                                                                        KC_HOME,        KC_END,         KC_TRANSPARENT, KC_RIGHT_ALT,   KC_RIGHT_CTRL,
                                                                                                     KC_MEDIA_PREV_TRACK,KC_MEDIA_NEXT_TRACK,KC_MEDIA_PREV_TRACK,KC_MEDIA_NEXT_TRACK,

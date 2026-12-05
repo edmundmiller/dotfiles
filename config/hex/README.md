@@ -35,6 +35,8 @@ No private key needs to leave its host.
 - Right Option (hold, double-tap to lock).
 - F13, which the PCsensor foot pedal sends while held. The pedal stores the key
   itself; program it with `footswitch-f13` ([docs/footswitch.md](../../docs/footswitch.md)).
+  The ErgoDox Dictate keys, on the bottom row below V and below M, send the
+  same F13 (`config/ergodox/README.md`).
   Nothing else may bind bare F13: a Raycast hotkey on F13 swallows the pedal.
 - Ctrl+Option+Command+M, which is the ErgoDox thumb Hyper key plus M
   (`config/ergodox/README.md`).

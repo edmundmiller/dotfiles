@@ -42,8 +42,11 @@ applications.
 | Shrink/grow focused tile             | Hyper+- / Hyper+=                   |
 | Workspace-wide fullscreen layout     | Hyper+Shift+F                       |
 
-On the ErgoDox, hold the Hyper key between Alt and Home. The Caps Lock-position
-key remains Escape on tap and Control on hold.
+On the ErgoDox, hold the Hyper key between Alt and Command, or the Caps
+Lock-position key, which is Escape on tap and Hyper on hold. Holding the
+left-thumb Layer 1 key also puts workspaces 1 through 5 on A, S, D, F and G,
+and the lower key of the right inner column sends Hyper+Tab
+([config/ergodox/README.md](../../config/ergodox/README.md)).
 
 Three-finger horizontal swipes switch Spaceman workspaces through
 `labs.swipe_switch`. Managed macOS trackpad preferences reserve native Spaces

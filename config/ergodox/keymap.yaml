@@ -11,10 +11,10 @@ layout:
 layers:
   Base:
     - ["`", "1", "2", "3", "4", "5", "-", "=", "6", "7", "8", "9", "0", Bksp]
-    - [Tab, Q, W, E, R, T, PrtSc, "(", Y, U, I, O, P, '\']
+    - [Tab, Q, W, E, R, T, PrtSc, Launch, Y, U, I, O, P, '\']
     - [{ t: Esc, h: Hyper }, A, S, D, F, G, H, J, K, L, ";", "'"]
-    - [Shift, Z, X, C, V, B, Del, ")", N, M, ",", ".", "/", Shift]
-    - [Ctrl, Alt, Hyper, Home, End, "[", "]", "{", "}", Ctrl]
+    - [Shift, Z, X, C, V, B, Del, PrevWS, N, M, ",", ".", "/", Shift]
+    - [Ctrl, Alt, Hyper, Gui, Dict, Dict, Gui, "[", "]", Ctrl]
     - [{ t: TT, h: L2 }, { t: TT, h: L3 }, VolUp, Mute]
     - [Gui, VolDn]
     - [Space, { t: "", h: L1 }, Hyper, Hyper, { t: Bksp, h: L1 }, Enter]
@@ -22,7 +22,7 @@ layers:
   Symbols:
     - [Esc, F1, F2, F3, F4, F5, "", "", F6, F7, F8, F9, F10, Bksp]
     - ["", "!", "@", "#", "$", "%", Pause, "[", "^", "&", "*", "(", ")", "|"]
-    - ["", "!", "@", "#", "$", "%", Left, Down, Up, Right, ":", '"']
+    - ["", WS1, WS2, WS3, WS4, WS5, Left, Down, Up, Right, ":", '"']
     - ["", "1", "2", "3", "4", "5", Bksp, "]", "6", "7", "8", "9", "0", Shift]
     - ["", "", "", PgUp, PgDn, Home, End, "", Alt, Ctrl]
     - [Prev, Next, Prev, Next]

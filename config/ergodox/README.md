@@ -88,15 +88,26 @@ Keymapp (ZSA's official tool) has proper entitlements to handle this.
 
 Primary typing layer with home-row modifiers and thumb cluster optimizations.
 
-| Feature            | Keys                           | Notes                                        |
-| ------------------ | ------------------------------ | -------------------------------------------- |
-| **Home-row Hyper** | Caps Lock position             | Escape on tap, Ctrl+Option+Command on hold   |
-| **Thumb Hyper**    | Inner bottom key on each thumb | Ctrl+Option+Command while held               |
-| **Layer access**   | Thumb clusters                 | TT(L2), TT(L3) on left; LT(L1) on both sides |
-| **Thumb Space**    | Left thumb                     | Space key for primary typing                 |
-| **Thumb Enter**    | Right thumb                    | Enter key with Backspace on LT(L1)           |
+| Feature                | Keys                            | Notes                                                 |
+| ---------------------- | ------------------------------- | ----------------------------------------------------- |
+| **Home-row Hyper**     | Caps Lock position              | Escape on tap, Ctrl+Option+Command on hold            |
+| **Thumb Hyper**        | Inner bottom key on each thumb  | Ctrl+Option+Command while held                        |
+| **Layer access**       | Thumb clusters                  | TT(L2), TT(L3), MO(L1) on left; LT(L1, Bksp) on right |
+| **Thumb Space**        | Left thumb                      | Space key for primary typing                          |
+| **Thumb Enter**        | Right thumb                     | Enter key with Backspace on LT(L1)                    |
+| **Dictate**            | Bottom row, below V and below M | F13 while held, for Hex                               |
+| **Command**            | Bottom row, below C and comma   | Left Command; Super on Omarchy                        |
+| **Launch**             | Right inner column, upper key   | Command+Space: Raycast, or the Omarchy menu           |
+| **Previous workspace** | Right inner column, lower key   | Hyper+Tab                                             |
 
-The bottom-left key between Alt and Home holds Spaceman's Hyper preset,
+The two bottom-row keys nearest each thumb are pressed with a tucked thumb.
+Dictate sends F13, the hold-to-talk key Hex listens for on the Macs and on
+Meshify, and the same signal as the foot pedal ([docs/footswitch.md](../../docs/footswitch.md)).
+Launch and Previous workspace replace `(` and `)`, which Layer 1 still has on
+O and P. `[` and `]` sit below period and slash; Shift types `{` and `}`.
+Home and End are on Layer 1.
+
+The bottom-left key between Alt and Command holds Spaceman's Hyper preset,
 Control+Option+Command. Hold it with `1` through `0` to switch workspaces or
 `H/J/K/L` to focus tiles. Add Shift to move a window instead. This deliberately
 omits Shift from conventional four-modifier Hyper so both actions remain usable.
@@ -114,11 +125,19 @@ tapping term and hold-on-other-key-press setting still apply.
 
 Activated via thumb cluster hold (LT). Provides symbols, F-keys, and arrow navigation.
 
-| Feature        | Location      | Notes                         |
-| -------------- | ------------- | ----------------------------- |
-| **Arrow keys** | HJKL position | Vim-style navigation          |
-| **F-keys**     | Number row    | F1-F10 on top row             |
-| **Symbols**    | Home row      | !@#$%^&\*() easily accessible |
+| Feature        | Location      | Notes                               |
+| -------------- | ------------- | ----------------------------------- |
+| **Arrow keys** | HJKL position | Vim-style navigation                |
+| **Workspaces** | A S D F G     | Hyper+1 through Hyper+5             |
+| **F-keys**     | Number row    | F1-F10 on top row                   |
+| **Symbols**    | Q row         | !@#$%^&\*() on Q through P          |
+| **Numbers**    | Z row         | 1-5 on Z through B, 6-0 on N to `/` |
+
+Hold the left-thumb Layer 1 key and tap A, S, D, F or G to switch to workspace
+1 through 5. The keys send Hyper plus the number, which Spaceman binds on the
+Macs and Hyprland binds on Meshify (`hosts/meshify/omarchy/config/hypr/bindings.lua`),
+so neither window manager needs its own keymap. Add Shift to send the focused
+window there instead.
 
 ### Layer 2: Numpad & F-keys
 
@@ -148,13 +167,11 @@ Activated via TT (tap-toggle) on left thumb.
 Hold for modifier, tap for key:
 
 - `Esc/Hyper` - Tap for Escape, hold for Control+Option+Command
-- `Tab/Gui` - Tap for Tab, hold for Gui (Cmd)
 
 ### Layer-Tap (LT)
 
 Hold for layer, tap for key:
 
-- `Space/L1` - Tap for Space, hold for Layer 1
 - `Bksp/L1` - Tap for Backspace, hold for Layer 1
 
 ### Tap-Toggle (TT)
