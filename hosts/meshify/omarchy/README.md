@@ -251,38 +251,23 @@ follows the sent window. Super+Shift+F still opens the file manager,
 Super+Q still closes windows, and Super+Space still opens the launcher.
 The keybinding menu remains available through `omarchy menu keybindings`.
 
-## Herdr and Hermes version locks
+## Herdr version lock
 
-`manifest.json` owns these exceptions to Omarchy stable:
+`manifest.json` pins Herdr with a `manager: archive` entry containing its exact
+package version, edge download URL, and SHA-256 checksum. Restore verifies both
+bytes and package identity before `pacman -U`; check detects version drift.
+Neither operation changes `/etc/pacman.conf` or opts other packages into edge.
 
-- Herdr and Hermes Desktop use `manager: archive` entries with exact package
-  versions, edge download URLs, and SHA-256 checksums. Restore verifies both
-  bytes and package identity before `pacman -U`; check detects version drift.
-  Neither operation changes `/etc/pacman.conf` or opts other packages into edge.
-- `hermesAgent` pins the Git revision and the checksum of that revision's
-  upstream installer. On a fresh home, restore runs that installer with the
-  exact commit, builds the local Desktop app, and skips interactive account
-  setup, browser installation, and Computer Use installation. Configure those
-  optional features and credentials separately with Hermes.
-- An existing Hermes checkout must match the revision, be clean, and have its
-  CLI and local Desktop build present. Restore refuses to overwrite a divergent,
-  dirty, or incomplete installation; reconcile it deliberately before retrying.
-  The Desktop launcher prefers this local build over the packaged fallback.
+Run `./manage restore --no-secrets` to apply this lock and
+`./manage check --no-secrets` to check it. `--no-system` skips package
+installation and checks. Restore never restarts Herdr sessions.
 
-Run `./manage restore --no-secrets` to apply these locks and
-`./manage check --no-secrets` to check them. `--no-system` skips both package
-and Hermes installation/checks. Restore never restarts Herdr sessions.
-
-These are version/source locks, not a bit-for-bit offline build guarantee:
-downloads must remain available, and the upstream Hermes installer manages its
-own dependency resolution and toolchain. Keep the package archives in a backup
-if long-term recovery must survive upstream removal.
+Keep the package archive in a backup if long-term recovery must survive
+upstream removal. This lock is not an offline build guarantee.
 
 Updates are intentional, not automatic edge tracking. After updating a package,
-record its version, URL, and checksum together. After `hermes update`, record
-`git -C ~/.hermes/hermes-agent rev-parse HEAD` and
-`sha256sum ~/.hermes/hermes-agent/scripts/install.sh` in `hermesAgent`, then run
-check. Normal system upgrades or Hermes self-updates can cause reported drift;
+record its version, URL, and checksum together, then run check.
+Normal system upgrades can cause reported drift;
 `./manage update` only advances plugin locks, not these application locks.
 
 ## Ladybird

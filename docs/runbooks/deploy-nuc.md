@@ -18,84 +18,6 @@ Handle safety preconditions before writes. Stop only for a password or credentia
 you cannot satisfy, and state exactly what is needed in one line. Publication and
 changes outside the requested host work retain their separate boundaries.
 
-## Hermes retirement
-
-Hermes is disabled in the checked-in NUC configuration through
-`modules.services.hermes.enable = false`. Gateways, the dashboard, Tailscale
-Serve unit, manual cron/DJ executors, and host activation writers follow that
-switch. The existing cron timers remain disabled. Home Assistant's Good
-Morning scene and guarded ten-minute desk timer remain, without invoking Betty.
-The older enabled-dashboard and runtime checks use an explicitly enabled test
-fixture, not the production configuration.
-
-Retirement does not delete profile homes, the shared Hermes home, container
-storage, OAuth state, encrypted secrets, or 1Password records. The existing
-hourly `hermes-profile-state` backup retains all six original `.hermes` paths
-and retention settings independently of service enablement. It does not add
-coverage for the shared home or sibling `.codex` directories.
-
-Local source changes do not stop a running deployment. Apply a requested
-retirement, then verify `nuc-hermes-retired` and
-`nuc-hermes-profile-backups`, confirm all Hermes and associated Buzz units and
-timers are inactive, and confirm the Hermes Tailscale Serve mapping is gone.
-Do not clear unrelated Tailscale mappings or remove stored data. Check that HA,
-Music Assistant, and Amp remain healthy. Existing credentials are retained,
-not revoked. Removing credentials, state, or the tailnet service registration
-requires a separate decision.
-
-Removing the DJ `shell_command` changes HA's core configuration, not only its
-reloadable scripts. A requested retirement includes this necessary HA restart.
-Use the manual exact-revision restart path below, retaining the original request
-as its authority reference.
-
-The Hermes sections below describe the former deployment and recovery history,
-not the current service selection. Do not run their restart or cutover steps
-as part of retirement. The Mac's separate local Hermes installation is unchanged.
-
-## Hermes 2026.9.14: Cadu-focused configuration
-
-The current candidate uses Hermes 0.21.3 (2026.9.14), retaining only the Nix
-Python interpreter/thread-pool compatibility patches. The custom behavior
-patches remain in agents-workspace but are excluded from the build. Buzz and
-Slack platform plugins, native ingress, ACP fallback, and Buzz presence are
-disabled by `hosts/nuc/hermes-cadu.nix`; their credentials and state are retained.
-The same host module allowlists `cadu-mail` and asserts Hermes >=0.21.3 before
-the system can evaluate. Its `himalaya` runtime dependency is available in
-every gateway container. Other integrations, including Betty's Photon
-configuration, are unchanged.
-
-The six profile gateways remain enabled for upstream scheduling and their
-remaining configured platforms. The Amos, Betty, and Scintillate systemd
-cron-tick timers are disabled because the custom `cron.gateway_ticker` guard
-is no longer applied. The gateway's native scheduler now owns those profiles.
-Old `cron/executor.json` files are not current scheduler-health evidence.
-Existing jobs addressed to Buzz/Slack are not migrated to a different recipient;
-their delivery needs a separately chosen destination.
-
-Use `nuc-hermes-dashboard-enabled`, `nuc-hermes-native-vault-package`, and
-`nuc-hermes-cron-executors` on the synced NUC worktree to verify the configuration.
-After deployment, check in-container `hermes --version`, authenticated Cadu
-toolsets for every profile, native `vault.*` RPC availability, absent Buzz/Slack
-connections and presence, and native cron status. Service active state alone
-does not prove package adoption. Do not initialize or migrate a real vault to
-test availability. External 1Password/Bitwarden sources remain disabled until
-explicitly authorized; Cadu pairing and grants are unchanged.
-
-Gateway unit changes use `ExecReload` with SIGUSR1, which asks Hermes to stop
-accepting new turns and drain active work before its supervisor launches the
-new process. Before any separate manual restart, query
-`/api/status?profile=<profile>` on the authenticated dashboard and require
-`gateway_busy=false` and `active_agents=0`. Prefer
-`systemctl reload hermes-gateway-<profile>` or
-`hermes --profile <profile> gateway restart --system`; raw `systemctl restart`
-uses SIGTERM and may interrupt a turn. Afterward, confirm the PID changed and
-run `hermes --version` inside that process's container. The dashboard process
-has separate sessions; check `session.active_list` before restarting it.
-
-The older cron-ownership and Buzz-rollout sections below are recovery history
-for the parked patch stack, not instructions for this configuration. Do not
-run their cutover or timer-health procedures on the Cadu-focused deployment.
-
 ## Note4C wired-headset inspection
 
 The separately authorized `headset-diagnostics` operation in **Deploy NUC**
@@ -245,13 +167,8 @@ use `--max-jobs 1` to limit concurrent builds.
 
 The canonical host source of truth is
 `/Users/emiller/.config/dotfiles/hosts/nuc/default.nix` (tracked as
-`hosts/nuc/default.nix`). Reusable Hermes runtime behavior is sourced from
-`/Users/emiller/src/personal/agents-workspace`; generated profiles, systemd
-units, and live Hermes homes are deployment artifacts, not configuration
-sources. The gateway ownership patch is maintained at
-`/Users/emiller/src/personal/agents-workspace/patches/hermes-agent/0006-gateway-cron-executor-ownership.patch`
-and is consumed by the dotfiles overlay after the matching flake input is
-landed.
+`hosts/nuc/default.nix`). The standalone audiobook playback helper comes from
+the pinned `agents-workspace` source input.
 
 ## Prerequisites
 
@@ -399,7 +316,7 @@ address matches refer to the current saved configuration, not historical address
 ownership or the entry that emitted a library-wide error. An empty neighbor or
 socket result does not prove a vacuum is offline. Nothing edits `.storage`.
 
-The existing HA token stays in `/run/agenix/ha-hermes-token`. The report omits
+The existing HA token stays in `/run/agenix/ha-service-token`. The report omits
 config-entry titles and data, trace payloads, and free-form errors. It includes
 enabled integration states and active Repairs, without dismissing them. With
 `--failure-details`, this diagnostic also reads at most ten failed retained traces
@@ -649,8 +566,8 @@ allow self-review, preserving the other environment settings.
 [Dotfiles 9d2be19](https://github.com/edmundmiller/dotfiles/commit/9d2be198757b314185ed57c9da79af967ceae121)
 passed [exact-head CI](https://github.com/edmundmiller/dotfiles/actions/runs/39078566020)
 and a full NUC system build before the authorized `hey nuc` bootstrap installed
-generation 1499. The build required static Opus for the pinned OMP version and
-removal of duplicate Hermes dependency/patch handling. Linux CI now uses the
+generation 1499. The build required static Opus for the pinned OMP version.
+Linux CI now uses the
 same existing private-input credential as Darwin. No tests or deployment guards
 were bypassed. Publication used the repository's existing admin exception for
 obsolete required check names; deployment still required successful `ci.yml`.
@@ -767,149 +684,6 @@ No standing Amp deployment listener is configured. The exposed CI subscription t
 Darwin, service VM and full NixOS platform suites stay opt-in exactly as
 before. None moved, and none was dropped.
 
-## Cron trigger ownership
-
-Systemd is the sole recurring cron executor for Amos Burton, Betty, and
-Scintillate. Their `hermes-<profile>-cron-tick.timer` units retain the checked-in
-cadence: `OnUnitActiveSec=60s`, `AccuracySec=1s`, and
-`RandomizedDelaySec=0s`. The services still invoke `hermes cron tick` (Betty's
-existing `flock` wrapper remains in place); the timer cadence and direct CLI
-path are unchanged.
-
-Those three host-owned Hermes profiles set `cron.gateway_ticker=false`. Their
-gateway services remain enabled for interactive Buzz conversations, but the
-gateway does not start an in-process cron ticker. This setting is limited to
-the timer-owned profiles; it does not alter Anne or Finn, the Desktop cron
-ticker, or a direct `hermes cron tick` invocation.
-
-Each timer service's `ExecStartPost` atomically publishes its fixed profile
-path (`/var/lib/hermes-<profile>/.hermes/cron/executor.json`, also exported as
-`HERMES_HOME`) with `kind=systemd`, its exact timer unit, `heartbeat_at`, and
-`max_age_seconds=180`. `hermes cron status` and
-`hermes cron list` treat that marker as authoritative when the profile has
-`cron.gateway_ticker=false`: a fresh marker means the host executor is healthy;
-a stale, invalid, or missing marker is unhealthy even when the gateway process
-is running.
-
-After a deployment, read back all three markers and machine-check the timer,
-service, gateway, and `hermes cron status` ownership state. The JSON must name
-the matching timer, contain a recent `heartbeat_at`, and set
-`max_age_seconds` to `180`. Run the identity check before any of these SSH
-commands; it aborts if the alias resolves to anything other than `nuc`:
-
-```bash
-set -euo pipefail
-ssh nuc '
-  set -eu
-  hostname="$(hostname)"
-  uname="$(uname -a)"
-  printf "hostname=%s\nuname=%s\n" "$hostname" "$uname"
-  test "$hostname" = "nuc"
-'
-readback_dir="$(mktemp -d)"
-trap 'rm -rf "$readback_dir"' EXIT
-profiles=(amosburton betty scintillate)
-timer_units=(
-  hermes-amosburton-cron-tick.timer
-  hermes-betty-cron-tick.timer
-  hermes-scintillate-cron-tick.timer
-)
-service_units=(
-  hermes-amosburton-cron-tick.service
-  hermes-betty-cron-tick.service
-  hermes-scintillate-cron-tick.service
-)
-gateway_units=(
-  hermes-gateway-amosburton.service
-  hermes-gateway-betty.service
-  hermes-gateway-scintillate.service
-)
-for index in "${!profiles[@]}"; do
-  profile="${profiles[$index]}"
-  hermes_home="/var/lib/hermes-${profile}/.hermes"
-  timer="${timer_units[$index]}"
-  service="${service_units[$index]}"
-  gateway="${gateway_units[$index]}"
-  ssh nuc "sudo cat \"$hermes_home/cron/executor.json\"" >"$readback_dir/$profile.marker"
-  ssh nuc "systemctl show \"$timer\" -p Id -p LoadState -p ActiveState -p UnitFileState -p OnUnitActiveUSec -p AccuracyUSec -p RandomizedDelayUSec" >"$readback_dir/$profile.timer"
-  ssh nuc "systemctl show \"$service\" -p Id -p LoadState -p ActiveState -p Type -p User" >"$readback_dir/$profile.service"
-  ssh nuc "systemctl show \"$gateway\" -p Id -p LoadState -p ActiveState -p UnitFileState -p MainPID" >"$readback_dir/$profile.gateway"
-  ssh nuc "sudo -u emiller env HOME=\"/var/lib/hermes-${profile}\" HERMES_HOME=\"$hermes_home\" hermes cron status" >"$readback_dir/$profile.status"
-done
-
-python3 - "$readback_dir" <<'PY'
-from datetime import datetime, timezone
-import json
-from pathlib import Path
-import re
-import sys
-
-readback_dir = Path(sys.argv[1])
-profiles = ("amosburton", "betty", "scintillate")
-
-
-def properties(path):
-    values = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        key, value = line.split("=", 1)
-        values[key] = value
-    return values
-
-
-def seconds(value):
-    if value in {"0", "0us"}:
-        return 0.0
-    units = {"us": 1e-6, "ms": 1e-3, "s": 1.0, "min": 60.0, "h": 3600.0}
-    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)(us|ms|s|min|h)", value)
-    if not match:
-        raise AssertionError(f"unparseable systemd duration: {value!r}")
-    return float(match.group(1)) * units[match.group(2)]
-
-
-now = datetime.now(timezone.utc)
-for profile in profiles:
-    timer_name = f"hermes-{profile}-cron-tick.timer"
-    service_name = f"hermes-{profile}-cron-tick.service"
-    gateway_name = f"hermes-gateway-{profile}.service"
-    marker = json.loads((readback_dir / f"{profile}.marker").read_text(encoding="utf-8"))
-    assert marker["kind"] == "systemd", marker
-    assert marker["unit"] == timer_name, marker
-    assert marker["max_age_seconds"] == 180, marker
-    heartbeat = datetime.fromisoformat(marker["heartbeat_at"])
-    assert heartbeat.tzinfo is not None, marker
-    age = (now - heartbeat).total_seconds()
-    assert -5 <= age <= marker["max_age_seconds"], (profile, age, marker)
-
-    timer = properties(readback_dir / f"{profile}.timer")
-    assert timer["Id"] == timer_name, timer
-    assert timer["LoadState"] == "loaded", timer
-    assert timer["ActiveState"] == "active", timer
-    assert timer["UnitFileState"] == "enabled", timer
-    assert seconds(timer["OnUnitActiveUSec"]) == 60, timer
-    assert seconds(timer["AccuracyUSec"]) == 1, timer
-    assert seconds(timer["RandomizedDelayUSec"]) == 0, timer
-
-    service = properties(readback_dir / f"{profile}.service")
-    assert service["Id"] == service_name, service
-    assert service["LoadState"] == "loaded", service
-    assert service["Type"] == "oneshot", service
-    assert service["User"] == "emiller", service
-
-    gateway = properties(readback_dir / f"{profile}.gateway")
-    assert gateway["Id"] == gateway_name, gateway
-    assert gateway["LoadState"] == "loaded", gateway
-    assert gateway["ActiveState"] == "active", gateway
-    assert gateway["UnitFileState"] == "enabled", gateway
-    assert int(gateway["MainPID"]) > 0, gateway
-
-    status_text = (readback_dir / f"{profile}.status").read_text(encoding="utf-8")
-    assert f"External cron executor is running: {timer_name}" in status_text, status_text
-    assert "Jobs fire through the host-managed systemd timer" in status_text, status_text
-    assert "External cron executor is not running" not in status_text, status_text
-    assert "Gateway is not running" not in status_text, status_text
-PY
-```
-
 ## Deploy
 
 ```bash
@@ -945,7 +719,7 @@ hey nuc-status
 
 # Check specific services
 ssh nuc "systemctl status home-assistant"
-ssh nuc "systemctl status hermes-scintillate-desktop-dashboard.service"
+ssh nuc "systemctl status tailscaled.service"
 
 # Check current generation
 ssh nuc "sudo nix-env --list-generations --profile /nix/var/nix/profiles/system | tail -3"
@@ -1130,160 +904,6 @@ Recovery:
 - `failed to clean up stale arg0 temp dirs`: restore ownership with
   `sudo chown -R "$USER:users" "$HOME/.codex/tmp/arg0"`.
 
-## Buzz community runtimes
-
-The checked-in final state runs Scintillate, Finn, Amos Burton, Anne, and Betty
-through `hermes-gateway-<profile>.service` with Hermes' native Buzz adapter.
-Each also has a lifecycle-bound `buzz-presence-<profile>.service`. The presence
-companion responds to nobody, has typing disabled, and launches `/bin/false`
-instead of an agent. No `buzz-hermes-<profile>.service` ACP response lane may
-remain active. Orchestrator stays internal with no Buzz identity, listener, or
-presence companion.
-
-Every Hermes profile, gateway, cron executor, one-shot automation, and dashboard
-uses the same patched Hermes v0.21.0 (`v2026.8.31`) package. Canonical profile
-settings enforce `approvals.mode=smart`, `approvals.cron_mode=deny`, automatic
-tool-use enforcement, stall guards, Bot Mode protocol, and Hermes-owned loop
-warning/hard-stop thresholds. The trusted one-shot lane remains an intentional
-YOLO boundary; cron cannot request interactive approval.
-
-The five public bots show a transient Buzz gear reaction while working and one
-durable same-thread final response. Tool cards, reasoning, interim text,
-streaming deltas, long-running notices, busy acknowledgements, and steering
-acknowledgements remain hidden. Approval, clarification, and terminal failure
-controls are allowed because they are required to complete or safely stop a
-turn. Steering itself remains silent.
-
-Subscriptions and home channels come from the canonical
-`/Users/emiller/src/personal/agents-workspace/deployments/nuc/buzz-bindings.nix`.
-Betty is ambient in
-`meal-planning` and mention-gated in `mill-docs`; every other declared channel
-is mention-gated. Amos Burton and Scintillate cron delivery retains
-`agent-reports` and `personal-reports`; Betty's routed jobs retain
-`meal-planning` and `fitness`. Each profile reuses its existing dedicated
-encrypted Buzz identity without sharing private keys.
-
-MillDocs Buzz replies are owned by the dedicated Cloudflare `mill-docs-buzz`
-Worker. The NUC keeps only `mill-docs-coding-agent.timer`, which processes typed
-Linear feedback and posts authenticated status callbacks. Its rotated encrypted
-Buzz identity remains available for repository credentials and queue execution.
-
-### Staged native cutover
-
-The flake exports four deployable canary configurations plus the final `nuc`
-configuration. Unselected profiles receive exactly one ACP fallback service
-using the shared v0.21.0 package. Expand in this order:
-
-```text
-nuc-buzz-scintillate
-nuc-buzz-scintillate-finn
-nuc-buzz-scintillate-finn-amosburton
-nuc-buzz-scintillate-finn-amosburton-anne
-nuc
-```
-
-At every stage, build before activation and prove that the selected profile has
-one native gateway plus presence while its ACP unit is absent. Also prove that
-every unselected profile has one ACP unit and its native gateway is disabled.
-Never activate a generation with both response lanes for one identity.
-
-The fallback is deliberately permission-denying
-(`BUZZ_ACP_PERMISSION_MODE=dont-ask`). The packaged Buzz bridge is patched and
-wire-tested to select `reject_once`, never `allow_once`, for this mode. ACP still
-cannot provide Hermes' native smart-approval controls and may show Activity
-rows. Keep each fallback stage short and run interaction and approval acceptance
-only against identities already migrated to native Buzz.
-
-```bash
-set -euo pipefail
-stage=nuc-buzz-scintillate
-ssh nuc 'set -eu; hostname="$(hostname)"; uname="$(uname -a)"; printf "hostname=%s\nuname=%s\n" "$hostname" "$uname"; test "$hostname" = "nuc"'
-hey nuc-wt build "$stage"
-# Copy the exact NUC_WORKTREE_REMOTE_DIR printed by the build.
-remote_dir='PASTE_NUC_WORKTREE_REMOTE_DIR_VALUE_HERE'
-ssh nuc "cd '$remote_dir' && sudo nix-private-github nix build --no-link .#checks.x86_64-linux.nuc-hermes-v0210-package"
-ssh nuc "cd '$remote_dir' && sudo nix-private-github nix build --no-link .#checks.x86_64-linux.nuc-buzz-hermes-staged-runtime"
-
-# Validate that the staged snapshot evaluates to the exact source revisions
-# about to be activated. Do this before dry-activate or switch; a mismatch
-# means the build must be discarded and the source synchronized again.
-expected_dotfiles="$(git rev-parse HEAD)"
-expected_agents="$(nix flake metadata --json | jq -r '.locks.nodes["agents-workspace"].locked.rev')"
-expected_revision="dotfiles=$expected_dotfiles;agents-workspace=$expected_agents"
-staged_revision="$(ssh nuc "cd '$remote_dir' && sudo nix-private-github nix eval --raw .#nixosConfigurations.${stage}.config.system.configurationRevision")"
-test "$staged_revision" = "$expected_revision"
-
-hey nuc-wt dry-activate "$stage"
-hey nuc-wt switch "$stage"
-
-ssh nuc "systemctl show hermes-gateway-<profile>.service -p ActiveState -p MainPID -p NRestarts"
-ssh nuc "systemctl show buzz-presence-<profile>.service -p ActiveState -p MainPID -p NRestarts -p BindsTo"
-ssh nuc "systemctl show buzz-hermes-<profile>.service -p LoadState -p ActiveState"
-ssh nuc 'set -eu; for p in scintillate finn amosburton anne betty; do native=0; acp=0; presence=0; systemctl is-active --quiet "hermes-gateway-$p.service" && native=1 || :; systemctl is-active --quiet "buzz-hermes-$p.service" && acp=1 || :; systemctl is-active --quiet "buzz-presence-$p.service" && presence=1 || :; if [ $((native + acp)) -ne 1 ] || [ "$presence" -ne "$native" ]; then echo "$p: native=$native acp=$acp presence=$presence" >&2; exit 1; fi; done'
-```
-
-The first stage is package convergence as well as the Scintillate canary.
-Because Scintillate deliberately has `restartIfChanged=false`, explicitly
-restart it after the switch, then verify the gateway, cron executor, dashboard,
-and remaining ACP fallbacks report Hermes v0.21.0 before expanding the selector.
-
-```bash
-set -euo pipefail
-ssh nuc 'set -eu; hostname="$(hostname)"; uname="$(uname -a)"; printf "hostname=%s\nuname=%s\n" "$hostname" "$uname"; test "$hostname" = "nuc"'
-ssh nuc 'sudo systemctl restart hermes-gateway-scintillate.service'
-ssh nuc 'sudo podman exec hermes-agent-scintillate hermes --version'
-ssh nuc "systemctl show buzz-hermes-finn.service buzz-hermes-amosburton.service buzz-hermes-anne.service buzz-hermes-betty.service -p Environment | grep -E 'BUZZ_ACP_(AGENT_COMMAND|PERMISSION_MODE)='"
-ssh nuc "systemctl show hermes-gateway-scintillate hermes-scintillate-cron-tick -p FragmentPath -p ExecStart"
-```
-
-If a canary fails, deploy the prior named configuration. Use `hey nuc-rollback`
-only if the source state is unavailable. Do not advance the next identity until
-service state, routing, and a natural Buzz turn pass.
-
-### Final verification
-
-Verify service ownership after the final deployment:
-
-```bash
-set -euo pipefail
-ssh nuc 'set -eu; hostname="$(hostname)"; uname="$(uname -a)"; printf "hostname=%s\nuname=%s\n" "$hostname" "$uname"; test "$hostname" = "nuc"'
-ssh nuc "systemctl show hermes-gateway-scintillate.service hermes-gateway-finn.service hermes-gateway-amosburton.service hermes-gateway-anne.service hermes-gateway-betty.service -p Id -p ActiveState -p MainPID -p NRestarts"
-ssh nuc "systemctl show buzz-presence-scintillate.service buzz-presence-finn.service buzz-presence-amosburton.service buzz-presence-anne.service buzz-presence-betty.service -p Id -p ActiveState -p MainPID -p NRestarts -p BindsTo"
-ssh nuc 'test -z "$(systemctl list-unit-files --no-legend "buzz-hermes-*.service")"'
-ssh nuc 'test -z "$(systemctl list-units --all --no-legend "buzz-hermes-*.service")"'
-ssh nuc 'systemctl show hermes-gateway-orchestrator.service -p ActiveState -p MainPID -p NRestarts'
-ssh nuc 'systemctl show mill-docs-coding-agent.timer mill-docs-coding-agent.service -p ActiveState -p NextElapseUSecRealtime'
-ssh nuc 'systemctl status buzz-mill-docs-codex.service --no-pager'
-ssh nuc "journalctl -u 'hermes-gateway-*.service' -u 'buzz-presence-*.service' -n 100 --no-pager"
-```
-
-Expected: all five native gateways and all five presence companions are active
-with zero unexpected restarts; no `buzz-hermes-*` ACP unit exists; Orchestrator
-is active and internal. `mill-docs-coding-agent.timer` has a future trigger and
-`buzz-mill-docs-codex.service` is absent.
-
-In Buzz, test one allowed owner mention per profile. For each, confirm the gear
-appears only while working, disappears, and exactly one final response lands in
-the originating thread with no Activity/tool/reasoning rows. Also test an
-unmentioned post in Betty's `meal-planning` (accepted), an unmentioned post in
-Betty's `mill-docs` (ignored), and one unauthorized-author post (ignored). A
-tool requiring confirmation must show the native smart approval control rather
-than auto-approve.
-
-Create each Hermes identity through the owner-reviewed Buzz flow so the relay
-receives the owner attestation and agent-authored profile event. Never reuse a
-private key across profiles. Encrypt `BUZZ_PRIVATE_KEY` and `BUZZ_AUTH_TAG`
-directly into the matching agenix file; never print either value.
-
-Amos, Betty, and Scintillate accept signed mentions from the owner and the exact
-Moni pubkey in the deployment binding. Anne and Finn remain owner-only. All
-inherit repository access from
-`services.hermes-agent.profiles.<name>.hostPathMounts`; change that canonical
-profile boundary instead of adding service-specific paths. Host Docker and
-Podman sockets remain inaccessible.
-
-The Mill Docs worker remains owner-only in `mill-docs`.
-
 ## Factory Product Pass ACP
 
 The Edmund-only Factory state is `/var/lib/factory-product-pass-edmund`. Its
@@ -1383,14 +1003,4 @@ print the materialized value. Verify access through the wrapper:
 set -euo pipefail
 ssh nuc 'set -eu; hostname="$(hostname)"; uname="$(uname -a)"; printf "hostname=%s\nuname=%s\n" "$hostname" "$uname"; test "$hostname" = "nuc"'
 ssh nuc "sudo nix-private-github nix flake metadata github:edmundmiller/agents-workspace/main"
-```
-
-### Gateway restart behavior after deploy
-
-The Scintillate Desktop dashboard is `hermes-scintillate-desktop-dashboard.service`. It binds to all interfaces with username/password authentication; the NUC firewall exposes port 9121 only to the trusted LAN and tailnet. After rotating either dashboard secret, deploy it, then restart the dashboard to load the new value:
-
-```bash
-set -euo pipefail
-ssh nuc 'set -eu; hostname="$(hostname)"; uname="$(uname -a)"; printf "hostname=%s\nuname=%s\n" "$hostname" "$uname"; test "$hostname" = "nuc"'
-ssh nuc "sudo systemctl restart hermes-scintillate-desktop-dashboard.service"
 ```

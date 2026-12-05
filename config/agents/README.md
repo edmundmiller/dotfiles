@@ -36,7 +36,6 @@ to link under `~/.claude/skills` from the canonical copies in `~/.agents/skills`
 The rest of the shared catalog stays out of Claude's native directory so no
 runtime loads duplicate copies.
 
-Hermes loads external skills from `~/.hermes/skills/` via `config/hermes/config.yml`.
 Generated bundles exist for supported skill targets. Activation always syncs
 the harness-neutral `dot-agents` target so runtimes without a dedicated Nix
 module, including Amp, still receive shared skills. Runtime-specific targets

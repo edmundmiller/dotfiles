@@ -34,7 +34,7 @@ The NUC runbook (`docs/runbooks/deploy-nuc.md`) defines the authoritative flow:
 
 Mutating NUC modes (`dry-activate`, `test`, `switch`, `boot`) share `/run/lock/nixos-deploy.lock`. Synced worktrees carry HEAD and merge-base metadata and are rejected when stale relative to `origin/main`. This protects a small shared host from concurrent activation and accidental landing of old configuration. Inspect the lock owner rather than removing locks; bypass stale-source protection only after review with the documented environment override.
 
-[Services and agents](services-and-agents.md) explains the target-specific runtime checks for Hermes and Obsidian Sync; a successful build does not prove those processes are healthy.
+[Services and agents](services-and-agents.md) explains the target-specific runtime checks for services and Obsidian Sync; a successful build does not prove those processes are healthy.
 
 ## Quality workflow for broader work
 
@@ -53,7 +53,7 @@ Treat quality-manifest commands as trusted repository code: they execute shell c
 ```sh
 # Current NUC status and a managed system service
 hey nuc-status
-ssh nuc "systemctl status hermes-agent.service"
+ssh nuc "systemctl status home-assistant.service"
 
 # Inspect a service failure after activation
 ssh nuc "sudo journalctl -u <service-name> --since '5 minutes ago'"

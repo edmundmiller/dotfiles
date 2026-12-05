@@ -14,9 +14,9 @@ is not restricted to read-only operations. Remote connections require HTTPS.
 On NUC, use the existing agent token without printing its contents:
 
 ```bash
-hass-health health --token-file /run/agenix/ha-hermes-token --json
-hass-health traces list --domain script --item-id good_morning --token-file /run/agenix/ha-hermes-token --json
-hass-health traces get --domain script --item-id good_morning --run-id RUN_ID --token-file /run/agenix/ha-hermes-token --json
+hass-health health --token-file /run/agenix/ha-service-token --json
+hass-health traces list --domain script --item-id good_morning --token-file /run/agenix/ha-service-token --json
+hass-health traces get --domain script --item-id good_morning --run-id RUN_ID --token-file /run/agenix/ha-service-token --json
 ```
 
 For automations, use `--domain automation` and the Nix automation `id`, not the
@@ -25,7 +25,7 @@ Listings are newest-first and default to 20 entries; `--limit` accepts 1 through
 Trace commands report `status: ok` when retrieval succeeds, even when the run failed. Inspect
 `has_error`, `script_execution`, and the step paths for the run's outcome.
 
-`hass-health marketplace-inventory --token-file /run/agenix/ha-hermes-token --json`
+`hass-health marketplace-inventory --token-file /run/agenix/ha-service-token --json`
 reads installed Marketplace repositories and retained critical-removal records.
 It never refreshes the catalog, installs, removes or acknowledges a repository.
 The inventory describes Marketplace state, not Nix-managed custom components.

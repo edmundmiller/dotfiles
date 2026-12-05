@@ -51,14 +51,8 @@ def task_parameters(name: String) -> String:
       "  --keep-generations  Keep system generations"
     case "pi:update":
       "  version  Exact Pi release"
-    case "login:betty":
-      "  (no parameters)"
-    case "login:scintillate":
-      "  (no parameters)"
     case "agents:prepare":
       "  --workspace  Local agents-workspace checkout; prepares pin changes without publication or deployment"
-    case "hermes:local":
-      "  --smoke-only  Check local Hermes without rebuilding the host"
     case "xcode:setup":
       "  app  Installed Xcode.app\n  --apply  Prepare Metal and select Xcode\n  --prompt-admin  Allow an administrator dialog\n  --install-to  Move the app without replacing an existing destination"
     case "setup-caches":

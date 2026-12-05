@@ -96,26 +96,26 @@ Application dotfiles live in `config/`, including Ghostty, native Herdr, Git, zs
 
 ### Darwin Hosts (aarch64-darwin)
 
-| Host              | Machine              | User           | Notable                                              |
-| ----------------- | -------------------- | -------------- | ---------------------------------------------------- |
-| **mactraitorpro** | Personal MacBook Pro | `emiller`      | Full desktop: emacs, ghostty, homebrew casks, Hermes |
-| **seqeratop**     | Work MacBook Pro     | `edmundmiller` | Similar to mactraitorpro + conda for bioinformatics  |
+| Host              | Machine              | User           | Notable                                             |
+| ----------------- | -------------------- | -------------- | --------------------------------------------------- |
+| **mactraitorpro** | Personal MacBook Pro | `emiller`      | Full desktop: emacs, ghostty, homebrew casks        |
+| **seqeratop**     | Work MacBook Pro     | `edmundmiller` | Similar to mactraitorpro + conda for bioinformatics |
 
 Darwin hosts are built with `nix-darwin` and configured inline in `flake.nix` (not via `lib/nixos.nix`).
 
 ### NixOS Hosts (x86_64-linux)
 
-| Host     | Machine                 | User      | Notable                                           |
-| -------- | ----------------------- | --------- | ------------------------------------------------- |
-| **nuc**  | Intel NUC (home server) | `emiller` | Home Assistant, Hermes, Jellyfin, Homepage, Gatus |
-| **unas** | NAS                     | `emiller` | ZFS, Syncthing, Time Machine backup, NFS exports  |
+| Host     | Machine                 | User      | Notable                                          |
+| -------- | ----------------------- | --------- | ------------------------------------------------ |
+| **nuc**  | Intel NUC (home server) | `emiller` | Home Assistant, Jellyfin, Homepage, Gatus        |
+| **unas** | NAS                     | `emiller` | ZFS, Syncthing, Time Machine backup, NFS exports |
 
 Meshify uses its [Omarchy recovery configuration](../hosts/meshify/omarchy/README.md).
 Its NixOS fallback is retired and no longer exported by the flake. Former
 hardware and storage declarations remain under `hosts/meshify/` as historical
 evidence. The server configurations remain NixOS.
 
-NixOS hosts are built via `lib/nixos.nix` → `mkHost`, which adds opnix, the `agents-workspace` hermes module, and skills-catalog modules.
+NixOS hosts are built via `lib/nixos.nix` → `mkHost`, which adds opnix and skills-catalog modules.
 
 ### Shared Host Configs
 
@@ -128,7 +128,7 @@ NixOS hosts are built via `lib/nixos.nix` → `mkHost`, which adds opnix, the `a
 
 Encrypted `.age` files in `hosts/nuc/secrets/`. Decrypted at activation time via host SSH keys. Used for:
 
-- Service tokens (Hermes profiles, HA, Linear, Gemini API keys)
+- Service tokens (HA, monitoring, and automation API keys)
 - User passwords
 - Environment files for services (homepage, lubelogger, speedtest-tracker)
 
@@ -142,7 +142,7 @@ Reads secrets from 1Password vaults at build/activation time via a service accou
 
 ### Relationship
 
-agenix handles static server secrets (encrypted in git). opnix handles dynamic secrets that rotate in 1Password. Hermes profiles consume both stores through host-specific wiring.
+agenix handles static server secrets (encrypted in git). opnix handles dynamic secrets that rotate in 1Password. Services consume the stores through host-specific wiring.
 
 ## Deployment Topology
 
@@ -205,7 +205,7 @@ After changing `skills/flake.nix` or `skills/flake.lock`, run `hey skills-sync` 
 | **Tailscale**        | Mesh VPN connecting all machines                  | nuc, unas                     |
 | **healthchecks.io**  | Cron/service uptime monitoring                    | nuc (gatus, obsidian-sync, …) |
 | **Linear**           | Issue tracking and agent integrations             | nuc                           |
-| **Telegram**         | Bot interface for Hermes agents                   | nuc                           |
+| **Telegram**         | Monitoring notifications                          | nuc                           |
 | **Obsidian Sync**    | Headless vault synchronization                    | nuc                           |
 | **Cachix / Numtide** | Nix binary caches                                 | All hosts                     |
 

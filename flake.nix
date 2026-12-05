@@ -133,21 +133,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Canonical authoring/runtime repo for agent specs, renderers, and
-    # reusable Hermes profiles.
+    # Shared audiobook playback helper, without upstream runtime dependencies.
     agents-workspace = {
       # The NUC's nix-private-github wrapper authenticates private GitHub
       # archive fetches without requiring a host-level SSH deployment key.
       url = "github:edmundmiller/agents-workspace/18ff9a586a01dd4f8b3276729a6cf273ac509cf5";
-      inputs.nixpkgs.follows = "nixpkgs";
-      inputs.llm-agents.follows = "llm-agents";
-    };
-
-    hermes-agent = {
-      # Shared source for every Hermes gateway, cron/oneshot executor, and
-      # dashboard. v2026.9.14 is Hermes v0.21.3, the minimum supported by
-      # the NUC's cadu-mail plugin.
-      url = "github:NousResearch/hermes-agent/345cd2b057a452236de401d3534b8502a7465e8d";
       flake = false;
     };
 
@@ -336,7 +326,6 @@
           codex = import ./overlays/codex inputs;
           ghui = import ./overlays/ghui inputs;
           pi = import ./overlays/pi inputs;
-          hermes-agent = import ./overlays/hermes-agent { inherit inputs; };
           home-assistant-mcp-schema-compat = import ./overlays/home-assistant-mcp-schema-compat {
             inherit inputs;
           };
@@ -403,41 +392,10 @@
         }
         // mapModulesRec ./modules import;
 
-        nixosConfigurations =
-          let
-            hosts = builtins.removeAttrs (mapHosts ./hosts { }) [
-              "mactraitorpro"
-              "seqeratop"
-            ];
-            mkNucBuzzRollout =
-              profiles:
-              hosts.nuc.extendModules {
-                modules = [
-                  {
-                    nuc.hermesBuzzNativeRolloutProfiles = lib.mkForce profiles;
-                  }
-                ];
-              };
-          in
-          hosts
-          // {
-            nuc-buzz-scintillate = mkNucBuzzRollout [ "scintillate" ];
-            nuc-buzz-scintillate-finn = mkNucBuzzRollout [
-              "scintillate"
-              "finn"
-            ];
-            nuc-buzz-scintillate-finn-amosburton = mkNucBuzzRollout [
-              "scintillate"
-              "finn"
-              "amosburton"
-            ];
-            nuc-buzz-scintillate-finn-amosburton-anne = mkNucBuzzRollout [
-              "scintillate"
-              "finn"
-              "amosburton"
-              "anne"
-            ];
-          };
+        nixosConfigurations = builtins.removeAttrs (mapHosts ./hosts { }) [
+          "mactraitorpro"
+          "seqeratop"
+        ];
 
         templates = {
           minimal = {
@@ -554,11 +512,6 @@
               ''
             else
               pkgs.firefox;
-          # Retained runtime contracts use an explicitly enabled test fixture,
-          # never the retired production selection.
-          nucHermesTestConfig = self.nixosConfigurations.nuc.extendModules {
-            modules = [ { modules.services.hermes.enable = lib.mkForce true; } ];
-          };
           # Preserve the original gate; the additive hook enables only approved
           # zero-conflict rules and Fowler advisories. Semantic review is opt-in.
           antiSlopOxlint = inputs.nixpkgs-anti-slop.legacyPackages.${system}.oxlint;
@@ -973,26 +926,6 @@
                 files = "^(config/pi/settings\\.jsonc|modules/agents/pi/)";
                 stages = [ "pre-commit" ];
               };
-              hey-hermes-local-status = {
-                enable = true;
-                name = "hey-hermes-local-status";
-                description = "Accept managed and launchctl Hermes gateway status output";
-                entry = toString (
-                  pkgs.writeShellScript "hey-hermes-local-status" ''
-                    export PATH=${
-                      lib.makeBinPath [
-                        self.packages.${system}.bend
-                        pkgs.clang
-                      ]
-                    }:$PATH
-                    exec ${pkgs.python3}/bin/python3 -B ${./.}/packages/hey/test_gateway_status.py
-                  ''
-                );
-                language = "system";
-                pass_filenames = false;
-                files = "^(packages/hey/(gateway-status\\.bend|test_gateway_status\\.py|hermes-.*\\.bend)|bin/hey\\.d/hermes/local)$";
-                stages = [ "pre-commit" ];
-              };
               pi-runtime-wrapper = {
                 enable = true;
                 name = "pi-runtime-wrapper";
@@ -1008,16 +941,6 @@
                 name = "pi-runtime-drift";
                 description = "Warn when mutable Pi runtime state appears out of sync";
                 entry = "bash modules/agents/pi/check-runtime-drift.sh";
-                language = "system";
-                pass_filenames = false;
-                always_run = true;
-                stages = [ "pre-push" ];
-              };
-              hermes-runtime-drift = {
-                enable = true;
-                name = "hermes-runtime-drift";
-                description = "Warn when mutable Hermes runtime state appears out of sync";
-                entry = "env PYTHON_BIN=${pkgs.python3}/bin/python3 bash modules/agents/hermes/check-runtime-drift.sh";
                 language = "system";
                 pass_filenames = false;
                 always_run = true;
@@ -1688,17 +1611,6 @@
                     touch $out
                   '';
 
-              hermes-cron-executor-source-tests =
-                pkgs.runCommand "hermes-cron-executor-source-tests"
-                  {
-                    nativeBuildInputs = [ pkgs.python3 ];
-                  }
-                  ''
-                    cd ${./.}
-                    PYTHONDONTWRITEBYTECODE=1 python3 tests/test_hermes_cron_executors.py
-                    touch "$out"
-                  '';
-
               apple-container-pilot-assertions = import ./hosts/mactraitorpro/_tests/apple-container-pilot.nix {
                 macTraitorConfig = self.darwinConfigurations."MacTraitor-Pro";
                 seqeratopConfig = self.darwinConfigurations.Seqeratop;
@@ -1766,21 +1678,6 @@
                 inherit pkgs;
               };
 
-              nuc-hermes-displayctl-wiring = import ./hosts/nuc/_tests/displayctl-wiring.nix {
-                inherit pkgs;
-              };
-
-              nuc-hermes-cron-failure-summary =
-                pkgs.runCommand "nuc-hermes-cron-failure-summary"
-                  {
-                    nativeBuildInputs = [ pkgs.python3 ];
-                  }
-                  ''
-                    HERMES_SOURCE=${inputs.hermes-agent} \
-                      python3 ${./tests/test_hermes_cron_failure_summary.py}
-                    touch "$out"
-                  '';
-
               pi-herdr-settings-tests = import ./modules/agents/pi/_tests/herdr-settings.nix {
                 inherit lib pkgs;
               };
@@ -1834,34 +1731,6 @@
                 seqeratopConfig = self.darwinConfigurations.Seqeratop;
                 inherit inputs pkgs;
               };
-
-              hermes-local-libffi-regression =
-                let
-                  hermesPackage = import ./modules/agents/hermes-local/_package.nix {
-                    inherit inputs;
-                    pkgs = darwinPkgs;
-                  };
-                in
-                import ./hosts/mactraitorpro/_tests/hermes-local-libffi.nix {
-                  inherit (hermesPackage)
-                    hermesH5py
-                    hermesPatchedCtypes
-                    hermesPython
-                    ;
-                  inherit pkgs;
-                };
-
-              hermes-local-tokenizers-cc-regression =
-                let
-                  hermesPackage = import ./modules/agents/hermes-local/_package.nix {
-                    inherit inputs;
-                    pkgs = darwinPkgs;
-                  };
-                in
-                import ./hosts/mactraitorpro/_tests/hermes-local-tokenizers-cc.nix {
-                  inherit (hermesPackage) hermesTokenizers;
-                  inherit pkgs;
-                };
 
               dji-mic-mini-receiver-mute-regressions =
                 pkgs.runCommand "dji-mic-mini-receiver-mute-regressions"
@@ -1939,33 +1808,6 @@
                 inherit pkgs;
               };
 
-              nuc-hermes-retired = import ./hosts/nuc/_tests/hermes-retired.nix {
-                nixosConfig = self.nixosConfigurations.nuc;
-                inherit pkgs;
-              };
-
-              # Preserve rollback coverage without enabling production Hermes.
-              nuc-hermes-dashboard-enabled = import ./hosts/nuc/_tests/hermes-dashboard-enabled.nix {
-                nixosConfig = nucHermesTestConfig;
-                inherit pkgs;
-              };
-
-              hermes-tailscale-cli-regressions = import ./hosts/nuc/_tests/hermes-tailscale-cli.nix {
-                inherit pkgs;
-              };
-
-              nuc-hermes-profile-backups = import ./hosts/nuc/_tests/hermes-profile-backups.nix {
-                nixosConfig = self.nixosConfigurations.nuc;
-                inherit pkgs;
-              };
-
-              # Pure Nix eval: assert Scintillate keeps vault write access and
-              # packaged tnote access in its NUC Hermes runtime.
-              nuc-scintillate-runtime-access = import ./hosts/nuc/_tests/scintillate-runtime-access.nix {
-                nixosConfig = nucHermesTestConfig;
-                inherit pkgs;
-              };
-
               nuc-container-runtime = import ./hosts/nuc/_tests/container-runtime.nix {
                 nixosConfig = self.nixosConfigurations.nuc;
                 inherit pkgs;
@@ -1980,36 +1822,6 @@
                 nixosConfig = self.nixosConfigurations.nuc;
                 inherit pkgs;
               };
-
-              nuc-betty-mcp-secret-materialization =
-                import ./hosts/nuc/_tests/betty-mcp-secret-materialization.nix
-                  {
-                    nixosConfig = nucHermesTestConfig;
-                    inherit pkgs;
-                    bettyAgentSpec = import (inputs.agents-workspace + /agents/betty) { inherit (pkgs) lib; };
-                  };
-
-              nuc-hermes-native-vault-package = pkgs.runCommand "nuc-hermes-native-vault-package" { } ''
-                package=${self.nixosConfigurations.nuc.config.services.hermes-agent.package}
-                "$package/bin/hermes" --version \
-                  | grep -F 'Hermes Agent v0.21.3 (2026.9.14)'
-                hermes_python_root=""
-                for candidate in "$package"/lib/python*/site-packages; do
-                  [ -d "$candidate/hermes_cli" ] || continue
-                  test -z "$hermes_python_root"
-                  hermes_python_root="$candidate"
-                done
-                test -n "$hermes_python_root"
-                HERMES_HOME="$TMPDIR/hermes-test" HERMES_SOURCE="$hermes_python_root" \
-                  ${
-                    pkgs.python3.withPackages (ps: [
-                      ps.cryptography
-                      ps.pyyaml
-                    ])
-                  }/bin/python3 \
-                  ${./tests/test_hermes_native_vault_runtime.py}
-                touch "$out"
-              '';
 
               nuc-openssh-pq-kex = import ./hosts/nuc/_tests/openssh-pq-kex.nix {
                 nixosConfig = self.nixosConfigurations.nuc;
@@ -2031,14 +1843,6 @@
                 inherit pkgs;
               };
 
-              nuc-hermes-cron-executors = import ./hosts/nuc/_tests/hermes-cron-executors.nix {
-                nixosConfig = nucHermesTestConfig;
-                inherit pkgs;
-                bettyAgentSpec = import (inputs.agents-workspace + /agents/betty) { inherit (pkgs) lib; };
-                buzzBindings = import (inputs.agents-workspace + /deployments/nuc/buzz-bindings.nix) {
-                  inherit (pkgs) lib;
-                };
-              };
               nuc-deployment-provenance-integration = import ./hosts/nuc/_tests/deployment-provenance.nix {
                 nixosConfig = self.nixosConfigurations.nuc;
                 expectedAgentsWorkspaceRevision = inputs.agents-workspace.rev;

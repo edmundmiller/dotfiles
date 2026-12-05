@@ -19,7 +19,7 @@ This repository has two skill lanes that look similar but have different scopes:
 - `skills/` contains global agent skills that are useful across projects.
 - `.agents/skills/` contains skills that are only useful when agents are working in this dotfiles repository.
 
-The global runtime target is `~/.agents/skills`, which is discovered by Codex, Pi, OpenCode, Hermes, and Claude through its bridge. Accidentally copying dotfiles-local skills into that target makes project-specific guidance appear in unrelated repositories and blurs whether a skill is global or local.
+The global runtime target is `~/.agents/skills`, which is discovered by Codex, Pi, OpenCode, and Claude through its bridge. Accidentally copying dotfiles-local skills into that target makes project-specific guidance appear in unrelated repositories and blurs whether a skill is global or local.
 
 This mistake happened when `.agents/skills` was briefly wired into the Home Manager `agent-skills` bundle. The resulting deployment put dotfiles-local skills such as `healthchecks-io`, `pi-nix-syntax`, and `oracle` into `~/.agents/skills`.
 

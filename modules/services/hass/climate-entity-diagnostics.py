@@ -421,7 +421,7 @@ def main():
     parser.add_argument("--recovered-at", default="")
     parser.add_argument("--automatic-request", type=Path)
     parser.add_argument("--state-directory", type=Path)
-    parser.add_argument("--token-file", type=Path, default=Path("/run/agenix/ha-hermes-token"))
+    parser.add_argument("--token-file", type=Path, default=Path("/run/agenix/ha-service-token"))
     parser.add_argument("--network-sources", action="store_true")
     args = parser.parse_args()
     recurrence = any((args.incident_start, args.incident_cutoff, args.recovered_at))

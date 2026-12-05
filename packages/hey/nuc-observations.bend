@@ -9,8 +9,8 @@ def post_deploy_check(target: Effects.ExecutionTarget, check: Plan.PostDeployChe
       IO.pure(Unit, Unit{})
     case Plan.ObserveServices{}:
       do IO<Unit>:
-        IO.print("=== post-deploy Hermes/gateway observations ===")
+        IO.print("=== post-deploy service observations ===")
         +shared : Effects.ExecutionTarget = target
-        service : OS.ProcessResult <- Effects.run_command(shared, ["systemctl", "is-active", "hermes-agent.service"], False{})
-        units : OS.ProcessResult <- Effects.run_command(shared, ["systemctl", "--no-pager", "--plain", "list-units", "hermes*.service"], False{})
+        service : OS.ProcessResult <- Effects.run_command(shared, ["systemctl", "is-active", "tailscaled.service", "sshd.service"], False{})
+        units : OS.ProcessResult <- Effects.run_command(shared, ["systemctl", "--failed", "--no-pager"], False{})
         IO.pure(Unit, Unit{})

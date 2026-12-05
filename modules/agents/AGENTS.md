@@ -7,14 +7,11 @@ wiring belong in `modules.agents.<runtime>`; shared instruction sources live in
 Native Herdr uses OSC 7501 agent status. Its shell module removes old socket
 hooks for enabled runtimes without changing native reporting or session state.
 
-`pi-runtime-drift` and `hermes-runtime-drift` pre-push hooks are warning-only,
-read-only checks of mutable state. They neither repair state nor block pushes.
+`pi-runtime-drift` is a warning-only, read-only check of mutable state. It neither repairs state nor blocks pushes.
 Authorized repairs use the relevant rebuild/update command.
 
 `modules.agents.exo.enable` installs the Exo CLI for isolated agent environments.
-`modules.agents.hermes` is NixOS host wiring; `hermes-local` owns the Mac CLI.
-Reusable Hermes profiles/presets belong in `agents-workspace`. Desktop app
-installation is separate. Plannotator owns its gated Inbox integrations; Codex
+Plannotator owns its gated Inbox integrations; Codex
 uses local Inbox MCP, never the global Stop hook that interrupts normal responses.
 `callstack-diff skill` prints that tool's version-matched instructions.
 

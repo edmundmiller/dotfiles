@@ -1,5 +1,5 @@
 name: Deploy NUC
-run-name: ${{ inputs.operation == 'hermes-retirement-diagnostics' && 'Verify Hermes retirement' || (inputs.operation == 'gatus-email-diagnostic' || inputs.operation == 'gatus-email-client-diagnostic') && 'Diagnose Gatus email preflight' || (inputs.operation == 'gatus-email-acceptance' || inputs.operation == 'gatus-email-client-acceptance') && 'Test synthetic Gatus email' || inputs.operation == 'ha-plant-diagnostics' && 'Inspect HA plant lights' || inputs.operation == 'ha-climate-recurrence' && 'Inspect HA climate recurrence' || inputs.operation == 'ha-climate-diagnostics' && 'Inspect HA climate' || inputs.operation == 'ha-homebridge-recovery' && 'Recover Homebridge dependency' || inputs.operation == 'ha-homekit-retry' && 'Retry one HomeKit entry' || inputs.operation == 'ha-diagnostics' && (inputs.restart_bluetooth && 'Recover Bluetooth' || 'Inspect HA') || inputs.operation == 'ha-monitor-diagnostics' && 'Inspect HA monitor' || inputs.operation == 'orb-diagnostics' && 'Inspect orbs' || inputs.operation == 'orb-note4c-serial' && 'Enable Note 4C serial' || inputs.operation == 'orb-dji-capture' && 'Enable DJI capture' || inputs.operation == 'rollout' && 'Roll out NUC' || 'Deploy NUC' }} ${{ inputs.expected_sha }}
+run-name: ${{ (inputs.operation == 'gatus-email-diagnostic' || inputs.operation == 'gatus-email-client-diagnostic') && 'Diagnose Gatus email preflight' || (inputs.operation == 'gatus-email-acceptance' || inputs.operation == 'gatus-email-client-acceptance') && 'Test synthetic Gatus email' || inputs.operation == 'ha-plant-diagnostics' && 'Inspect HA plant lights' || inputs.operation == 'ha-climate-recurrence' && 'Inspect HA climate recurrence' || inputs.operation == 'ha-climate-diagnostics' && 'Inspect HA climate' || inputs.operation == 'ha-homebridge-recovery' && 'Recover Homebridge dependency' || inputs.operation == 'ha-homekit-retry' && 'Retry one HomeKit entry' || inputs.operation == 'ha-diagnostics' && (inputs.restart_bluetooth && 'Recover Bluetooth' || 'Inspect HA') || inputs.operation == 'ha-monitor-diagnostics' && 'Inspect HA monitor' || inputs.operation == 'orb-diagnostics' && 'Inspect orbs' || inputs.operation == 'orb-note4c-serial' && 'Enable Note 4C serial' || inputs.operation == 'orb-dji-capture' && 'Enable DJI capture' || inputs.operation == 'rollout' && 'Roll out NUC' || 'Deploy NUC' }} ${{ inputs.expected_sha }}
 
 on:
   workflow_dispatch:
@@ -15,7 +15,6 @@ on:
         options:
           - deploy
           - rollout
-          - hermes-retirement-diagnostics
           - ha-diagnostics
           - ha-homekit-retry
           - ha-homebridge-recovery
@@ -420,24 +419,6 @@ jobs:
           nixpkgs=$(jq -er '.nodes[.nodes[.root].inputs.nixpkgs].locked.rev' flake.lock)
           nix shell "github:NixOS/nixpkgs/$nixpkgs#nushell" "github:NixOS/nixpkgs/$nixpkgs#mise" --command \
             env MISE_TRUSTED_CONFIG_PATHS="$PWD" mise run nuc revision "$DEPLOY_SHA"
-      - name: Verify Hermes retirement without activation
-        if: inputs.operation == 'hermes-retirement-diagnostics'
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Inspect the active source, which may predate this reader-only fix.
-          # shellcheck disable=SC2016
-          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net '
-            set -eu
-            test "$(hostname)" = nuc
-            revision=$(nixos-version --configuration-revision)
-            printf "configurationRevision=%s\n" "$revision"
-            sha=${revision#dotfiles=}
-            sha=${sha%%;*}
-            test "${#sha}" -eq 40
-            case "$sha" in *[!0-9a-f]*) exit 1 ;; esac
-            exec sudo -n python3 - "$sha"
-          ' < scripts/verify_hermes_retirement.py
       - name: Verify automatic climate capture from the existing checker
         if: inputs.operation == 'deploy' && inputs.preserve_ha
         shell: bash
@@ -565,7 +546,7 @@ jobs:
               assert 'ActiveState=active\n' in before and 'MainPID=0\n' not in before
               source = Path('/var/lib/hass/ui-lovelace.yaml').read_bytes()
               assert hashlib.sha256(source).hexdigest() == sys.argv[1]
-              token = Path('/run/agenix/ha-hermes-token').read_text().strip()
+              token = Path('/run/agenix/ha-service-token').read_text().strip()
               with connect('ws://127.0.0.1:8123/api/websocket', open_timeout=10,
                            close_timeout=1, max_size=16 * 1024 * 1024, proxy=None) as socket:
                   assert json.loads(socket.recv(timeout=10))['type'] == 'auth_required'
@@ -782,7 +763,7 @@ jobs:
             printf "haBefore=%s\n" "$before" >&2
             result=0
             sudo -n uv run --no-project --script - homekit-entry \
-              --url http://127.0.0.1:8123 --token-file /run/agenix/ha-hermes-token \
+              --url http://127.0.0.1:8123 --token-file /run/agenix/ha-service-token \
               --timeout 30 --entry-id '"$ENTRY_ID"' --reload --json || result=$?
             after=$(systemctl show home-assistant.service -p MainPID -p ExecMainStartTimestampMonotonic)
             printf "haAfter=%s\n" "$after" >&2
@@ -960,7 +941,7 @@ jobs:
               'note4cOpenrouter': '/run/agenix/note4c-openrouter-api-key',
               'elevenlabs': '/run/agenix/elevenlabs-api-key',
               'anthropic': '/run/agenix/anthropic-api-key',
-              'homeAssistant': '/run/agenix/ha-hermes-token',
+              'homeAssistant': '/run/agenix/ha-service-token',
           }
           print(json.dumps({
               'revision': subprocess.check_output(['nixos-version', '--configuration-revision'], text=True).strip(),
@@ -1227,7 +1208,7 @@ jobs:
             test "$(hostname)" = nuc
             printf "configurationRevision=%s\n" "$(nixos-version --configuration-revision)" >&2
             exec sudo -n uv run --no-project --script - marketplace-inventory \
-              --url http://127.0.0.1:8123 --token-file /run/agenix/ha-hermes-token --json
+              --url http://127.0.0.1:8123 --token-file /run/agenix/ha-service-token --json
           ' < modules/services/hass/hass-health.py | jq .
       - name: Inspect retained critical entity failures without activation
         id: critical_history
@@ -1288,7 +1269,7 @@ jobs:
             done
             printf "bluetooth_rfkill_radios=%s\n" "$radios" >&2
             exec sudo -n uv run --no-project --script - health \
-              --url http://127.0.0.1:8123 --token-file /run/agenix/ha-hermes-token \
+              --url http://127.0.0.1:8123 --token-file /run/agenix/ha-service-token \
               --expected-version 2026.11.0 --entity climate.main_floor --entity climate.master_suite \
               --entity script.goodnight --entity script.good_morning --entity script.get_ready_for_bed --failure-details '"$PURA_TARGET_ARGS"' --json
           ' < modules/services/hass/hass-health.py > "$RUNNER_TEMP/ha-health.json" || result=$?

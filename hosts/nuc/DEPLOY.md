@@ -38,8 +38,8 @@ Keep console access available for networking changes. The separately exposed
 
 ```bash
 hey nuc-status
-hey nuc-service hermes-agent
-hey nuc-logs hermes-agent 100
+hey nuc-service home-assistant
+hey nuc-logs home-assistant 100
 hey nuc-generations
 hey nuc-rollback          # restore the prior generation for the requested recovery
 ```

@@ -243,14 +243,12 @@ class AgentInstructionWiringTests(unittest.TestCase):
         route = skills_flake[route_start : route_start + 420]
         self.assertIn('from = "catalog";', route)
         self.assertIn('"agents"', route)
-        self.assertIn('"hermes"', route)
         self.assertNotIn('"codex"', route)
 
         github_route_start = skills_flake.index("github-cli-media = {")
         github_route = skills_flake[github_route_start : github_route_start + 420]
         self.assertIn('from = "catalog";', github_route)
         self.assertIn('"agents"', github_route)
-        self.assertIn('"hermes"', github_route)
         self.assertNotIn('"codex"', github_route)
 
         pe_verify_route_start = skills_flake.index("pe-verify = {")
@@ -258,7 +256,6 @@ class AgentInstructionWiringTests(unittest.TestCase):
         self.assertIn('from = "product-engineering";', pe_verify_route)
         self.assertIn('path = "pe-verify";', pe_verify_route)
         self.assertIn('"agents"', pe_verify_route)
-        self.assertIn('"hermes"', pe_verify_route)
 
     def test_unslop_matches_pinned_upstream(self) -> None:
         skill = (ROOT / "skills" / "catalog" / "unslop" / "SKILL.md").read_text()

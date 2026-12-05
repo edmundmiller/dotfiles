@@ -109,7 +109,6 @@
           enable = true;
         };
         opencode.enable = true;
-        hermes.enable = false; # Managed manually
       };
 
       services = {

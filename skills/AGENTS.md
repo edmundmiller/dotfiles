@@ -6,12 +6,10 @@ Source selection and target mappings live in the child flake.
 
 ## Deployment ownership
 
-Default skills target `~/.agents/skills`, shared by Pi, Codex, Amp, OpenCode,
-and Hermes. Agent-specific directories are for targeted skills only. The
+Default skills target `~/.agents/skills`, shared by Pi, Codex, Amp, and OpenCode. Agent-specific directories are for targeted skills only. The
 [Claude module](../modules/agents/claude/default.nix) selects its links to canonical
 shared copies; do not copy the full catalog there.
-`meta.targets` accepts canonical names and `dot-*` aliases. Hermes additionally
-needs its configured `skills.external_dirs` wiring.
+`meta.targets` accepts canonical names and `dot-*` aliases.
 
 Legacy Claude skills migration preserves unmanaged content at
 `~/.claude/skills.pre-dotfiles-agent-skills/skills` instead of deleting it.

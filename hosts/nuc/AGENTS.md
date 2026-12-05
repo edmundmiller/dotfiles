@@ -35,10 +35,6 @@ Only the last of those contacts the NUC; none deploys or activates it.
 
 ## Runtime ownership
 
-- Hermes uses `pkgs.llm-agents."hermes-agent"` plus `overlays/hermes-agent/`,
-  including the declarative Honcho SDK. Mutable pip repairs are not package fixes.
-  Inspect `hermes-agent.service` and profile `hermes-gateway-*` units; timer
-  executors and `$HERMES_HOME/cron/executor.json` stay synchronized.
 - QMD uses llm-agents packaging. The host wrapper sets `NODE_LLAMA_CPP_GPU=off`;
   state stays under `~/.cache/qmd`, `~/.cache/node-llama-cpp`, and `~/.config/qmd`.
 - Relaxed Nix sandbox permits network-dependent `__noChroot` builds. Generic
@@ -46,9 +42,6 @@ Only the last of those contacts the NUC; none deploys or activates it.
 - Podman provides the Docker-compatible CLI/API. The manuscript Amp runner unit
   targets `~/src/fg/nascent-manuscript-main`; the official installer owns `~/.amp`.
 - `~/.local/bin/tnote` targets `~/src/personal/tnote`, with no legacy fallback.
-- Scintillate's declared vault `/home/hermes/repos/obsidian-vault` may resolve
-  inside its compatibility container to `/home/emiller/obsidian-vault`; `.git`
-  must exist at the resolved mount.
 
 ## Data and recovery constraints
 
@@ -66,9 +59,5 @@ Only the last of those contacts the NUC; none deploys or activates it.
   service exits successfully. Preserve its index/stash; do not reset, clean,
   abort, or drop data to make the timer green. Resolve the conflict, then verify
   the next authorized service run from its journal.
-- Linear OAuth bootstrap seeds `~/.local/state/hermes-linear/token` only when
-  absent. `bin/linear-oauth-refresh` recovers access/refresh tokens from a Mac;
-  `--no-deploy` still reauthorizes, encrypts, and seeds state. The full command
-  also deploys. It needs browser consent and SSH, with callback on port 9999.
 - Gatus monitoring and dead-man's-switch details belong in
   [its module guide](../../modules/services/gatus/AGENTS.md).

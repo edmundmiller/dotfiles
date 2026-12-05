@@ -108,7 +108,7 @@ does not automatically repair arbitrary repository or production failures.
 ## Remaining repository-wide coverage
 
 This ledger covers this `.flue` application, not interactive Amp, Claude, Codex,
-OMP, Hermes, or remote agents. The existing `modules/agents/traces` ingestion and
+OMP, or remote agents. The existing `modules/agents/traces` ingestion and
 `config/agento11y` OTLP configuration remain separate owners. A repository-wide
 total requires collecting those runtimes and reconciling provider billing with
 stable run IDs. Do not infer that coverage from the Hono score.

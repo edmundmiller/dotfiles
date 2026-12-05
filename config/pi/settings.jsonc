@@ -111,7 +111,7 @@
     "~/.config/dotfiles/packages/pi-packages/pi-image-attachments",
     // Decisions, review triage, human handoffs, and nonblocking steering questions.
     "npm:@howaboua/pi-ask@0.0.22",
-    // Markdown memory with optional QMD search; replaces pi-hermes-memory.
+    // Markdown memory with optional QMD search.
     "npm:pi-memory",
     // Nested AGENTS.md discovery without workflow-selection or system-prompt rewriting.
     "npm:@howaboua/pi-subdir-agents@0.0.10",

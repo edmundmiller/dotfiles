@@ -39,7 +39,6 @@ let
   };
 in
 {
-  age.secrets.note4c-openrouter-api-key.file = ./secrets/note4c-openrouter-api-key.age;
   systemd.services.note4c-voice = {
     description = "Note 4C production household push-to-talk (OpenRouter / ElevenLabs)";
     wantedBy = [ "multi-user.target" ];
@@ -63,7 +62,7 @@ in
       ExecStart = "${pkgs.nodejs_24}/bin/node ${application}/voice/production-cli.ts --allow-device --allow-live-providers --production-host";
       LoadCredential = [
         "openrouter:${config.age.secrets.note4c-openrouter-api-key.path}"
-        "home-assistant:${config.age.secrets.ha-hermes-token.path}"
+        "home-assistant:${config.age.secrets.ha-service-token.path}"
         "notion:/home/emiller/.config/note4c/notion-token"
       ];
       SupplementaryGroups = [ "amp-orbs" ];

@@ -34,8 +34,6 @@ their inventories.
 - Edit repository sources, not generated files or deployed Nix store symlinks.
   Some agent configs are intentionally writable; their scoped guides identify them.
 - Keep decrypted secrets out of Git, logs, command arguments, and Nix output.
-- Hermes runtime/profile behavior belongs in `agents-workspace`; this repo owns
-  host deployment wiring.
 
 ## Task routes
 

@@ -9,8 +9,7 @@ expected_platform=$6
 privilege=$7
 guard_revision=$8
 home_assistant_flag=$9
-target_revision=${10}
-shift 10
+shift 9
 hostname=$(hostname -s)
 printf 'hostname=%s\n' "$hostname"
 uname -a
@@ -32,5 +31,4 @@ if systemctl is-active --quiet "$disabled_timer" || systemctl is-enabled --quiet
   printf 'unexpected automatic upgrade timer\n' >&2
   exit 1
 fi
-"$privilege" -n python3 "$source/scripts/verify_hermes_retirement.py" "$target_revision"
 systemctl --failed --no-pager

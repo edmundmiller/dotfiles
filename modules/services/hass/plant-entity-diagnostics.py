@@ -27,7 +27,7 @@ def request(socket, request_id, command):
 
 
 def main():
-    token = Path("/run/agenix/ha-hermes-token").read_text().strip()
+    token = Path("/run/agenix/ha-service-token").read_text().strip()
     with connect("ws://127.0.0.1:8123/api/websocket", open_timeout=10,
                  close_timeout=1, max_size=16 * 1024 * 1024, proxy=None) as socket:
         if json.loads(socket.recv(timeout=10)).get("type") != "auth_required":

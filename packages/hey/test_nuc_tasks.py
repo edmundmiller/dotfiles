@@ -175,8 +175,6 @@ class NativeNucTaskTests(unittest.TestCase):
                   "    (source / 'bin/nix-private-github').write_text('fixture guard')\n"
                   "    print(json.dumps({'storePath': str(source)}))\n"
                   "    raise SystemExit(0)\n"
-                  "if args[1:2] == ['python3']:\n"
-                  "    raise SystemExit(int(os.environ.get('HEY_RETIREMENT_EXIT', '0')))\n"
                   "raise SystemExit(int(os.environ.get('HEY_PRIVILEGE_EXIT', '17')))\n")
         self.tool("hostname", common + "assert args == ['-s']\nprint(os.environ.get('HEY_REMOTE_HOST', 'nuc'))\n")
         self.tool("uname", common +
@@ -375,7 +373,6 @@ class NativeNucTaskTests(unittest.TestCase):
         args = self.activation()
         self.assertEqual(args[:2], ["--nuc-deploy-preserve-home-assistant", "--nuc-deploy-expected-main=" + self.head])
         self.assertIn("github:edmundmiller/dotfiles/" + self.head + "#nuc", args)
-        self.assertEqual(sudo[-1], ["-n", "python3", self.env["HEY_GUARD_SOURCE"] + "/scripts/verify_hermes_retirement.py", self.head])
         self.assertIn("configurationRevision=" + self.env["HEY_EXPECTED_REVISION"], result.stdout)
         self.assertEqual(list(self.remote.iterdir()), [])
 
@@ -418,12 +415,6 @@ class NativeNucTaskTests(unittest.TestCase):
         result = self.run_task("nuc", "nuc", "revision", self.head)
         self.assertNotEqual(result.returncode, 0)
         self.assertIsNone(self.activation())
-
-    def test_incomplete_hermes_retirement_fails_verification(self):
-        self.env |= {"HEY_PRIVILEGE_EXIT": "0", "HEY_RETIREMENT_EXIT": "1"}
-        result = self.run_task("nuc", "nuc", "revision", self.head)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIsNotNone(self.activation())
 
     def test_revision_verification_rejects_a_different_running_pin_or_enabled_upgrade_timer(self):
         self.env["HEY_PRIVILEGE_EXIT"] = "0"

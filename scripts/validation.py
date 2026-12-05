@@ -247,12 +247,6 @@ CHECKS = {
         "bin/tests/*nix_private*",
         "bin/tests/nix-private*",
     ],
-    "hermes-cron-executor-source-tests": [
-        "tests/test_hermes_cron_executors.py",
-        "scripts/verify_hermes_retirement.py",
-        "hosts/nuc/*",
-        "modules/agents/hermes/*",
-    ],
     "pi-herdr-settings-tests": [
         "modules/agents/pi/*",
         "modules/shell/herdr/*",
@@ -274,8 +268,6 @@ CHECKS = {
         "packages/hey/nuc-*.bend",
         "packages/hey/snapshot-*.bend",
     ],
-    "nuc-hermes-displayctl-wiring": ["hosts/nuc/*", "packages/displayctl/*"],
-    "nuc-hermes-cron-failure-summary": ["tests/test_hermes_cron_failure_summary.py"],
 }
 
 # These checks build complete applications or their toolchains. Keep them
@@ -288,7 +280,6 @@ PACKAGE_BUILD_CHECKS = {
 }
 
 LINUX_CHECKS = {
-    "nuc-hermes-retired": ["hosts/nuc/*", "modules/services/hass/*"],
     "ha-automation-assertions": [
         "modules/services/hass/*",
         "hosts/nuc/*",
@@ -315,8 +306,6 @@ DARWIN_CHECKS = [
     "discrawl-backup-darwin-assertions",
     "darwin-tailscaled-owner-assertions",
     "tinybar-darwin-assertions",
-    "hermes-local-libffi-regression",
-    "hermes-local-tokenizers-cc-regression",
     "dji-mic-mini-receiver-mute-regressions",
     "dji-mic-mini-platform-boundaries",
 ]

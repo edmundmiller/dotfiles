@@ -133,7 +133,7 @@ Assessment on 2026-11-08 used the official
   confirmed `nuc` online, plus a vault runner on NUC and two Mac app runners.
   It did not show `nuc-shared` or Meshify. Absence is not proof of removal.
 - `hosts/nuc/hardware-configuration.nix` records six CPU cores. The NUC also
-  hosts Home Assistant, Hermes, and other services. RAM, free disk, and current
+  hosts Home Assistant and other services. RAM, free disk, and current
   load have not been measured on the host.
 - `hosts/unas/default.nix` and `nas.nix` own ZFS recovery, backups, and NFS.
   They declare Rex and Podman, not an Amp runner or provider. Protect storage

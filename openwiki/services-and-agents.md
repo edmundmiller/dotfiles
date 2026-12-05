@@ -1,9 +1,9 @@
 ---
 type: Service Architecture
 title: NUC services, managed agents, and Obsidian Sync safety
-description: Service integration pattern for the NUC, boundaries for the Hermes agent runtime, and the hybrid Obsidian Sync topology with corruption tripwires.
+description: Service integration pattern for the NUC and the hybrid Obsidian Sync topology with corruption tripwires.
 resource: /modules/services
-tags: [services, agents, hermes, obsidian, nuc]
+tags: [services, agents, obsidian, nuc]
 ---
 
 # NUC services, managed agents, and Obsidian Sync safety
@@ -23,12 +23,6 @@ For a new self-hosted NUC service, `modules/services/AGENTS.md` defines the expe
 Tailscale-served HTTP services expose only their backend port on `tailscale0`; Tailscale terminates HTTPS, so opening generic port 443 in the firewall is explicitly discouraged. Tailnet service definitions and ACL grants live outside this repository in the dedicated tailnet configuration.
 
 The current service tree includes media, home automation, dashboards/monitoring, network access, sync, and agent-adjacent services. This page deliberately maps the integration boundary rather than duplicating each service’s own module documentation.
-
-## Hermes and scheduled agents
-
-`modules/agents/` is for coding-agent configuration. The NixOS Hermes runtime is a managed deployment seam: reusable agent specs and presets come from the `agents-workspace` input, while this repository selects host deployment, profile, credentials, timers, mounts, and service accounts.
-
-Betty is intentionally a background cron executor rather than an interactive gateway. On NUC it has a separate Hermes home and mutable state, a five-minute oneshot timer, and a limited runtime environment. The structural Nix test at `hosts/nuc/_tests/hermes-cron-executors.nix` protects that isolation and asserts its expected secret bindings. Do not change this boundary by adding an interactive gateway or copying another agent’s bot token without verifying the delivery architecture.
 
 ## Obsidian Sync topology
 
@@ -63,4 +57,4 @@ The structural check `checks.aarch64-darwin.obsidian-sync-safety-assertions` ass
 
 ## Key sources
 
-`modules/services/AGENTS.md`; `modules/services/obsidian-sync/{default.nix,AGENTS.md,_tests/eval-safety.nix}`; `modules/agents/{AGENTS.md,hermes/}`; `hosts/nuc/{default.nix,_tests/hermes-cron-executors.nix,AGENTS.md}`; `.agents/worklogs/obsidian-sync-hardening.md`.
+`modules/services/AGENTS.md`; `modules/services/obsidian-sync/{default.nix,AGENTS.md,_tests/eval-safety.nix}`; `modules/agents/AGENTS.md`; `hosts/nuc/{default.nix,AGENTS.md}`; `.agents/worklogs/obsidian-sync-hardening.md`.

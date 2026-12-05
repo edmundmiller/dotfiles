@@ -39,7 +39,7 @@ Examples:
 
 - `Restore Amos Cron Scheduling · workspace-rtl.1`
 - `Add Blogwatcher to Radar · workspace-by1`
-- `Fix Hermes Timer Health Reporting · workspace-i1q`
+- `Fix Timer Health Reporting · workspace-i1q`
 
 Lead with the desired result, use 3–7 words, and keep the bead ID last for traceability. Avoid ID-first titles, generic verbs, and copied issue titles when a clearer human phrase exists.
 

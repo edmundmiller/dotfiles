@@ -32,11 +32,6 @@ in
         (import path)
         # opnix: 1Password secrets injection for NixOS hosts
         inputs.opnix.nixosModules.default
-      ]
-      ++ optionals (inputs ? agents-workspace) [
-        inputs.agents-workspace.nixosModules.hermes
-      ]
-      ++ [
         # Add the shared skills home-manager module for NixOS hosts.
         # The overlay is applied at flake level via mkPkgs.
         {

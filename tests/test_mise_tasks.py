@@ -103,10 +103,7 @@ class MiseTasksTests(unittest.TestCase):
             cls.macos_binary = cls.task_binary.with_name("macos")
             if not cls.macos_binary.is_file() or not os.access(cls.macos_binary, os.X_OK):
                 raise RuntimeError("HEY_TEST_TASK_BINARY has no executable macOS task sibling")
-            cls.hermes_binary = cls.task_binary.with_name("hermes")
-            if not cls.hermes_binary.is_file() or not os.access(cls.hermes_binary, os.X_OK):
-                raise RuntimeError("HEY_TEST_TASK_BINARY has no executable Hermes task sibling")
-            for family in ("login", "prepare", "nuc", "snapshot"):
+            for family in ("prepare", "nuc", "snapshot"):
                 binary = cls.task_binary.with_name(family)
                 if not binary.is_file() or not os.access(binary, os.X_OK):
                     raise RuntimeError(f"HEY_TEST_TASK_BINARY has no executable {family} task sibling")
@@ -129,12 +126,7 @@ class MiseTasksTests(unittest.TestCase):
             ["bash", str(ROOT / "packages/hey/build"), str(cls.macos_binary), "/unused/mise", "macos-main.bend"],
             check=True,
         )
-        cls.hermes_binary = Path(cls.native_build.name) / "hermes"
-        subprocess.run(
-            ["bash", str(ROOT / "packages/hey/build"), str(cls.hermes_binary), "/unused/mise", "hermes-main.bend"],
-            check=True,
-        )
-        for family in ("login", "prepare", "nuc", "snapshot"):
+        for family in ("prepare", "nuc", "snapshot"):
             binary = Path(cls.native_build.name) / family
             subprocess.run(["bash", str(ROOT / "packages/hey/build"), str(binary), "/unused/mise", f"{family}-main.bend"], check=True)
             setattr(cls, f"{family}_binary", binary)
@@ -176,8 +168,6 @@ class MiseTasksTests(unittest.TestCase):
         runner.symlink_to(self.task_binary)
         (self.root / "bin/hey-task-desktop").symlink_to(self.desktop_binary)
         (self.root / "bin/hey-task-macos").symlink_to(self.macos_binary)
-        (self.root / "bin/hey-task-hermes").symlink_to(self.hermes_binary)
-        (self.root / "bin/hey-task-login").symlink_to(self.login_binary)
         (self.root / "bin/hey-task-prepare").symlink_to(self.prepare_binary)
         (self.root / "bin/hey-task-nuc").symlink_to(self.nuc_binary)
         (self.root / "bin/hey-task-snapshot").symlink_to(self.snapshot_binary)
@@ -215,9 +205,6 @@ class MiseTasksTests(unittest.TestCase):
             'ergodox:flash': ['ergodox-flash'],
             'ergodox:info': ['ergodox-info'],
             'gc': [],
-            'hermes:local': ['hermes-local'],
-            'login:betty': ['login-betty'],
-            'login:scintillate': ['login-scintillate'],
             'meshify:play': ['meshify-play'],
             'mole:upgrade': ['mole-upgrade'],
             'nuc': [],
@@ -533,8 +520,6 @@ class MiseTasksTests(unittest.TestCase):
             ("ergodox:flash", "hex"),
             ("ergodox-flash", "hex"),
             ("agents:prepare", "--workspace"),
-            ("login-betty", "no parameters"),
-            ("login-scintillate", "no parameters"),
             ("zbench", "args"),
             ("zbench:save", "args"),
             ("pi:update", "version"),
@@ -629,7 +614,6 @@ class MiseTasksTests(unittest.TestCase):
         executable("nixos-rebuild", activation_body, profile)
         executable("sudo", 'echo sudo >> "$TEST_PRIVILEGED_LOG"\nexec "$@"\n', wrappers)
         executable("sudo", 'echo unsafe-sudo >> "$TEST_LOG"\nexit 96\n', profile)
-        executable("systemctl", 'echo post >> "$TEST_LOG"\nexit 0\n', profile)
         executable(
             "nix",
             """
@@ -802,8 +786,6 @@ esac
                                 # to that prebuilt system via darwin-rebuild.
                                 expected += ["build", "resolve"]
                             expected.append("activation")
-                            if os_name == "linux" and case != "activation-failure":
-                                expected.append("post")
                     self.assertEqual(operations, expected, result.stderr)
                     success = case in (
                         "success",

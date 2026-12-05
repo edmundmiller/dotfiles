@@ -102,7 +102,7 @@ in
     environment.systemPackages = optionals isDarwin [ pkgs.ghostty-bin ];
     user.packages = optionals (!isDarwin) [ inputs.ghostty.packages.x86_64-linux.default ];
 
-    # ghostty terminfo isn't available everywhere (ssh, hermes, subprocesses)
+    # ghostty terminfo isn't available everywhere (ssh, subprocesses)
     # fall back to xterm-256color when the terminfo entry is missing
     modules.shell.zsh.rcInit = ''
       [ "$TERM" = ghostty ] && ! infocmp ghostty >/dev/null 2>&1 && export TERM=xterm-256color

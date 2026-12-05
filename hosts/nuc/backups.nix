@@ -6,15 +6,6 @@
 }:
 let
   restic-backup-id = "c351536f-39a4-4725-9d92-04fcb26b6306";
-  # Retired profile homes stay backed up independently of service enablement.
-  hermesProfileHomes = map (profile: "/var/lib/hermes-${profile}/.hermes") [
-    "amosburton"
-    "anne"
-    "betty"
-    "finn"
-    "orchestrator"
-    "scintillate"
-  ];
 
   commonBackupOptions = {
     initialize = true;
@@ -37,25 +28,8 @@ let
   nucR2Backup = commonBackupOptions // {
     environmentFile = config.age.secrets."restic/nuc-r2-env".path;
   };
-  hermesProfileRestic = pkgs.writeShellApplication {
-    name = "hermes-profile-restic";
-    runtimeInputs = [ pkgs.restic ];
-    excludeShellChecks = [ "SC1091" ];
-    text = ''
-      if [ "$(id -u)" -ne 0 ]; then
-        echo "hermes-profile-restic must run as root; retry with sudo" >&2
-        exit 1
-      fi
-      set -a
-      . ${config.age.secrets."restic/nuc-r2-env".path}
-      set +a
-      exec restic "$@"
-    '';
-  };
 in
 {
-  environment.systemPackages = [ hermesProfileRestic ];
-
   services.restic.backups = {
     daily = nucR2Backup // {
       paths = [
@@ -103,20 +77,6 @@ in
       timerConfig = {
         OnCalendar = "*-*-* 00:45:00";
         RandomizedDelaySec = "15m";
-      };
-    };
-
-    # Preserve retired skills, config edits, sessions, and databases. Disabling
-    # Hermes must not drop these paths or change their existing retention.
-    hermes-profile-state = nucR2Backup // {
-      paths = hermesProfileHomes;
-      extraBackupArgs = [
-        "--tag"
-        "hermes-profile-state"
-      ];
-      timerConfig = {
-        OnCalendar = "*-*-* *:15:00";
-        RandomizedDelaySec = "10m";
       };
     };
 

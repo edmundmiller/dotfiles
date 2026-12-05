@@ -10,4 +10,4 @@ description: "Files and subdirectories in OpenWiki."
 - [Rebuild, deploy, and verification workflow](operations.md) - Safe command paths for local Darwin rebuilds and remote NUC deployment, including locking, stale-worktree protection, service verification, and rollback.
 - [Nix Dotfiles](quickstart.md) - Cross-platform Nix flake for personal macOS and NixOS hosts, shared modules, self-hosted services, managed agents, and secure deployment workflows.
 - [Secrets, runtime injection, and safety boundaries](secrets-and-safety.md) - Credential-management responsibilities for agenix and opnix, secret-safe validation, and the constrained runtime materialization used by NUC automation.
-- [NUC services, managed agents, and Obsidian Sync safety](services-and-agents.md) - Service integration pattern for the NUC, boundaries for the Hermes agent runtime, and the hybrid Obsidian Sync topology with corruption tripwires.
+- [NUC services, managed agents, and Obsidian Sync safety](services-and-agents.md) - Service integration pattern for the NUC and the hybrid Obsidian Sync topology with corruption tripwires.

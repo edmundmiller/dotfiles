@@ -563,7 +563,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("setup", "status", "incident", "publish", "serve"))
     parser.add_argument("--gatus-url", default="http://127.0.0.1:8084")
-    parser.add_argument("--token-file", type=Path, default=Path("/run/agenix/ha-hermes-token"))
+    parser.add_argument("--token-file", type=Path, default=Path("/run/agenix/ha-service-token"))
     parser.add_argument("--ready-file", type=Path, default=READY)
     parser.add_argument("--status-file", type=Path, default=STATUS)
     parser.add_argument("--port", type=int, default=8124)

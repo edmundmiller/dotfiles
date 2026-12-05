@@ -182,14 +182,12 @@
           "codex"
           "pi"
           "opencode"
-          "hermes"
         ];
         targetAliases = {
           dot-agents = "agents";
           dot-codex = "codex";
           dot-pi = "pi";
           dot-opencode = "opencode";
-          dot-hermes = "hermes";
         };
         normalizeTarget = target: targetAliases.${target} or target;
         # Deploy shared skills only to ~/.agents/skills. Claude deployment is
@@ -215,11 +213,6 @@
           opencode = {
             enable = true;
             dest = "$HOME/.config/opencode/skills";
-            structure = "copy-tree";
-          };
-          hermes = {
-            enable = true;
-            dest = "$HOME/.hermes/skills";
             structure = "copy-tree";
           };
         };
@@ -268,18 +261,6 @@
           "opencode"
           "enable"
         ];
-        hermesEnabled =
-          moduleEnabled [
-            "modules"
-            "agents"
-            "hermes"
-            "enable"
-          ]
-          || moduleEnabled [
-            "services"
-            "hermes-agent"
-            "enable"
-          ];
         targetEnabled = {
           # ~/.agents/skills is the harness-neutral discovery surface. Keep it
           # active even on hosts whose coding agent is not represented by a
@@ -288,7 +269,6 @@
           codex = codexEnabled;
           pi = piEnabled;
           opencode = opencodeEnabled;
-          hermes = hermesEnabled;
         };
         activeSkillTargets = lib.filter (target: targetEnabled.${target}) allSkillTargets;
         rexEnabled = moduleEnabled [
@@ -487,15 +467,12 @@
                 path = "poteto-mode";
                 meta.targets = [ "codex" ];
               };
-              # All coding runtimes consume the shared copy. Hermes also gets
-              # a direct copy for profiles whose external_dirs still point at
-              # ~/.hermes/skills.
+              # Coding runtimes consume the shared copy.
               github-cli-media = {
                 from = "catalog";
                 path = "github-cli-media";
                 meta.targets = [
                   "agents"
-                  "hermes"
                 ];
               };
               test-quality = {
@@ -503,7 +480,6 @@
                 path = "test-quality";
                 meta.targets = [
                   "agents"
-                  "hermes"
                 ];
               };
               pe-verify = {
@@ -511,7 +487,6 @@
                 path = "pe-verify";
                 meta.targets = [
                   "agents"
-                  "hermes"
                 ];
               };
             }
@@ -920,12 +895,10 @@
 
                 show-me.from = "humanlayer-show-me";
                 show-me.path = "show-me";
-                # PR bodies must use show-me on every agent, so extend past the
-                # shared dir to OpenCode and Hermes, which read only their own.
+                # OpenCode also needs a copy in its runtime-specific directory.
                 show-me.meta.targets = [
                   "agents"
                   "opencode"
-                  "hermes"
                 ];
 
                 build-iterated-agentic-loop.from = "humanlayer-iterated-loop";

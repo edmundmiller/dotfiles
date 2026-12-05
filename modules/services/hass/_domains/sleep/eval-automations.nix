@@ -276,7 +276,7 @@ let
               ];
             }
           ];
-      msg = "Manual Good Morning must apply the scene and guarded 10-minute desk timer without invoking retired Hermes";
+      msg = "Manual Good Morning must apply the scene and guarded 10-minute desk timer";
     }
 
     {

@@ -79,7 +79,7 @@ def _parse_time(value: object) -> datetime | None:
     if value is None:
         return None
     if isinstance(value, (int, float)):
-        # Hermes uses seconds; OpenCode uses ms. Prefer seconds when value is small.
+        # Accept both seconds and millisecond timestamps.
         seconds = float(value)
         if seconds > 10_000_000_000:
             seconds /= 1000
@@ -145,99 +145,6 @@ def _text(value: object) -> str | None:
 
 def _iso(value: object, fallback: datetime) -> str:
     return (_parse_time(value) or fallback).isoformat().replace("+00:00", "Z")
-
-
-def hermes_candidates(path: Path, since: datetime | None = None) -> Iterator[Candidate]:
-    if not path.exists():
-        return
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    connection.execute("BEGIN")
-    try:
-        session_cursor = connection.execute("SELECT * FROM sessions ORDER BY id")
-        sessions = [_row_dict(session_cursor, row) for row in session_cursor.fetchall()]
-        for session in sessions:
-            modified = _parse_time(session.get("ended_at") or session.get("started_at")) or datetime.fromtimestamp(0, UTC)
-            if since and modified < since:
-                continue
-            message_cursor = connection.execute(
-                "SELECT * FROM messages WHERE session_id = ? AND active = 1 ORDER BY timestamp, id",
-                (session["id"],),
-            )
-            messages = [_row_dict(message_cursor, row) for row in message_cursor.fetchall()]
-            native = canonical_json_bytes({"session": session, "messages": messages})
-            yield Candidate(
-                source="hermes",
-                native_id=str(session["id"]),
-                native_format="hermes-export-v1",
-                native_locator=home_relative(path),
-                native_modified_at=modified,
-                native_size=len(native),
-                read=lambda value=native: value,
-                normalize=_normalize_hermes,
-                started_at=_parse_time(session.get("started_at")),
-                updated_at=modified,
-                title=_text(session.get("title")),
-                cwd=_text(session.get("cwd")),
-                model=_text(session.get("model")),
-            )
-    finally:
-        connection.rollback()
-        connection.close()
-
-
-def _normalize_hermes(native: bytes) -> tuple[list[dict[str, object]], list[object]]:
-    export = json.loads(native)
-    session = export["session"]
-    fallback = _parse_time(session.get("started_at")) or datetime.fromtimestamp(0, UTC)
-    records: list[dict[str, object]] = [
-        {
-            "role": "meta",
-            "source": "hermes",
-            "cwd": session.get("cwd"),
-            "model": session.get("model"),
-        }
-    ]
-    for message in export["messages"]:
-        timestamp = _iso(message.get("timestamp"), fallback)
-        role = message.get("role")
-        content = message.get("content")
-        if role in {"user", "assistant", "system"} and content:
-            records.append({"role": "user" if role == "system" else role, "content": str(content), "timestamp": timestamp})
-        if message.get("reasoning") or message.get("reasoning_content"):
-            records.append(
-                {
-                    "role": "reasoning",
-                    "content": str(message.get("reasoning") or message.get("reasoning_content") or ""),
-                    "timestamp": timestamp,
-                }
-            )
-        tool_calls = message.get("tool_calls")
-        if tool_calls:
-            parsed = json.loads(tool_calls) if isinstance(tool_calls, str) else tool_calls
-            if isinstance(parsed, list) and parsed:
-                calls = []
-                for call in parsed:
-                    args = call.get("function", {}).get("arguments", call.get("arguments", {}))
-                    if not isinstance(args, str):
-                        args = json.dumps(args, separators=(",", ":"), sort_keys=True)
-                    calls.append(
-                        {
-                            "id": call.get("id") or call.get("tool_call_id") or "",
-                            "name": call.get("function", {}).get("name", call.get("name", "unknown")),
-                            "args": args,
-                        }
-                    )
-                records.append({"role": "assistant", "content": None, "tool_calls": calls, "timestamp": timestamp})
-        if role == "tool":
-            records.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": str(message.get("tool_call_id") or ""),
-                    "content": str(content or ""),
-                    "timestamp": timestamp,
-                }
-            )
-    return records, []
 
 
 def deepagents_candidates(path: Path, since: datetime | None = None) -> Iterator[Candidate]:
@@ -540,7 +447,6 @@ def _normalize_amp(native: bytes) -> tuple[list[dict[str, object]], list[object]
 def discover_candidates(since: datetime | None = None) -> Iterable[Candidate]:
     for spec in FILE_ROOTS:
         yield from file_candidates(spec, since)
-    yield from hermes_candidates(Path("~/.hermes/state.db").expanduser(), since)
     yield from deepagents_candidates(Path("~/.deepagents/sessions.db").expanduser(), since)
     yield from opencode_candidates(Path("~/.local/share/opencode/opencode.db").expanduser(), since)
     yield from grok_bot_candidates(Path("~/Library/Application Support/Grok Bot/sand-client-persistence").expanduser(), since)

@@ -417,39 +417,6 @@ class NucShippingTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 64)
                     self.assertEqual(result.stdout, "")
 
-    def test_hermes_readback_uses_active_host_revision_without_activation(self):
-        active = "b" * 40
-        sudo = self.root / "sudo"
-        sudo.write_text(f"#!{sys.executable}\n" + textwrap.dedent('''
-            import os, sys
-            # Only the read-only reader is allowed on this fake host.
-            assert sys.argv[1:] == ['-n', 'python3', '-', os.environ['EXPECTED_HOST_SHA']]
-            sys.stdin.read()
-            print('reader_accepted=' + sys.argv[4])
-        '''))
-        sudo.chmod(0o755)
-        for hostname, revision, accepted in (
-            ("nuc", f"dotfiles={active};agents-workspace={SHA}", True),
-            ("other-host", f"dotfiles={active};agents-workspace={SHA}", False),
-            ("nuc", "unknown", False),
-            ("nuc", "dotfiles=" + "z" * 40 + f";agents-workspace={SHA}", False),
-        ):
-            setup = f'''
-                export TEST_HOST={hostname} TEST_REVISION='{revision}' EXPECTED_HOST_SHA={active}
-                hostname() {{ printf '%s\\n' "$TEST_HOST"; }}
-                nixos-version() {{ printf '%s\\n' "$TEST_REVISION"; }}
-                tailscale() {{
-                    test "$1" = ssh && test "$2" = emiller@nuc.cinnamon-rooster.ts.net || return 98
-                    bash -c "$3"
-                }}
-                export -f hostname nixos-version tailscale
-            '''
-            result = self.workflow_shell(
-                "Verify Hermes retirement without activation", setup=setup
-            )
-            self.assertEqual(result.returncode == 0, accepted, result.stderr)
-            self.assertEqual(f"reader_accepted={active}" in result.stdout, accepted)
-
     def test_workflow_waits_for_missing_and_running_ci_then_succeeds(self):
         self.github["ci_responses"] = [
             {"workflow_runs": []},
@@ -756,7 +723,7 @@ gh() {
               esac
             }
             sudo() {
-              test "$*" = '-n uv run --no-project --script - homekit-entry --url http://127.0.0.1:8123 --token-file /run/agenix/ha-hermes-token --timeout 30 --entry-id target --reload --json' || return 78
+              test "$*" = '-n uv run --no-project --script - homekit-entry --url http://127.0.0.1:8123 --token-file /run/agenix/ha-service-token --timeout 30 --entry-id target --reload --json' || return 78
               cat > /dev/null
               touch "$GITHUB_FIXTURE/retried"
               if test "$CHANGE_HA_START" = true; then
@@ -1210,7 +1177,7 @@ class ClimateEntityDiagnosticsTests(unittest.TestCase):
         output = io.StringIO()
         read_text = Path.read_text
         def read_file(path, *positional, **keywords):
-            if str(path) == "/run/agenix/ha-hermes-token":
+            if str(path) == "/run/agenix/ha-service-token":
                 return "private-token"
             return read_text(path, *positional, **keywords)
 

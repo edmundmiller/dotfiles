@@ -65,18 +65,6 @@ let
       "$notification" >/dev/null 2>&1 || true
     exit "$rc"
   '';
-  hermesTailscalePlugin = "${pkgs.my.hermes-tailscale}/plugin.js";
-  hermesTailscalePluginFiles =
-    lib.genAttrs
-      (
-        [ ".hermes/desktop-plugins/hermes-tailscale/plugin.js" ]
-        ++ map (
-          profile: ".hermes/profiles/${profile}/desktop-plugins/hermes-tailscale/plugin.js"
-        ) config.modules.agents.hermes-local.profiles
-      )
-      (_: {
-        source = hermesTailscalePlugin;
-      });
 in
 {
   imports = [ ./fail-closed-activation.nix ];
@@ -196,13 +184,6 @@ in
         # Personal Amp sessions should not send work to the Plannotator Inbox.
         plannotator.agents.amp.enable = false;
         exo.enable = true;
-        hermes-local = {
-          enable = true;
-          profiles = [
-            "amosburton"
-            "orchestrator"
-          ];
-        };
         traces = {
           enable = true;
           catalogUri = "https://catalog.cloudflarestorage.com/57398029d3d0add95bdad89deaa41864/agent-traces";
@@ -470,7 +451,7 @@ in
     home-manager.users.${config.user.name} =
       { lib, ... }:
       {
-        home.file = hermesTailscalePluginFiles // {
+        home.file = {
           "Library/Application Support/com.clin.clin/config.toml".source =
             "${config.dotfiles.configDir}/clin/config.toml";
         };

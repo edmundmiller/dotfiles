@@ -24,39 +24,11 @@ in
     nuc
   ];
   "emiller_password.age".publicKeys = [ nuc ];
-  "anthropic-api-key.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
   "opencode-api-key.age".publicKeys = [
     edmundmiller
     nuc
   ];
   "openai-api-key.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "gemini-api-key.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "kilocode-api-key.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "fireworks-api-key.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "linear-api-token.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "linear-refresh-token.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "elevenlabs-api-key.age".publicKeys = [
     edmundmiller
     nuc
   ];
@@ -77,42 +49,6 @@ in
     nuc
   ];
   "gatus-notion-ingest.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "telegram-bot-token-scintillate.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "slack-hermes-scintillate-agent-env.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "slack-hermes-betty-agent-env.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "anne-linear-mcp-token.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "scintillate-linear-mcp-token.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "anne-firecrawl-api.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "scintillate-firecrawl-api.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "scintillate-google-client-secret.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "scintillate-google-token.age".publicKeys = [
     edmundmiller
     nuc
   ];
@@ -144,39 +80,11 @@ in
     edmundmiller
     nuc
   ];
-  "ha-hermes-token.age".publicKeys = [
+  "ha-service-token.age".publicKeys = [
     edmundmiller
     nuc
   ];
   "nut-monitor-password.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "hermes-scintillate-api-server-key.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "hermes-scintillate-dashboard-password.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "hermes-scintillate-dashboard-session-secret.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "hermes-anne-honcho-api-key.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "hermes-betty-honcho-api-key.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "hermes-betty-pantry-persona-api-key.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "hermes-scintillate-honcho-api-key.age".publicKeys = [
     edmundmiller
     nuc
   ];
@@ -201,35 +109,7 @@ in
     edmundmiller
     nuc
   ];
-  "perplexity-api-key.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "agentmail-api-key.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
   "buzz-mill-docs-agent-env.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "buzz-hermes-amosburton-agent-env.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "buzz-hermes-anne-agent-env.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "buzz-hermes-betty-agent-env.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "buzz-hermes-finn-agent-env.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "buzz-hermes-scintillate-agent-env.age".publicKeys = [
     edmundmiller
     nuc
   ];

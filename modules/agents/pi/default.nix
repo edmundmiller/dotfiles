@@ -250,7 +250,7 @@ in
       enable = mkBoolOpt false;
       workspace = mkOption {
         type = types.str;
-        default = "hermes";
+        default = "pi";
         description = "Honcho workspace ID for pi-honcho-memory.";
       };
       peerName = mkOption {

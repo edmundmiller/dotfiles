@@ -61,11 +61,6 @@
     "pi-acp": {
       "favorite_models": ["openai-codex/gpt-5.6-terra", "openai-codex/gpt-5.6-luna"],
       "type": "registry"
-    },
-    "hermes-agent": {
-      "type": "custom",
-      "command": "hermes",
-      "args": ["acp"]
     }
   },
   "redact_private_values": true,

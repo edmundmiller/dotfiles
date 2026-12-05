@@ -8,8 +8,6 @@ Personal nix-darwin host, user `emiller`. `default.nix` owns enabled modules;
   Activation does not auto-update, upgrade, or clean up Homebrew.
 - QMD comes from `pkgs.llm-agents.qmd`; activation removes stale bun/npm shims.
   Zele comes from `pkgs.my.zele`, not a global Bun install.
-- `modules.agents.hermes-local` owns local Hermes profiles. `hey hermes-local`
-  rebuilds and checks profile/login/gateway/dispatcher health; NUC is separate.
 - The standalone Tailscale GUI app owns the tunnel; Rex owns remote terminals.
   Nix tailscaled and the Homebrew formula must stay disabled. App login is a
   one-time state change; see [Tailscale](../../docs/tailscale.md).

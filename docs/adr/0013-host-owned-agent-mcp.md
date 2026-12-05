@@ -43,8 +43,6 @@ read-only links were rejected because Pi writes MCP settings in place.
 Amp is an explicit target via `modules.agents.mcp.agents.amp = true`.
 Other targets default to their runtime module's enable flag. Amp uses an existing
 `settings.jsonc` instead when present; having both settings files is an error.
-Hermes runtime and profile configuration intentionally belongs to
-`agents-workspace`, outside this dotfiles owner's adapter set.
 
 ## Writable reconciliation
 

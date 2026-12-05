@@ -175,10 +175,6 @@ validate_metadata() {
       and (if has("command") then
         (.command | type == "string" and length > 0)
         else true end)))
-    and (if .hermesAgent then
-      (.hermesAgent.revision | type == "string" and test("^[0-9a-f]{40}$"))
-      and (.hermesAgent.installerSha256 | type == "string" and test("^[0-9a-f]{64}$"))
-      else true end)
     and (all(.services[];
       (.name | type == "string" and length > 0)
       and (.setup == "none" or .setup == "omapods" or .setup == "pods")
@@ -600,7 +596,6 @@ check_system_state() {
       command -v "$command_name" >/dev/null 2>&1 || report_error "missing command: $command_name"
     fi
   done < <(jq -r '.packages[] | [.name, (.command // "-"), (.version // "-")] | @tsv' "$MANIFEST")
-  check_hermes_agent
 
   while IFS=$'\t' read -r service enabled; do
     if [[ $enabled == false ]]; then
@@ -829,45 +824,6 @@ restore_packages() {
         || fail "package $package did not provide required command $command_name"
     fi
   done < <(jq -r '.packages[] | [.name, .manager, (.command // "-"), (.version // "-"), (.url // "-"), (.sha256 // "-")] | @tsv' "$MANIFEST")
-}
-
-check_hermes_agent() {
-  local revision checkout="$TARGET_HOME/.hermes/hermes-agent"
-  revision="$(jq -r '.hermesAgent.revision // empty' "$MANIFEST")"
-  [[ -n $revision ]] || return 0
-  [[ $(git -C "$checkout" rev-parse HEAD 2>/dev/null) == "$revision" ]] \
-    || report_error "Hermes Agent revision drift: expected $revision"
-  [[ -d $checkout/.git && -z $(git -C "$checkout" status --porcelain 2>/dev/null) ]] \
-    || report_error "Hermes Agent checkout missing or dirty: $checkout"
-  [[ -x $checkout/venv/bin/hermes && -x $TARGET_HOME/.local/bin/hermes ]] \
-    || report_error "Hermes Agent CLI installation incomplete"
-  [[ -x $checkout/apps/desktop/release/linux-unpacked/Hermes ]] \
-    || report_error "Hermes Agent local desktop build missing"
-}
-
-restore_hermes_agent() {
-  local revision sha256 installer checkout="$TARGET_HOME/.hermes/hermes-agent"
-  (( NO_SYSTEM )) && return 0
-  revision="$(jq -r '.hermesAgent.revision // empty' "$MANIFEST")"
-  [[ -n $revision ]] || return 0
-  if [[ -e $checkout || -L $checkout ]]; then
-    check_hermes_agent
-    (( ERRORS == 0 )) || fail "preserving existing Hermes installation; reconcile it with the manifest before restoring"
-    return 0
-  fi
-  sha256="$(jq -r '.hermesAgent.installerSha256' "$MANIFEST")"
-  installer="$(mktemp)"
-  TEMP_FILES+=("$installer")
-  curl --fail --location --proto '=https' --proto-redir '=https' \
-    "https://raw.githubusercontent.com/NousResearch/hermes-agent/$revision/scripts/install.sh" \
-    --output "$installer"
-  printf '%s  %s\n' "$sha256" "$installer" | sha256sum --check --status \
-    || fail "Hermes installer checksum mismatch"
-  HOME="$TARGET_HOME" HERMES_HOME="$TARGET_HOME/.hermes" HERMES_INSTALL_DIR="$checkout" \
-    bash "$installer" --commit "$revision" --force-commit --non-interactive \
-      --skip-setup --skip-browser --skip-computer-use --include-desktop
-  check_hermes_agent
-  (( ERRORS == 0 )) || fail "Hermes installation failed verification"
 }
 
 backup_live_file() {
@@ -1120,7 +1076,6 @@ run_restore() {
   cleanup_stale_secret_temps
   stop_retired_services
   restore_packages
-  restore_hermes_agent
   restore_plugins
   run_setup_adapters
   run_service_setup_adapters

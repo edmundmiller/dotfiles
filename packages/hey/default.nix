@@ -42,7 +42,7 @@ let
       mkdir -p "$out"
       bend PROOF.bend
       bend main.bend -o "$out/hey.c"
-      for family in task desktop macos hermes login prepare nuc snapshot; do
+      for family in task desktop macos prepare nuc snapshot; do
         bend "''${family}-main.bend" -o "$out/''${family}.c"
       done
       runHook postBuild
@@ -74,8 +74,6 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     HEY_GENERATED_C=${generated}/task.c bash build hey-task ${misePath} task-main.bend
     HEY_GENERATED_C=${generated}/desktop.c bash build hey-desktop ${misePath} desktop-main.bend
     HEY_GENERATED_C=${generated}/macos.c bash build hey-macos ${misePath} macos-main.bend ${lib.getExe' coreutils "mv"}
-    HEY_GENERATED_C=${generated}/hermes.c bash build hey-hermes ${misePath} hermes-main.bend
-    HEY_GENERATED_C=${generated}/login.c bash build hey-login ${misePath} login-main.bend
     HEY_GENERATED_C=${generated}/prepare.c bash build hey-prepare ${misePath} prepare-main.bend
     HEY_GENERATED_C=${generated}/nuc.c bash build hey-nuc ${misePath} nuc-main.bend
     HEY_GENERATED_C=${generated}/snapshot.c bash build hey-snapshot ${misePath} snapshot-main.bend
@@ -90,16 +88,12 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     cp hey-task "$out/libexec/hey/task"
     cp hey-desktop "$out/libexec/hey/desktop"
     cp hey-macos "$out/libexec/hey/macos"
-    cp hey-hermes "$out/libexec/hey/hermes"
-    cp hey-login "$out/libexec/hey/login"
     cp hey-prepare "$out/libexec/hey/prepare"
     cp hey-nuc "$out/libexec/hey/nuc"
     cp hey-snapshot "$out/libexec/hey/snapshot"
     ln -s "$out/libexec/hey/task" "$out/bin/hey-task"
     ln -s "$out/libexec/hey/desktop" "$out/bin/hey-task-desktop"
     ln -s "$out/libexec/hey/macos" "$out/bin/hey-task-macos"
-    ln -s "$out/libexec/hey/hermes" "$out/bin/hey-task-hermes"
-    ln -s "$out/libexec/hey/login" "$out/bin/hey-task-login"
     ln -s "$out/libexec/hey/prepare" "$out/bin/hey-task-prepare"
     ln -s "$out/libexec/hey/nuc" "$out/bin/hey-task-nuc"
     ln -s "$out/libexec/hey/snapshot" "$out/bin/hey-task-snapshot"
@@ -150,14 +144,11 @@ stdenvNoCC.mkDerivation (finalAttrs: {
         python3 -B -m unittest test_freshness
         python3 -B test_process.py
         python3 -B test_posix.py
-        python3 -B test_gateway_status.py
         python3 -B test_tasks.py
         python3 -B test_sup_tasks.py
         python3 -B test_task_text.py
         python3 -B test_desktop_tasks.py
         python3 -B test_macos_tasks.py
-        python3 -B test_hermes_tasks.py
-        python3 -B test_login_tasks.py
         python3 -B test_prepare_tasks.py
         python3 -B test_nuc_workers.py
         HEY_TEST_NUC_PRUNER=${../../bin/prune-nuc-deploy-snapshots} \

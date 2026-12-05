@@ -179,67 +179,6 @@ class ManageCliTest(unittest.TestCase):
         self.assertIn("missing package: fixture-library", result.stderr)
         self.assertNotIn("missing command:", result.stderr)
 
-    def test_hermes_bootstrap_is_pinned_and_preserves_existing_work(self) -> None:
-        self.write_minimal_module()
-        env = self.locked_install_environment()
-        remote, revision, _ = self.create_plugin_remote()
-        env["FIXTURE_REMOTE"] = str(remote)
-        installer = (
-            b"#!/usr/bin/env bash\nset -eu\n"
-            b'echo "$*" >> "$ACTION_LOG"\n'
-            b"[[ $1 == --commit && $3 == --force-commit ]]\n"
-            b'git clone "$FIXTURE_REMOTE" "$HERMES_INSTALL_DIR"\n'
-            b'git -C "$HERMES_INSTALL_DIR" checkout --detach "$2"\n'
-            b'for path in "$HERMES_INSTALL_DIR/venv/bin/hermes" '
-            b'"$HOME/.local/bin/hermes" '
-            b'"$HERMES_INSTALL_DIR/apps/desktop/release/linux-unpacked/Hermes"; do\n'
-            b'  mkdir -p "$(dirname "$path")"\n'
-            b'  printf "#!/bin/sh\\nexit 0\\n" > "$path"; chmod +x "$path"\n'
-            b"done\n"
-            b'printf "venv/\\napps/\\n" >> "$HERMES_INSTALL_DIR/.git/info/exclude"\n'
-        )
-        Path(env["DOWNLOAD"]).write_bytes(installer)
-        manifest = json.loads((self.module / "manifest.json").read_text())
-        manifest["hermesAgent"] = {
-            "revision": revision,
-            "installerSha256": hashlib.sha256(installer).hexdigest(),
-        }
-        self.write_json("manifest.json", manifest)
-        skipped = self.run_manage("restore", "--no-system", "--no-secrets", env=env)
-        self.assertEqual(skipped.returncode, 0, skipped.stdout + skipped.stderr)
-        self.assertFalse(Path(env["ACTION_LOG"]).exists())
-
-        Path(env["DOWNLOAD"]).write_bytes(b"untrusted installer")
-        rejected = self.run_manage("restore", "--no-secrets", env=env)
-        self.assertNotEqual(rejected.returncode, 0)
-        self.assertIn("Hermes installer checksum mismatch", rejected.stderr)
-        self.assertFalse((self.home / ".hermes/hermes-agent").exists())
-        Path(env["ACTION_LOG"]).unlink()
-        Path(env["DOWNLOAD"]).write_bytes(installer)
-        for _ in range(2):
-            result = self.run_manage("restore", "--no-secrets", env=env)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        actions = Path(env["ACTION_LOG"]).read_text()
-        self.assertEqual(actions.count("download\n"), 1)
-        self.assertIn(f"--commit {revision} --force-commit", actions)
-        self.assertIn("--include-desktop", actions)
-        checkout = self.home / ".hermes/hermes-agent"
-        self.assertEqual(self.git(checkout, "rev-parse", "HEAD"), revision)
-
-        manifest["hermesAgent"]["revision"] = "0" * 40
-        self.write_json("manifest.json", manifest)
-        result = self.run_manage("restore", "--no-secrets", env=env)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Hermes Agent revision drift", result.stdout + result.stderr)
-        self.assertEqual(self.git(checkout, "rev-parse", "HEAD"), revision)
-        manifest["hermesAgent"]["revision"] = revision
-        self.write_json("manifest.json", manifest)
-        (checkout / "manifest.json").write_text("local work\n")
-        result = self.run_manage("restore", "--no-secrets", env=env)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("preserving existing Hermes", result.stderr)
-        self.assertEqual((checkout / "manifest.json").read_text(), "local work\n")
-        self.assertEqual(Path(env["ACTION_LOG"]).read_text(), actions)
 
     def git(self, cwd: Path, *arguments: str) -> str:
         result = subprocess.run(

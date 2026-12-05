@@ -62,7 +62,7 @@ def deployment_argv(guard: NucCli.RevisionGuard, +revision: String) -> List<&2, 
 def revision_command(root: String, dotfiles: Repository.GitRevision, agents: Repository.GitRevision, guard: NucCli.RevisionGuard, source: Repository.GitRevision, mode: HomeAssistantMode) -> IO(String):
   match dotfiles agents source:
     case Repository.GitRevision{+revision} Repository.GitRevision{agents_revision} Repository.GitRevision{guard_revision}:
-      Effects.worker_command(root, "nuc-revision.sh", List.append(&2, String, ["nuc", "dotfiles=" ++ revision ++ ";agents-workspace=" ++ agents_revision, "tailscaled.service", "sshd.service", "nixos-upgrade.timer", "Linux", Plan.privilege_program(), guard_revision, home_assistant_flag(mode), revision], deployment_argv(guard, revision)))
+      Effects.worker_command(root, "nuc-revision.sh", List.append(&2, String, ["nuc", "dotfiles=" ++ revision ++ ";agents-workspace=" ++ agents_revision, "tailscaled.service", "sshd.service", "nixos-upgrade.timer", "Linux", Plan.privilege_program(), guard_revision, home_assistant_flag(mode)], deployment_argv(guard, revision)))
 
 def deploy_revision(+root: String, +revision: Repository.GitRevision, +guard: NucCli.RevisionGuard) -> IO(Unit):
   do IO<Unit>:

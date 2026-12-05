@@ -1,7 +1,7 @@
 ---
 purpose: Record why Buzz relay self-hosting remains deferred and bound the hosted NUC runtimes.
 applies_to: Decisions about self-hosting Buzz or operating NUC Buzz agent runtimes.
-entrypoint: Inspect `buzz-hermes-*`, `mill-docs-coding-agent.timer`, and the MillDocs Buzz runbook.
+entrypoint: Inspect `mill-docs-coding-agent.timer` and the NUC deployment runbook.
 verification: Verify live runtimes and compare current Buzz releases with the self-hosting criteria.
 update_when: The hosted runtime boundary, Buzz deployment model, or self-hosting criteria change.
 ---
@@ -11,6 +11,11 @@ update_when: The hosted runtime boundary, Buzz deployment model, or self-hosting
 ## Status
 
 Accepted — defer relay self-hosting; allow bounded hosted-relay runtimes
+
+The runtime details below record the original decision. The former Hermes
+profiles and Buzz response lanes have since been removed from dotfiles.
+The relay self-hosting deferral still applies; use the NUC host configuration
+for the current service inventory.
 
 ## Date
 

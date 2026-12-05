@@ -50,9 +50,6 @@ class GoodMorningTest(unittest.IsolatedAsyncioTestCase):
             self.calls.append((call.domain, call.service, call.data))
 
         self.hass.services.async_register("switch", "turn_on", record_call)
-        self.hass.services.async_register(
-            "shell_command", "hermes_betty_good_morning_dj", record_call
-        )
 
     async def asyncTearDown(self):
         await self.hass.async_stop()

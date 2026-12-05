@@ -14,8 +14,8 @@ This wiki maps a declarative Nix flake for two macOS machines and several NixOS 
 
 - [Architecture](architecture.md) — how `flake.nix`, the root loader, platform bases, host definitions, and Home Manager compose evaluated systems.
 - [Operations](operations.md) — safe use of `hey`, especially NUC remote evaluation, locking, verification, and rollback.
-- [Services and agents](services-and-agents.md) — self-hosted NUC services, the managed Hermes runtime, and guarded Obsidian Sync.
-- [Secrets and safety](secrets-and-safety.md) — agenix/opnix responsibilities, secret-safe handling, and Betty automation boundaries.
+- [Services and agents](services-and-agents.md) — self-hosted NUC services and guarded Obsidian Sync.
+- [Secrets and safety](secrets-and-safety.md) — agenix/opnix responsibilities and secret-safe handling.
 
 ## What it manages
 

@@ -41,14 +41,6 @@ The existing rotation runbook includes a command that writes a token; handle thi
 
 These rules constrain [operations](operations.md), especially remote deployment logs and quality manifests, and preserve the service containment expectations described in [services and agents](services-and-agents.md).
 
-## Betty’s constrained materialization path
-
-Betty’s NUC cron executor needs credentials from both existing secret files and 1Password references, but it must remain a non-interactive, limited identity. A root activation script creates an ephemeral `/run/hermes-betty-env/secrets.env` via a temporary file, uses restrictive permissions, changes ownership to the Betty user, then atomically moves it into place. The service wrapper exports the required token only for the bounded secret lookup and clears temporary variables.
-
-This exists because the executor cannot safely read the root-owned Opnix service-account token itself. The regression assertions in `hosts/nuc/_tests/hermes-cron-executors.nix` verify the materialization references and expected variables without revealing their values. Betty’s containment additionally uses `NoNewPrivileges`, `PrivateTmp`, protected system paths, and a narrow write allowlist.
-
-Do not expand Betty’s credential or delivery scope without reviewing the host test and service architecture. In particular, its configuration deliberately avoids sharing Scintillate’s Telegram token because concurrent gateways would conflict when polling the same bot.
-
 ## Change guidance
 
 1. Identify the mechanism (agenix vs. opnix) and consumer before rotating or adding a secret.
@@ -59,4 +51,4 @@ Do not expand Betty’s credential or delivery scope without reviewing the host 
 
 ## Key sources
 
-`modules/agenix/{default.nix,AGENTS.md}`; `docs/runbooks/secret-rotation.md`; `docs/runbooks/deploy-nuc.md`; `bin/nix-private-github`; `hosts/nuc/{default.nix,_tests/hermes-cron-executors.nix}`; `modules/agents/hermes/default.nix`.
+`modules/agenix/{default.nix,AGENTS.md}`; `docs/runbooks/secret-rotation.md`; `docs/runbooks/deploy-nuc.md`; `bin/nix-private-github`; `hosts/nuc/default.nix`.

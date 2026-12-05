@@ -252,24 +252,6 @@ def system_rebuild(+ctx: RebuildContext, +action: String, args: List<&2, String>
     run_platform(ctx, action, args, flags)
     Lock.release_evaluation_lock(lease)
 
-def post_linux(result: OS.ProcessResult) -> IO(Unit):
-  match result:
-    case OS.ProcessResult{0, out, error}:
-      IO.print("=== hermes-agent: system-managed restart handled by activation ===")
-    case result:
-      IO.print("=== no Hermes system service present ===")
-
-def post_rebuild(ctx: RebuildContext, intent: RebuildIntent) -> IO(Unit):
-  match ctx intent:
-    case ctx TestGeneration{}:
-      IO.pure(Unit, Unit{})
-    case DarwinRebuild{context} GuardedRebuild{}:
-      IO.pure(Unit, Unit{})
-    case NixosRebuild{context} GuardedRebuild{}:
-      do IO<Unit>:
-        result : OS.ProcessResult <- OS.run(["systemctl", "list-unit-files", "hermes-agent.service"], True{})
-        post_linux(result)
-
 def rollback_context(ctx: Context.TaskContext) -> IO(Unit):
   match ctx:
     case Context.TaskContext{root, host, "Darwin"}:
@@ -302,7 +284,6 @@ def execute_rebuild_request(+action: String, args: List<&2, String>, +intent: Re
     +context : RebuildContext <- rebuild_context(project)
     flags : List<&2, String> <- selected_rebuild_flags()
     system_rebuild(context, action, args, flags)
-    post_rebuild(context, intent)
     warn_switch(root, action, "hey re: activated commits not on origin/main; push them before another checkout rebuilds:")
 
 def execute_system_task(task: SystemTask) -> IO(Unit):
