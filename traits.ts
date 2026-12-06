@@ -11,6 +11,9 @@ const layerClient = OpenRouterClient.layerConfig({
 });
 
 export default {
+  // NixOS-only modules (nixosOnlyFiles in default.nix). Nix has no `//` comment,
+  // so a traits-ignore-file directive cannot exempt them from Nix traits.
+  excludes: ["modules/nixos-base.nix", "modules/services/deploy-rs.nix"],
   layerDecisionModel: OpenRouterDecisionModel.layer({
     model: "~typesafe/jev-latest",
   }).pipe(Layer.provide(layerClient)),
