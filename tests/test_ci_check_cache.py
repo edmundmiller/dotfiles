@@ -124,7 +124,8 @@ class CheckCacheTests(unittest.TestCase):
             )
 
     def test_compiler_budget_exists_before_nix_installer_builds(self):
-        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml").read_text()
+        source = Path(__file__).resolve().parents[1]
+        workflow = (source / ".github/workflows/ci.yml").read_text()
         before_installer = workflow.split("      - uses: DeterminateSystems/nix-installer-action@", 1)[0]
         marker = "      - name: Forward compiler memory budget into Nix sandboxes\n"
         self.assertIn(marker, before_installer, "The installer builds with extra-sandbox-paths already configured")
@@ -132,6 +133,19 @@ class CheckCacheTests(unittest.TestCase):
         command = textwrap.dedent(step.split("        run: |\n", 1)[1])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            # This Ubuntu-only step must also be testable on Darwin and in Nix sandboxes.
+            (root / "meminfo").write_text("MemTotal: 16777216 kB\n")
+            (root / "membership").write_text("0::/job\n")
+            (root / "cgroup/job").mkdir(parents=True)
+            (root / "cgroup/job/memory.max").write_text("max\n")
+            (root / "cgroup/memory.max").write_text("3221225472\n")
+            script = (source / "packages/bend/memory-limit.sh").read_text()
+            script = script.replace("/proc/meminfo", str(root / "meminfo"))
+            script = script.replace("/proc/self/cgroup", str(root / "membership"))
+            script = script.replace("/sys/fs/cgroup", str(root / "cgroup"))
+            script = script.replace("/etc/nix/bend-memory-max", str(root / "nix/bend-memory-max"))
+            (root / "packages/bend").mkdir(parents=True)
+            (root / "packages/bend/memory-limit.sh").write_text(script)
             tools = root / "bin"
             tools.mkdir()
             sudo = tools / "sudo"
@@ -139,12 +153,12 @@ class CheckCacheTests(unittest.TestCase):
             sudo.chmod(0o755)
             subprocess.run(
                 [shutil.which("bash"), "-euc", command.replace("/etc/nix", str(root / "nix"))],
-                cwd=Path(__file__).resolve().parents[1],
+                cwd=root,
                 env=os.environ | {"PATH": f"{tools}:{os.environ['PATH']}"},
                 check=True, capture_output=True, text=True,
             )
             budget = root / "nix/bend-memory-max"
-            self.assertGreater(int(budget.read_text()), 0)
+            self.assertEqual(int(budget.read_text()), 3 * 1024 ** 3)
             self.assertEqual(budget.stat().st_mode & 0o777, 0o444)
 
     def test_public_hey_export_drops_previous_runtime_roots(self):
