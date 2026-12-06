@@ -1207,8 +1207,14 @@ jobs:
             set -eu
             test "$(hostname)" = nuc
             printf "configurationRevision=%s\n" "$(nixos-version --configuration-revision)" >&2
+            # Main can rename the credential before the host generation is activated.
+            token_file=/run/agenix/ha-service-token
+            if ! sudo -n test -e "$token_file"; then
+              token_file=/run/agenix/ha-hermes-token
+            fi
+            printf "ha_diagnostic_token_file=%s\n" "$token_file" >&2
             exec sudo -n uv run --no-project --script - marketplace-inventory \
-              --url http://127.0.0.1:8123 --token-file /run/agenix/ha-service-token --json
+              --url http://127.0.0.1:8123 --token-file "$token_file" --json
           ' < modules/services/hass/hass-health.py | jq .
       - name: Inspect retained critical entity failures without activation
         id: critical_history
@@ -1268,8 +1274,14 @@ jobs:
               printf "bluetooth_rfkill_soft=%s hard=%s\n" "$(cat "$radio/soft")" "$(cat "$radio/hard")" >&2
             done
             printf "bluetooth_rfkill_radios=%s\n" "$radios" >&2
+            # Fall back only when the renamed file is absent, never on an API failure.
+            token_file=/run/agenix/ha-service-token
+            if ! sudo -n test -e "$token_file"; then
+              token_file=/run/agenix/ha-hermes-token
+            fi
+            printf "ha_diagnostic_token_file=%s\n" "$token_file" >&2
             exec sudo -n uv run --no-project --script - health \
-              --url http://127.0.0.1:8123 --token-file /run/agenix/ha-service-token \
+              --url http://127.0.0.1:8123 --token-file "$token_file" \
               --expected-version 2026.11.0 --entity climate.main_floor --entity climate.master_suite \
               --entity script.goodnight --entity script.good_morning --entity script.get_ready_for_bed --failure-details '"$PURA_TARGET_ARGS"' --json
           ' < modules/services/hass/hass-health.py > "$RUNNER_TEMP/ha-health.json" || result=$?

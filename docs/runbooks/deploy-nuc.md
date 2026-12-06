@@ -316,7 +316,11 @@ address matches refer to the current saved configuration, not historical address
 ownership or the entry that emitted a library-wide error. An empty neighbor or
 socket result does not prove a vacuum is offline. Nothing edits `.storage`.
 
-The existing HA token stays in `/run/agenix/ha-service-token`. The report omits
+The diagnostic prefers `/run/agenix/ha-service-token`. Before that rename is
+activated on the host, it uses the existing `/run/agenix/ha-hermes-token` only
+when the new file is absent. It logs the selected path, never the token, and
+does not retry authentication failures against another credential. Neither
+selection activates or rewrites a secret. The report omits
 config-entry titles and data, trace payloads, and free-form errors. It includes
 enabled integration states and active Repairs, without dismissing them. With
 `--failure-details`, this diagnostic also reads at most ten failed retained traces

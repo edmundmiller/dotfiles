@@ -831,6 +831,55 @@ gh() {
                 command = (self.root / "remote-command").read_text()
                 self.assertEqual("--pura-area living_room" in command, bool(pura_args))
 
+    def test_read_only_diagnostics_follow_materialized_token_rename(self):
+        sudo = self.root / "sudo"
+        sudo.write_text(f"#!{sys.executable}\n" + textwrap.dedent('''
+            import json, os, sys
+            args = sys.argv[1:]
+            if args[1] == "test":
+                assert args == ["-n", "test", "-e", "/run/agenix/ha-service-token"]
+                sys.exit(0 if os.environ["NEW_TOKEN_EXISTS"] == "true" else 1)
+            assert args[:2] == ["-n", "uv"]
+            assert args[args.index("--token-file") + 1] == os.environ["EXPECTED_TOKEN_FILE"]
+            sys.stdin.read()
+            print(json.dumps({"schema_version": 1, "status": os.environ["READER_STATUS"]}))
+            sys.exit(int(os.environ["READER_CODE"]))
+        '''))
+        sudo.chmod(0o755)
+        setup = r'''
+            tailscale() { bash -c "$3"; }
+            hostname() { echo nuc; }
+            nixos-version() { echo active-revision; }
+            systemctl() { :; }
+            export -f hostname nixos-version systemctl
+        '''
+        for step in (
+            "Inventory Marketplace without activation or catalog changes",
+            "Inspect running HA without activation",
+        ):
+            for new_exists, expected_file, code, status in (
+                (True, "ha-service-token", 0, "healthy"),
+                (False, "ha-hermes-token", 0, "healthy"),
+                (True, "ha-service-token", 2, "unknown"),
+                (False, "ha-hermes-token", 2, "unknown"),
+            ):
+                with self.subTest(step=step, new_exists=new_exists, code=code):
+                    self.env.update(
+                        NEW_TOKEN_EXISTS=str(new_exists).lower(),
+                        EXPECTED_TOKEN_FILE=f"/run/agenix/{expected_file}",
+                        READER_CODE=str(code), READER_STATUS=status,
+                        RUNNER_TEMP=str(self.root),
+                        GITHUB_STEP_SUMMARY=str(self.root / "summary"),
+                        PURA_TARGET_ARGS="",
+                    )
+                    result = self.workflow_shell(step, setup=textwrap.dedent(setup))
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual(json.loads(result.stdout)["status"], status)
+                    self.assertIn(
+                        f"ha_diagnostic_token_file=/run/agenix/{expected_file}",
+                        result.stderr,
+                    )
+
     def test_monitor_observation_requires_one_aggregate_report(self):
         report = {
             "backend": "gatus", "observed_at": "2026-11-19T22:52:33Z",
