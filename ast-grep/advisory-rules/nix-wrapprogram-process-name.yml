@@ -1,0 +1,10 @@
+id: nix-wrapprogram-process-name
+language: nix
+severity: warning
+files:
+  - packages/**/*.nix
+  - overlays/**/*.nix
+message: wrapProgram renames the real program to .NAME-wrapped, which macOS shows as the process name (Rex tabs read ".NAME-wrapped"). Install it at $out/libexec/NAME/NAME and makeWrapper it into $out/bin (see packages/fx/default.nix), or for an upstream package add it to overlays/process-names.nix.
+rule:
+  kind: string_fragment
+  regex: (^|[^A-Za-z])wrapProgram\s

@@ -1,0 +1,21 @@
+id: nix-wrapprogram-process-name
+valid:
+  - |
+    { installPhase = ''
+        install -Dm755 fx "$out/libexec/fx/fx"
+        makeWrapper "$out/libexec/fx/fx" "$out/bin/fx" --set FX_AUTO_UPGRADE 0
+      ''; }
+  - "{ nativeBuildInputs = [ makeWrapper ]; }"
+  - |
+    # Upstream wrapProgram renames native binaries.
+    { bat = showRealName prev.bat; }
+invalid:
+  - |
+    { postFixup = ''
+        wrapProgram $out/bin/meat \
+          --prefix PATH : ${lib.makeBinPath [ git ]}
+      ''; }
+  - |
+    { postFixup = lib.optionalString stdenv.hostPlatform.isLinux ''
+        wrapProgram "$out/bin/excalidraw" --set-default X y
+      ''; }

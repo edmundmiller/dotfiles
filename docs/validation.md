@@ -39,7 +39,7 @@ and leave its exit status successful. Invalid arguments or Git baselines still f
 ShellCheck/Ruff cover changed entrypoints under `bin/`, `scripts/`, and
 `.agents/`, excluding skill trees, symlinks, and deleted files. Python includes
 `.py` files and Python shebangs. ShellCheck selects Bash/sh shebangs, never Zsh
-or Nushell. Ast-grep covers changed `.nix` files under `modules/` and `.lua`
+or Nushell. Ast-grep covers changed `.nix` files under `modules/`, `packages/` and `overlays/`, and `.lua`
 files under `config/nvim/`, also excluding symlinks and deletions.
 The tools read complete files, but only diagnostics overlapping
 added/replaced lines are reported; syntax failures in changed files are always
@@ -52,6 +52,7 @@ using `ast-grep/advisory.yml`, separate from the blocking `sgconfig.yml` scan:
 
 - `lua-argv-escaping` flags direct `fnameescape`/`shellescape` calls in literal argv tables passed to `vim.fn.system` or `systemlist`. Ex commands and shell command strings stay valid; aliases and argv assembled elsewhere are outside this initial rule.
 - `nix-darwin-mkif-option` flags a direct `users.defaultUserShell`, `systemd`, or `boot` binding (dotted or nested) inside `mkIf (!isDarwin)` or `lib.mkIf (!isDarwin)`. It suggests `optionalAttrs` for shared Darwin modules and skips `modules/nixos-base.nix`, which only NixOS loads. It does not infer option availability generally, cover other NixOS-only options or files, or cover every spelling of the guard or binding; the `nix-platform-guards-use-optional-attrs` trait covers the judgment cases.
+- `nix-wrapprogram-process-name` flags `wrapProgram` in `packages/` and `overlays/` strings. It renames native binaries to `.NAME-wrapped`, which macOS reports as the process name. The fix is `libexec/NAME/NAME` plus `makeWrapper` (`packages/fx/default.nix`) or `overlays/process-names.nix` for upstream packages. Wrapped scripts and interpreters are harmless false positives; it cannot tell them apart.
 
 Run the advisory rule fixtures explicitly with
 `ast-grep test --config ast-grep/advisory.yml --skip-snapshot-tests`.
