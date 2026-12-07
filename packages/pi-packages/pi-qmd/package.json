@@ -10,7 +10,7 @@
     "directory": "packages/pi-packages/pi-qmd"
   },
   "scripts": {
-    "test": "vitest run __tests__",
+    "test": "vitest run __tests__ --maxWorkers=5",
     "typecheck": "tsc --noEmit"
   },
   "pi": {
