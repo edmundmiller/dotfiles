@@ -21,6 +21,18 @@
   seqera.url = lib.mkDefault "https://mcp.seqera.io/mcp";
   superlogical.url = lib.mkDefault "https://www.superlogical.com/rex/community-mcp";
   openaiDeveloperDocs.url = lib.mkDefault "https://developers.openai.com/mcp";
+  # Rex SDK tools for Claude's Code Mode (tools.mcp__rex__rex_search); Pi loads them natively.
+  rex = {
+    transport = lib.mkDefault "stdio";
+    command = lib.mkDefault (lib.getExe pkgs.nodejs_24);
+    args = lib.mkDefault [ "${./rex-codemode-mcp.mjs}" ];
+    excludeAgents = lib.mkDefault [
+      "pi"
+      "codex"
+      "opencode"
+      "amp"
+    ];
+  };
   # Structural code search for Pi's codemode; other agents run the ast-grep CLI.
   ast-grep = {
     enable = lib.mkDefault true;
