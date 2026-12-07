@@ -23,8 +23,10 @@ buildGoModule {
   nativeBuildInputs = [ makeWrapper ];
   nativeCheckInputs = [ git ];
 
+  # Real binary keeps its name so terminals (Rex) show "meat", not ".meat-wrapped".
   postFixup = ''
-    wrapProgram $out/bin/meat \
+    mkdir -p $out/libexec/meat && mv $out/bin/meat $out/libexec/meat/meat
+    makeWrapper $out/libexec/meat/meat $out/bin/meat \
       --prefix PATH : ${lib.makeBinPath [ git ]}
   '';
 
