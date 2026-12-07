@@ -1,6 +1,6 @@
 id: nix-wrapprogram-process-name
 language: nix
-severity: warning
+severity: error
 files:
   - packages/**/*.nix
   - overlays/**/*.nix

@@ -396,10 +396,7 @@ def hygiene(root, files, base):
         path = root / name
         if not path.is_file() or path.is_symlink() or "/skills/" in name:
             continue
-        if (
-            name.startswith(("modules/", "packages/", "overlays/"))
-            and path.suffix == ".nix"
-        ) or (
+        if (name.startswith("modules/") and path.suffix == ".nix") or (
             name.startswith("config/nvim/") and path.suffix == ".lua"
         ):
             tool = "ast-grep"

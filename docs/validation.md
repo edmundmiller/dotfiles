@@ -39,7 +39,7 @@ and leave its exit status successful. Invalid arguments or Git baselines still f
 ShellCheck/Ruff cover changed entrypoints under `bin/`, `scripts/`, and
 `.agents/`, excluding skill trees, symlinks, and deleted files. Python includes
 `.py` files and Python shebangs. ShellCheck selects Bash/sh shebangs, never Zsh
-or Nushell. Ast-grep covers changed `.nix` files under `modules/`, `packages/` and `overlays/`, and `.lua`
+or Nushell. Ast-grep covers changed `.nix` files under `modules/` and `.lua`
 files under `config/nvim/`, also excluding symlinks and deletions.
 The tools read complete files, but only diagnostics overlapping
 added/replaced lines are reported; syntax failures in changed files are always
@@ -52,7 +52,6 @@ using `ast-grep/advisory.yml`, separate from the blocking `sgconfig.yml` scan:
 
 - `lua-argv-escaping` flags direct `fnameescape`/`shellescape` calls in literal argv tables passed to `vim.fn.system` or `systemlist`. Ex commands and shell command strings stay valid; aliases and argv assembled elsewhere are outside this initial rule.
 - `nix-darwin-mkif-option` flags a direct `users.defaultUserShell`, `systemd`, or `boot` binding (dotted or nested) inside `mkIf (!isDarwin)` or `lib.mkIf (!isDarwin)`. It suggests `optionalAttrs` for shared Darwin modules and skips `modules/nixos-base.nix`, which only NixOS loads. It does not infer option availability generally, cover other NixOS-only options or files, or cover every spelling of the guard or binding; the `nix-platform-guards-use-optional-attrs` trait covers the judgment cases.
-- `nix-wrapprogram-process-name` flags `wrapProgram` in `packages/` and `overlays/` strings. It renames native binaries to `.NAME-wrapped`, which macOS reports as the process name. The fix is `libexec/NAME/NAME` plus `makeWrapper` (`packages/fx/default.nix`) or `overlays/process-names.nix` for upstream packages. Wrapped scripts and interpreters are harmless false positives; it cannot tell them apart.
 
 Run the advisory rule fixtures explicitly with
 `ast-grep test --config ast-grep/advisory.yml --skip-snapshot-tests`.
@@ -64,6 +63,10 @@ explicitly enter a shell with the pinned tools:
 ```sh
 nix shell --inputs-from . nixpkgs#ruff nixpkgs#shellcheck nixpkgs-unstable#ast-grep --command python3 scripts/validation.py --hygiene
 ```
+
+#### Blocking package rules
+
+`nix-wrapprogram-process-name` (in `ast-grep/rules/`) rejects `wrapProgram` in `packages/` and `overlays/`, both in the pre-commit hook and in the `ast-grep-tests` flake check. `wrapProgram` renames the wrapped file to `.NAME-wrapped`, and macOS reports a native binary's file name as the process name. Install the program at `$out/libexec/NAME/NAME` and `makeWrapper` it into `$out/bin` (`packages/fx/default.nix`), or add an upstream package to `overlays/process-names.nix`. When `$out/bin/NAME` is a symlink (Python environments, npm bins), wrap `$(readlink -f …)` instead of moving it. Scripts use the same pattern so there is one way to wrap.
 
 #### Growing the advisory rules
 

@@ -739,6 +739,14 @@
                 files = "^packages/[^/]+\\.nix$";
                 stages = [ "pre-commit" ];
               };
+              ast-grep-packages = {
+                enable = true;
+                name = "keep real process names (ast-grep)";
+                entry = "${unstable.ast-grep}/bin/ast-grep scan --filter nix-wrapprogram-process-name";
+                language = "system";
+                files = "^(packages|overlays)/.*\\.nix$";
+                stages = [ "pre-commit" ];
+              };
               forbid-new-submodules = {
                 enable = true;
                 stages = [ "pre-push" ];

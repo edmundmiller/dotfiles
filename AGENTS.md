@@ -82,12 +82,12 @@ when the operator corrects an agent; if the rule already exists and nothing
 enforced it, move enforcement up (architecture, check, test) in the same change.
 Drop a row once its mistake can no longer happen.
 
-| Rule                                                                           | Enforced by                                                                                                                    |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `~/.claude/skills` migration runs once; never add per-owner exceptions         | Architecture: `remove-legacy-claude-skills` stops once its backup exists; `tests/test_legacy_claude_skills_activation.py`      |
-| Native binaries keep their real process name (no `.NAME-wrapped`)              | Advisory ast-grep `nix-wrapprogram-process-name` via `hey check --hygiene`; `overlays/process-names.nix` for upstream packages |
-| Shared Darwin modules omit NixOS-only options with `optionalAttrs`, not `mkIf` | Advisory ast-grep `nix-darwin-mkif-option`; platform-guard trait                                                               |
-| Repo instructions live in `AGENTS.md`; repo skills in `.agents/skills/`        | Prek hooks (`hey check`, CI)                                                                                                   |
+| Rule                                                                           | Enforced by                                                                                                                                       |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `~/.claude/skills` migration runs once; never add per-owner exceptions         | Architecture: `remove-legacy-claude-skills` stops once its backup exists; `tests/test_legacy_claude_skills_activation.py`                         |
+| Native binaries keep their real process name (no `.NAME-wrapped`)              | Blocking ast-grep `nix-wrapprogram-process-name` (pre-commit hook and `ast-grep-tests` check); `overlays/process-names.nix` for upstream packages |
+| Shared Darwin modules omit NixOS-only options with `optionalAttrs`, not `mkIf` | Advisory ast-grep `nix-darwin-mkif-option`; platform-guard trait                                                                                  |
+| Repo instructions live in `AGENTS.md`; repo skills in `.agents/skills/`        | Prek hooks (`hey check`, CI)                                                                                                                      |
 
 ## Spring-cleaning history
 
