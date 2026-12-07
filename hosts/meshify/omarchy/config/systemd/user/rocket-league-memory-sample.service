@@ -1,0 +1,11 @@
+[Unit]
+Description=Record Rocket League and BakkesMod memory usage
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.local/bin/rocket-league-memory-sample
+TimeoutStartSec=15s
+UMask=0077
+NoNewPrivileges=true
+# PrivateTmp creates a user namespace that blocks the game's smaps_rollup.
+MemoryMax=128M

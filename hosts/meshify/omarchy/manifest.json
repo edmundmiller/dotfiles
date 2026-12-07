@@ -216,6 +216,18 @@
       "sourceMode": "0644"
     },
     {
+      "source": "config/systemd/user/rocket-league-memory-sample.service",
+      "target": ".config/systemd/user/rocket-league-memory-sample.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/systemd/user/rocket-league-memory-sample.timer",
+      "target": ".config/systemd/user/rocket-league-memory-sample.timer",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/voxtype/config.toml",
       "target": ".config/voxtype/config.toml",
       "mode": "0644",
@@ -230,6 +242,12 @@
     {
       "source": "local/bin/rocket-league-lmstudio-guard",
       "target": ".local/bin/rocket-league-lmstudio-guard",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "local/bin/rocket-league-memory-sample",
+      "target": ".local/bin/rocket-league-memory-sample",
       "mode": "0755",
       "sourceMode": "0755"
     },
@@ -562,6 +580,11 @@
       "name": "omarchy-plugin-watch.timer",
       "setup": "none",
       "commands": ["pi"]
+    },
+    {
+      "name": "rocket-league-memory-sample.timer",
+      "setup": "none",
+      "commands": ["python3"]
     },
     {
       "name": "meshify-play-ssh.service",

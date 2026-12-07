@@ -1,0 +1,9 @@
+[Unit]
+Description=Sample Rocket League memory every 30 seconds while running
+
+[Timer]
+OnStartupSec=30s
+OnUnitInactiveSec=30s
+
+[Install]
+WantedBy=timers.target

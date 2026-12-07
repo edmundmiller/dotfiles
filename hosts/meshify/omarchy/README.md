@@ -741,6 +741,34 @@ the preference on a fresh home without copying account state into Git.
 `manage check` reports a missing or re-enabled tray preference. Exit Epic before
 restoring a changed preference so the running app cannot overwrite it.
 
+### Gameplay memory recording
+
+`rocket-league-memory-sample.timer` checks every 30 seconds and records a JSON
+sample only when Rocket League is running. It leaves the game and all plugins
+unchanged. Samples go to the user journal, under its existing retention policy,
+without a separate growing log directory or external upload.
+
+Each sample identifies the game session by boot ID, PID, and process start time.
+It includes proportional and anonymous memory for the game and BakkesMod injector,
+game-group memory and file cache, system available RAM and swap use, the five
+largest other user processes by resident memory, and configured plugin names.
+Map names come from the last 64 KiB of the game log; a sample can have no map
+name if that tail contains no transition. Server addresses, player names,
+authentication parameters, and raw game logs are not retained.
+
+Inspect the last play session with:
+
+```bash
+journalctl --user -u rocket-league-memory-sample.service -o cat --since today \
+  | jq -R 'fromjson? | select(.event == "rocketleague-memory")'
+```
+
+Compare anonymous memory across several matches and returns to the menu before
+calling growth a leak. Injected plugins allocate inside the game process; the
+injector's separate memory does not measure their allocations. This timer
+records evidence automatically but does not start an Amp analysis or disable
+plugins. Ask the thread to review the latest session when ready.
+
 ### Remote ready to play
 
 Run this action on the always-on NUC, not on the sleeping Meshify runner:

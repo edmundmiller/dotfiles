@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Record memory evidence without changing the game or its plugins."""
+
+import json
+import os
+import re
+from datetime import datetime
+from pathlib import Path
+
+
+def memory_values(path):
+    return {
+        match[1]: int(match[2])
+        for match in re.finditer(r"^(\w+):\s+(\d+) kB$", path.read_text(), re.MULTILINE)
+    }
+
+
+def process_memory(process):
+    values = memory_values(process / "smaps_rollup")
+    return {
+        "pss_kib": values["Pss"],
+        "anonymous_kib": values["Pss_Anon"],
+        "swap_kib": values["Swap"],
+    }
+
+
+def last_map(log):
+    if not log.exists():
+        return None
+    with log.open("rb") as stream:
+        utf16 = stream.read(2) == b"\xff\xfe"
+        stream.seek(0, 2)
+        offset = max(0, stream.tell() - 65536)
+        stream.seek(offset - offset % 2 if utf16 else offset)
+        text = stream.read().decode("utf-16-le" if utf16 else "utf-8", errors="replace")
+    maps = re.findall(r"LoadMap: ([^\s?]+)", text)
+    if maps:
+        # Never retain server addresses, player names, or URL query parameters.
+        name = maps[-1].rsplit("/", 1)[-1]
+        if re.fullmatch(r"[\w.-]+", name):
+            return name
+    return None
+
+
+def main(proc=Path("/proc"), cgroups=Path("/sys/fs/cgroup"), home=None):
+    home = Path.home() if home is None else home
+    processes = []
+    for process in proc.iterdir():
+        if not process.name.isdigit():
+            continue
+        try:
+            if process.stat().st_uid != os.getuid():
+                continue
+            name = (process / "comm").read_text().strip()
+            status = memory_values(process / "status")
+            processes.append((process, name, status.get("VmRSS", 0)))
+        except (FileNotFoundError, PermissionError, ProcessLookupError):
+            continue
+    games = [p for p, name, _ in processes if name == "RocketLeague.ex"]
+    if not games:
+        return
+
+    memory = memory_values(proc / "meminfo")
+    game_home = (
+        home
+        / ".local/share/Steam/steamapps/compatdata/252950/pfx/drive_c/users/steamuser"
+    )
+    plugin_config = game_home / "AppData/Roaming/bakkesmod/bakkesmod/cfg/plugins.cfg"
+    configured_plugins = (
+        re.findall(
+            r"^plugin load ([\w-]+)\s*$", plugin_config.read_text(), re.MULTILINE
+        )
+        if plugin_config.exists()
+        else []
+    )
+    injectors = []
+    for process, name, _ in processes:
+        if name == "BakkesMod.exe":
+            try:
+                injectors.append({"pid": int(process.name), **process_memory(process)})
+            except (FileNotFoundError, PermissionError, ProcessLookupError):
+                continue
+
+    for game in games:
+        try:
+            measured = process_memory(game)
+            start_ticks = int((game / "stat").read_text().rsplit(")", 1)[1].split()[19])
+            group_path = (game / "cgroup").read_text().strip().split("0::", 1)[1]
+            group = cgroups / group_path.lstrip("/")
+            group_stats = dict(
+                line.split()
+                for line in (group / "memory.stat").read_text().splitlines()
+            )
+            group_memory = {
+                "total_bytes": int((group / "memory.current").read_text()),
+                "anonymous_bytes": int(group_stats["anon"]),
+                "file_bytes": int(group_stats["file"]),
+                "swap_bytes": int((group / "memory.swap.current").read_text()),
+            }
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        sample = {
+            "event": "rocketleague-memory",
+            "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "session": f"{(proc / 'sys/kernel/random/boot_id').read_text().strip()}:{game.name}:{start_ticks}",
+            "game": {"pid": int(game.name), **measured},
+            "bakkesmod_injectors": injectors,
+            "configured_plugins": configured_plugins,
+            "last_seen_map": last_map(
+                game_home / "Documents/My Games/Rocket League/TAGame/Logs/Launch.log"
+            ),
+            "group": group_memory,
+            "system": {
+                "available_kib": memory["MemAvailable"],
+                "swap_used_kib": memory["SwapTotal"] - memory["SwapFree"],
+            },
+            "other_top_rss": [
+                {"pid": int(p.name), "name": name, "rss_kib": rss}
+                for p, name, rss in sorted(processes, key=lambda p: p[2], reverse=True)
+                if name not in ("RocketLeague.ex", "BakkesMod.exe")
+            ][:5],
+        }
+        print(json.dumps(sample))
+
+
+if __name__ == "__main__":
+    main()
