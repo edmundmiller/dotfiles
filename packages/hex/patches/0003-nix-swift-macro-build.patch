@@ -1,16 +1,16 @@
 diff --git i/build.rs w/build.rs
-index b32c3ff..349a35d 100644
+index b7e3c9e87..459e214a5 100644
 --- i/build.rs
 +++ w/build.rs
-@@ -124,6 +124,7 @@ fn compile_permission_guide() {
- }
- 
- fn compile_swift_bridge(name: &str, module: &str, without_autolink: &[&str]) {
+@@ -408,6 +408,7 @@ fn compile_swift_bridge(
+     without_autolink: &[&str],
+     bridging_header: Option<&str>,
+ ) {
 +    println!("cargo:rerun-if-env-changed=HEX_NIX_MANAGED");
      let manifest_dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
      let output_dir = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
      let source = manifest_dir.join(format!("src/{name}.swift"));
-@@ -152,6 +153,10 @@ fn compile_swift_bridge(name: &str, module: &str, without_autolink: &[&str]) {
+@@ -436,6 +437,10 @@ fn compile_swift_bridge(
      swift
          .arg(String::from_utf8_lossy(&sdk.stdout).trim())
          .args(["-target", target]);

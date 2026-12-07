@@ -11,7 +11,7 @@
   writeShellScriptBin,
 }:
 let
-  # Hex 3.4's Oxc dependencies require Rust >= 1.97.
+  # Hex 3.4+'s Oxc dependencies require Rust >= 1.97.
   inherit (inputs.nixpkgs-jj.legacyPackages.${stdenvNoCC.hostPlatform.system})
     cargo
     rustc
@@ -20,17 +20,16 @@ let
 in
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "hex";
-  version = "3.4.0";
+  version = "3.6.1";
 
   src = fetchFromGitHub {
     owner = "anomalyco";
     repo = "hex";
     rev = "v${finalAttrs.version}";
-    hash = "sha256-SF0ZHokSzko63aoa3VvFtLhsQBg5XqZoqaG3TjMdqdw=";
+    hash = "sha256-1VAmbO/QCCrNbr56GMSYmwaJkJ1wfDT5sR1ZAG7OijY=";
   };
 
   patches = [
-    ./patches/0001-lazy-microphone-close.patch
     ./patches/0003-nix-swift-macro-build.patch
   ];
 
@@ -38,8 +37,8 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   cargoDeps = rustPlatform.importCargoLock {
     lockFile = "${finalAttrs.src}/Cargo.lock";
     outputHashes = {
-      "procwatch-0.1.0" = "sha256-D0zeghVhWooVKQtxObxQDnGdMO0Zgo6uKrCWi7tVHEo=";
-      "transcribe-cpp-0.4.1" = "sha256-1VztJ0VhPTjAuk4J0NT9KapDOqplegpHOqHsTpfHXWc=";
+      "accesskit_macos-0.27.2" = "sha256-h7g5m6MAQ+7SjmZjLfXbKaTvbCyBLcEGwop3oFzL4qg=";
+      "transcribe-cpp-0.4.1" = "sha256-u9RtB7XCK/hGFAZ1ZZBz/OneUuPUhvTDWAm662lx1dM=";
       "transcribe-rs-0.3.11" = "sha256-MJJiug3LfbKsuHcL2+LJk95+j5kk/MWzb5ihdBlHLmE=";
     };
   };
@@ -48,7 +47,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   # libraries. Its executable is replaced with our source-built binary below.
   releaseBundle = fetchurl {
     url = "https://github.com/anomalyco/hex/releases/download/v${finalAttrs.version}/hex-${finalAttrs.version}-macos-arm64.zip";
-    hash = "sha256-GrAkLcO7ARyIVokDy/Hp0wMQhnpG9RaDCYU9b4tMplA=";
+    hash = "sha256-rcnXfFhM/ovX5YmLmRZAoQURYNBVnW08t3bvVbDdQzE=";
   };
 
   nativeBuildInputs = [
@@ -116,6 +115,9 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     export LIBCLANG_PATH="$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/lib"
     export HOME="$TMPDIR/hex-home"
     mkdir -p "$HOME"
+    # Rune's git crates read fonts from the sibling `rune` crate
+    # (../../../rune/assets); point that workspace path at its vendored copy.
+    ln -s rune-0.0.1 "$NIX_BUILD_TOP/cargo-vendor-dir/rune"
     cargo build --frozen --release --target aarch64-apple-darwin -j "$NIX_BUILD_CORES"
     runHook postBuild
   '';
@@ -123,10 +125,8 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   doCheck = true;
   checkPhase = ''
     runHook preCheck
-    rustc --edition=2024 --test src/dictation/microphone_idle.rs -o "$TMPDIR/microphone-idle-tests"
-    "$TMPDIR/microphone-idle-tests"
     cargo test --frozen --release --target aarch64-apple-darwin -j "$NIX_BUILD_CORES" \
-      --bin hex dictation::audio::tests
+      --bin hex audio::linger::tests
     runHook postCheck
   '';
 
@@ -147,7 +147,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   '';
 
   meta = {
-    description = "Local voice dictation with lazy microphone close (impure host-Xcode build)";
+    description = "Local voice dictation (impure host-Xcode build)";
     homepage = "https://github.com/anomalyco/hex";
     license = lib.licenses.mit;
     mainProgram = "hex";

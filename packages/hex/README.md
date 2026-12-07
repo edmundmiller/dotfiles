@@ -1,23 +1,17 @@
-# Hex with lazy microphone close
+# Hex
 
-Pins the Rust app at `v3.4.0`, matching source and release resources. This
-replaces the old 2.3.1 derivation. The host already uses `my.hex`;
-no activation or changes to the installed app are required to prepare patches.
+Pins the Rust app at `v3.6.1`, matching source and release resources.
 Host setup, hotkeys, and the encrypted vocabulary lists are documented in
 [`config/hex/README.md`](../../config/hex/README.md).
 
 ## Microphone behavior
 
-Enable **Turn off the mic when not dictating** in Hex's settings. After a capture
-finishes or is cancelled, the patched app keeps the open microphone warm for
-30 seconds. A new capture resets the countdown. Pre-roll is available while
-warm, but the first capture after closure still waits for the device to open.
-The macOS microphone indicator remains visible during the grace period.
-
-Startup stays cold in this mode. Selecting the mode while idle closes the
-microphone immediately, and a cancelled or failed pending open is not kept
-alive. Disabling the switch keeps the microphone ready continuously.
-Existing settings are not migrated or changed automatically.
+Upstream's **Labs › Keep mic open after dictating** replaced the local
+lazy-microphone-close patch in 3.6.1. `config/hex/managed-settings.json`
+enables it with **Release microphone while idle** and a 30-second window:
+after a capture ends the microphone stays warm for 30 seconds, a new capture
+restarts the window, and the mic closes at once while the Mac is locked or
+asleep.
 
 ## Build requirements and ownership
 
@@ -85,11 +79,11 @@ Rust 1.96. These build-time settings do not change the app's runtime permissions
 
 ## Checks and activation
 
-- `pkg-check hex` applies all patches to fresh pinned source, checks Rust
-  formatting, runs the standalone timer tests, then the macOS audio-owner tests.
+- `pkg-check hex` applies the build patch to fresh pinned source, checks Rust
+  formatting, then runs upstream's microphone-linger tests.
   The last step needs the Apple toolchain and Cargo dependencies. Use the repo's
   Nix Rust toolchain from `nixpkgs-jj`, as the package does, rather than the
-  default toolchain. Hex 3.4 requires Rust 1.97 or newer:
+  default toolchain. Hex 3.4+ requires Rust 1.97 or newer:
 
   ```sh
   nix shell --inputs-from . nixpkgs-jj#cargo nixpkgs-jj#rustc --command python3 packages/package-harness/package_harness.py pkg-check hex
@@ -100,9 +94,8 @@ Rust 1.96. These build-time settings do not change the app's runtime permissions
 
 - `hey check packages/hex` checks repository policy.
 - `nix build .#hex --no-link` builds and checks the package without activation.
-- Once built, test cold start, rapid consecutive dictations, a capture longer
-  than 30 seconds, Escape during opening, and idle indicator release. Inspect
-  the Settings preview for the updated copy.
+- Once built, test cold start, rapid consecutive dictations, and that the
+  microphone indicator clears about 30 seconds after the last dictation.
 
 Apply the requested host change with `hey re` without another approval. Until a
 successful build and runtime check, the patch and packaging are prepared but

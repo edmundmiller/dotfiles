@@ -55,5 +55,7 @@
   "labs.api_processing": true,
   "labs.api_timestamps": true,
   "labs.speakers_only": true,
-  "labs.pause_menu": true
+  "labs.pause_menu": true,
+  "labs.keep_microphone_open": true,
+  "labs.keep_microphone_open_seconds": "30"
 }

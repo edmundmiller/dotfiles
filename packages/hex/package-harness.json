@@ -1,21 +1,9 @@
 {
   "source": "https://github.com/anomalyco/hex.git",
-  "ref": "v3.4.0",
-  "patches": [
-    "patches/0001-lazy-microphone-close.patch",
-    "patches/0003-nix-swift-macro-build.patch"
-  ],
+  "ref": "v3.6.1",
+  "patches": ["patches/0003-nix-swift-macro-build.patch"],
   "checks": [
     ["cargo", "fmt", "--all", "--check"],
-    [
-      "rustc",
-      "--edition=2024",
-      "--test",
-      "src/dictation/microphone_idle.rs",
-      "-o",
-      "microphone-idle-tests"
-    ],
-    ["./microphone-idle-tests"],
     [
       "env",
       "CC=/usr/bin/clang",
@@ -28,7 +16,7 @@
       "--locked",
       "--bin",
       "hex",
-      "dictation::audio::tests"
+      "audio::linger::tests"
     ]
   ]
 }
