@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Apply the tested TinyTouch PIV configuration, preserving the password stack.
+# Enable TinyTouch for sudo only, preserving its existing password stack.
 set -euo pipefail
 umask 022
 
@@ -9,6 +9,10 @@ umask 022
 }
 source_dir=$(realpath "$(dirname "$0")/tinytouch")
 pacman -Q ccid opensc pam_pkcs11 openssl-3 >/dev/null
+[[ $(pacman -Q pam_pkcs11) == 'pam_pkcs11 0.6.13-1.2' ]] || {
+  echo 'Install the patched local pam_pkcs11 0.6.13-1.2 package first' >&2
+  exit 1
+}
 exec 9>/run/lock/meshify-tinytouch.lock
 flock -n 9
 
@@ -39,24 +43,30 @@ fingerprint=$(openssl x509 -inform DER -in "$certificate" -noout -fingerprint -s
 grep -Fxq "${fingerprint#*=} -> edmundmiller" /etc/tinytouch/digest_mapping
 
 pam_line='auth sufficient pam_pkcs11.so config_file=/etc/tinytouch/pam_pkcs11.conf'
-for service in sudo polkit-1 omarchy-lock-password greetd; do
-  original=/etc/pam.d/$service
-  [[ -f $original ]] || original=/usr/lib/pam.d/$service
-  cp -p "$original" "$backup/$service"
-  if grep -Fxq "$pam_line" "$original"; then
-    continue
-  fi
-  # Keep greetd's nologin/securetty checks and the lock's faillock precheck first.
-  # Inserting before the existing authentication chain leaves its jumps intact.
+original=/etc/pam.d/sudo
+[[ -f $original ]] || original=/usr/lib/pam.d/sudo
+cp -p "$original" "$backup/sudo"
+if ! grep -Fxq "$pam_line" "$original"; then
+  # Insert before sudo's existing include; do not change the password stack.
   awk -v line="$pam_line" '
-    !added && ($0 ~ /^auth[[:space:]]+include[[:space:]]/ ||
-               $0 ~ /^-auth[[:space:]].*pam_systemd_home[.]so/) {
+    !added && $0 ~ /^auth[[:space:]]+include[[:space:]]/ {
       print line
       added = 1
     }
     { print }
     END { if (!added) exit 1 }
-  ' "$original" >"$backup/$service.new"
-  install -m 0644 "$backup/$service.new" "/etc/pam.d/$service"
+  ' "$original" >"$backup/sudo.new"
+  install -m 0644 "$backup/sudo.new" /etc/pam.d/sudo
+fi
+# Migrate installations that enabled TinyTouch outside sudo. Leave packaged
+# defaults and all authentication lines not owned by this installer untouched.
+for service in greetd polkit-1 omarchy-lock-password; do
+  original="/etc/pam.d/$service"
+  [[ -f $original ]] || continue
+  if grep -Fxq "$pam_line" "$original"; then
+    cp -p "$original" "$backup/$service"
+    awk -v line="$pam_line" '$0 != line' "$original" >"$backup/$service.new"
+    install -m 0644 "$backup/$service.new" "$original"
+  fi
 done
-printf 'TinyTouch enabled; original PAM files are backed up in %s\n' "$backup"
+printf 'TinyTouch enabled for sudo only; original PAM files: %s\n' "$backup"
