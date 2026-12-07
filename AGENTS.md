@@ -75,6 +75,20 @@ for CI parity, setup, and exclusions. Read-only tasks need no completion check.
 Repair task-caused failures, report unrelated or unavailable checks honestly,
 and rerun checks after changing their inputs.
 
+## Correction rules
+
+Each repeated correction gets a rule and the thing that enforces it. Add a row
+when the operator corrects an agent; if the rule already exists and nothing
+enforced it, move enforcement up (architecture, check, test) in the same change.
+Drop a row once its mistake can no longer happen.
+
+| Rule                                                                           | Enforced by                                                                                                                    |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `~/.claude/skills` migration runs once; never add per-owner exceptions         | Architecture: `remove-legacy-claude-skills` stops once its backup exists; `tests/test_legacy_claude_skills_activation.py`      |
+| Native binaries keep their real process name (no `.NAME-wrapped`)              | Advisory ast-grep `nix-wrapprogram-process-name` via `hey check --hygiene`; `overlays/process-names.nix` for upstream packages |
+| Shared Darwin modules omit NixOS-only options with `optionalAttrs`, not `mkIf` | Advisory ast-grep `nix-darwin-mkif-option`; platform-guard trait                                                               |
+| Repo instructions live in `AGENTS.md`; repo skills in `.agents/skills/`        | Prek hooks (`hey check`, CI)                                                                                                   |
+
 ## Spring-cleaning history
 
 For questions about former keybindings, tools, configuration or workflows, use the commit map below rather than assuming deleted files never existed. Distinguish historical bindings from supported ones; this history does not authorize restoring retired functionality. Current native Herdr bindings live under `config/herdr/native/`, including `keys.json` and `mods/dotfiles-prefix/`; Ghostty bindings live in `config/ghostty/keybindings.conf` and its owning module.
