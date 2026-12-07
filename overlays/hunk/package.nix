@@ -49,7 +49,10 @@ inputs.hunk.packages.${pkgs.stdenv.hostPlatform.system}.default.overrideAttrs (
 
       mkdir -p $out/share/hunk
       ln -s ${extensions} $out/share/hunk/extensions
-      wrapProgram $out/bin/hunk --run ${pkgs.lib.escapeShellArg ''
+      # Upstream's environment wrapper runs behind ours; the native process
+      # stays libexec/hunk/hunk.
+      mv $out/bin/hunk $out/libexec/hunk/hunk-env
+      makeWrapper $out/libexec/hunk/hunk-env $out/bin/hunk --run ${pkgs.lib.escapeShellArg ''
         # Match Hunk's leading bootstrap flags without consuming the caller's argv.
         # Other built-ins reject extension flags and never load extensions.
         hunk_load_extensions=true

@@ -32,7 +32,9 @@ buildNpmPackage {
   # Darwin uses upstream discovery of an installed Chrome/Edge/Firefox, or
   # EXCALIDRAW_BROWSER_PATH / --browser-path. No browser download at activation.
   postFixup = lib.optionalString stdenv.hostPlatform.isLinux ''
-    wrapProgram "$out/bin/excalidraw" \
+    real=$(readlink -f "$out/bin/excalidraw")
+    rm "$out/bin/excalidraw"
+    makeWrapper "$real" "$out/bin/excalidraw" \
       --set-default EXCALIDRAW_BROWSER_PATH ${lib.getExe chromium}
   '';
 

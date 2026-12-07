@@ -73,7 +73,10 @@ symlinkJoin {
   paths = [ pythonEnv ];
   nativeBuildInputs = [ makeWrapper ];
   postBuild = ''
-    wrapProgram "$out/bin/python" --prefix PATH : ${lib.makeBinPath [ nodejs_22 ]}
+    real=$(readlink -f "$out/bin/python")
+    rm "$out/bin/python"
+    makeWrapper "$real" "$out/bin/python" \
+      --prefix PATH : ${lib.makeBinPath [ nodejs_22 ]}
   '';
   passthru = {
     inherit agentTraces pythonEnv trajectory;
