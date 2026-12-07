@@ -8,25 +8,25 @@ with lib;
 with lib.my;
 let
   cfg = config.modules.agents.plannotator;
-  version = "0.29.18";
+  version = "0.29.23";
   piExtensionVersion = version;
   system = pkgs.stdenv.hostPlatform.system;
   releases = {
     aarch64-darwin = {
       asset = "plannotator-darwin-arm64";
-      hash = "sha256-SUbFRYtw0/PtBqs+XrKXGcF1QrJ+Mu21bZuGvDNGTgY=";
+      hash = "sha256-tn6yDczBlkbNVVTimBnzsJ2WNW9Ea/i+b/f2SLjdIos=";
     };
     x86_64-darwin = {
       asset = "plannotator-darwin-x64";
-      hash = "sha256-V+X586DQnOZIm+e666NktXrKxQSkA94A768lcnsNZNA=";
+      hash = "sha256-k0/yA8fwuWyFpWr41tFv/S/NnzUepGJxd+bud7bNPoo=";
     };
     aarch64-linux = {
       asset = "plannotator-linux-arm64";
-      hash = "sha256-1fOhYvY3Fa0K3+zLiJmwRGu9cT6/SjBiHiH4e1zCm4c=";
+      hash = "sha256-SkqNodQLs0yKxfU5lgOI0JxQPafAPo1KsPMAhk6z60Y=";
     };
     x86_64-linux = {
       asset = "plannotator-linux-x64";
-      hash = "sha256-GoAiHRuQ0O5OIwEHZlZzCeTVPxOjqTNfR9MNFDSzM3U=";
+      hash = "sha256-+QSg52vC1HYerj16Sa9Gl1WkmN79Z7pgq8eHhbeKAcs=";
     };
   };
   release = releases.${system} or (throw "Plannotator does not publish a binary for ${system}");
