@@ -268,6 +268,27 @@ class LegacyClaudeSkillsActivationTest(unittest.TestCase):
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertEqual(backup_file.read_text(), "saved\n")
 
+    def test_tool_linked_skill_dir_survives_an_existing_backup(self) -> None:
+        """terminal-browser links ~/.claude/skills/terminal-browser into its
+        Homebrew Caskroom, which aborted every rebuild on the existing backup."""
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            tool_skill = home / "Caskroom" / "terminal-browser"
+            tool_skill.mkdir(parents=True)
+            (tool_skill / "SKILL.md").write_text("tool skill\n")
+            skills = home / ".claude" / "skills"
+            skills.mkdir(parents=True)
+            (skills / "terminal-browser").symlink_to(tool_skill)
+            backup = home / ".claude" / "skills.pre-dotfiles-agent-skills"
+            backup.mkdir()
+            (backup / "old.txt").write_text("old\n")
+
+            result = self.run_activation(home)
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((skills / "terminal-browser").is_symlink())
+            self.assertEqual((backup / "old.txt").read_text(), "old\n")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -555,9 +555,10 @@
                   if [ "''${entry##*/}" = rex ] && [ -d "$entry" ] && [ ! -L "$entry" ]; then
                     continue
                   fi
-                  # After the one-time migration, a real directory is a
-                  # personal Claude skill added since; leave it in place.
-                  if [ -d "$legacy_backup" ] && [ -d "$entry" ] && [ ! -L "$entry" ]; then
+                  # After the one-time migration, a directory or a link to one is a
+                  # skill added since by the user or a tool (terminal-browser links
+                  # its own); leave it in place.
+                  if [ -d "$legacy_backup" ] && [ -d "$entry" ]; then
                     continue
                   fi
                   if [ ! -L "$entry" ]; then
