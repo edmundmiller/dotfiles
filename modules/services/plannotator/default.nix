@@ -86,7 +86,8 @@ in
           };
           WorkingDirectory = config.user.home;
           RunAtLoad = true;
-          KeepAlive = true;
+          # A copy that finds another Inbox answering exits 0; only restart real failures.
+          KeepAlive.SuccessfulExit = false;
           ThrottleInterval = 5;
           StandardOutPath = "${config.user.home}/Library/Logs/plannotator-inbox.log";
           StandardErrorPath = "${config.user.home}/Library/Logs/plannotator-inbox.err.log";

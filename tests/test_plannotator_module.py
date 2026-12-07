@@ -125,7 +125,7 @@ class PlannotatorModuleTests(unittest.TestCase):
 
     def test_service_platforms_and_network_boundaries(self):
         darwin = self.config["darwin"]["services"]["plannotator-inbox"]["serviceConfig"]
-        self.assertTrue(darwin["KeepAlive"])
+        self.assertEqual(darwin["KeepAlive"], {"SuccessfulExit": False})
         self.assertTrue(darwin["RunAtLoad"])
         self.assertEqual(darwin["EnvironmentVariables"]["PLANNOTATOR_INBOX_TAILSCALE"], "0")
         self.assertEqual(darwin["Umask"], 0o077)
