@@ -14,8 +14,9 @@ shared copies; do not copy the full catalog there.
 Legacy Claude skills migration preserves unmanaged content at
 `~/.claude/skills.pre-dotfiles-agent-skills/skills` instead of deleting it.
 An existing backup causes migration to fail rather than overwrite that backup.
-After that migration, real skill directories in `~/.claude/skills` are personal
-Claude skills and stay in place; stray files and foreign symlinks still fail.
+Once that backup exists, migration is done and activation leaves everything in
+`~/.claude/skills` alone (personal skills, Claude Code's `.trash`, tool links).
+Do not add per-owner exceptions there.
 
 Marker-aware activation adopts old markerless Nix trees only when managed
 entries retain epoch timestamps. Mutable `.system` is ignored; newer entries

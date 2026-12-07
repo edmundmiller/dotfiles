@@ -503,26 +503,26 @@
               legacy_skills="$HOME/.claude/skills"
               legacy_backup="$HOME/.claude/skills.pre-dotfiles-agent-skills"
 
-              if [ -L "$legacy_skills" ]; then
-                legacy_target=$(readlink "$legacy_skills")
-                case "$legacy_target" in
-                  /nix/store/*-dotfiles-agent-skills-claude)
-                    rm -f "$legacy_skills"
-                    ;;
-                  *)
-                    if [ -e "$legacy_backup" ] || [ -L "$legacy_backup" ]; then
-                      echo "Cannot preserve $legacy_skills: backup already exists at $legacy_backup" >&2
-                      exit 1
-                    fi
-                    mkdir "$legacy_backup"
-                    if ! mv "$legacy_skills" "$legacy_backup/skills"; then
-                      rmdir "$legacy_backup" 2>/dev/null || true
-                      echo "Failed to preserve $legacy_skills; it was not removed" >&2
-                      exit 1
-                    fi
-                    echo "Preserved existing Claude skills at $legacy_backup/skills"
-                    ;;
-                esac
+              preserve_legacy_skills() {
+                mkdir "$legacy_backup"
+                if ! mv "$legacy_skills" "$legacy_backup/skills"; then
+                  rmdir "$legacy_backup" 2>/dev/null || true
+                  echo "Failed to preserve $legacy_skills; it was not removed" >&2
+                  exit 1
+                fi
+                echo "Preserved existing Claude skills at $legacy_backup/skills"
+              }
+
+              if [ -L "$legacy_skills" ] && case "$(readlink "$legacy_skills")" in /nix/store/*-dotfiles-agent-skills-claude) true ;; *) false ;; esac; then
+                rm -f "$legacy_skills"
+              elif [ -e "$legacy_backup" ] || [ -L "$legacy_backup" ]; then
+                # The one-time migration already ran. Anything in ~/.claude/skills
+                # since then belongs to the user, Claude Code or another tool
+                # (personal skills, .trash, terminal-browser's link, .DS_Store), so
+                # leave it alone instead of listing each owner here.
+                :
+              elif [ -L "$legacy_skills" ]; then
+                preserve_legacy_skills
               elif [ -e "$legacy_skills" ]; then
                 if [ ! -d "$legacy_skills" ] && [ ! -f "$legacy_skills" ]; then
                   echo "Refusing to move unusual file type at $legacy_skills" >&2
@@ -530,9 +530,7 @@
                 fi
                 # claude-shared-skill-links turns this path into a real
                 # directory of symlinks into ~/.agents/skills. That is this
-                # module's own output, not legacy content. Without this check
-                # every activation after the first tries to preserve it again
-                # and aborts on the backup the one real migration left behind.
+                # module's own output, not legacy content.
                 module_managed=0
                 if [ -d "$legacy_skills" ]; then
                   module_managed=1
@@ -543,24 +541,14 @@
                     continue
                   fi
                   # Claude Code keeps its claude.ai skill sync in synced/ and
-                  # removed skills in .trash/.
+                  # removed skills in .trash/; "rex skill setup" writes rex/.
                   case "''${entry##*/}" in
-                    synced | .trash)
+                    synced | .trash | rex)
                       if [ -d "$entry" ] && [ ! -L "$entry" ]; then
                         continue
                       fi
                       ;;
                   esac
-                  # Rex installs its own stub skill here via "rex skill setup".
-                  if [ "''${entry##*/}" = rex ] && [ -d "$entry" ] && [ ! -L "$entry" ]; then
-                    continue
-                  fi
-                  # After the one-time migration, a directory or a link to one is a
-                  # skill added since by the user or a tool (terminal-browser links
-                  # its own); leave it in place.
-                  if [ -d "$legacy_backup" ] && [ -d "$entry" ]; then
-                    continue
-                  fi
                   if [ ! -L "$entry" ]; then
                     module_managed=0
                     break
@@ -575,17 +563,7 @@
                 done
 
                 if [ "$module_managed" != 1 ]; then
-                  if [ -e "$legacy_backup" ] || [ -L "$legacy_backup" ]; then
-                    echo "Cannot preserve $legacy_skills: backup already exists at $legacy_backup" >&2
-                    exit 1
-                  fi
-                  mkdir "$legacy_backup"
-                  if ! mv "$legacy_skills" "$legacy_backup/skills"; then
-                    rmdir "$legacy_backup" 2>/dev/null || true
-                    echo "Failed to preserve $legacy_skills; it was not removed" >&2
-                    exit 1
-                  fi
-                  echo "Preserved existing Claude skills at $legacy_backup/skills"
+                  preserve_legacy_skills
                 fi
               fi
             '';

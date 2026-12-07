@@ -108,22 +108,30 @@ class LegacyClaudeSkillsActivationTest(unittest.TestCase):
                 if target == "../user-skills":
                     self.assertEqual(user_skill.read_text(), "user data\n")
 
-    def test_existing_backup_fails_without_overwriting_either_copy(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp)
-            skills = home / ".claude" / "skills"
-            skills.mkdir(parents=True)
-            (skills / "new.txt").write_text("new\n")
-            backup = home / ".claude" / "skills.pre-dotfiles-agent-skills"
-            backup.mkdir()
-            (backup / "old.txt").write_text("old\n")
+    def test_existing_backup_leaves_both_copies_and_activation_alone(self) -> None:
+        """After the one-time migration, any new entry (a stray file, a foreign
+        link, .DS_Store) must neither abort activation nor touch either copy.
+        Listing each new owner one at a time broke rebuilds three times."""
+        for name, make in (
+            ("new.txt", lambda p: p.write_text("new\n")),
+            (".DS_Store", lambda p: p.write_text("finder\n")),
+            ("foreign", lambda p: p.symlink_to("../../elsewhere")),
+        ):
+            with self.subTest(entry=name), tempfile.TemporaryDirectory() as tmp:
+                home = Path(tmp)
+                skills = home / ".claude" / "skills"
+                skills.mkdir(parents=True)
+                make(skills / name)
+                backup = home / ".claude" / "skills.pre-dotfiles-agent-skills"
+                backup.mkdir()
+                (backup / "old.txt").write_text("old\n")
 
-            result = self.run_activation(home)
+                result = self.run_activation(home)
 
-            self.assertNotEqual(result.returncode, 0)
-            self.assertEqual((skills / "new.txt").read_text(), "new\n")
-            self.assertEqual((backup / "old.txt").read_text(), "old\n")
-            self.assertIn(str(backup), result.stderr)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue((skills / name).is_symlink() or (skills / name).exists())
+                self.assertEqual((backup / "old.txt").read_text(), "old\n")
+                self.assertEqual(sorted(p.name for p in backup.iterdir()), ["old.txt"])
 
     def test_unusual_file_type_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
