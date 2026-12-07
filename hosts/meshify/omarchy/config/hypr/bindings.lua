@@ -70,8 +70,9 @@ end
 -- Keep Super+Shift+F for Omarchy's file manager.
 o.rebind("SUPER + CTRL + F", "Full screen", hl.dsp.window.fullscreen({ mode = "fullscreen" }))
 o.rebind("SUPER + T", "Cycle workspace layout", "omarchy-hyprland-workspace-layout-toggle")
-o.rebind("SUPER + grave", "Toggle scratchpad", hl.dsp.workspace.toggle_special("scratchpad"))
-o.rebind("SUPER + SHIFT + grave", "Send window to scratchpad", hl.dsp.window.move({ workspace = "special:scratchpad", follow = false }))
+-- Match the stock Quake console's physical key binding so it is removed too.
+o.rebind("SUPER + code:49", "Toggle scratchpad", hl.dsp.workspace.toggle_special("scratchpad"))
+o.rebind("SUPER + SHIFT + code:49", "Send window to scratchpad", hl.dsp.window.move({ workspace = "special:scratchpad", follow = false }))
 
 -- Spaceman's fullscreen layout has no exact equivalent: maximize the tile,
 -- keeping the bar visible. Directional moves swap rather than nest tiles.

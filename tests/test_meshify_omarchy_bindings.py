@@ -29,7 +29,9 @@ class PluginBindingsTest(unittest.TestCase):
             )
             harness = home / "reload.lua"
             harness.write_text(
-                'local bindings = {["ALT + TAB"] = "stock"}\n'
+                'local bindings = {["ALT + TAB"] = "stock",\n'
+                '  ["SUPER + code:49"] = "qconsole",\n'
+                '  ["SUPER + SHIFT + code:49"] = "qconsole"}\n'
                 "local function dispatch(action)\n"
                 "  return function(args) return {action = action, args = args} end\n"
                 "end\n"
@@ -83,7 +85,10 @@ class PluginBindingsTest(unittest.TestCase):
                 "assert(bindings['SUPER + CTRL + F'].args.mode == 'fullscreen')\n"
                 "assert(bindings['SUPER + CTRL + ALT + SHIFT + F'].args.mode == 'maximized')\n"
                 "assert(bindings['SUPER + CTRL + ALT + grave'].action == 'cycle')\n"
-                "assert(bindings['SUPER + grave'].args == 'scratchpad')\n"
+                "assert(bindings['SUPER + code:49'].args == 'scratchpad')\n"
+                "local grave_send = bindings['SUPER + SHIFT + code:49']\n"
+                "assert(grave_send.args.workspace == 'special:scratchpad')\n"
+                "assert(grave_send.args.follow == false)\n"
                 "assert(bindings['SUPER + LEFT'].args.x == 40)\n"
                 "assert(bindings['SUPER + CTRL + DOWN'].args.y == -40)\n"
                 "assert(bindings['SUPER + SHIFT + LEFT'].args.x == -40)\n"
