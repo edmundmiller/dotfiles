@@ -219,6 +219,75 @@ class RobotCleaningTest(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(self.calls, [])
 
+    async def test_arrival_docks_only_robots_that_need_to_return(self):
+        self.hass.states.async_set("input_boolean.robot_cleaning_enabled", "off")
+        cases = [
+            ("docked", "unavailable", []),
+            ("unavailable", "docked", []),
+            ("docked", "docked", []),
+            ("cleaning", "unavailable", ["vacuum.rosie"]),
+            ("docked", "cleaning", ["vacuum.squirty"]),
+            ("cleaning", "cleaning", ["vacuum.rosie", "vacuum.squirty"]),
+            ("paused", "idle", ["vacuum.rosie", "vacuum.squirty"]),
+            ("returning", "docked", []),
+            ("unknown", "unavailable", []),
+            ("error", "returning", []),
+        ]
+        for phone in ("edmunds", "monicas"):
+            tracker = f"device_tracker.{phone}_iphone"
+            for rosie, squirty, expected in cases:
+                with self.subTest(phone=phone, rosie=rosie, squirty=squirty):
+                    self.hass.states.async_set(tracker, "not_home")
+                    self.hass.states.async_set("vacuum.rosie", rosie)
+                    self.hass.states.async_set("vacuum.squirty", squirty)
+                    await self.hass.async_block_till_done()
+                    self.calls.clear()
+                    self.hass.states.async_set(tracker, "Parking Lot")
+                    await self.hass.async_block_till_done()
+                    targets = []
+                    for domain, service, data in self.calls:
+                        if domain == "vacuum" and service == "return_to_base":
+                            entities = data["entity_id"]
+                            targets.extend([entities] if isinstance(entities, str) else entities)
+                    self.assertCountEqual(targets, expected)
+
+                    # A second geofence entry must not redock robots already returning.
+                    for robot in expected:
+                        self.hass.states.async_set(robot, "returning")
+                    await self.hass.async_block_till_done()
+                    self.calls.clear()
+                    self.hass.states.async_set(tracker, "home")
+                    await self.hass.async_block_till_done()
+                    self.assertFalse(any(domain == "vacuum" for domain, _, _ in self.calls))
+
+    async def test_interrupted_job_leaves_the_other_docked_robot_alone(self):
+        self.configure_maps()
+        self.hass.states.async_set("vacuum.rosie", "docked", {"bin_present": True})
+        self.hass.states.async_set("vacuum.squirty", "docked")
+        self.hass.states.async_set("binary_sensor.rosie_bin_full", "off")
+        self.hass.states.async_set("sensor.rosie_battery", "100")
+        for kind in ("successful", "failed", "canceled"):
+            self.hass.states.async_set(f"sensor.rosie_{kind}_missions", "0")
+        self.hass.states.async_set("device_tracker.edmunds_iphone", "home")
+        await self.hass.async_block_till_done()
+        self.calls.clear()
+
+        async def start_mission(call):
+            self.hass.states.async_set("vacuum.rosie", "cleaning")
+
+        self.hass.services.async_register("vacuum", "send_command", start_mission)
+        await self.hass.services.async_call(
+            "script",
+            "robot_cleaning_run_job",
+            {"job": "rosie_high_traffic", "manual_test": True},
+            blocking=True,
+        )
+        await self.hass.async_block_till_done()
+        self.assertEqual(
+            self.calls,
+            [("vacuum", "return_to_base", {"entity_id": ["vacuum.rosie"]})],
+        )
+
     async def test_vacation_is_quiet(self):
         self.hass.states.async_set("input_boolean.vacation_mode", "on")
         await self.monitor()

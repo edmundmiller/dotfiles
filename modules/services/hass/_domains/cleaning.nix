@@ -22,13 +22,30 @@ let
     {{ ns.ready }}
   '';
 
-  dockBoth = {
-    action = "vacuum.return_to_base";
-    continue_on_error = true;
-    target.entity_id = [
-      "vacuum.rosie"
-      "vacuum.squirty"
-    ];
+  dockActiveRobots = {
+    repeat = {
+      for_each = [
+        "vacuum.rosie"
+        "vacuum.squirty"
+      ];
+      sequence = [
+        {
+          "if" = [
+            {
+              condition = "template";
+              value_template = "{{ states(repeat.item) in ['cleaning', 'paused', 'idle'] }}";
+            }
+          ];
+          "then" = [
+            {
+              action = "vacuum.return_to_base";
+              continue_on_error = true;
+              target.entity_id = "{{ repeat.item }}";
+            }
+          ];
+        }
+      ];
+    };
   };
 
   freshStableAbsenceTemplate = ''
@@ -389,7 +406,7 @@ in
                   }
                 ];
                 sequence = [
-                  dockBoth
+                  dockActiveRobots
                   {
                     stop = "Arrival interrupted robot startup";
                     error = false;
@@ -405,7 +422,7 @@ in
                 ];
                 sequence = [
                   (notifyException "Scheduled job {{ job }} did not start. Revalidate its saved-map version and region IDs.")
-                  dockBoth
+                  dockActiveRobots
                   {
                     stop = "Robot did not start mapped-room mission";
                     error = false;
@@ -471,7 +488,7 @@ in
               }
             ];
             default = [
-              dockBoth
+              dockActiveRobots
               {
                 "if" = [
                   {
@@ -776,7 +793,7 @@ in
       {
         alias = "Robot cleaning arrival dock";
         id = "robot_cleaning_arrival_dock";
-        description = "Dock both robots as either phone reaches the parking lot or home";
+        description = "Dock only active robots as either phone reaches the parking lot or home";
         trigger = [
           {
             platform = "state";
@@ -799,12 +816,8 @@ in
             to = "Parking Lot";
           }
         ];
-        condition = {
-          condition = "template";
-          value_template = "{{ not (is_state('vacuum.rosie', 'docked') and is_state('vacuum.squirty', 'docked')) }}";
-        };
         action = [
-          dockBoth
+          dockActiveRobots
         ];
         mode = "restart";
       }

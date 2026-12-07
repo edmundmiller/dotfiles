@@ -814,11 +814,8 @@ let
         robotCleaningArrivalDock != null
         && hasStateTrigger robotCleaningArrivalDock "device_tracker.edmunds_iphone" "home"
         && hasStateTrigger robotCleaningArrivalDock "device_tracker.monicas_iphone" "home"
-        && hasActionTarget robotCleaningArrivalActions "vacuum.return_to_base" [
-          "vacuum.rosie"
-          "vacuum.squirty"
-        ];
-      msg = "phone arrival must dock Rosie and Squirty directly";
+        && hasActionCallDeep robotCleaningArrivalActions "vacuum.return_to_base";
+      msg = "phone arrival must retain robot docking";
     }
     {
       test =
