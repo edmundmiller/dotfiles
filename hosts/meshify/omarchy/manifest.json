@@ -300,6 +300,18 @@
       "sourceMode": "0644"
     },
     {
+      "source": "local/share/applications/epic-games-launcher.desktop",
+      "target": ".local/share/applications/epic-games-launcher.desktop",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/autostart/epic-games-launcher.desktop",
+      "target": ".config/autostart/epic-games-launcher.desktop",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "local/share/applications/omarchy-agent-amp.desktop",
       "target": ".local/share/applications/omarchy-agent-amp.desktop",
       "mode": "0644",

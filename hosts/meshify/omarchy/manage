@@ -837,6 +837,37 @@ backup_live_file() {
   cp -p -- "$target_path" "$backup_path"
 }
 
+restore_epic_preferences() {
+  path_is_declared '.local/share/applications/epic-games-launcher.desktop' || return 0
+  local target='.local/share/com.epicgames.eglv2/settings/app-settings.json'
+  local path="$TARGET_HOME/$target" input=/dev/null temp
+  [[ ! -L $path ]] || fail "refusing symlinked Epic settings"
+  if [[ -e $path ]]; then
+    jq -e 'type == "object"' "$path" >/dev/null || fail "invalid Epic settings object"
+    jq -e '.minimizeToTray == false' "$path" >/dev/null && return 0
+    input="$path"
+  fi
+  mkdir -p -- "$(dirname "$path")"
+  temp="$(mktemp "$(dirname "$path")/.meshify-epic.XXXXXX")"
+  TEMP_FILES+=("$temp")
+  jq -s '(.[0] // {}) | .minimizeToTray = false' "$input" >"$temp"
+  if [[ -f $path ]]; then
+    chmod --reference="$path" "$temp"
+    backup_live_file "$target"
+  fi
+  mv -- "$temp" "$path"
+  printf 'restore: disabled Epic minimize-to-tray\n'
+}
+
+check_epic_preferences() {
+  path_is_declared '.local/share/applications/epic-games-launcher.desktop' || return 0
+  local path="$TARGET_HOME/.local/share/com.epicgames.eglv2/settings/app-settings.json"
+  if [[ ! -f $path || -L $path ]] \
+    || ! jq -e 'type == "object" and .minimizeToTray == false' "$path" >/dev/null 2>&1; then
+    report_error "Epic minimize-to-tray preference drifted"
+  fi
+}
+
 restore_files() {
   local source target target_path expected_mode actual_mode changed=0
   while IFS=$'\t' read -r source target expected_mode; do
@@ -1080,6 +1111,7 @@ run_restore() {
   run_setup_adapters
   run_service_setup_adapters
   restore_files
+  restore_epic_preferences
   restore_services
   restore_private_state
   restore_keyring_secrets
@@ -1095,6 +1127,7 @@ run_check() {
   validate_metadata || true
   if (( ERRORS == 0 )); then
     check_files
+    check_epic_preferences
     check_plugins
     check_private_file_modes
     check_keyring_secrets

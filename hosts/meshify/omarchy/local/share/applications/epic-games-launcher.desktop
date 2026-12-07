@@ -1,0 +1,10 @@
+[Desktop Entry]
+Categories=Game;
+Comment=Browse and launch Epic games
+Exec=uwsm-app -- /home/edmundmiller/Applications/EpicGamesLauncher-x86_64.AppImage %u
+Icon=EpicGamesLauncher
+Name=Epic Games Launcher
+Terminal=false
+Type=Application
+StartupWMClass=EpicGamesLauncher
+MimeType=x-scheme-handler/com.epicgames.launcher;

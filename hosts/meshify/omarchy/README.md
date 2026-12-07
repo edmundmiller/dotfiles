@@ -730,6 +730,17 @@ The evening window and retry behavior are covered by:
 python3 tests/test_meshify_rocket_league_autostart.py
 ```
 
+### Epic launcher memory containment
+
+The managed desktop entry launches Epic in its own UWSM scope, and the hidden
+autostart entry prevents login startup. When that desktop entry is declared,
+`manage restore` also sets `minimizeToTray=false` in Epic's app-owned
+`~/.local/share/com.epicgames.eglv2/settings/app-settings.json`. It backs up
+existing settings and preserves other preferences and the file mode. It creates
+the preference on a fresh home without copying account state into Git.
+`manage check` reports a missing or re-enabled tray preference. Exit Epic before
+restoring a changed preference so the running app cannot overwrite it.
+
 ### Remote ready to play
 
 Run this action on the always-on NUC, not on the sleeping Meshify runner:

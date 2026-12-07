@@ -293,6 +293,8 @@ class ManageCliTest(unittest.TestCase):
         manifest = json.loads((self.module / "manifest.json").read_text())
         shell_target = ".config/omarchy/shell.json"
         desktop_target = ".local/share/applications/omarchy-agent-amp.desktop"
+        epic_desktop_target = ".local/share/applications/epic-games-launcher.desktop"
+        epic_autostart_target = ".config/autostart/epic-games-launcher.desktop"
         plugin_prefixes = (
             ".config/omarchy/plugins/edmundmiller.menu/",
             ".config/omarchy/plugins/edmundmiller.dock/",
@@ -300,7 +302,13 @@ class ManageCliTest(unittest.TestCase):
         manifest["files"] = [
             entry
             for entry in declared["files"]
-            if entry["target"] in (shell_target, desktop_target)
+            if entry["target"]
+            in (
+                shell_target,
+                desktop_target,
+                epic_desktop_target,
+                epic_autostart_target,
+            )
             or entry["target"].startswith(plugin_prefixes)
         ]
         for entry in manifest["files"]:
@@ -330,6 +338,36 @@ class ManageCliTest(unittest.TestCase):
                 target = self.home / prefix / source.name
                 self.assertEqual(target.read_bytes(), source.read_bytes())
         self.assertIn("Hidden=true", (self.home / desktop_target).read_text())
+        self.assertIn("Hidden=true", (self.home / epic_autostart_target).read_text())
+        self.assertIn(
+            "Exec=uwsm-app -- ", (self.home / epic_desktop_target).read_text()
+        )
+
+        settings = (
+            self.home / ".local/share/com.epicgames.eglv2/settings/app-settings.json"
+        )
+        self.assertEqual(json.loads(settings.read_text())["minimizeToTray"], False)
+        previous = {"minimizeToTray": True, "language": "fr", "other": {"keep": 7}}
+        settings.write_text(json.dumps(previous))
+        settings.chmod(0o600)
+        drift = self.run_manage("check", *arguments)
+        self.assertNotEqual(drift.returncode, 0)
+        self.assertIn("Epic minimize-to-tray preference drifted", drift.stderr)
+        for _ in range(2):
+            restored = self.run_manage("restore", *arguments)
+            self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
+        self.assertEqual(
+            json.loads(settings.read_text()), previous | {"minimizeToTray": False}
+        )
+        self.assertEqual(stat.S_IMODE(settings.stat().st_mode), 0o600)
+        self.assertTrue(
+            any(
+                json.loads(backup.read_text()) == previous
+                for backup in (self.home / ".local/state/meshify-omarchy/backups").glob(
+                    "*/.local/share/com.epicgames.eglv2/settings/app-settings.json"
+                )
+            )
+        )
 
     @unittest.skipUnless(shutil.which("node"), "Node.js is required")
     def test_menu_excludes_removal_commands_from_both_sources(self) -> None:

@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Epic Games Launcher
+Exec=/home/edmundmiller/Applications/EpicGamesLauncher-x86_64.AppImage --autostart
+Hidden=true
