@@ -65,9 +65,6 @@ registerRule(errorPurgingRule);
 registerRule(toolPairingRule);
 registerRule(recencyRule);
 
-/** DCP tool names for cooldown detection */
-const DCP_TOOL_NAMES = [pruneToolName, distillToolName, compressToolName];
-
 /** Default protected tools that shouldn't be pruned */
 const DEFAULT_PROTECTED_TOOLS = ["dcp_prune", "dcp_distill", "dcp_compress"];
 
