@@ -2,6 +2,10 @@
 
 Hex (`anomalyco/hex`) is the dictation app on both Macs. It replaced Handy and
 FluidVoice on 2026-11-30; MacWhisper is still installed for file transcription.
+Their meetings, dictation history, and settings from Seqeratop are archived in
+`~/Documents/Archive/dictation-2026-11-30` on that Mac; their app data and
+models were deleted. Homebrew cleanup is off, so MacTraitor-Pro keeps the Handy
+cask until `brew uninstall --cask handy` runs there.
 
 | Piece                  | Where                                            |
 | ---------------------- | ------------------------------------------------ |
