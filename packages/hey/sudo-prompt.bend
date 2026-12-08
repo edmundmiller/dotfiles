@@ -89,7 +89,9 @@ def run_prompted(sudo: String, args: List<&2, String>, +path: String, +session: 
     IO.print_err("hey: sudo needs a password; enter it in the Rex pane that opens beside this one.")
     prefix : List<&2, String> = List.append(&2, String, ["rex", "split", "-s", session], anchor_arguments(anchor))
     command : List<&2, String> = List.append(&2, String, prefix, List.append(&2, String, ["--wait", "--keep-open", "--json", "--label", "hey: sudo", "--shell", "none", "--", "/usr/bin/env", "PATH=" ++ path, sudo], args))
+    Resources.report_status("blocked", "auth", "sudo password needed in the hey: sudo pane")
     result : OS.ProcessResult <- OS.run_with_environment(OS.linear_arguments(command), True{}, "PATH", path)
+    Resources.report_status("working", "", "")
     handle_rex_result(session, result)
 
 def run_selected(prompt: Bool, sudo: String, args: List<&2, String>, path: String, config: String, session: String, anchor: String) -> IO(Unit):

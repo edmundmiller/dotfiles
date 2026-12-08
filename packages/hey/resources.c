@@ -1,6 +1,7 @@
 #ifndef HEY_RESOURCE_EFFECTS
 #define HEY_RESOURCE_EFFECTS
 #include "process-support.h"
+#include "program-status.h"
 
 typedef struct HeyCleanup {
   struct HeyCleanup *next;
@@ -113,7 +114,34 @@ static Term hey_finish_task(Env e, Term *f, IoWork *w) {
 }
 #endif
 
+#ifdef CID(report_status)
+static bool hey_status_text(const char *text, const char *allowed) {
+  for (; *text; text++) {
+    if (allowed ? !strchr(allowed, *text) : (*text < 0x20 || *text > 0x7e)) return false;
+  }
+  return true;
+}
+
+static Term hey_report_status(Env e, Term *f, IoWork *w) {
+  u64 lengths[3];
+  char *state = io_cstr(e, f[0], &lengths[0]);
+  char *kind = io_cstr(e, f[1], &lengths[1]);
+  char *message = io_cstr(e, f[2], &lengths[2]);
+  const char *lower = "abcdefghijklmnopqrstuvwxyz";
+  if (state[0] && hey_status_text(state, lower) && hey_status_text(kind, lower) && hey_status_text(message, NULL)) {
+    hey_status_report(state, kind, message[0] ? message : hey_status_task);
+  }
+  free(state);
+  free(kind);
+  free(message);
+  return term_pak(CID(Unit), 0);
+}
+#endif
+
 static void __attribute__((constructor)) hey_resources_use(void) {
+#ifdef CID(report_status)
+  io_eff(CID(report_status), hey_report_status);
+#endif
 #ifdef CID(defer_command)
   io_eff(CID(defer_command), hey_defer_command);
 #endif

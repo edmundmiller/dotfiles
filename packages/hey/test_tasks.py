@@ -1,7 +1,10 @@
 """Run Bend task implementations against disposable process boundaries."""
 
+import base64
 import json
 import os
+import pty
+import select
 import shutil
 from pathlib import Path
 import subprocess
@@ -65,6 +68,37 @@ class NativeTaskTests(unittest.TestCase):
 
     def operations(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
+
+    def run_with_terminal_stderr(self, argv, **kwargs):
+        """Run with stderr on a pseudo-terminal; return the result and the terminal bytes."""
+        controller, terminal = pty.openpty()
+        try:
+            result = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=terminal, timeout=15, **kwargs)
+            written = b""
+            while select.select([controller], [], [], 0.2)[0]:
+                written += os.read(controller, 4096)
+            return result, written
+        finally:
+            os.close(controller)
+            os.close(terminal)
+
+    def test_terminal_stderr_receives_program_status_reports(self):
+        env = {k: v for k, v in self.env.items() if k not in ("REX_BLOCK", "HC_TERMINAL_ID", "HEY_PROGRAM_STATUS")}
+        result, written = self.run_with_terminal_stderr([self.binary, "show"], cwd=self.nested, env=env)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn(b"\x1b]7501;state=working:id=hey:app=hey:msg=" + base64.b64encode(b"hey show") + b"\x1b\\", written)
+        self.assertTrue(written.endswith(b"\x1b]7501;state=done:id=hey:app=hey:msg=" + base64.b64encode(b"hey show finished") + b"\x1b\\"), written)
+
+        env["HEY_TEST_EXIT"] = "37"
+        result, written = self.run_with_terminal_stderr([self.binary, "search", "x"], cwd=self.nested, env=env)
+        self.assertEqual(result.returncode, 37)
+        self.assertTrue(written.endswith(b"\x1b]7501;state=error:id=hey:app=hey:msg=" + base64.b64encode(b"hey search failed with exit 37") + b"\x1b\\"), written)
+
+        env["HEY_PROGRAM_STATUS"] = "0"
+        result, written = self.run_with_terminal_stderr([self.binary, "show"], cwd=self.nested, env=env)
+        self.assertNotIn(b"7501", written)
+        result = subprocess.run([self.binary, "show"], cwd=self.nested, env=self.env | {"REX_BLOCK": ""}, capture_output=True, timeout=10)
+        self.assertNotIn(b"7501", result.stderr)
 
     def test_search_forwards_one_literal_query_and_propagates_failure(self):
         self.env["HEY_TEST_EXIT"] = "37"

@@ -1,8 +1,12 @@
 // Synchronous Bend 2.0.40 embedding for dispatch and native tasks.
 // Do not start its event loop, install signal handlers, or parse RTS options.
+#include <stdbool.h>
+#include "program-status.h"
+#define exit(status) hey_status_exit(status)
 #define main bend_runtime_main
 #include "generated.c"
 #undef main
+#undef exit
 #include <sys/wait.h>
 
 #ifndef HEY_STACK_BASE_WORDS
@@ -20,6 +24,9 @@ int main(int argc, char** argv) {
   if (child > 0) {
     while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {}
   }
+#endif
+#ifdef HEY_PROGRAM_STATUS
+  hey_status_start(argc, argv);
 #endif
   io_argc = argc;
   io_argv = argv;

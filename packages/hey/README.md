@@ -89,6 +89,18 @@ activation. Python is pinned by the package; Git comes from the caller's PATH.
 The advisory uses isolated Python startup, ignoring settings such as
 `PYTHONINSPECT` and `PYTHONPATH` without changing the eventual task's environment.
 
+## Program status
+
+Native tasks report their state with Rex's
+[Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)
+(OSC 7501) in an `id=hey` child record: `working` at start, `done` or `error` at
+exit, and `blocked` with `kind=auth` while the sudo pane waits for a password.
+The child record leaves the terminal's root record to an agent that runs `hey`.
+Reports go to stderr when it is a terminal. Inside Rex or Herdr, a task without a
+terminal reports to its nearest ancestor's tty, as the agent status hook does.
+Nested tasks stay quiet. Set `HEY_PROGRAM_STATUS=0` to disable reports.
+The dispatcher execs mise and reports nothing.
+
 ## Build and check
 
 Nix pins Bend 2.0.40 and compiles the dispatcher and task programs to native code:

@@ -59,6 +59,9 @@ cflags=(
   "-DHEY_MISE=\"$(literal "$mise")\""
   "-DHEY_MV=\"$(literal "$move")\""
 )
+if [[ $entrypoint != main.bend ]]; then
+  cflags+=("-DHEY_PROGRAM_STATUS")
+fi
 if [[ $entrypoint == main.bend ]]; then
   python="${HEY_BUILD_PYTHON:-$(command -v python3)}"
   freshness="${HEY_BUILD_FRESHNESS:-$(realpath "$source_dir/freshness.py")}"

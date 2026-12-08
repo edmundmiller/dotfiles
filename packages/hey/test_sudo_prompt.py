@@ -1,7 +1,10 @@
 """Exercise sudo routing against a disposable sudo and Rex server boundary."""
 
+import base64
 import json
 import os
+import pty
+import select
 from pathlib import Path
 import shutil
 import subprocess
@@ -40,7 +43,7 @@ class NativeSudoPromptTests(unittest.TestCase):
         subprocess.run(["bend", str(source / "sudo-driver.bend"), "-o", str(source / "generated.c")], check=True)
         cls.binary = source / "sudo-driver"
         subprocess.run(
-            ["clang", "-O2", "-pthread", str(source / "launcher.c"), "-o", str(cls.binary), "-lm"], check=True
+            ["clang", "-O2", "-pthread", "-DHEY_PROGRAM_STATUS", str(source / "launcher.c"), "-o", str(cls.binary), "-lm"], check=True
         )
 
     def setUp(self):
@@ -107,6 +110,34 @@ class NativeSudoPromptTests(unittest.TestCase):
             [self.binary], env=self.env, cwd=self.root,
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
         )
+
+    def run_with_terminal_stderr(self, argv, **kwargs):
+        """Run with stderr on a pseudo-terminal; return the result and the terminal bytes."""
+        controller, terminal = pty.openpty()
+        try:
+            result = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=terminal, timeout=15, **kwargs)
+            written = b""
+            while select.select([controller], [], [], 0.2)[0]:
+                written += os.read(controller, 4096)
+            return result, written
+        finally:
+            os.close(controller)
+            os.close(terminal)
+
+    def test_password_prompt_reports_blocked_on_auth_then_resumes(self):
+        result, written = self.run_with_terminal_stderr([self.binary], env=self.env, cwd=self.root)
+        self.assertEqual(result.returncode, 0)
+        reports = [
+            b"\x1b]7501;state=working:id=hey:app=hey:msg=" + base64.b64encode(b"hey") + b"\x1b\\",
+            b"\x1b]7501;state=blocked:id=hey:app=hey:kind=auth:msg=" + base64.b64encode(b"sudo password needed in the hey: sudo pane") + b"\x1b\\",
+            b"\x1b]7501;state=working:id=hey:app=hey:msg=" + base64.b64encode(b"hey") + b"\x1b\\",
+            b"\x1b]7501;state=done:id=hey:app=hey:msg=" + base64.b64encode(b"hey finished") + b"\x1b\\",
+        ]
+        position = 0
+        for report in reports:
+            position = written.find(report, position)
+            self.assertNotEqual(position, -1, (report, written))
+            position += len(report)
 
     def commands(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
