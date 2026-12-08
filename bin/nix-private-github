@@ -406,31 +406,15 @@ if [[ "$deploy_action" == switch || "$deploy_action" == test ]]; then
       exit 65
     fi
   fi
-  while IFS= read -r line; do
-    case "$line" in
-      "would stop "*|"would restart "*|"stopping the following units:"*|"restarting the following units:"*) ;;
-      *) continue ;;
-    esac
-    read -r -a units <<<"${line//,/ }"
-    for unit in "${units[@]}"; do
-      # Requires=opnix-secrets.service propagates its stop to the agent even
-      # when dry-activate lists only the dependency, not the unchanged agent.
-      case "$unit" in
-        mill-docs-coding-agent.service|opnix-secrets.service) ;;
-        *) continue ;;
-      esac
-      # This oneshot is activating throughout its job. Continuous Amp runners
-      # have no local busy/idle contract; do not infer one from child processes.
-      state="$(systemctl show mill-docs-coding-agent.service -p ActiveState --value)" || state=unknown
-      case "$state" in
-        inactive|failed) ;;
-        *)
-          echo "nix-private-github: NUC agent restart deferred: mill-docs-coding-agent.service is ${state:-unknown}; affected unit: $unit" >&2
-          exit 75
-          ;;
-      esac
-    done
-  done <<<"$plan"
+  # The dispatching wrapper carries a guard even when the target predates it.
+  # Also check target/running graphs so dependency changes cannot bypass it.
+  nuc-agent-restart-guard <<<"$plan"
+  if [[ -x "$target/sw/bin/nuc-agent-restart-guard" ]]; then
+    "$target/sw/bin/nuc-agent-restart-guard" <<<"$plan"
+  fi
+  if [[ -x /run/current-system/sw/bin/nuc-agent-restart-guard ]]; then
+    /run/current-system/sw/bin/nuc-agent-restart-guard <<<"$plan"
+  fi
 fi
 
 "$@" &

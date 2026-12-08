@@ -16,12 +16,14 @@ uname -a
 test "$hostname" = "$expected_host"
 platform=$(uname -s)
 test "$platform" = "$expected_platform"
-# Materialize the dispatching source's guard; the installed wrapper may predate it.
+# Build the dispatching source's packaged guard; the installed wrapper and the
+# selected rollout target may predate it. Do not bypass its pinned tools with bash.
 # It still acquires the canonical host deployment lock.
 source_json=$("$privilege" -n nix-private-github nix flake prefetch --json "github:edmundmiller/dotfiles/$guard_revision")
 source=$(printf %s "$source_json" | jq -er .storePath)
-test -f "$source/bin/nix-private-github"
-"$privilege" -n bash "$source/bin/nix-private-github" "$home_assistant_flag" "$@"
+guard=$("$privilege" -n nix-private-github nix build --no-link --print-out-paths --accept-flake-config \
+  "$source#nixosConfigurations.nuc.config.system.build.nix-private-github")
+"$privilege" -n "$guard/bin/nix-private-github" "$home_assistant_flag" "$@"
 actual=$(nixos-version --configuration-revision)
 printf 'configurationRevision=%s\n' "$actual"
 test "$actual" = "$expected_revision"

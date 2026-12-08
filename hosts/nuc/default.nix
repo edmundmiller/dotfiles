@@ -158,9 +158,14 @@ let
     runtimeInputs = [
       pkgs.coreutils
       pkgs.curl
+      pkgs.diffutils
       pkgs.flock
       pkgs.git
+      pkgs.gnugrep
+      pkgs.gnused
       pkgs.jq
+      pkgs.systemd
+      config.system.build.nuc-agent-restart-guard
     ];
     text = builtins.readFile ../../bin/nix-private-github;
   };
@@ -420,6 +425,8 @@ in
     dconf.enable = false;
   };
 
+  system.build.nix-private-github = nixPrivateGithub;
+
   environment.systemPackages = with pkgs; [
     bettyBookPlayer
     wakeMeshify
@@ -468,6 +475,7 @@ in
     ./ups.nix
     ./amp-orbs.nix
     ./note4c-voice.nix
+    ./_agent-restart-guard.nix
   ];
 
   # Music Assistant player protocols allocate dynamic ports and require an

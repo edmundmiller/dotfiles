@@ -1595,8 +1595,10 @@
                     runtimeInputs = [
                       pkgs.coreutils
                       pkgs.curl
+                      pkgs.diffutils
                       pkgs.flock
                       pkgs.git
+                      pkgs.gnugrep
                       pkgs.jq
                     ];
                     text = builtins.readFile ./bin/nix-private-github;
@@ -1608,14 +1610,14 @@
                       pkgs.bash
                       pkgs.flock
                       pkgs.git
-                      pkgs.python3
+                      pkgs.jq
                     ];
                   }
                   ''
                     NIX_PRIVATE_GITHUB=${wrapper}/bin/nix-private-github \
                       bash ${./bin/tests/nix-private-github.bash}
                     NIX_PRIVATE_GITHUB=${wrapper}/bin/nix-private-github \
-                      python ${./bin/tests/test_nix_private_github_deploy_guard.py}
+                      bash ${./bin/tests/nix-private-github-deploy-guard.bash}
                     touch $out
                   '';
 
@@ -1958,6 +1960,9 @@
                   machine.succeed("bash ${./.}/bin/tests/unas-recover.bash", timeout=300)
                 '';
               };
+            }
+            // lib.optionalAttrs (system == "x86_64-linux") {
+              vm-nuc-agent-restart-guard = import ./hosts/nuc/_tests/agent-restart-guard.nix { inherit pkgs; };
             }
             # NixOS VM tests, auto-discovered from modules/**/_tests/*-test.nix.
             # They need QEMU, so x86_64-linux only — run on NUC or a Linux builder.

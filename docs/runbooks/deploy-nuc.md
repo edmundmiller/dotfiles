@@ -155,10 +155,15 @@ Do not claim those fields are captured when running HA reports them unknown.
 
 ## Agent restart deferral
 
-Before a pinned NUC switch or test activation, `nix-private-github` checks the
-target's dry-activation plan under the deployment lock. If it would stop or
-restart `mill-docs-coding-agent.service` or its required `opnix-secrets.service`,
-the wrapper reads the agent's `ActiveState`. Stopping the dependency also stops
+Before a pinned NUC switch or test activation, `nix-private-github` passes the
+target's dry-activation plan to `nuc-agent-restart-guard` under the deployment
+lock. Nix generates the guarded units from `mill-docs-coding-agent.service`
+and its transitive `Requires`, `BindsTo` and `PartOf` service dependencies in the
+evaluated `unitConfig`, including both convenience options and direct settings.
+This includes the current `opnix-secrets.service` dependency. `after` and
+`wants` alone do not propagate stops and do not add guarded units.
+If the plan would stop or restart a guarded unit, the guard reads the agent's
+`ActiveState`. Stopping the dependency also stops
 the agent, even if the plan does not list the unchanged agent. Its oneshot
 remains `activating` throughout a job. Only `inactive`
 or `failed` permits activation; busy, unknown or unreadable state exits 75 with
@@ -172,10 +177,18 @@ uses the existing deferred marker and hourly retry, so the same green SHA can
 deploy after the job finishes. Manual deployments return the reason and need a
 retry after the job finishes. No new polling service or workflow gate is added.
 
+The deployment caller builds `system.build.nix-private-github` from the
+dispatching revision and executes that packaged wrapper, rather than raw Bash
+from its source. It carries a guard even when the installed generation and
+selected green target predate this check. When the target or running generation
+also provides a guard, the wrapper checks those graphs too, so removing a
+dependency cannot bypass protection. The wrapper pins systemctl, jq and its
+other tools; `writeShellApplication` runs ShellCheck at build time.
+The `vm-nuc-agent-restart-guard` flake check exercises real systemd activity and
+dependency-stop propagation, deferral with exit 75, and idle retries.
+
 This is a pre-activation activity sample, not a lock against new agent jobs
-starting between the check and activation. The wrapper names the agent and its
-current required dependency explicitly; update the check if its stop-propagating
-dependencies change. Continuous Amp runners and rootless
+starting between the check and activation. Continuous Amp runners and rootless
 orbs do not expose the same local busy/idle contract and are not covered. Do not
 treat low CPU use, a connected runner or an open terminal as proof of idleness.
 
@@ -674,8 +687,9 @@ Under that lock, the host wrapper's `--nuc-deploy-published` checks that the
 target is still reachable from live `origin/main`; it no longer requires the
 target to _be_ main. Exact deployments keep `--nuc-deploy-expected-main`.
 The workflow rechecks the target's latest main-push CI immediately before calling the host build and activation command. A red newer main does not invalidate an older green target, but a failed or pending rerun of the target itself blocks it.
-Hosts running an older wrapper reject the new flag, so an exact deployment of
-the implementation must bootstrap it first.
+The caller builds and executes the dispatching revision's packaged wrapper, so
+the installed wrapper does not need an initial exact deployment to accept the
+rollout flag.
 
 **Failure handling.** After activation, the run always reads the host back:
 configurationRevision, `/run/current-system`, `/run/booted-system`, failed

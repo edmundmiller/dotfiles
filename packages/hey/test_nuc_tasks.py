@@ -175,6 +175,10 @@ class NativeNucTaskTests(unittest.TestCase):
                   "    (source / 'bin/nix-private-github').write_text('fixture guard')\n"
                   "    print(json.dumps({'storePath': str(source)}))\n"
                   "    raise SystemExit(0)\n"
+                  "if args[1:4] == ['nix-private-github', 'nix', 'build']:\n"
+                  "    assert args[-1] == os.environ['HEY_GUARD_SOURCE'] + '#nixosConfigurations.nuc.config.system.build.nix-private-github'\n"
+                  "    print(os.environ['HEY_GUARD_SOURCE'] + '/packaged')\n"
+                  "    raise SystemExit(int(os.environ.get('HEY_GUARD_BUILD_EXIT', '0')))\n"
                   "raise SystemExit(int(os.environ.get('HEY_PRIVILEGE_EXIT', '17')))\n")
         self.tool("hostname", common + "assert args == ['-s']\nprint(os.environ.get('HEY_REMOTE_HOST', 'nuc'))\n")
         self.tool("uname", common +
@@ -359,9 +363,9 @@ class NativeNucTaskTests(unittest.TestCase):
         self.assertEqual(self.commands("ssh"), [])
 
     def activation(self):
-        guard = self.env["HEY_GUARD_SOURCE"] + "/bin/nix-private-github"
-        calls = [row[1] for row in self.commands("sudo") if row[1][1:3] == ["bash", guard]]
-        return calls[-1][3:] if calls else None
+        guard = self.env["HEY_GUARD_SOURCE"] + "/packaged/bin/nix-private-github"
+        calls = [row[1] for row in self.commands("sudo") if row[1][1:2] == [guard]]
+        return calls[-1][2:] if calls else None
 
     def test_revision_deploy_uses_the_approved_lock_and_verifies_both_revisions(self):
         self.env["HEY_PRIVILEGE_EXIT"] = "0"
@@ -410,11 +414,15 @@ class NativeNucTaskTests(unittest.TestCase):
         self.assertEqual(args[0], "--nuc-deploy-ha-restart-authority=" + authority)
         self.assertNotIn("--nuc-deploy-preserve-home-assistant", args)
 
-    def test_failed_guard_prefetch_never_activates(self):
-        self.env |= {"HEY_PRIVILEGE_EXIT": "0", "HEY_PREFETCH_EXIT": "65"}
-        result = self.run_task("nuc", "nuc", "revision", self.head)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIsNone(self.activation())
+    def test_failed_guard_prefetch_or_build_never_activates(self):
+        self.env["HEY_PRIVILEGE_EXIT"] = "0"
+        for key in ("HEY_PREFETCH_EXIT", "HEY_GUARD_BUILD_EXIT"):
+            with self.subTest(failure=key):
+                self.env[key] = "65"
+                result = self.run_task("nuc", "nuc", "revision", self.head)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIsNone(self.activation())
+                del self.env[key]
 
     def test_revision_verification_rejects_a_different_running_pin_or_enabled_upgrade_timer(self):
         self.env["HEY_PRIVILEGE_EXIT"] = "0"
