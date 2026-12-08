@@ -138,9 +138,13 @@ plannotator inbox link --list
 ssh nuc 'systemctl status plannotator-inbox.service --no-pager'
 ```
 
-The local status command reports the browser address. On Macs, inspect
-`launchctl print gui/$(id -u)/org.nixos.plannotator-inbox`; launchd logs live in
-`~/Library/Logs/plannotator-inbox{,.err}.log`. If upgrading an Inbox previously
+The local status command reports the browser address. On Macs, the job uses
+Plannotator's own login-item label, so agents start a stopped Inbox through it
+instead of spawning their own copy. With routines on, Plannotator rewrites that
+plist at each start; the next activation restores it and restarts the Inbox.
+Inspect `launchctl print gui/$(id -u)/ai.plannotator.inbox`; logs live in
+`~/Library/Logs/plannotator-inbox{,.err}.log` or, after Plannotator's rewrite,
+`~/.plannotator/inbox/inbox.log`. If upgrading an Inbox previously
 started by hand, stop that old process once after activation so the supervisor
 can take ownership. Back up Inbox state before the new version starts; rolling
 back a Nix generation does not roll back mutable data.

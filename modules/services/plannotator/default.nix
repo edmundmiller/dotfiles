@@ -80,9 +80,14 @@ in
     (optionalAttrs isDarwin (
       mkIf cfg.enable {
         launchd.user.agents.plannotator-inbox.serviceConfig = {
+          # Plannotator's own login-item label and markers: agents then start the
+          # Inbox through this job instead of spawning unsupervised copies.
+          Label = "ai.plannotator.inbox";
           ProgramArguments = [ (toString darwinStart) ];
           EnvironmentVariables = environment // {
             PATH = "/etc/profiles/per-user/${config.user.name}/bin:/run/current-system/sw/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+            PLANNOTATOR_DATA_DIR = dataDir;
+            PLANNOTATOR_INBOX_LOGIN_ITEM = "1";
           };
           WorkingDirectory = config.user.home;
           RunAtLoad = true;
