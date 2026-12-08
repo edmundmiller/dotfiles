@@ -1,0 +1,3 @@
+Look back over this session, especially where my feedback was vague ("this is bad", "not quite", "idk why"). For each moment, quote the feedback and tell me the domain-specific words I could have used to make it clearer. Name the concept, define it in one line, and show how I could have phrased that feedback in the context of the work we were doing.
+
+Then list the disconnects between what I asked and what I meant, using later clarifications and corrections as evidence. Distinguish confirmed intent from your best guess, and say when the session does not establish what I meant. Include misunderstandings caused by your assumptions, not just gaps in my wording. If there were no such moments, say so rather than inventing examples.
