@@ -10,8 +10,11 @@ update_when: Backend detection, workspace, policy, or landing behavior changes.
 
 ## Status
 
-Accepted. The custom command-policy bridge was removed in favor of upstream
-`pi-permission-system`; section 5 records the current permission boundary.
+Accepted, amended 2026-12-08. The custom command-policy bridge was removed in
+favor of upstream `pi-permission-system`; section 5 records the permission
+boundary. The automatic `pi-jj-auto` guard is retired; section 2 records its
+replacement and the [incident assessment](../agents/pi-jj-assessment.md) preserves
+the evidence and alternatives.
 
 ## Date
 
@@ -30,7 +33,8 @@ Jujutsu. If jj is simply enabled and agents are told to remember a different
 workflow, they will eventually bypass it.
 
 Pi uses upstream `pi-permission-system` for command permissions. Repository-aware
-jj workflow guidance remains in the jj skills and `pi-jj-auto`.
+jj workflow guidance remains in the version-control and workspace skills.
+Explicit publish alignment remains available through `pi-jj-git-align`.
 
 Packages reviewed for Pi + jj support:
 
@@ -100,13 +104,23 @@ Agents should not use Git's staging/commit/rewrite workflow inside jj repos:
 - `git merge`
 - raw `git push` when jj/Git alignment matters
 
-### 2. Install a small Pi jj baseline first
+### 2. Keep task ownership explicit instead of guarding every edit
 
-Use `pi-jj-auto` as the first broad Pi package once the module is re-enabled. It
-matches the most common agent failure mode: continuing to edit a described dirty
-revision that should have become a new change.
+The original decision installed `pi-jj-auto` as a small revision-boundary guard.
+On 2026-12-08, retire it without replacing it with another automatic guard.
+Keep jj itself, the version-control and workspace skills, and explicit publish
+alignment commands.
 
-Keep this package as a guardrail, not as the complete jj UX.
+A stale Git packed-refs lock exposed the cost of automatic snapshotting checks.
+The installed npm release also misparses descriptions and does not acknowledge
+successful same-task resolution. Those defects are separate from the unknown
+cause of the stale lock. See the [assessment](../agents/pi-jj-assessment.md) for
+reproduction evidence, upstream fixes, and alternatives.
+
+Task isolation belongs in workspace creation. A revision description is not
+proof of task ownership. Give each writing task its own workspace and coordinate
+competing ref mutations; workspaces still share repository refs. Passive status
+reads must use `--ignore-working-copy` rather than snapshotting the checkout.
 
 ### 3. Pilot publish alignment with `pi-jj-git-align`
 
@@ -187,18 +201,17 @@ jj describe -m "short task summary"
 jj status
 ```
 
-If asked to park/publish the completed change:
-
-```bash
-jj new --no-edit
-# then use /jj-align-push <branch> or jj_vcs align_push after status
-```
+If asked to publish, follow the `done` skill's jj closeout path. It identifies
+the explicit task change, creates an empty successor, publishes through jj, and
+verifies the authoritative remote. `jj_vcs status` remains available for explicit
+inspection; its alignment publisher does not replace the closeout policy.
 
 ## Consequences
 
 - Agents can keep using safe Git-shaped inspection commands without being trusted
   to remember all jj differences.
-- The first global package addition is small and reversible.
+- Pi no longer blocks edits through `pi-jj-auto`; task isolation and explicit
+  version-control guidance own revision boundaries.
 - Publish alignment is handled by a purpose-built colocated jj+Git tool rather
   than ad hoc `git push` attempts.
 - Larger jj workspace/dashboard/stacked-PR systems remain available for pilots
@@ -217,7 +230,7 @@ jj new --no-edit
 
 1. Re-enable or test `modules.shell.jj` on the Pi host using the normal `hey re`
    deployment path.
-2. Add `pi-jj-auto` to the Pi package list once package load behavior is verified.
+2. Keep `pi-jj-auto` out of the Pi package list following the 2026-12-08 assessment.
 3. Pilot `pi-jj-git-align` in this repo or a scratch colocated jj repo.
 4. Keep local agent guidance aligned with the jj workflow and upstream
    command permissions.

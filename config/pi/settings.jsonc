@@ -75,9 +75,8 @@
     "git:github.com/johnlindquist/pi-emphasis@f884b736c489944ee778ab951c7f78580f137b02",
     // Pin the permission API validated with Pi 1.5.0; the bridge enforces asks even in yolo mode.
     "npm:@gotgenes/pi-permission-system@42.0.0",
-    // JJ baseline guardrail: stop editing described dirty changes without explicit intent.
-    "npm:pi-jj-auto",
-    // JJ publish alignment pilot for colocated repos (`jj_vcs status` / `align_push`).
+    // JJ task boundaries use version-control skills and isolated workspaces, not an edit guard.
+    // Keep explicit publish alignment for colocated repos (`jj_vcs status` / `align_push`).
     "npm:pi-jj-git-align",
     // Interactive /review workflow - https://github.com/earendil-works/pi-review
     "git:github.com/earendil-works/pi-review",
