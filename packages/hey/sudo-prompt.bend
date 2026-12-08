@@ -114,3 +114,52 @@ def run_sudo_command(+sudo: String, args: List<&2, String>, +config: String) -> 
     eligible : Bool = Bool.and(Bool.not(String.eq(enabled, "0")), Bool.and(Bool.not(String.is_empty(session)), Bool.not(terminal)))
     prompt : Bool <- needs_prompt(eligible, sudo, path)
     run_selected(prompt, sudo, args, path, config, session, anchor)
+
+def keep_sudo_alive(sudo: String, path: String) -> IO(Unit):
+  do IO<Unit>:
+    pid : U32 <- Posix.process_id()
+    # Refreshes the ticket every 50s (sudo's default lifetime is 5 min) until hey exits.
+    result : OS.ProcessResult <- OS.run(["/usr/bin/env", "PATH=" ++ path, "/bin/sh", "-c", "(while kill -0 \"$1\" 2>/dev/null && \"$2\" -n -v 2>/dev/null; do sleep 50; done) </dev/null >/dev/null 2>&1 &", "hey-sudo-keepalive", U32.show(pid), sudo], True{})
+    OS.check(result)
+
+def primed_result(sudo: String, path: String, result: OS.ProcessResult) -> IO(Unit):
+  match result:
+    case OS.ProcessResult{0, out, error}:
+      keep_sudo_alive(sudo, path)
+    case result:
+      IO.print_err("hey: sudo is not cached; the rebuild will ask again once the lock frees")
+
+def prime_uncached(+sudo: String, +path: String, cached: Bool) -> IO(Unit):
+  match cached:
+    case True{}:
+      keep_sudo_alive(sudo, path)
+    case False{}:
+      do IO<Unit>:
+        IO.print_err("hey: enter your sudo password now; hey keeps it cached and continues once the lock frees")
+        Resources.report_status("blocked", "auth", "sudo password needed while waiting for the evaluation lock")
+        result : OS.ProcessResult <- OS.run(["/usr/bin/env", "PATH=" ++ path, sudo, "-v"], False{})
+        Resources.report_status("working", "", "")
+        primed_result(sudo, path, result)
+
+def prime_terminal(+sudo: String, terminal: Bool) -> IO(Unit):
+  match terminal:
+    case False{}:
+      IO.pure(Unit, Unit{})
+    case True{}:
+      do IO<Unit>:
+        current : String <- OS.env("PATH")
+        +path : String <- Privilege.privileged_path(["/run/wrappers/bin", "/run/current-system/sw/bin", "/nix/var/nix/profiles/default/bin"], current)
+        probe : OS.ProcessResult <- OS.run(["/usr/bin/env", "PATH=" ++ path, sudo, "-n", "true"], True{})
+        prime_uncached(sudo, path, succeeded(probe))
+
+# Asks for the sudo password while another task holds the evaluation lock, so
+# the privileged step after the lock runs unattended. Only a terminal caller can
+# share sudo's tty ticket; agents keep the Rex sudo pane. "" means unprivileged.
+def prime_while_waiting(sudo: String) -> IO(Unit):
+  match sudo:
+    case SNil{}:
+      IO.pure(Unit, Unit{})
+    case +sudo:
+      do IO<Unit>:
+        terminal : Bool <- Posix.stdin_terminal()
+        prime_terminal(sudo, terminal)

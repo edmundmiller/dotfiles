@@ -3,6 +3,7 @@ import ./os.bend as OS
 import ./posix.bend as Posix
 import ./resources.bend as Resources
 import ./task-context.bend as Context
+import ./sudo-prompt.bend as Sudo
 
 type OwnerObservation is Data:
   OwnerObservation{identity: String, contents: String}
@@ -167,7 +168,14 @@ def write_owner(+path: String, label: String) -> IO(U32):
     Posix.write_text(path ++ "/owner.nuon", "{pid: " ++ U32.show(pid) ++ ", started: " ++ String.quote(process_start(probe)) ++ ", label: " ++ String.quote(label) ++ ", cwd: " ++ String.quote(cwd) ++ ", acquired: " ++ String.quote(acquired) ++ "}")
     return cleanup
 
-def lock_step(+path: String, label: String, notice: U32, phase: LockPhase) -> IO(LockPhase):
+def prime_on_first_wait(sudo: String, first: Bool) -> IO(Unit):
+  match first:
+    case True{}:
+      Sudo.prime_while_waiting(sudo)
+    case False{}:
+      IO.pure(Unit, Unit{})
+
+def lock_step(+path: String, label: String, +sudo: String, +notice: U32, phase: LockPhase) -> IO(LockPhase):
   match phase:
     case CreateDirectory{}:
       do IO<LockPhase>:
@@ -209,6 +217,7 @@ def lock_step(+path: String, label: String, notice: U32, phase: LockPhase) -> IO
     case WaitForOwner{description}:
       do IO<LockPhase>:
         lock_notice(path, description, U32.is_eq(U32.mod(notice, 30), 0))
+        prime_on_first_wait(sudo, U32.is_eq(notice, 0))
         OS.checked(["sleep", "2"])
         return CreateDirectory{}
     case AcquiredOwner{cleanup}:
@@ -223,7 +232,7 @@ def count_notice(phase: LockPhase, notice: U32) -> U32:
     case phase:
       notice
 
-def lock_loop(fuel: Nat, +path: String, +label: String, +notice: U32, phase: LockPhase) -> IO(U32):
+def lock_loop(fuel: Nat, +path: String, +label: String, +sudo: String, +notice: U32, phase: LockPhase) -> IO(U32):
   match fuel phase:
     case fuel AcquiredOwner{cleanup}:
       IO.pure(U32, cleanup)
@@ -231,18 +240,22 @@ def lock_loop(fuel: Nat, +path: String, +label: String, +notice: U32, phase: Loc
       IO.die(U32, 75, "hey: system-evaluation lock wait exhausted")
     case 1n+rest +phase:
       do IO<U32>:
-        next : LockPhase <- lock_step(path, label, notice, phase)
-        lock_loop(rest, path, label, count_notice(phase, notice), next)
+        next : LockPhase <- lock_step(path, label, sudo, notice, phase)
+        lock_loop(rest, path, label, sudo, count_notice(phase, notice), next)
 
-def acquire_evaluation_lock(label: String) -> IO(EvaluationLease):
+# sudo names the program a later privileged step runs; a terminal waiter primes it.
+def acquire_privileged_evaluation_lock(label: String, sudo: String) -> IO(EvaluationLease):
   do IO<EvaluationLease>:
     home : String <- OS.required_environment("HOME")
     cache : String <- OS.env("XDG_CACHE_HOME")
     +directory : String = Context.default_value(cache, home ++ "/.cache") ++ "/hey"
     OS.checked(["mkdir", "-p", directory])
     +path : String = directory ++ "/system-eval.lock"
-    cleanup : U32 <- lock_loop(100000n, path, label, 0, CreateDirectory{})
+    cleanup : U32 <- lock_loop(100000n, path, label, sudo, 0, CreateDirectory{})
     return EvaluationLease{path, cleanup}
+
+def acquire_evaluation_lock(label: String) -> IO(EvaluationLease):
+  acquire_privileged_evaluation_lock(label, "")
 
 def release_evaluation_lock(lease: EvaluationLease) -> IO(Unit):
   match lease:

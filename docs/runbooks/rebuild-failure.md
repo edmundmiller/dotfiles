@@ -78,6 +78,10 @@ down 10-20x. The message names the holder's pid, task and checkout; let it
 finish or stop it. A lock left by a killed process is reclaimed
 automatically. The lock lives at `~/.cache/hey/system-eval.lock`.
 
+When run from a terminal, a waiting `hey re` asks for the sudo password at
+the first wait and keeps the ticket fresh until it exits. You can walk away
+once the password is in: the activation after the lock runs unattended.
+
 The memory warning is advisory: with swap nearly full, close other Nix
 evaluations or agent sessions before rebuilding.
 

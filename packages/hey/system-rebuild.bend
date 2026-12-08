@@ -243,11 +243,20 @@ def evaluation_label(ctx: RebuildContext, action: String) -> String:
     case NixosRebuild{NixosContext{root, host, config, private}}:
       "hey " ++ action ++ " " ++ host
 
+def lock_sudo(ctx: RebuildContext, action: String) -> String:
+  match ctx action:
+    case ctx "build":
+      ""
+    case DarwinRebuild{DarwinContext{root, host, config, rebuild, sudo}} action:
+      sudo
+    case NixosRebuild{context} action:
+      "sudo"
+
 def system_rebuild(+ctx: RebuildContext, +action: String, args: List<&2, String>, flags: List<&2, String>) -> IO(Unit):
   do IO<Unit>:
     archive_system(ctx)
     wait_homebrew(ctx)
-    lease : Lock.EvaluationLease <- Lock.acquire_evaluation_lock(evaluation_label(ctx, action))
+    lease : Lock.EvaluationLease <- Lock.acquire_privileged_evaluation_lock(evaluation_label(ctx, action), lock_sudo(ctx, action))
     Guards.warn_memory_pressure()
     run_platform(ctx, action, args, flags)
     Lock.release_evaluation_lock(lease)

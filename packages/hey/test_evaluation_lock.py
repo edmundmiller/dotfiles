@@ -1,7 +1,9 @@
 """Exercise native evaluation leases and pure rebuild policies."""
 
+import json
 import os
 from pathlib import Path
+import pty
 import select
 import shutil
 import subprocess
@@ -27,6 +29,7 @@ class NativeEvaluationLockTests(unittest.TestCase):
             'import ./evaluation-lock.bend as Lock\n'
             'import ./resources.bend as Resources\n'
             'import ./posix.bend as Posix\n'
+            'import ./os.bend as OS\n'
             'import ./system-policy.bend as Policy\n'
             'def finish_mode(mode: String) -> IO(Unit):\n'
             '  match mode:\n'
@@ -84,6 +87,11 @@ class NativeEvaluationLockTests(unittest.TestCase):
             '      do IO<Unit>:\n'
             '        memory : Posix.SystemMemory <- Posix.system_memory()\n'
             '        show_memory(memory)\n'
+            '    case program <> "privileged" <> +mode <> Nil{}:\n'
+            '      do IO<Unit>:\n'
+            '        sudo : String <- OS.required_environment("HEY_TEST_SUDO")\n'
+            '        lease : Lock.EvaluationLease <- Lock.acquire_privileged_evaluation_lock("fixture evaluation", sudo)\n'
+            '        use_lease(mode, lease)\n'
             '    case program <> +mode <> Nil{}:\n'
             '      do IO<Unit>:\n'
             '        lease : Lock.EvaluationLease <- Lock.acquire_evaluation_lock("fixture evaluation")\n'
@@ -160,6 +168,66 @@ class NativeEvaluationLockTests(unittest.TestCase):
         self.acquired(waiter)
         self.release(waiter)
         self.assertFalse(self.lock.exists())
+
+    def fake_sudo(self):
+        log = self.root / "sudo.jsonl"
+        sudo = self.tools / "sudo"
+        sudo.write_text(
+            f"#!{sys.executable}\n"
+            "import json, sys\n"
+            "args = sys.argv[1:]\n"
+            "if args == ['-v']: args.append(sys.stdin.readline().strip())\n"
+            f"open({str(log)!r}, 'a').write(json.dumps(args) + '\\n')\n"
+            "raise SystemExit(1 if args == ['-n', 'true'] else 0)\n"
+        )
+        sudo.chmod(0o755)
+        self.env["HEY_TEST_SUDO"] = str(sudo)
+        return lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def until(self, predicate, message):
+        deadline = time.monotonic() + 10
+        while not predicate():
+            self.assertLess(time.monotonic(), deadline, message)
+            time.sleep(0.05)
+
+    def test_terminal_waiter_asks_for_sudo_before_the_lock_frees(self):
+        calls = self.fake_sudo()
+        holder = self.start()
+        self.acquired(holder)
+        controller, terminal = pty.openpty()
+        self.addCleanup(os.close, controller)
+        waiter = subprocess.Popen(
+            [self.binary, "privileged", "hold"], cwd=self.root, env=self.env,
+            stdin=terminal, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        os.close(terminal)
+        self.addCleanup(self.stop, waiter)
+        self.until(lambda: ["-n", "true"] in calls(), "waiter did not probe sudo")
+        os.write(controller, b"secret\n")
+        self.until(lambda: ["-n", "-v"] in calls(), "the sudo ticket was not kept alive")
+        self.assertEqual(calls()[:2], [["-n", "true"], ["-v", "secret"]])
+        self.assertFalse(select.select([waiter.stdout], [], [], 0.25)[0], "waiter entered a live lease")
+        self.release(holder)
+        self.acquired(waiter)
+        os.write(controller, b"\n")
+        _, error = waiter.communicate(timeout=10)
+        self.assertEqual(waiter.returncode, 0, error)
+        self.assertIn("enter your sudo password now", error)
+
+    def test_waiter_without_terminal_leaves_sudo_for_later(self):
+        calls = self.fake_sudo()
+        holder = self.start()
+        self.acquired(holder)
+        waiter = subprocess.Popen(
+            [self.binary, "privileged", "hold"], cwd=self.root, env=self.env,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        self.addCleanup(self.stop, waiter)
+        self.assertIn("waiting for the system-evaluation lock", waiter.stderr.readline())
+        self.release(holder)
+        self.acquired(waiter)
+        self.release(waiter)
+        self.assertEqual(calls(), [])
 
     def test_explicit_release_does_not_later_delete_the_next_owners_lease(self):
         released = self.start("release-hold")

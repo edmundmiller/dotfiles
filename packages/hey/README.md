@@ -94,7 +94,8 @@ The advisory uses isolated Python startup, ignoring settings such as
 Native tasks report their state with Rex's
 [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)
 (OSC 7501) in an `id=hey` child record: `working` at start, `done` or `error` at
-exit, and `blocked` with `kind=auth` while the sudo pane waits for a password.
+exit, and `blocked` with `kind=auth` while sudo waits for a password, either in
+the sudo pane or at a terminal waiting for the system-evaluation lock.
 The child record leaves the terminal's root record to an agent that runs `hey`.
 Reports go to stderr when it is a terminal. Inside Rex or Herdr, a task without a
 terminal reports to its nearest ancestor's tty, as the agent status hook does.
