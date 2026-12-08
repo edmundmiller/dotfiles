@@ -2,7 +2,9 @@
 -- the main session, and a session named after that tab holding the job's workers.
 --   rex do orchestrate.lua command=main name=main cwd=/project
 --   rex do orchestrate.lua command=new name=job cwd=/project goal='...'   (in the main session)
-local args = rex.args
+-- init.lua actions load this file with their arguments in ORCHESTRATE_ARGS.
+local args = ORCHESTRATE_ARGS or rex.args
+local MAIN = args.session or rex.session_id
 local SHELL = "com.superlogical.terminal.shell"
 
 local function fail(message) error("rex-orchestrate: " .. message, 0) end
@@ -121,10 +123,10 @@ Start further workers for fixes or review as needed. When the job is verified, w
 the final report to ]] .. reports .. [[/report.md, then end your turn with one line.
 If you need a decision only the person can make, write the question to that file and
 end your turn; the main session will come back to you.]]
-  local tab = rpc("session.new_window", { session_id = rex.session_id, window_label = name, focus = false,
+  local tab = rpc("session.new_window", { session_id = MAIN, window_label = name, focus = false,
     layout = agent(name, cwd, role, goal) })
   return { session_id = workers.session_id, window_id = tab.window_id, block_id = tab.block_ids[1],
-    report = reports .. "/report.md", wait = wait_command(rex.session_id, tab.block_ids[1]) }
+    report = reports .. "/report.md", wait = wait_command(MAIN, tab.block_ids[1]) }
 end
 
 local function worker()

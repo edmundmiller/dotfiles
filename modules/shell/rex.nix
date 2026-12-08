@@ -131,8 +131,8 @@ in
       # The Linux Rex server is configured separately through services.rex.
       home.configFile."rex/init.lua".text =
         builtins.replaceStrings
-          [ "@rexJj@" "-- @rexUndo@" "-- @rexLeaf@" ]
-          [ "${rexJj}/bin/rex-jj" undoSetup leafSetup ]
+          [ "@rexJj@" "@rexOrchestrate@" "-- @rexUndo@" "-- @rexLeaf@" ]
+          [ "${rexJj}/bin/rex-jj" "${config.dotfiles.configDir}/rex/orchestrate.lua" undoSetup leafSetup ]
           (builtins.readFile "${config.dotfiles.configDir}/rex/init.lua");
       "user.packages" = [
         rexJj

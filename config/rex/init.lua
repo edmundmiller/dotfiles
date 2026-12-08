@@ -48,19 +48,21 @@ rex.bind("ctrl+c>z", "pane.zoom")
 rex.bind("ctrl+c>w", "session.switch")
 rex.bind("ctrl+c>b", "client.sidebar.toggle")
 
+local function focused_cwd(ctx)
+  local process, err = rex.call("com.superlogical.terminal.process", {
+    session_id = ctx.session_id,
+    block_id = ctx.block_id,
+    args = {},
+  })
+  if err ~= nil then error(err, 0) end
+  local cwd = process.foreground and process.foreground.cwd
+  if cwd == nil then error("Cannot find the focused process directory; pass path explicitly", 0) end
+  return cwd
+end
+
 -- Run the workspace helper in its own terminal, never type into the agent.
 local function jj_workspace_terminal(ctx, args, command)
-  local cwd = args.path
-  if cwd == nil then
-    local process, err = rex.call("com.superlogical.terminal.process", {
-      session_id = ctx.session_id,
-      block_id = ctx.block_id,
-      args = {},
-    })
-    if err ~= nil then error(err, 0) end
-    cwd = process.foreground and process.foreground.cwd
-    if cwd == nil then error("Cannot find the focused process directory; pass path explicitly", 0) end
-  end
+  local cwd = args.path or focused_cwd(ctx)
   -- The module substitutes the packaged executable, independent of the app's PATH.
   local argv = { "@rexJj@", command }
   if command == "new" then
@@ -110,6 +112,43 @@ rex.action({
 rex.bind("ctrl+c>a", "jj_workspace_new")
 rex.bind("ctrl+c>shift+a", "jj_workspace_open")
 rex.bind("ctrl+c>d", "jj_workspace_review")
+
+-- Orchestrated sessions (README): a main agent, an orchestrator tab per job and a
+-- same-named worker session. The module substitutes the script's path.
+local function orchestrate(ctx, command, values)
+  values.command, values.session = command, ctx.session_id
+  values.cwd = values.cwd or focused_cwd(ctx)
+  ORCHESTRATE_ARGS = values
+  local ok, result = pcall(dofile, "@rexOrchestrate@")
+  ORCHESTRATE_ARGS = nil
+  if not ok then error(result, 0) end
+  return result
+end
+rex.action({
+  name = "orchestrate_main",
+  title = "Orchestrate: New Main Agent…",
+  description = "Start a main agent in a new session, in the focused pane's directory",
+  run = function(ctx, args)
+    args.name = args.name or rex.ui.input({ title = "Main session name", value = "main", confirm = "Start main agent" })
+    if args.name == nil then return end
+    local made = orchestrate(ctx, "main", args)
+    -- Show the new session in the app that asked. The CLI has no app to show it in.
+    if ctx.origin ~= "api" then rex.client.queue("session.select", { session_id = made.session_id }) end
+    return made
+  end,
+})
+rex.action({
+  name = "orchestrate_job",
+  title = "Orchestrate: New Job…",
+  description = "Start an orchestrator tab here and a worker session of the same name",
+  run = function(ctx, args)
+    args.name = args.name or rex.ui.input({ title = "Job name", placeholder = "lowercase-with-hyphens", confirm = "Next" })
+    if args.name == nil then return end
+    args.goal = args.goal or rex.ui.input({ title = "Brief for " .. args.name, placeholder = "Goal, scope and how to verify it", confirm = "Start orchestrator" })
+    if args.goal == nil then return end
+    return orchestrate(ctx, "new", args)
+  end,
+})
 
 -- pi-rex handles these keys without replacing the Pi editor's draft.
 rex.bind("ctrl+c>f", "pane.send_key", { key = "ctrl+alt+f" })

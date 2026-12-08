@@ -246,6 +246,11 @@ and prints the report path and the exact `wait` command. It refuses a name that
 a session already has, because Rex allows duplicate labels and the tab would no
 longer match one session. The orchestrator starts workers with `command=worker`.
 
+From the command palette, the same two steps are **Orchestrate: New Main Agent…**
+and **Orchestrate: New Job…**. Both use the focused pane's directory and ask for
+the rest. Run the job action from a tab of the main session. The actions are
+defined in `init.lua`, and the Nix module points them at the installed script.
+
 ### How the wake-up works
 
 Claude Code already reports its state to Rex through the hooks in
@@ -276,7 +281,8 @@ the orchestrator and `<task>.md` from each worker.
   orchestrator that ends its turn early reports `done` early.
 - Workers share one checkout. Give them separate files, as the build above did.
 - Nothing closes tabs or sessions. Close a job's session when you have its report.
-- The script is run from this checkout and is not installed by Nix.
+- The CLI examples run the script from this checkout. The palette actions use the
+  copy the Nix module installs, so they change only after a rebuild.
 
 Run `python3 -m unittest tests.test_rex_orchestrate -v` for checks against an
 isolated Rex server with a stand-in agent that sends the same status reports. No

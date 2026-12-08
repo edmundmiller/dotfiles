@@ -45,7 +45,12 @@ class RexOrchestrateTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
         self.endpoint = f"unix://{self.root}/server.sock"
-        (self.root / "init.lua").write_text("")
+        # Apply the module's path substitution so the palette actions load the script.
+        (self.root / "init.lua").write_text(
+            (ROOT / "config/rex/init.lua")
+            .read_text()
+            .replace("@rexOrchestrate@", str(SCRIPT))
+        )
         self.agent = self.root / "agent"
         self.agent.write_text(f"#!{sys.executable}\n{AGENT}")
         self.agent.chmod(0o755)
@@ -181,6 +186,36 @@ class RexOrchestrateTests(unittest.TestCase):
         gone = self.run_do(job["session_id"], "wait", blocks=held, timeout="10")
         self.assertEqual(gone.returncode, 2, gone.stdout + gone.stderr)
         self.assertIn(held + " gone", gone.stdout)
+
+    def test_palette_actions_start_a_main_agent_and_a_job(self):
+        values = {
+            "agent": str(self.agent),
+            "state": str(self.root / "state"),
+            "cwd": str(self.root),
+        }
+
+        def action(action_name, **more):
+            result = self.rex(
+                "do",
+                "-s",
+                self.main["session_id"],
+                action_name,
+                "--args",
+                json.dumps(values | more),
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return json.loads(result.stdout)
+
+        job = action("orchestrate_job", name="calc", goal="finish")
+        tabs = json.loads(
+            self.rex("session", "inspect", self.main["session_id"], "--json").stdout
+        )
+        self.assertIn(job["window_id"], [w["window_id"] for w in tabs["windows"]])
+        self.assertIn(self.main["session_id"], job["wait"])
+        second = action("orchestrate_main", name="other")
+        self.assertNotEqual(second["session_id"], self.main["session_id"])
+        self.assertEqual(sorted(self.sessions()), ["calc", "main", "other"])
 
 
 if __name__ == "__main__":
