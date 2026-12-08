@@ -165,6 +165,123 @@ each worker received the correct reply and completed in the same task. Inspect
 both saved conversations and the combined answer. These checks are distinct
 from host activation.
 
+## Orchestrated sessions
+
+`orchestrate.lua` runs three layers of agents so that one conversation stays quiet
+while long jobs run. You talk to the main agent. It hands each job to an
+orchestrator, which runs the workers and reports back once.
+
+| Layer        | Where it lives in Rex                                        | Hears from                      |
+| ------------ | ------------------------------------------------------------ | ------------------------------- |
+| Main agent   | Tab `main` of the main session                               | You, and each orchestrator once |
+| Orchestrator | One tab per job in the main session, named for the job       | Its workers                     |
+| Workers      | Tabs in a second session with the same name as the job's tab | Nobody                          |
+
+```text
+session "main"                          session "calc"
+  tab main   the agent you talk to        tab shell
+  tab calc   orchestrator for calc  --->  tab engine   worker
+  tab docs   orchestrator for docs        tab app      worker
+                                        session "docs"
+                                          ...
+```
+
+### How a job runs
+
+The timeline is from the build that inspired this layout: 20 minutes, 8 workers
+and one message to the main agent.
+
+```text
+              0          5 min        10 min        15 min        20 min
+You           o asks for the build            o asks        o gets          o gets the
+              |                               | something   ^ an answer     ^ result
+              v                               v else        |               |
+Main          ##.............................. ##############...............####
+              | briefs      nothing arrives from the build                  ^
+              v                                                             | final report,
+Orchestrator  ##########--------------#########-----------------------#####  the only wake-up
+              plans, writes  waits,     checks    waits, turn open     fix
+              the briefs     turn open  results
+                     |             ^        |                       ^
+                     v 4 builders  |        v 4 reviewers           |
+Workers              ============== results  =======================
+                     one file each  stop here
+
+## working   -- waiting with the turn still open   .. idle   == worker running
+```
+
+1. You ask the main agent for something large. It writes a brief and starts an
+   orchestrator. That takes seconds, and the main agent is free again.
+2. The orchestrator splits the job and starts workers in its own session.
+3. Workers report to the orchestrator. Their results stop there. The main agent
+   sees none of the builds, reviews or fixes.
+4. The orchestrator waits in the foreground, so its turn never ends while workers
+   run. It checks what comes back and starts more workers if the job needs them.
+5. Meanwhile you can ask the main agent anything else and get an answer.
+6. The orchestrator writes a final report and ends its turn. That is the one
+   event the main agent is woken for.
+
+The main agent is also woken when an orchestrator is stuck at a permission prompt
+or question, because that needs an answer before the job can go on.
+
+### Start it
+
+Start a main agent in a new session, then select that session in Rex:
+
+```sh
+rex do "$HOME/.config/dotfiles/config/rex/orchestrate.lua" \
+  command=main name=main cwd="$PWD"
+```
+
+Ask the main agent for a job and it starts the orchestrator itself. To start one
+by hand, run this from any tab of the main session:
+
+```sh
+rex do "$HOME/.config/dotfiles/config/rex/orchestrate.lua" \
+  command=new name=calc cwd="$PWD" goal='Build the calculator described in SPEC.md.'
+```
+
+`new` creates session `calc`, opens tab `calc` in the session it was run from
+and prints the report path and the exact `wait` command. It refuses a name that
+a session already has, because Rex allows duplicate labels and the tab would no
+longer match one session. The orchestrator starts workers with `command=worker`.
+
+### How the wake-up works
+
+Claude Code already reports its state to Rex through the hooks in
+[Agent status](#agent-status): `working` on each prompt and tool call, `done` when
+a turn ends, `blocked` on a permission prompt. `command=wait blocks=ID,ID` listens
+for those reports from the named tabs and prints nothing while they all work.
+
+| It prints, per tab             | Exit | Meaning                                                             |
+| ------------------------------ | ---- | ------------------------------------------------------------------- |
+| `done` on every line           | 0    | All finished. Read the reports.                                     |
+| `blocked: ...` or `error: ...` | 2    | One needs an answer.                                                |
+| `exited N`, `closed` or `gone` | 2    | The tab's agent is lost.                                            |
+| `timeout`                      | 4    | Still working after `timeout=` seconds (default 540). Run it again. |
+
+The main agent runs `wait` in the background, one per orchestrator. The
+orchestrator runs it in the foreground for all its workers at once. If it ran in
+the background the orchestrator's turn would end, Rex would see `done`, and the
+main agent would be woken before the job finished.
+
+Reports are files under `~/.local/state/rex/orchestrate/<job>/`: `report.md` from
+the orchestrator and `<task>.md` from each worker.
+
+### Limits
+
+- Agents are interactive `claude` tabs with your normal permission settings.
+  Every permission prompt in an orchestrator wakes the main agent.
+- "One turn" is an instruction in the orchestrator's prompt, not a guarantee. An
+  orchestrator that ends its turn early reports `done` early.
+- Workers share one checkout. Give them separate files, as the build above did.
+- Nothing closes tabs or sessions. Close a job's session when you have its report.
+- The script is run from this checkout and is not installed by Nix.
+
+Run `python3 -m unittest tests.test_rex_orchestrate -v` for checks against an
+isolated Rex server with a stand-in agent that sends the same status reports. No
+model is used.
+
 ## Leaf document and diff reader
 
 Leaf is disabled by default. To install the reader and its native Rex palette,
