@@ -1739,8 +1739,15 @@ def name_scan_valid(result: NameScan) -> Bool:
     case NameOK{name, SNil{}, next}: True{}
     case _: False{}
 
+# hey: task names use ':' namespaces (nuc:logs); allow it in command names only.
+def colon_as_dash(s: String) -> String:
+  match s:
+    case SNil{}: SNil{}
+    case SCon{Chr{58}, tail}: SCon{'-', colon_as_dash(tail)}
+    case SCon{h, tail}: SCon{h, colon_as_dash(tail)}
+
 def valid_command_name(s: String) -> Bool:
-  name_scan_valid(scan_name(s, 0n, "", True{}, 0n))
+  name_scan_valid(scan_name(colon_as_dash(s), 0n, "", True{}, 0n))
 
 def use_id(found: Maybe<&2, String>, derived: String) -> String:
   match found:

@@ -35,6 +35,7 @@ class NativeNucTaskTests(unittest.TestCase):
         for path in SOURCE.iterdir():
             if path.suffix in (".bend", ".c", ".h") or path.name == "build":
                 shutil.copy2(path, native / path.name)
+        shutil.copytree(SOURCE / "cli", native / "cli")
         policy = native / "nuc-policy.bend"
         original = 'def snapshot_storage_root() -> String:\n  "/tmp"'
         text = policy.read_text()
