@@ -49,6 +49,8 @@
         rex.enable = true;
         zsh.enable = true;
         mo.enable = true;
+        # Weekly Sunday preview so disk pressure is visible before it slows the Mac.
+        mo.diskReport.enable = true;
         # Scan roots for `mo purge` (build-artifact cleanup). This list
         # REPLACES mole's built-in defaults, so anything omitted here is
         # never scanned. Nonexistent dirs are a harmless no-op and are kept

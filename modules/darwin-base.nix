@@ -58,6 +58,12 @@ with lib;
         # machine while halving the number of simultaneous memory-holding
         # builds -- memory, not CPU, is what falls over first.
         cores = mkDefault 2;
+
+        # Agent validation builds add ~15-20 GiB of store paths a week, faster
+        # than the weekly nix-gc frees them. When a build sees under 20 GiB
+        # free, collect dead paths until 60 GiB is free. Generations are untouched.
+        min-free = 21474836480; # 20 GiB
+        max-free = 64424509440; # 60 GiB
       };
       # Keep the existing seven-day generation retention policy and one GC
       # owner. Disk-pressure GC does not prune generations the same way.
