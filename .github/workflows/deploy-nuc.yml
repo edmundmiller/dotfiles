@@ -367,7 +367,7 @@ jobs:
           git fetch --quiet --no-tags origin main
           main=$(git rev-parse FETCH_HEAD)
           git merge-base --is-ancestor "$DEPLOY_SHA" "$main"
-          python3 scripts/nuc_rollout.py select --main "$main" \
+          nix run --file packages/nuc-rollout/standalone.nix -- select --main "$main" \
             --configuration-revision "$CONFIGURATION_REVISION" | tee "$RUNNER_TEMP/selection.json"
           {
             printf 'main=%s\n' "$main"
@@ -388,7 +388,7 @@ jobs:
           set -euo pipefail
           # A target rerun may have failed or started after selection. Newer red
           # main commits are irrelevant; only this exact target must remain green.
-          python3 scripts/nuc_rollout.py verify --sha "$TARGET"
+          nix run --file packages/nuc-rollout/standalone.nix -- verify --sha "$TARGET"
           # Trusted main code drives the same pinned flake, provenance readback and
           # host lock as exact deployments; only the guard accepts a trailing target.
           nixpkgs=$(jq -er '.nodes[.nodes[.root].inputs.nixpkgs].locked.rev' flake.lock)
@@ -606,7 +606,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/report"
           if [[ -n "$TARGET" ]]; then
-            python3 scripts/nuc_rollout.py report --previous "$PREVIOUS" --target "$TARGET" --main "$MAIN" \
+            nix run --file packages/nuc-rollout/standalone.nix -- report --previous "$PREVIOUS" --target "$TARGET" --main "$MAIN" \
               --activation "$ACTIVATION" --health "$HEALTH" \
               --readback "$RUNNER_TEMP/readback.json" --log "$RUNNER_TEMP/activate.log" > "$RUNNER_TEMP/report/report.json"
           elif [[ -f "$RUNNER_TEMP/selection.json" ]]; then

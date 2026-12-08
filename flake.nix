@@ -1299,7 +1299,6 @@
                       tests/test_amp_orb_dispatch.py \
                       tests/test_candidate_ci.py \
                       tests/test_validation.py \
-                      tests/test_nuc_rollout.py \
                       tests/test_ci_check_cache.py \
                       tests/test_beads_filter.py \
                       tests/test_amp_runner_sync.py \
@@ -1618,6 +1617,25 @@
                       bash ${./bin/tests/nix-private-github.bash}
                     NIX_PRIVATE_GITHUB=${wrapper}/bin/nix-private-github \
                       bash ${./bin/tests/nix-private-github-deploy-guard.bash}
+                    touch $out
+                  '';
+
+              nuc-rollout-tests =
+                pkgs.runCommand "nuc-rollout-tests"
+                  {
+                    nativeBuildInputs = [
+                      pkgs.bash
+                      pkgs.git
+                      pkgs.jq
+                    ];
+                  }
+                  ''
+                    export HOME=$TMPDIR
+                    export GIT_CONFIG_COUNT=1
+                    export GIT_CONFIG_KEY_0=commit.gpgsign
+                    export GIT_CONFIG_VALUE_0=false
+                    NUC_ROLLOUT_BIN=${self.packages.${system}.nuc-rollout}/bin/nuc-rollout \
+                      bash ${./packages/nuc-rollout/test.bash}
                     touch $out
                   '';
 

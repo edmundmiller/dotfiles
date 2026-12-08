@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s inherit_errexit
+
+# Selection and reporting only. Dispatch requires standing NUC_ROLLOUT authority.
+# A failed target is never retried; only a newer green descendant is eligible.
+trap 'echo "NUC rollout blocked: command failed (line $LINENO)" >&2' ERR
+repository=edmundmiller/dotfiles
+sha_pattern='^[0-9a-f]{40}$'
+revision_pattern='^dotfiles=([0-9a-f]{40});agents-workspace=[0-9a-f]{40}$'
+
+die() { echo "NUC rollout blocked: $*" >&2; exit 1; }
+github() {
+  if [[ $# == 1 ]]; then
+    timeout 30 "$BASH" -c 'gh api --hostname github.com "$@"' -- "repos/$repository/$1" |
+      jq -se 'if length == 1 and (.[0] | type) == "object" then .[0] else error("Invalid GitHub response") end'
+  else
+    timeout 30 "$BASH" -c 'gh api --hostname github.com "$@"' -- "repos/$repository/$1" "${@:2}"
+  fi
+}
+artifacts() {
+  github "actions/artifacts?name=$1&per_page=100" |
+    jq --arg name "$1" '[.artifacts[] | select(.name == $name and .expired == false)]'
+}
+latest() { artifacts "$1" | jq -r 'map(.created_at) | max // ""'; }
+parse_active() {
+  local revision=$1
+  # configurationRevision readback may include a trailing newline.
+  revision=$(printf '%s' "$revision" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+  if [[ $revision =~ $revision_pattern ]]; then printf '%s' "${BASH_REMATCH[1]}"; fi
+}
+ci_states() {
+  github 'actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100' | jq '
+    .workflow_runs | sort_by(.id) | reduce .[] as $run ({};
+      if $run.head_branch != "main" or $run.event != "push" or $run.path != ".github/workflows/ci.yml"
+      then error("CI identity mismatch")
+      else .[$run.head_sha] = (if $run.status == "completed" then $run.conclusion else "pending" end) end)'
+}
+
+select_target() {
+  local main=$1 active=$2 blocked deployed line tags states commits held=null skipped='[]' position=0 state count failed
+  [[ $main =~ $sha_pattern ]] || die 'Live main must be an exact SHA'
+  blocked=$(latest nuc-rollout-blocked)
+  deployed=$(latest nuc-rollout-deployed)
+  if [[ $blocked > $deployed ]]; then
+    jq -n '{outcome:"blocked",reason:"An earlier rollout left an unknown host state; a human must inspect it or deploy an exact SHA."}'
+    return
+  fi
+  if [[ -z $active ]]; then
+    jq -n '{outcome:"unknown_active",reason:"Active configurationRevision is unreadable"}'
+    return
+  fi
+  if ! git merge-base --is-ancestor "$active" "$main"; then
+    jq -n --arg active "$active" '{outcome:"diverged",$active,reason:"Active revision is not published on main; never downgrade automatically"}'
+    return
+  fi
+  if [[ $active == "$main" ]]; then jq -n --arg active "$active" '{outcome:"current",$active}'; return; fi
+  count=$(git rev-list --count --first-parent "$active..$main")
+  if (( count > 100 )); then
+    jq -n --arg active "$active" '{outcome:"diverged",$active,reason:"More than 100 commits behind main; deploy an exact SHA manually"}'
+    return
+  fi
+  # A printable delimiter keeps Git's NUL trailer separator out of shell variables.
+  tags=$(git log '--format=%H|%(trailers:key=NUC-Rollout,valueonly,separator=%x2C)' "$active..$main" | jq -Rn '
+    reduce inputs as $line ({}; ($line | split("|")) as $parts |
+      .[$parts[0]] = ($parts[1:] | join("|") | split(",") | map(gsub("^\\s+|\\s+$";"") | ascii_downcase) | map(select(length > 0)))) |
+    if any(.[]; any(.[]; . != "publication-only" and . != "hold"))
+    then error("Unknown NUC-Rollout trailer") else . end')
+  line=$(git rev-list --first-parent "$active..$main")
+  states=$(ci_states)
+  while IFS= read -r candidate; do
+    commits=$(git rev-list "$active..$candidate" | jq -Rsc 'split("\n") | map(select(length > 0))')
+    local holds reason
+    holds=$(jq -cn --argjson tags "$tags" --argjson commits "$commits" '$commits | map(select($tags[.] | index("hold")))')
+    if [[ $(jq length <<<"$holds") != 0 ]]; then
+      held=$(jq '.[-1]' <<<"$holds")
+      reason=held
+    else
+      state=$(jq -r --arg sha "$candidate" '.[$sha] // "missing"' <<<"$states")
+      if [[ $state != success ]]; then
+        reason=ci_$state
+      else
+        failed=$(artifacts "nuc-rollout-failed-$candidate" | jq length)
+        if [[ $failed != 0 ]]; then
+          reason=earlier_rollout_failed
+        elif jq -en --argjson tags "$tags" --argjson commits "$commits" '$commits | all(.[]; $tags[.] | index("publication-only"))' >/dev/null; then
+          jq -n --arg active "$active" --arg head "$candidate" --argjson skipped "$skipped" --argjson held "$held" \
+            '{outcome:"nothing_to_activate",$active,$head,$skipped,$held}'
+          return
+        else
+          jq -n --arg active "$active" --arg target "$candidate" --argjson skipped "$skipped" --argjson held "$held" --argjson superseded "$position" \
+            '{outcome:"selected",$active,$target,$skipped,$superseded,$held}'
+          return
+        fi
+      fi
+    fi
+    skipped=$(jq -c --arg sha "$candidate" --arg reason "$reason" '. + [{$sha,$reason}]' <<<"$skipped")
+    position=$((position + 1))
+  done <<<"$line"
+  jq -n --arg active "$active" --argjson skipped "$skipped" --argjson held "$held" '{outcome:"nothing_eligible",$active,$skipped,$held}'
+}
+
+dispatch() {
+  local retry=$1 main runs deploys run names payload
+  if [[ ${NUC_ROLLOUT:-} != continuous ]]; then jq -n '{state:"rollout_disabled"}'; return; fi
+  main=$(github git/ref/heads/main | jq -er .object.sha)
+  runs=$(github "actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$main&per_page=1")
+  if ! jq -e '.workflow_runs[0].status == "completed"' <<<"$runs" >/dev/null; then
+    jq -n --arg main "$main" '{state:"main_ci_pending",$main}'; return
+  fi
+  deploys=$(github 'actions/workflows/deploy-nuc.yml/runs?per_page=50')
+  if jq -e 'any(.workflow_runs[]; .status | IN("queued","waiting","requested","pending"))' <<<"$deploys" >/dev/null; then
+    jq -n --arg main "$main" '{state:"deploy_pending",$main}'; return
+  fi
+  run=$(jq -c --arg title "Roll out NUC $main" '[.workflow_runs[] | select(.display_title == $title and .conclusion != "cancelled")][0]' <<<"$deploys")
+  if [[ $run != null ]]; then
+    if jq -e '.status | IN("queued","in_progress","waiting","requested","pending")' <<<"$run" >/dev/null; then
+      jq -n --arg main "$main" '{state:"rollout_running",$main}'; return
+    fi
+    names=$(github "actions/runs/$(jq -er .id <<<"$run")/artifacts")
+    if [[ $retry != true ]] || ! jq -e 'any(.artifacts[]; .name == "nuc-rollout-deferred")' <<<"$names" >/dev/null; then
+      jq -n --arg main "$main" --arg run "$(jq -er .html_url <<<"$run")" '{state:"already_evaluated",$main,$run}'; return
+    fi
+  fi
+  payload=$(jq -n --arg main "$main" '{ref:"main",inputs:{expected_sha:$main,operation:"rollout"}}')
+  github actions/workflows/deploy-nuc.yml/dispatches --method POST --input - <<<"$payload"
+  jq -n --arg main "$main" '{state:"rollout_requested",$main}'
+}
+
+report() {
+  local previous=$1 target=$2 main=$3 activation=$4 health=$5 readback=$6 log=$7 data='{}' active
+  # Interrupted SSH can leave partial JSON. Treat its host state as unknown.
+  if [[ -f $readback ]]; then
+    data=$(jq -cs 'if length == 1 and (.[0] | type) == "object" then .[0] else {} end' "$readback" 2>/dev/null) || data='{}'
+  fi
+  active=$(parse_active "$(jq -r '.configurationRevision // ""' <<<"$data")")
+  [[ -f $log ]] || log=/dev/null
+  jq -n --arg previous "$previous" --arg target "$target" --arg main "$main" --arg activation "$activation" --arg health "$health" \
+    --arg active "$active" --argjson data "$data" --rawfile log "$log" \
+    --arg run "${GITHUB_SERVER_URL:-https://github.com}/$repository/actions/runs/${GITHUB_RUN_ID:-0}" '
+    ($data.changedUnits // []) as $changed |
+    [$changed[] | select((.ActiveState | IN("active","inactive") | not) or .Result != "success")] as $unhealthy |
+    (if $active == "" then null else $active end) as $active |
+    (if $activation == "success" and $health == "success" and ($unhealthy | length) == 0 and $active == $target then "deployed"
+     elif $active == $previous and ($log | contains("NUC deployment lock is held") or contains("NUC agent restart deferred:")) then "host_busy"
+     elif $active == $previous then "not_activated"
+     elif $active == $target then "activated_unhealthy" else "unknown" end) as $outcome |
+    {schemaVersion:1,$outcome,$target,$previous,$active,$main,$activation,$health,
+     changedUnits:$changed,unhealthyChangedUnits:$unhealthy,failedUnits:($data.failedUnits // []),
+     currentSystem:$data.currentSystem,bootedSystem:$data.bootedSystem,$run,
+     next:({deployed:"None.",
+       host_busy:"Deferred: the deployment lock or an affected agent service was busy, or its activity could not be read. The next trigger or hourly sweep retries.",
+       not_activated:"Host unchanged on the previous generation. Fix forward with a new commit; this SHA is never retried automatically.",
+       activated_unhealthy:"Target is active but health failed. Repair forward or run `hey nuc rollback`; this SHA is never retried automatically.",
+       unknown:"Neither revision is active. Automatic rollout is blocked until a human inspects the host or deploys an exact SHA."}[$outcome])}'
+}
+
+usage() {
+  cat <<'EOF'
+Usage: nuc-rollout dispatch [--retry-deferred]
+       nuc-rollout select --main SHA --configuration-revision REVISION
+       nuc-rollout verify --sha SHA
+       nuc-rollout report --previous SHA --target SHA --main SHA --activation STATUS --health STATUS [--readback FILE] [--log FILE]
+EOF
+}
+command=${1:-}
+if [[ $command == --help || $command == -h ]]; then usage; exit 0; fi
+[[ $# -gt 0 ]] || die 'Expected dispatch, select, verify or report'
+shift
+main='' revision='' sha='' previous='' target='' activation='' health='' readback='' log='' retry=false
+while [[ $# -gt 0 ]]; do
+  if [[ $1 == --help || $1 == -h ]]; then usage; exit 0; fi
+  if [[ $1 == --*=* ]]; then value=$1; shift; set -- "${value%%=*}" "${value#*=}" "$@"; fi
+  case "$command:$1" in
+    dispatch:--retry-deferred) retry=true; shift; continue ;;
+    select:--main|report:--main) option=main ;;
+    select:--configuration-revision) option=revision ;;
+    verify:--sha) option=sha ;;
+    report:--previous) option=previous ;;
+    report:--target) option=target ;;
+    report:--activation) option=activation ;;
+    report:--health) option=health ;;
+    report:--readback) option=readback ;;
+    report:--log) option=log ;;
+    *) die "Unexpected argument for $command: $1" ;;
+  esac
+  [[ $# -ge 2 ]] || die "Missing value for $1"
+  printf -v "$option" '%s' "$2"
+  shift 2
+done
+case "$command" in
+  dispatch) result=$(dispatch "$retry") ;;
+  select)
+    [[ -n $main && -n $revision ]] || die 'select requires --main and --configuration-revision'
+    result=$(select_target "$main" "$(parse_active "$revision")") ;;
+  verify)
+    [[ $sha =~ $sha_pattern ]] || die 'Latest main-push CI for the selected revision did not succeed'
+    states=$(ci_states)
+    [[ $(jq -r --arg sha "$sha" '.[$sha]' <<<"$states") == success ]] || die 'Latest main-push CI for the selected revision did not succeed'
+    result=$(jq -n --arg target "$sha" '{outcome:"ci_verified",$target}') ;;
+  report)
+    [[ -n $previous && -n $target && -n $main && -n $activation && -n $health ]] || die 'report requires --previous, --target, --main, --activation and --health'
+    result=$(report "$previous" "$target" "$main" "$activation" "$health" "$readback" "$log") ;;
+  *) die "Unknown command: $command" ;;
+esac
+printf '%s\n' "$result"
+if [[ $command != dispatch && -n ${GITHUB_STEP_SUMMARY:-} ]]; then
+  jq -r '
+    "## NUC rollout: \(.outcome)\n",
+    (. as $result | ["target","previous","active","main","held","reason"][] as $key |
+      $result[$key] | select(. != null and . != "") |
+      "- \($key): " + (if test("^[0-9a-f]{40}$") then "`\(.)`" else . end)),
+    (if (.failedUnits // [] | length) > 0 then "- failed units: \(.failedUnits | join(", "))" else empty end),
+    (if (.unhealthyChangedUnits // [] | length) > 0 then "- unhealthy changed units: \(.unhealthyChangedUnits | map(.Id) | join(", "))" else empty end),
+    (if (.changedUnits // [] | length) > 0 then "- changed units: \(.changedUnits | length)" else empty end),
+    (if .next then "- next: \(.next)" else empty end)' <<<"$result" >>"$GITHUB_STEP_SUMMARY"
+fi

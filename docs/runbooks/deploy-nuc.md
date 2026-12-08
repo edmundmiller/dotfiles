@@ -638,7 +638,13 @@ leaving the host unattended. Do not restore the wildcard source grant to fix CI.
 ## Continuous rollout
 
 Routine NUC catch-up runs after publication, not inside it. A host failure
-never blocks Ship, CI or the next publication.
+never blocks Ship, CI or the next publication. Workflows invoke the shell
+controller through `nix run --file packages/nuc-rollout/standalone.nix`; Nix pins
+Bash, coreutils, sed, jq, Git and GitHub CLI rather than using the runner's
+ambient tools. The controller and its CLI tests do not require Python.
+This entrypoint reads the public Nixpkgs lock without resolving private host
+inputs. The same package is exposed as `.#nuc-rollout`; `nuc-rollout-tests`
+checks selection, reporting and bounded dispatch against real Git fixtures.
 
 **Standing authority.** The repository variable `NUC_ROLLOUT=continuous` enables rollout. Edmund approves that settings change separately; shipping never sets it. Unset or any other value disables rollout, and `paused` revokes it. Routine Ship only publishes to main. No per-task request or approval enables deployment of arbitrary later main; combined-revision rollout relies on this standing authority.
 
@@ -662,7 +668,7 @@ shared `deploy-nuc` concurrency group serializes runs without cancelling an
 active switch. Each rollout picks its target when it starts, so revisions that
 landed while a switch was running collapse into a single later rollout.
 
-**Selection** (`scripts/nuc_rollout.py select`). The target is the newest
+**Selection** (`nuc-rollout select`). The target is the newest
 first-parent commit, at or before live main, that meets all of these:
 
 - Its latest main-push `ci.yml` attempt succeeded. Pending, failed or rerun

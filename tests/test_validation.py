@@ -99,6 +99,8 @@ class ValidationTests(unittest.TestCase):
         cases = {
             "packages/hey/nuc-policy.bend": {"hey-native", "hey-mise-tests", "validation-tests", "nuc-deployment-provenance"},
             "bin/hey-task-nuc": {"hey-native", "hey-mise-tests", "validation-tests"},
+            "bin/nuc-rollout": {"nuc-rollout-tests"},
+            "packages/nuc-rollout/test.bash": {"nuc-rollout-tests"},
             "bin/prune-nuc-deploy-snapshots": {"hey-native"},
             "bin/write-nuc-deploy-revision": {"hey-native", "nuc-deployment-provenance"},
             "bin/hey.d/agent/start": {"agent-run-tests", "hey-mise-tests", "validation-tests"},

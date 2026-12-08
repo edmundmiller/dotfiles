@@ -40,6 +40,7 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@2cb76beab460be7e44442c7ebdcbc30b638416df
       - name: Request one rollout when current main is unevaluated
         env:
           EVENT: ${{ github.event_name }}
@@ -48,4 +49,4 @@ jobs:
           set -euo pipefail
           args=()
           if [[ "$EVENT" != workflow_run ]]; then args=(--retry-deferred); fi
-          python3 scripts/nuc_rollout.py dispatch "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          nix run --file packages/nuc-rollout/standalone.nix -- dispatch "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -54,8 +54,6 @@ CHECKS = {
         "tests/test_amp_orb_dispatch.py",
         "scripts/candidate_ci.py",
         "tests/test_candidate_ci.py",
-        "scripts/nuc_rollout.py",
-        "tests/test_nuc_rollout.py",
         "scripts/ci_check_cache.py",
         "scripts/ci_dependency_cache.py",
         "tests/test_ci_check_cache.py",
@@ -83,6 +81,10 @@ CHECKS = {
         "packages/callstack-diff/*",
         "scripts/renovate_admission.py",
         ".github/workflows/renovate-admission.yml",
+    ],
+    "nuc-rollout-tests": [
+        "bin/nuc-rollout",
+        "packages/nuc-rollout/*",
     ],
     "hey-native": [
         "bin/hey",
