@@ -509,27 +509,27 @@ class MiseTasksTests(unittest.TestCase):
     def test_task_names_and_aliases_reach_the_parser_without_running_operations(self):
         self.copy_project()
         for task, parameter in [
-            ("re", "action"),
-            ("nuc", "worktree_mode"),
-            ("deploy", "host"),
-            ("nuc:worktree", "configuration"),
-            ("nuc-worktree", "configuration"),
+            ("re", "[ACTION]"),
+            ("nuc", "[TARGET]"),
+            ("deploy", "<HOST>"),
+            ("nuc:worktree", "[CONFIGURATION]"),
+            ("nuc-worktree", "[CONFIGURATION]"),
             ("nuc-wt", "dry-activate"),
-            ("nuc:logs", "unit"),
-            ("nuc-logs", "unit"),
-            ("ergodox:flash", "hex"),
-            ("ergodox-flash", "hex"),
+            ("nuc:logs", "[UNIT]"),
+            ("nuc-logs", "[UNIT]"),
+            ("ergodox:flash", "[HEX]"),
+            ("ergodox-flash", "[HEX]"),
             ("agents:prepare", "--workspace"),
-            ("zbench", "args"),
-            ("zbench:save", "args"),
-            ("pi:update", "version"),
-            ("pi-update", "version"),
-            ("xcode:setup", "app"),
-            ("xcode-setup", "app"),
-            ("unas", "mode"),
-            ("unas:recover", "root"),
-            ("unas-recover", "root"),
-            ("u", "inputs"),
+            ("zbench", "[ARGS]..."),
+            ("zbench:save", "[ARGS]..."),
+            ("pi:update", "<VERSION>"),
+            ("pi-update", "<VERSION>"),
+            ("xcode:setup", "<APP>"),
+            ("xcode-setup", "<APP>"),
+            ("unas", "[MODE]"),
+            ("unas:recover", "<ROOT>"),
+            ("unas-recover", "<ROOT>"),
+            ("u", "[INPUTS]..."),
             ("pull", "--override"),
             ("sup", "--host"),
         ]:
@@ -537,7 +537,7 @@ class MiseTasksTests(unittest.TestCase):
                 result = self.run_command("mise", "run", task, "--help")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(parameter, result.stdout)
-                self.assertIn("Parameters:", result.stdout)
+                self.assertIn("Usage: hey", result.stdout)
 
     def test_pi_update_uses_selected_checkout_and_never_rebuilds_after_failure(self):
         self.copy_project()

@@ -1,6 +1,8 @@
 import Base
 import ./nuc-policy.bend as Policy
 import ./repository-policy.bend as Repository
+import ./task-cli.bend as TaskCli
+import ./cli/cli.bend as Cli
 
 type NucTask is Data:
   AutoNuc{action: Policy.NucAction}
@@ -108,9 +110,34 @@ def nuc_arguments(args: List<&2, String>) -> NucTask:
     case mode <> rest:
       nuc_mode_request(mode, rest)
 
-def task_request(name: String, args: List<&2, String>) -> NucTask:
-  match name:
-    case "nuc":
-      nuc_arguments(args)
-    case name:
-      InvalidNucArguments{}
+def spec() -> Cli.Cmd:
+  TaskCli.tasks([
+    TaskCli.task("nuc", "Build, validate or activate the NUC with provenance guards", [
+      Cli.arg("[MODE]", "auto (default), local, wt, worktree, dry-activate, test, switch, build, vm, validate or revision", []),
+      Cli.arg("[TARGET]", "Worktree action or exact revision, default switch", []),
+      Cli.arg("[GUARD]", "Revision guard: exact (default) or published", [])])])
+
+def present(found: Maybe<&2, String>, rest: List<&2, String>) -> List<&2, String>:
+  match found:
+    case Some{value}:
+      value <> rest
+    case None{}:
+      rest
+
+# The mode decides what TARGET and GUARD mean, so nuc_arguments keeps that grammar.
+def decode_nuc(+m: Cli.Matches) -> Cli.Dec(NucTask):
+  do Cli.Dec<NucTask>:
+    mode : Maybe<&2, String> <- Cli.str_opt(m, "mode")
+    target : Maybe<&2, String> <- Cli.str_opt(m, "target")
+    guard : Maybe<&2, String> <- Cli.str_opt(m, "guard")
+    return nuc_arguments(present(mode, present(target, present(guard, []))))
+
+def decode_path(+m: Cli.Matches, path: List<&2, String>) -> Cli.Dec(NucTask):
+  match path:
+    case ["nuc"]:
+      decode_nuc(m)
+    case path:
+      Cli.bug(NucTask, "a task runner reads exactly one task")
+
+def decode(+m: Cli.Matches) -> Cli.Dec(NucTask):
+  decode_path(m, Cli.path(m))

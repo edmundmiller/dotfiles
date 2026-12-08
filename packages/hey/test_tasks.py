@@ -78,7 +78,7 @@ class NativeTaskTests(unittest.TestCase):
             with self.subTest(args=args):
                 result = self.run_task(*args)
                 self.assertEqual(result.returncode, 2, result.stderr)
-                self.assertIn("invalid task arguments", result.stderr)
+                self.assertIn("Usage: hey", result.stderr)
                 self.assertEqual(self.operations(), [])
 
     def test_project_operations_use_selected_checkout_not_caller_or_stale_variable(self):
@@ -178,7 +178,7 @@ class NativeTaskTests(unittest.TestCase):
                 result = self.run_task(name, "--help")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(f"hey {name}", result.stdout)
-                self.assertIn("Parameters:", result.stdout)
+                self.assertIn("Usage:", result.stdout)
                 self.assertEqual(self.operations(), [])
 
     def test_remote_service_name_survives_shell_parsing_without_injection(self):

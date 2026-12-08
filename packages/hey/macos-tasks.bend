@@ -2,6 +2,8 @@ import Base
 import ./os.bend as OS
 import ./posix.bend as Posix
 import ./task-text.bend as Text
+import ./task-cli.bend as TaskCli
+import ./cli/cli.bend as Cli
 
 type XcodeAction is Data:
   PreviewXcode{}
@@ -17,120 +19,46 @@ type InstallLocation is Data:
 
 type XcodeTask is Data:
   SetupXcode{application: String, action: XcodeAction, admin: AdminMode, destination: Maybe<&2, String>}
-  InvalidXcodeTask{}
 
-type XcodeOption is Data:
-  ApplyOption{}
-  AdministratorOption{}
-  DestinationOption{}
-  InlineDestination{value: String}
-  ApplicationOption{value: String}
-  EndOptions{}
-  BadOption{}
+def spec() -> Cli.Cmd:
+  TaskCli.tasks([
+    TaskCli.task("xcode:setup", "Prepare Metal and optionally select an installed Xcode", [
+      Cli.arg("<APP>", "Installed Xcode.app", []),
+      Cli.arg("--apply", "Prepare Metal and select Xcode", []),
+      Cli.arg("--prompt-admin", "Allow an administrator dialog", []),
+      Cli.arg("--install-to <PATH>", "Move the app without replacing an existing destination", [])])])
 
-type XcodeParseState is Data:
-  ReadOptions{application: Maybe<&2, String>, action: XcodeAction, admin: AdminMode, destination: Maybe<&2, String>}
-  ReadDestination{application: Maybe<&2, String>, action: XcodeAction, admin: AdminMode}
-  ReadApplication{application: Maybe<&2, String>, action: XcodeAction, admin: AdminMode, destination: Maybe<&2, String>}
-  BadOptions{}
-
-def classify_other_option(+value: String, inline: Bool, flag: Bool) -> XcodeOption:
-  match inline flag:
-    case True{} flag:
-      InlineDestination{String.drop(value, 13n)}
-    case False{} True{}:
-      BadOption{}
-    case False{} False{}:
-      ApplicationOption{value}
-
-def classify_option(value: String) -> XcodeOption:
-  match value:
-    case "--apply":
-      ApplyOption{}
-    case "--prompt-admin":
-      AdministratorOption{}
-    case "--install-to":
-      DestinationOption{}
-    case "--":
-      EndOptions{}
-    case +value:
-      classify_other_option(value, String.starts_with(value, "--install-to="), String.starts_with(value, "-"))
-
-def accept_application(application: Maybe<&2, String>, value: String, action: XcodeAction, admin: AdminMode, destination: Maybe<&2, String>, options: Bool) -> XcodeParseState:
-  match application options:
-    case None{} True{}:
-      ReadOptions{Some{value}, action, admin, destination}
-    case None{} False{}:
-      ReadApplication{Some{value}, action, admin, destination}
-    case Some{old} options:
-      BadOptions{}
-
-def accept_option(application: Maybe<&2, String>, action: XcodeAction, admin: AdminMode, destination: Maybe<&2, String>, option: XcodeOption) -> XcodeParseState:
-  match option:
-    case ApplyOption{}:
-      ReadOptions{application, ApplyXcode{}, admin, destination}
-    case AdministratorOption{}:
-      ReadOptions{application, action, PromptAdministrator{}, destination}
-    case DestinationOption{}:
-      ReadDestination{application, action, admin}
-    case InlineDestination{value}:
-      ReadOptions{application, action, admin, Some{value}}
-    case EndOptions{}:
-      ReadApplication{application, action, admin, destination}
-    case ApplicationOption{value}:
-      accept_application(application, value, action, admin, destination, True{})
-    case BadOption{}:
-      BadOptions{}
-
-def accept_destination(application: Maybe<&2, String>, action: XcodeAction, admin: AdminMode, value: String, flag: Bool) -> XcodeParseState:
-  match flag:
+def xcode_action(apply: Bool) -> XcodeAction:
+  match apply:
     case True{}:
-      BadOptions{}
+      ApplyXcode{}
     case False{}:
-      ReadOptions{application, action, admin, Some{value}}
+      PreviewXcode{}
 
-def read_xcode_option(state: XcodeParseState, +value: String) -> XcodeParseState:
-  match state:
-    case ReadOptions{application, action, admin, destination}:
-      accept_option(application, action, admin, destination, classify_option(value))
-    case ReadDestination{application, action, admin}:
-      accept_destination(application, action, admin, value, String.starts_with(value, "--"))
-    case ReadApplication{application, action, admin, destination}:
-      accept_application(application, value, action, admin, destination, False{})
-    case BadOptions{}:
-      BadOptions{}
+def admin_mode(prompt: Bool) -> AdminMode:
+  match prompt:
+    case True{}:
+      PromptAdministrator{}
+    case False{}:
+      CachedAdministrator{}
 
-def parsed_xcode(application: Maybe<&2, String>, action: XcodeAction, admin: AdminMode, destination: Maybe<&2, String>) -> XcodeTask:
-  match application:
-    case None{}:
-      InvalidXcodeTask{}
-    case Some{path}:
-      SetupXcode{path, action, admin, destination}
+def decode_setup(+m: Cli.Matches) -> Cli.Dec(XcodeTask):
+  do Cli.Dec<XcodeTask>:
+    application : String <- Cli.str(m, "app")
+    apply : Bool <- Cli.flag(m, "apply")
+    prompt : Bool <- Cli.flag(m, "prompt-admin")
+    destination : Maybe<&2, String> <- Cli.str_opt(m, "install-to")
+    return SetupXcode{application, xcode_action(apply), admin_mode(prompt), destination}
 
-def finish_xcode_options(state: XcodeParseState) -> XcodeTask:
-  match state:
-    case ReadOptions{application, action, admin, destination}:
-      parsed_xcode(application, action, admin, destination)
-    case ReadApplication{application, action, admin, destination}:
-      parsed_xcode(application, action, admin, destination)
-    case ReadDestination{application, action, admin}:
-      InvalidXcodeTask{}
-    case BadOptions{}:
-      InvalidXcodeTask{}
+def decode_path(+m: Cli.Matches, path: List<&2, String>) -> Cli.Dec(XcodeTask):
+  match path:
+    case ["xcode:setup"]:
+      decode_setup(m)
+    case path:
+      Cli.bug(XcodeTask, "a task runner reads exactly one task")
 
-def parse_xcode_options(args: List<&2, String>, state: XcodeParseState) -> XcodeTask:
-  match args:
-    case Nil{}:
-      finish_xcode_options(state)
-    case value <> rest:
-      parse_xcode_options(rest, read_xcode_option(state, value))
-
-def task_request(name: String, args: List<&2, String>) -> XcodeTask:
-  match name:
-    case "xcode:setup":
-      parse_xcode_options(args, ReadOptions{None{}, PreviewXcode{}, CachedAdministrator{}, None{}})
-    case name:
-      InvalidXcodeTask{}
+def decode(+m: Cli.Matches) -> Cli.Dec(XcodeTask):
+  decode_path(m, Cli.path(m))
 
 type PreparedXcode is Data:
   PreparedXcode{application: String, developer: String, destination: InstallLocation, previous: String, action: XcodeAction, admin: AdminMode}
@@ -360,10 +288,6 @@ def prepare_xcode(task: XcodeTask, platform: String) -> IO(Unit):
       IO.die(Unit, 1, "Xcode setup is only supported on macOS")
 
 def execute_macos_task(task: XcodeTask) -> IO(Unit):
-  match task:
-    case InvalidXcodeTask{}:
-      IO.die(Unit, 2, "hey: invalid Xcode arguments; use --help for usage")
-    case task:
-      do IO<Unit>:
-        platform : String <- Posix.platform_name()
-        prepare_xcode(task, platform)
+  do IO<Unit>:
+    platform : String <- Posix.platform_name()
+    prepare_xcode(task, platform)

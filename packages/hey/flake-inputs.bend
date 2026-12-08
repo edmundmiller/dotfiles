@@ -11,11 +11,6 @@ type UpdateRequest is Data:
   OverrideInputs{specs: List<&2, String>}
   InvalidUpdateRequest{}
 
-type UpdateParseState is Data:
-  ParseUpdateOptions{override: Bool, items: List<&2, String>}
-  ParseUpdatePositional{override: Bool, items: List<&2, String>}
-  BadUpdateOptions{}
-
 type OverrideSpec is Data:
   UriOverride{name: String, uri: String}
   RevOverride{name: String, rev: String}
@@ -63,47 +58,6 @@ def any_pattern_argument(items: List<&2, String>) -> Bool:
 def bare_negation(text: String) -> Bool:
   String.eq(text, "!")
 
-def classify_positional(value: String, invalid: Bool, override: Bool, items: List<&2, String>) -> UpdateParseState:
-  match invalid:
-    case True{}:
-      BadUpdateOptions{}
-    case False{}:
-      ParseUpdateOptions{override, value <> items}
-
-def step_positional_value(value: String, override: Bool, items: List<&2, String>) -> UpdateParseState:
-  match value:
-    case "!":
-      BadUpdateOptions{}
-    case value:
-      ParseUpdatePositional{override, value <> items}
-
-def step_option_value(+value: String, override: Bool, items: List<&2, String>) -> UpdateParseState:
-  match value:
-    case "-o":
-      ParseUpdateOptions{True{}, items}
-    case "--override":
-      ParseUpdateOptions{True{}, items}
-    case "--":
-      ParseUpdatePositional{override, items}
-    case +other:
-      classify_positional(other, Bool.or(String.starts_with(other, "-"), bare_negation(other)), override, items)
-
-def step_update_arg(state: UpdateParseState, value: String) -> UpdateParseState:
-  match state:
-    case BadUpdateOptions{}:
-      BadUpdateOptions{}
-    case ParseUpdatePositional{override, items}:
-      step_positional_value(value, override, items)
-    case ParseUpdateOptions{override, items}:
-      step_option_value(value, override, items)
-
-def parse_update_loop(args: List<&2, String>, state: UpdateParseState) -> UpdateParseState:
-  match args:
-    case Nil{}:
-      state
-    case head <> rest:
-      parse_update_loop(rest, step_update_arg(state, head))
-
 def finalize_non_override(items: List<&2, String>, patterned: Bool) -> UpdateRequest:
   match items patterned:
     case Nil{} patterned:
@@ -120,23 +74,25 @@ def finalize_override(items: List<&2, String>) -> UpdateRequest:
     case items:
       OverrideInputs{items}
 
-def finalize_update_state(state: UpdateParseState) -> UpdateRequest:
-  match state:
-    case BadUpdateOptions{}:
+def contains_bare_negation(items: List<&2, String>) -> Bool:
+  match items:
+    case Nil{}:
+      False{}
+    case +head <> rest:
+      Bool.or(bare_negation(head), contains_bare_negation(rest))
+
+def checked_update_request(negated: Bool, override: Bool, +items: List<&2, String>) -> UpdateRequest:
+  match negated override:
+    case True{} override:
       InvalidUpdateRequest{}
-    case ParseUpdateOptions{True{}, reversed}:
-      finalize_override(List.reverse(&2, String, reversed))
-    case ParseUpdatePositional{True{}, reversed}:
-      finalize_override(List.reverse(&2, String, reversed))
-    case ParseUpdateOptions{False{}, reversed}:
-      +items = List.reverse(&2, String, reversed)
-      finalize_non_override(items, any_pattern_argument(items))
-    case ParseUpdatePositional{False{}, reversed}:
-      +items = List.reverse(&2, String, reversed)
+    case False{} True{}:
+      finalize_override(items)
+    case False{} False{}:
       finalize_non_override(items, any_pattern_argument(items))
 
-def parse_update_request(args: List<&2, String>) -> UpdateRequest:
-  finalize_update_state(parse_update_loop(args, ParseUpdateOptions{False{}, []}))
+# bend-cli has already split options from inputs; a bare "!" excludes nothing.
+def update_request(override: Bool, +items: List<&2, String>) -> UpdateRequest:
+  checked_update_request(contains_bare_negation(items), override, items)
 
 def contains_string(items: List<&2, String>, +target: String) -> Bool:
   match items:

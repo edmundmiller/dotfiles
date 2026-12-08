@@ -5,28 +5,20 @@ import ./task-context.bend as Context
 import ./task-text.bend as Text
 import ./repository-policy.bend as Repository
 import ./system-guards.bend as Guards
+import ./task-cli.bend as TaskCli
+import ./cli/cli.bend as Cli
 
 type PrepareTask is Data:
   PrepareWorkspace{workspace: String}
-  InvalidPrepareArguments{}
 
-def inline_workspace(value: String, recognized: Bool) -> PrepareTask:
-  match recognized:
-    case True{}:
-      PrepareWorkspace{String.drop(value, String.length("--workspace="))}
-    case False{}:
-      InvalidPrepareArguments{}
+def prepare_task() -> Cli.Item:
+  TaskCli.task("agents:prepare", "Prepare local agents-workspace pin changes without publishing or deploying", [
+    Cli.arg("--workspace <PATH>", "Local agents-workspace checkout; prepares pin changes without publication or deployment", [])])
 
-def task_request(name: String, args: List<&2, String>) -> PrepareTask:
-  match name args:
-    case "agents:prepare" Nil{}:
-      PrepareWorkspace{""}
-    case "agents:prepare" "--workspace" <> path <> Nil{}:
-      PrepareWorkspace{path}
-    case "agents:prepare" +value <> Nil{}:
-      inline_workspace(value, String.starts_with(value, "--workspace="))
-    case name args:
-      InvalidPrepareArguments{}
+def decode_prepare(+m: Cli.Matches) -> Cli.Dec(PrepareTask):
+  do Cli.Dec<PrepareTask>:
+    workspace : Maybe<&2, String> <- Cli.str_opt(m, "workspace")
+    return PrepareWorkspace{Maybe.default(&2, String, workspace, "")}
 
 def agents_input_prefix() -> String:
   "github:edmundmiller/agents-workspace/"
@@ -150,8 +142,6 @@ def prepare_project(ctx: Context.TaskContext, raw: String) -> IO(Unit):
 
 def execute_prepare_task(task: PrepareTask) -> IO(Unit):
   match task:
-    case InvalidPrepareArguments{}:
-      IO.die(Unit, 2, "hey: agents:prepare accepts only an optional --workspace path")
     case PrepareWorkspace{raw}:
       do IO<Unit>:
         ctx : Context.TaskContext <- Context.task_context()

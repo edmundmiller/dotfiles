@@ -19,7 +19,11 @@ task text boundaries reject malformed UTF-8 rather than changing an argument.
 
 ## Task ownership
 
-Family-specific `*-main.bend` programs parse arguments and sequence typed policy.
+Family-specific `*-main.bend` programs declare their tasks with the vendored
+[bend-cli](cli/) package (hub `cli@0.1.0.0`), which renders help and usage errors;
+each task module's `decode` turns the matches into typed policy. Tasks that forward
+arguments to another program (`rebuild`, `test`, `agent:*`, `ztest`, `zbench*`,
+`qa-changed`, `reclaim-mac-development`) pass them after `--`, so their options stay opaque.
 `default.nix` owns their installed names. The checkout's `bin/hey-task*` launchers
 build this checkout's package, then execute the selected native program. Mise's
 `MISE_PROJECT_ROOT` selects the checkout, not inherited `FLAKE_DIR` or `DOTFILES`.

@@ -6,16 +6,11 @@ import ./task-context.bend as Context
 import ./system-guards.bend as Guards
 import ./task-text.bend as Text
 import ./flake-inputs.bend as FlakeInputs
+import ./task-cli.bend as TaskCli
+import ./cli/cli.bend as Cli
 
 type SupRequest is Data:
   RunSup{host: String, show_all: Bool, inputs: List<&2, String>}
-  InvalidSupArguments{}
-
-type SupParseState is Data:
-  SupOptions{host: String, show_all: Bool, inputs: List<&2, String>}
-  SupExpectHost{show_all: Bool, inputs: List<&2, String>}
-  SupPositional{host: String, show_all: Bool, inputs: List<&2, String>}
-  SupBadOptions{}
 
 type PackageEntry is Data:
   PackageEntry{name: String, version: String}
@@ -27,86 +22,36 @@ type UpstreamLookup is Data:
 type SupRow is Data:
   SupRow{name: String, change: String}
 
-def inline_host_state(empty: Bool, selected: String, show_all: Bool, inputs: List<&2, String>) -> SupParseState:
-  match empty:
+def sup_task() -> Cli.Item:
+  TaskCli.task("sup", "Show installed host package version changes available upstream", [
+    Cli.arg("-H, --host <HOST>", "Host configuration to inspect, default current host", []),
+    Cli.arg("-a, --all", "Show every package, not only version changes", []),
+    Cli.arg("[INPUTS]...", "Optional flake inputs or globs to check", [])])
+
+# --host= names no configuration; omitting --host selects the current host.
+def host_valid(host: Maybe<&2, String>) -> Bool:
+  match host:
+    case Some{SNil{}}:
+      False{}
+    case host:
+      True{}
+
+def checked_sup(valid: Bool, host: String, show_all: Bool, inputs: List<&2, String>) -> Cli.Dec(SupRequest):
+  match valid:
     case True{}:
-      SupBadOptions{}
+      Cli.Dec.pure(SupRequest, RunSup{host, show_all, inputs})
     case False{}:
-      SupOptions{selected, show_all, inputs}
+      Cli.fail(SupRequest, "the host must not be empty and an input must not be a bare !")
 
-def positional_or_flag_state(invalid: Bool, value: String, host: String, show_all: Bool, inputs: List<&2, String>) -> SupParseState:
-  match invalid:
-    case True{}:
-      SupBadOptions{}
-    case False{}:
-      SupOptions{host, show_all, value <> inputs}
+def sup_request(+host: Maybe<&2, String>, show_all: Bool, +inputs: List<&2, String>) -> Cli.Dec(SupRequest):
+  checked_sup(Bool.and(host_valid(host), Bool.not(FlakeInputs.contains_bare_negation(inputs))), Maybe.default(&2, String, host, ""), show_all, inputs)
 
-def step_sup_positional(value: String, host: String, show_all: Bool, inputs: List<&2, String>) -> SupParseState:
-  match value:
-    case "!":
-      SupBadOptions{}
-    case value:
-      SupPositional{host, show_all, value <> inputs}
-
-def classify_sup_inline(inline: Bool, +value: String, host: String, show_all: Bool, inputs: List<&2, String>) -> SupParseState:
-  match inline:
-    case True{}:
-      +selected = String.drop(value, 7n)
-      inline_host_state(String.eq(selected, ""), selected, show_all, inputs)
-    case False{}:
-      positional_or_flag_state(Bool.or(String.starts_with(value, "-"), String.eq(value, "!")), value, host, show_all, inputs)
-
-def step_sup_option(+value: String, host: String, show_all: Bool, inputs: List<&2, String>) -> SupParseState:
-  match value:
-    case "-a":
-      SupOptions{host, True{}, inputs}
-    case "--all":
-      SupOptions{host, True{}, inputs}
-    case "-H":
-      SupExpectHost{show_all, inputs}
-    case "--host":
-      SupExpectHost{show_all, inputs}
-    case "--":
-      SupPositional{host, show_all, inputs}
-    case +other:
-      classify_sup_inline(String.starts_with(other, "--host="), other, host, show_all, inputs)
-
-def expect_host_state(invalid: Bool, value: String, show_all: Bool, inputs: List<&2, String>) -> SupParseState:
-  match invalid:
-    case True{}:
-      SupBadOptions{}
-    case False{}:
-      SupOptions{value, show_all, inputs}
-
-def step_sup_arg(state: SupParseState, +value: String) -> SupParseState:
-  match state:
-    case SupBadOptions{}:
-      SupBadOptions{}
-    case SupExpectHost{show_all, inputs}:
-      expect_host_state(Bool.or(String.eq(value, ""), String.starts_with(value, "-")), value, show_all, inputs)
-    case SupPositional{host, show_all, inputs}:
-      step_sup_positional(value, host, show_all, inputs)
-    case SupOptions{host, show_all, inputs}:
-      step_sup_option(value, host, show_all, inputs)
-
-def parse_sup_loop(args: List<&2, String>, state: SupParseState) -> SupParseState:
-  match args:
-    case Nil{}:
-      state
-    case head <> rest:
-      parse_sup_loop(rest, step_sup_arg(state, head))
-
-def finalize_sup_state(state: SupParseState) -> SupRequest:
-  match state:
-    case SupOptions{host, show_all, reversed}:
-      RunSup{host, show_all, List.reverse(&2, String, reversed)}
-    case SupPositional{host, show_all, reversed}:
-      RunSup{host, show_all, List.reverse(&2, String, reversed)}
-    case state:
-      InvalidSupArguments{}
-
-def parse_sup_request(args: List<&2, String>) -> SupRequest:
-  finalize_sup_state(parse_sup_loop(args, SupOptions{"", False{}, []}))
+def decode_sup(+m: Cli.Matches) -> Cli.Dec(SupRequest):
+  do Cli.Dec<SupRequest>:
+    host : Maybe<&2, String> <- Cli.str_opt(m, "host")
+    show_all : Bool <- Cli.flag(m, "all")
+    inputs : List<&2, String> <- Cli.strs(m, "inputs")
+    sup_request(host, show_all, inputs)
 
 def pair_to_entry(pair: FlakeInputs.TabPair) -> Maybe<&2, PackageEntry>:
   match pair:
@@ -371,8 +316,6 @@ def run_sup(ctx: Context.TaskContext, requested_host: String, show_all: Bool, in
 
 def execute_sup_task(request: SupRequest) -> IO(Unit):
   match request:
-    case InvalidSupArguments{}:
-      IO.die(Unit, 2, "hey: invalid task arguments; use --help for usage")
     case RunSup{host, show_all, inputs}:
       do IO<Unit>:
         ctx : Context.TaskContext <- Context.task_context()

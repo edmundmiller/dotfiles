@@ -22,7 +22,7 @@ let
     src = lib.fileset.toSource {
       root = ./.;
       fileset = lib.fileset.fileFilter (
-        file: file.hasExt "bend" || file.hasExt "c" || file.hasExt "h"
+        file: file.hasExt "bend" || file.hasExt "c" || file.hasExt "h" || file.hasExt "js"
       ) ./.;
     };
 
@@ -117,6 +117,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
         fileset = lib.fileset.fileFilter (
           file:
           file.hasExt "bend"
+          || file.hasExt "js"
           || file.hasExt "c"
           || file.hasExt "h"
           || file.hasExt "py"

@@ -1,4 +1,12 @@
 import Base
+import ./cli/cli.bend as Cli
+import ./cli/run.bend as Run
+import ./os.bend as OS
+import ./resources.bend as Resources
+
+# Task runners declare their arguments with bend-cli (hub cli@0.1.0.0,
+# 0x846aad52831f8111f93a9c322d7de83c), vendored in cli/ because Nix builds
+# cannot fetch hub imports.
 
 def share_arguments(args: List<String>) -> List<&2, String>:
   match args:
@@ -18,48 +26,66 @@ def wants_help(args: List<&2, String>) -> Bool:
     case Nil{}:
       False{}
 
-def nuc_snapshot_parameters() -> String:
-  "  mode  dry-activate (default), test, switch, build, vm or validate\n  configuration  NUC configuration, default nuc"
-
-def task_parameters(name: String) -> String:
+# These tasks hand their arguments to another program, so options such as
+# --show-trace are operands; a help flag anywhere still shows hey's help.
+def passes_through(name: String) -> Bool:
   match name:
-    case "search":
-      "  query  Search expression"
-    case "shell":
-      "  package  nixpkgs package"
-    case "update":
-      "  inputs  Optional flake inputs or globs (prefix ! excludes)\n  -o, --override  Repin INPUT@REV or INPUT=FLAKE_URI"
-    case "sup":
-      "  -H, --host  Host configuration to inspect, default current host\n  -a, --all   Show every package, not only version changes\n  inputs      Optional flake inputs or globs to check"
-    case "rebuild":
-      "  action  Rebuild action, default switch\n  args  Rebuild arguments"
-    case "deploy":
-      "  host  Target host"
-    case "deploy:dry":
-      "  host  Target host"
-    case "unas":
-      "  mode  remote or local"
-    case "nuc":
-      "  mode  auto (default), local, wt, worktree, dry-activate, test, switch, build, vm, validate or revision\n  worktree_mode  Action or exact revision, default switch"
-    case "nuc:worktree":
-      nuc_snapshot_parameters()
-    case "nuc:logs":
-      "  unit  Optional systemd unit\n  lines  Number of entries, default 50"
-    case "nuc:service":
-      "  service  Systemd service"
-    case "gc":
-      "  --keep-generations  Keep system generations"
-    case "pi:update":
-      "  version  Exact Pi release"
-    case "agents:prepare":
-      "  --workspace  Local agents-workspace checkout; prepares pin changes without publication or deployment"
-    case "xcode:setup":
-      "  app  Installed Xcode.app\n  --apply  Prepare Metal and select Xcode\n  --prompt-admin  Allow an administrator dialog\n  --install-to  Move the app without replacing an existing destination"
-    case "setup-caches":
-      "  --apply  Append the approved cache block and restart nix-daemon after confirmation"
-    case "ergodox:flash":
-      "  hex  Optional firmware file"
-    case "unas:recover":
-      "  root  Mounted root\n  system  Built system"
-    case name:
-      "  args  Arguments passed to the task"
+    case "rebuild": True{}
+    case "test": True{}
+    case "agent:adopt": True{}
+    case "agent:checkpoint": True{}
+    case "agent:complete": True{}
+    case "agent:start": True{}
+    case "agent:sweep": True{}
+    case "qa-changed": True{}
+    case "reclaim-mac-development": True{}
+    case "ztest": True{}
+    case "zbench": True{}
+    case "zbench:check": True{}
+    case "zbench:compare": True{}
+    case "zbench:save": True{}
+    case name: False{}
+
+def raw_argv(+name: String, args: List<&2, String>, help: Bool) -> List<&2, String>:
+  match help:
+    case True{}:
+      [name, "--help"]
+    case False{}:
+      name <> "--" <> args
+
+def task_argv(raw: Bool, +name: String, +args: List<&2, String>) -> List<&2, String>:
+  match raw:
+    case True{}:
+      raw_argv(name, args, wants_help(args))
+    case False{}:
+      name <> args
+
+# argv without the program: the canonical task name, then its arguments.
+def request_argv(args: List<String>) -> List<&2, String>:
+  match args:
+    case program <> +name <> rest:
+      task_argv(passes_through(name), name, share_arguments(rest))
+    case args:
+      Nil{}
+
+def task(name: String, about: String, items: List<&2, Cli.Item>) -> Cli.Item:
+  Cli.sub(name, about, items)
+
+def plain(name: String, about: String) -> Cli.Item:
+  Cli.sub(name, about, [])
+
+def forwarded(name: String, about: String, help: String) -> Cli.Item:
+  Cli.sub(name, about, [Cli.arg("[ARGS]...", help, [])])
+
+def tasks(items: List<&2, Cli.Item>) -> Cli.Cmd:
+  Cli.cmd("hey", "Run a native hey task", items)
+
+# Run.main with hey's argument validation, task-name argv and cleanup.
+def run(~A: Type, ~decode: @+m: Cli.Matches -> Cli.Dec(A),
+    ~act: @+t: Cli.Term -> A -> IO(U32), +c: Cli.Cmd) -> IO(Unit):
+  do IO<Unit>:
+    OS.validate_task_arguments()
+    args : List<String> <- IO.args()
+    h : Cli.Host <- Run.host(c)
+    Run.stepped(~A, ~act, Cli.eval(~A, ~decode, c, h, request_argv(args)))
+    Resources.finish_task(0)

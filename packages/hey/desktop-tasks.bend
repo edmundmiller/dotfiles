@@ -6,6 +6,8 @@ import ./task-text.bend as Text
 import ./resources.bend as Resources
 import ./system-guards.bend as Guards
 import ./system-policy.bend as Policy
+import ./task-cli.bend as TaskCli
+import ./cli/cli.bend as Cli
 
 type BenchmarkMode is Data:
   RunBenchmark{}
@@ -32,44 +34,88 @@ type ContextDesktopTask is Data:
 type DesktopTask is Data:
   ContextOperation{task: ContextDesktopTask}
   ConfigureCaches{mode: CacheMode}
-  InvalidDesktopArguments{}
 
-def task_request(name: String, args: List<&2, String>) -> DesktopTask:
-  match name args:
-    case "ergodox:build" Nil{}:
-      ContextOperation{BuildFirmware{}}
-    case "ergodox:edit" Nil{}:
-      ContextOperation{EditFirmware{}}
-    case "ergodox:flash" Nil{}:
-      ContextOperation{FlashFirmware{""}}
-    case "ergodox:flash" hex <> Nil{}:
-      ContextOperation{FlashFirmware{hex}}
-    case "ergodox:draw" Nil{}:
-      ContextOperation{DrawFirmware{}}
-    case "ergodox:info" Nil{}:
-      ContextOperation{FirmwareInfo{}}
-    case "repl" Nil{}:
-      ContextOperation{NixRepl{}}
-    case "skillkit:sync" Nil{}:
-      ContextOperation{SynchronizeSkillkit{}}
-    case "skills:cleanup-local-leaks" Nil{}:
-      ContextOperation{CleanSkillLeaks{}}
-    case "ztest" args:
-      ContextOperation{TestZsh{args}}
-    case "zbench" args:
-      ContextOperation{BenchmarkZsh{RunBenchmark{}, args}}
-    case "zbench:check" args:
-      ContextOperation{BenchmarkZsh{CheckBenchmark{}, args}}
-    case "zbench:compare" args:
-      ContextOperation{BenchmarkZsh{CompareBenchmark{}, args}}
-    case "zbench:save" args:
-      ContextOperation{BenchmarkZsh{SaveBenchmark{}, args}}
-    case "setup-caches" Nil{}:
-      ConfigureCaches{PreviewCaches{}}
-    case "setup-caches" "--apply" <> Nil{}:
-      ConfigureCaches{ApplyCaches{}}
-    case name args:
-      InvalidDesktopArguments{}
+def spec() -> Cli.Cmd:
+  TaskCli.tasks([
+    TaskCli.plain("ergodox:build", "Build Ergodox firmware"),
+    TaskCli.plain("ergodox:edit", "Edit the Ergodox keymap"),
+    TaskCli.task("ergodox:flash", "Flash Ergodox firmware", [Cli.arg("[HEX]", "Optional firmware file", [])]),
+    TaskCli.plain("ergodox:draw", "Render the Ergodox keymap"),
+    TaskCli.plain("ergodox:info", "Show Ergodox firmware information"),
+    TaskCli.plain("repl", "Open a Nix REPL for this flake"),
+    TaskCli.plain("skillkit:sync", "Reinstall and patch Skillkit"),
+    TaskCli.plain("skills:cleanup-local-leaks", "Remove project-local skills leaked into global skills"),
+    TaskCli.forwarded("ztest", "Run focused Zsh tests", "Arguments passed to zunit"),
+    TaskCli.forwarded("zbench", "Benchmark Zsh startup", "Arguments passed to zsh-bench"),
+    TaskCli.forwarded("zbench:check", "Check Zsh benchmark regressions", "Arguments passed to zsh-bench"),
+    TaskCli.forwarded("zbench:compare", "Compare Zsh benchmarks", "Arguments passed to zsh-bench"),
+    TaskCli.forwarded("zbench:save", "Save a Zsh benchmark", "Arguments passed to zsh-bench"),
+    TaskCli.task("setup-caches", "Preview or apply approved Nix cache configuration", [
+      Cli.arg("--apply", "Append the approved cache block and restart nix-daemon after confirmation", [])])])
+
+def context_task(task: ContextDesktopTask) -> Cli.Dec(DesktopTask):
+  Cli.Dec.pure(DesktopTask, ContextOperation{task})
+
+def benchmark(+m: Cli.Matches, mode: BenchmarkMode) -> Cli.Dec(DesktopTask):
+  do Cli.Dec<DesktopTask>:
+    args : List<&2, String> <- Cli.strs(m, "args")
+    return ContextOperation{BenchmarkZsh{mode, args}}
+
+def cache_mode(apply: Bool) -> CacheMode:
+  match apply:
+    case True{}:
+      ApplyCaches{}
+    case False{}:
+      PreviewCaches{}
+
+def decode_task(+m: Cli.Matches, name: String) -> Cli.Dec(DesktopTask):
+  match name:
+    case "ergodox:build":
+      context_task(BuildFirmware{})
+    case "ergodox:edit":
+      context_task(EditFirmware{})
+    case "ergodox:flash":
+      do Cli.Dec<DesktopTask>:
+        hex : Maybe<&2, String> <- Cli.str_opt(m, "hex")
+        return ContextOperation{FlashFirmware{Maybe.default(&2, String, hex, "")}}
+    case "ergodox:draw":
+      context_task(DrawFirmware{})
+    case "ergodox:info":
+      context_task(FirmwareInfo{})
+    case "repl":
+      context_task(NixRepl{})
+    case "skillkit:sync":
+      context_task(SynchronizeSkillkit{})
+    case "skills:cleanup-local-leaks":
+      context_task(CleanSkillLeaks{})
+    case "ztest":
+      do Cli.Dec<DesktopTask>:
+        args : List<&2, String> <- Cli.strs(m, "args")
+        return ContextOperation{TestZsh{args}}
+    case "zbench":
+      benchmark(m, RunBenchmark{})
+    case "zbench:check":
+      benchmark(m, CheckBenchmark{})
+    case "zbench:compare":
+      benchmark(m, CompareBenchmark{})
+    case "zbench:save":
+      benchmark(m, SaveBenchmark{})
+    case "setup-caches":
+      do Cli.Dec<DesktopTask>:
+        apply : Bool <- Cli.flag(m, "apply")
+        return ConfigureCaches{cache_mode(apply)}
+    case name:
+      Cli.bug(DesktopTask, "no decoder for task " ++ name)
+
+def decode_path(+m: Cli.Matches, path: List<&2, String>) -> Cli.Dec(DesktopTask):
+  match path:
+    case [name]:
+      decode_task(m, name)
+    case path:
+      Cli.bug(DesktopTask, "a task runner reads exactly one task")
+
+def decode(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
+  decode_path(m, Cli.path(m))
 
 def select_file(include: Bool, name: String, selected: List<&2, String>) -> List<&2, String>:
   match include:
@@ -388,5 +434,3 @@ def execute_desktop_task(task: DesktopTask) -> IO(Unit):
         execute_context_task(ctx, operation)
     case ConfigureCaches{mode}:
       configure_caches(mode)
-    case InvalidDesktopArguments{}:
-      IO.die(Unit, 2, "hey: invalid task arguments; use --help for usage")

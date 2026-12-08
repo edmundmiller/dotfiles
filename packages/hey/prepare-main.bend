@@ -1,35 +1,43 @@
 import Base
 import ./prepare-tasks.bend as Tasks
 import ./sup-tasks.bend as Sup
-import ./resources.bend as Resources
-import ./os.bend as OS
-import ./task-cli.bend as Cli
+import ./task-cli.bend as TaskCli
+import ./cli/cli.bend as Cli
 
-def run_selected_task(name: String, args: List<&2, String>) -> IO(Unit):
-  match name:
-    case "sup":
-      Sup.execute_sup_task(Sup.parse_sup_request(args))
-    case name:
-      Tasks.execute_prepare_task(Tasks.task_request(name, args))
+type PrepareRun is Data:
+  Prepare{task: Tasks.PrepareTask}
+  CheckUpstream{request: Sup.SupRequest}
 
-def dispatch_help(+name: String, args: List<&2, String>, help: Bool) -> IO(Unit):
-  match help:
-    case True{}:
-      IO.print("Usage: hey " ++ name ++ "\n\nParameters:\n" ++ Cli.task_parameters(name))
-    case False{}:
-      run_selected_task(name, args)
+def spec() -> Cli.Cmd:
+  TaskCli.tasks([Tasks.prepare_task(), Sup.sup_task()])
 
-def dispatch_task(args: List<String>) -> IO(Unit):
-  match args:
-    case program <> name <> rest:
-      +shared = Cli.share_arguments(rest)
-      dispatch_help(name, shared, Cli.wants_help(shared))
-    case args:
-      IO.die(Unit, 2, "hey: task runner requires a canonical task name")
+def decode_path(+m: Cli.Matches, path: List<&2, String>) -> Cli.Dec(PrepareRun):
+  match path:
+    case ["agents:prepare"]:
+      do Cli.Dec<PrepareRun>:
+        task : Tasks.PrepareTask <- Tasks.decode_prepare(m)
+        return Prepare{task}
+    case ["sup"]:
+      do Cli.Dec<PrepareRun>:
+        request : Sup.SupRequest <- Sup.decode_sup(m)
+        return CheckUpstream{request}
+    case path:
+      Cli.bug(PrepareRun, "a task runner reads exactly one task")
+
+def decode(+m: Cli.Matches) -> Cli.Dec(PrepareRun):
+  decode_path(m, Cli.path(m))
+
+def execute(run: PrepareRun) -> IO(Unit):
+  match run:
+    case Prepare{task}:
+      Tasks.execute_prepare_task(task)
+    case CheckUpstream{request}:
+      Sup.execute_sup_task(request)
+
+def act(+t: Cli.Term, run: PrepareRun) -> IO(U32):
+  do IO<U32>:
+    execute(run)
+    return 0
 
 def main() -> IO(Unit):
-  do IO<Unit>:
-    OS.validate_task_arguments()
-    args : List<String> <- IO.args()
-    dispatch_task(args)
-    Resources.finish_task(0)
+  TaskCli.run(~PrepareRun, ~decode, ~act, spec())
