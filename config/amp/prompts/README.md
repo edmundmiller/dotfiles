@@ -6,6 +6,6 @@ To create or update a saved prompt, use the file's stem as its name and its full
 
 ## help-me-help-you
 
-Run `help-me-help-you` at the end of a session with vague feedback to learn the domain vocabulary that would have made the feedback clearer and identify where the request and intended outcome differed.
+Run `help-me-help-you` at the end of a session with vague feedback to get precise domain terms, clearer feedback wording, and a reusable glossary grounded in that session.
 
 Source: [Rhys Sullivan's post](https://x.com/RhysSullivan/status/2130103968063992187). The prompt adds session evidence and uncertainty handling to the supplied wording.
