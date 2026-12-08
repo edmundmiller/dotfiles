@@ -171,17 +171,20 @@ from host activation.
 while long jobs run. You talk to the main agent. It hands each job to an
 orchestrator, which runs the workers and reports back once.
 
-| Layer        | Where it lives in Rex                                        | Hears from                      |
-| ------------ | ------------------------------------------------------------ | ------------------------------- |
-| Main agent   | Tab `main` of the main session                               | You, and each orchestrator once |
-| Orchestrator | One tab per job in the main session, named for the job       | Its workers                     |
-| Workers      | Tabs in a second session with the same name as the job's tab | Nobody                          |
+| Layer        | Where it lives in Rex                                          | Hears from                      |
+| ------------ | -------------------------------------------------------------- | ------------------------------- |
+| Main agent   | One tab per piece of work in the session `main`                | You, and each orchestrator once |
+| Orchestrator | Tab `Orchestrator` in a session named for the main agent's tab | Its workers                     |
+| Workers      | Tabs beside the orchestrator in that same session              | Nobody                          |
+
+A session is a space and a tab is a thread. `main` lists the agents you talk to,
+and each one has a session of the same name for the work it hands off.
 
 ```text
 session "main"                          session "calc"
-  tab main   the agent you talk to        tab shell
-  tab calc   orchestrator for calc  --->  tab engine   worker
-  tab docs   orchestrator for docs        tab app      worker
+  tab calc   main agent for calc  --->    tab Orchestrator
+  tab docs   main agent for docs          tab engine   worker
+                                          tab app      worker
                                         session "docs"
                                           ...
 ```
@@ -210,8 +213,8 @@ Workers              ============== results  =======================
 ## working   -- waiting with the turn still open   .. idle   == worker running
 ```
 
-1. You ask the main agent for something large. It writes a brief and starts an
-   orchestrator. That takes seconds, and the main agent is free again.
+1. You ask the main agent for something large. It writes a brief and sends it to
+   its orchestrator. That takes seconds, and the main agent is free again.
 2. The orchestrator splits the job and starts workers in its own session.
 3. Workers report to the orchestrator. Their results stop there. The main agent
    sees none of the builds, reviews or fixes.
@@ -226,30 +229,26 @@ or question, because that needs an answer before the job can go on.
 
 ### Start it
 
-Start a main agent in a new session, then select that session in Rex:
+Start a main agent. The first one creates the session `main`; later ones add a tab:
 
 ```sh
 rex do "$HOME/.config/dotfiles/config/rex/orchestrate.lua" \
-  command=main name=main cwd="$PWD"
+  command=main name=calc cwd="$PWD"
 ```
 
-Ask the main agent for a job and it starts the orchestrator itself. To start one
-by hand, run this from any tab of the main session:
+From the command palette (`Cmd+Shift+P`) the same step is **Orchestrate: New Main
+Agent…**. It uses the focused pane's directory, asks for the name and shows the
+session `main`. The action is defined in `init.lua`, and the Nix module points it
+at the installed script.
 
-```sh
-rex do "$HOME/.config/dotfiles/config/rex/orchestrate.lua" \
-  command=new name=calc cwd="$PWD" goal='Build the calculator described in SPEC.md.'
-```
+That one command starts both agents: the main agent's tab in `main` and a session
+`calc` with a tab `Orchestrator`. Each is told where the other is. Ask the main
+agent for a job and it sends the brief to the orchestrator's tab with `rex send`,
+then waits for it in the background. The orchestrator starts workers with
+`command=worker`.
 
-`new` creates session `calc`, opens tab `calc` in the session it was run from
-and prints the report path and the exact `wait` command. It refuses a name that
-a session already has, because Rex allows duplicate labels and the tab would no
-longer match one session. The orchestrator starts workers with `command=worker`.
-
-From the command palette, the same two steps are **Orchestrate: New Main Agent…**
-and **Orchestrate: New Job…**. Both use the focused pane's directory and ask for
-the rest. Run the job action from a tab of the main session. The actions are
-defined in `init.lua`, and the Nix module points them at the installed script.
+`main` refuses a name that a tab of `main` or a session already has, because Rex
+allows duplicate labels and the tab would no longer match one session.
 
 ### How the wake-up works
 
@@ -281,8 +280,8 @@ the orchestrator and `<task>.md` from each worker.
   orchestrator that ends its turn early reports `done` early.
 - Workers share one checkout. Give them separate files, as the build above did.
 - Nothing closes tabs or sessions. Close a job's session when you have its report.
-- The CLI examples run the script from this checkout. The palette actions use the
-  copy the Nix module installs, so they change only after a rebuild.
+- The CLI example runs the script from this checkout. The palette action uses the
+  copy the Nix module installs, so it changes only after a rebuild.
 
 Run `python3 -m unittest tests.test_rex_orchestrate -v` for checks against an
 isolated Rex server with a stand-in agent that sends the same status reports. No

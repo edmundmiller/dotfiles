@@ -113,40 +113,23 @@ rex.bind("ctrl+c>a", "jj_workspace_new")
 rex.bind("ctrl+c>shift+a", "jj_workspace_open")
 rex.bind("ctrl+c>d", "jj_workspace_review")
 
--- Orchestrated sessions (README): a main agent, an orchestrator tab per job and a
--- same-named worker session. The module substitutes the script's path.
-local function orchestrate(ctx, command, values)
-  values.command, values.session = command, ctx.session_id
-  values.cwd = values.cwd or focused_cwd(ctx)
-  ORCHESTRATE_ARGS = values
-  local ok, result = pcall(dofile, "@rexOrchestrate@")
-  ORCHESTRATE_ARGS = nil
-  if not ok then error(result, 0) end
-  return result
-end
+-- Orchestrated sessions (README): session "main" holds one main agent per tab; a session
+-- named after the tab holds its orchestrators and workers. The module substitutes the script's path.
 rex.action({
   name = "orchestrate_main",
   title = "Orchestrate: New Main Agent…",
-  description = "Start a main agent in a new session, in the focused pane's directory",
+  description = "Add a main agent tab to the main session, in the focused pane's directory",
   run = function(ctx, args)
-    args.name = args.name or rex.ui.input({ title = "Main session name", value = "main", confirm = "Start main agent" })
+    args.name = args.name or rex.ui.input({ title = "Main agent name", placeholder = "lowercase-with-hyphens", confirm = "Start main agent" })
     if args.name == nil then return end
-    local made = orchestrate(ctx, "main", args)
-    -- Show the new session in the app that asked. The CLI has no app to show it in.
+    args.command, args.cwd = "main", args.cwd or focused_cwd(ctx)
+    ORCHESTRATE_ARGS = args
+    local ok, made = pcall(dofile, "@rexOrchestrate@")
+    ORCHESTRATE_ARGS = nil
+    if not ok then error(made, 0) end
+    -- Show the main session in the app that asked. The CLI has no app to show it in.
     if ctx.origin ~= "api" then rex.client.queue("session.select", { session_id = made.session_id }) end
     return made
-  end,
-})
-rex.action({
-  name = "orchestrate_job",
-  title = "Orchestrate: New Job…",
-  description = "Start an orchestrator tab here and a worker session of the same name",
-  run = function(ctx, args)
-    args.name = args.name or rex.ui.input({ title = "Job name", placeholder = "lowercase-with-hyphens", confirm = "Next" })
-    if args.name == nil then return end
-    args.goal = args.goal or rex.ui.input({ title = "Brief for " .. args.name, placeholder = "Goal, scope and how to verify it", confirm = "Start orchestrator" })
-    if args.goal == nil then return end
-    return orchestrate(ctx, "new", args)
   end,
 })
 

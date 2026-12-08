@@ -77,7 +77,7 @@ class RexOrchestrateTests(unittest.TestCase):
             if time.monotonic() > deadline:
                 self.fail((self.root / "server.log").read_text())
             time.sleep(0.1)
-        self.main = self.do(None, "main", name="main")
+        self.main = self.do(None, "main", name="calc")
 
     def stop_server(self):
         if self.server.poll() is None:
@@ -99,7 +99,7 @@ class RexOrchestrateTests(unittest.TestCase):
             "agent": str(self.agent),
             "state": str(self.root / "state"),
         }
-        if command in ("main", "new", "worker"):
+        if command in ("main", "worker"):
             values.setdefault("cwd", str(self.root))
         scope = ["-s", target] if target else []
         return self.rex(
@@ -116,39 +116,54 @@ class RexOrchestrateTests(unittest.TestCase):
             s["label"] for s in json.loads(self.rex("ls", "--json").stdout)["sessions"]
         ]
 
-    def test_orchestrator_tab_and_worker_session_share_a_name(self):
-        job = self.do(self.main["session_id"], "new", name="calc", goal="finish")
-        tabs = json.loads(
-            self.rex("session", "inspect", self.main["session_id"], "--json").stdout
-        )
-        labels = {w["window_id"]: w.get("label") for w in tabs["windows"]}
-        self.assertEqual(labels[job["window_id"]], "calc")
-        self.assertEqual(sorted(self.sessions()), ["calc", "main"])
-        # The main tab keeps focus when an orchestrator starts.
-        self.assertNotEqual(tabs["active_window_id"], job["window_id"])
+    def tabs(self, target):
+        view = json.loads(self.rex("session", "inspect", target, "--json").stdout)
+        return [w.get("label") for w in view["windows"]]
 
-        again = self.run_do(self.main["session_id"], "new", name="calc", goal="finish")
-        self.assertNotEqual(again.returncode, 0)
-        self.assertIn("already exists", again.stdout + again.stderr)
+    def test_main_agent_tab_and_orchestrator_session_share_a_name(self):
+        job = self.main["job"]
         self.assertEqual(sorted(self.sessions()), ["calc", "main"])
+        self.assertEqual(self.tabs(self.main["session_id"]), ["calc"])
+        self.assertEqual(self.tabs(job["session_id"]), ["Orchestrator"])
+
+        # A second main agent is a second tab of the same main session.
+        other = self.do(None, "main", name="docs")
+        self.assertEqual(other["session_id"], self.main["session_id"])
+        self.assertEqual(self.tabs(self.main["session_id"]), ["calc", "docs"])
+        for taken in ("calc", "docs", "main"):
+            again = self.run_do(None, "main", name=taken)
+            self.assertNotEqual(again.returncode, 0, taken)
+            self.assertIn("already exists", again.stdout + again.stderr)
+        self.assertEqual(sorted(self.sessions()), ["calc", "docs", "main"])
 
         calls = [
             json.loads(line)
             for line in (self.root / "calls.jsonl").read_text().splitlines()
         ]
-        self.assertEqual(len(calls[0]), 2)  # main has a role and no prompt
-        self.assertIn(str(SCRIPT), calls[0][1])
-        self.assertIn(job["session_id"], calls[1][1])
-        self.assertEqual(calls[1][2], "finish")
+        # Both agents start with a role and no prompt, and each role names the other.
+        orchestrator, main = sorted(
+            calls[:2], key=lambda call: "main agent for" in call[1]
+        )
+        self.assertEqual([len(orchestrator), len(main)], [2, 2])
+        self.assertIn('the tab "calc" of the session "main"', orchestrator[1])
+        self.assertIn('session="$REX_SESSION"', orchestrator[1])
+        target = f"-s {job['session_id']} -b {job['block_id']}"
+        self.assertIn(f"rex send {target} ", main[1])
+        self.assertIn(f"rex send-key {target} enter", main[1])
+        self.assertIn(
+            f"-s {job['session_id']} '{SCRIPT}' command=wait blocks={job['block_id']}",
+            main[1],
+        )
+        self.assertIn(self.main["report"], main[1])
 
-        # The printed wait command is what the main agent runs.
-        self.assertIn(self.main["session_id"], job["wait"])
-        waited = self.run_do(self.main["session_id"], "wait", blocks=job["block_id"])
-        self.assertEqual(waited.returncode, 0, waited.stdout + waited.stderr)
-        self.assertIn(job["block_id"] + " done", waited.stdout)
+        # An orchestrator that has not been given a job is not reported as done.
+        idle = self.run_do(
+            job["session_id"], "wait", blocks=job["block_id"], timeout="2"
+        )
+        self.assertEqual(idle.returncode, 4, idle.stdout + idle.stderr)
 
     def test_wait_reports_only_when_workers_finish_or_need_attention(self):
-        job = self.do(self.main["session_id"], "new", name="calc", goal="hold")
+        job = self.main["job"]
         reports = str(self.root / "state/calc")
 
         def worker(name, prompt):
@@ -187,34 +202,22 @@ class RexOrchestrateTests(unittest.TestCase):
         self.assertEqual(gone.returncode, 2, gone.stdout + gone.stderr)
         self.assertIn(held + " gone", gone.stdout)
 
-    def test_palette_actions_start_a_main_agent_and_a_job(self):
-        values = {
-            "agent": str(self.agent),
-            "state": str(self.root / "state"),
-            "cwd": str(self.root),
-        }
-
-        def action(action_name, **more):
-            result = self.rex(
-                "do",
-                "-s",
-                self.main["session_id"],
-                action_name,
-                "--args",
-                json.dumps(values | more),
-                check=False,
-            )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            return json.loads(result.stdout)
-
-        job = action("orchestrate_job", name="calc", goal="finish")
-        tabs = json.loads(
-            self.rex("session", "inspect", self.main["session_id"], "--json").stdout
+    def test_palette_action_adds_a_main_agent_tab(self):
+        result = self.rex(
+            "do",
+            "-s",
+            self.main["session_id"],
+            "orchestrate_main",
+            "--args",
+            json.dumps(
+                {"agent": str(self.agent), "cwd": str(self.root), "name": "other"}
+            ),
+            check=False,
         )
-        self.assertIn(job["window_id"], [w["window_id"] for w in tabs["windows"]])
-        self.assertIn(self.main["session_id"], job["wait"])
-        second = action("orchestrate_main", name="other")
-        self.assertNotEqual(second["session_id"], self.main["session_id"])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        made = json.loads(result.stdout)
+        self.assertEqual(made["session_id"], self.main["session_id"])
+        self.assertEqual(self.tabs(self.main["session_id"]), ["calc", "other"])
         self.assertEqual(sorted(self.sessions()), ["calc", "main", "other"])
 
 
