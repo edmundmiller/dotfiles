@@ -118,6 +118,7 @@ export NIX_CONFIG="${NIX_CONFIG:+${NIX_CONFIG}
 
 command_name="$(basename "$1")"
 deploy_mutation=0
+deploy_action=""
 remote_flake=0
 dotfiles_remote_flake=0
 if [[ "$command_name" == "nixos-rebuild" ]]; then
@@ -125,6 +126,7 @@ if [[ "$command_name" == "nixos-rebuild" ]]; then
     case "$arg" in
       switch|test|dry-activate|boot)
         deploy_mutation=1
+        deploy_action="$arg"
         ;;
       github:*|gitlab:*|https://*|http://*|--flake=github:*|--flake=gitlab:*|--flake=https://*|--flake=http://*)
         remote_flake=1
@@ -392,6 +394,43 @@ if [[ "$preserve_ha" == 1 ]]; then
   read -r main_sha _ <<<"$main_now"
   test "$main_sha" = "$remote_main"
   printf 'ha_preservation_guard=passed target=%s\n' "$target"
+fi
+
+if [[ "$deploy_action" == switch || "$deploy_action" == test ]]; then
+  # HA-preserving switches already built and planned this exact revision.
+  if [[ "$preserve_ha" != 1 ]]; then
+    target="$(nix build --no-link --print-out-paths --accept-flake-config --max-jobs 1 \
+      "github:edmundmiller/dotfiles/${deploy_approved}#nixosConfigurations.nuc.config.system.build.toplevel")"
+    if ! plan="$("$target/bin/switch-to-configuration" dry-activate 2>&1)"; then
+      echo "nix-private-github: could not plan agent service restarts; refusing activation" >&2
+      exit 65
+    fi
+  fi
+  while IFS= read -r line; do
+    case "$line" in
+      "would stop "*|"would restart "*|"stopping the following units:"*|"restarting the following units:"*) ;;
+      *) continue ;;
+    esac
+    read -r -a units <<<"${line//,/ }"
+    for unit in "${units[@]}"; do
+      # Requires=opnix-secrets.service propagates its stop to the agent even
+      # when dry-activate lists only the dependency, not the unchanged agent.
+      case "$unit" in
+        mill-docs-coding-agent.service|opnix-secrets.service) ;;
+        *) continue ;;
+      esac
+      # This oneshot is activating throughout its job. Continuous Amp runners
+      # have no local busy/idle contract; do not infer one from child processes.
+      state="$(systemctl show mill-docs-coding-agent.service -p ActiveState --value)" || state=unknown
+      case "$state" in
+        inactive|failed) ;;
+        *)
+          echo "nix-private-github: NUC agent restart deferred: mill-docs-coding-agent.service is ${state:-unknown}; affected unit: $unit" >&2
+          exit 75
+          ;;
+      esac
+    done
+  done <<<"$plan"
 fi
 
 "$@" &

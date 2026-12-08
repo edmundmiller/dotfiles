@@ -146,7 +146,12 @@ class NucDeployGuardTest(unittest.TestCase):
         plan.chmod(0o755)
         commands = {
             "readlink": f'if [[ "$*" == "-f /run/current-system" ]]; then echo "{old}"; else exec "{real_readlink}" "$@"; fi',
-            "systemctl": 'if [[ "$1" == is-active ]]; then exit 0; fi; if [[ "$*" == *NeedDaemonReload* ]]; then echo no; else echo MainPID=123; echo ActiveEnterTimestampMonotonic=456; fi',
+            "systemctl": 'if [[ "$*" == *mill-docs-coding-agent.service* ]]; then '
+            '[[ "${FAKE_AGENT_STATE:-inactive}" != unavailable ]] || exit 1; '
+            'echo "${FAKE_AGENT_STATE:-inactive}"; '
+            'elif [[ "$1" == is-active ]]; then exit 0; '
+            'elif [[ "$*" == *NeedDaemonReload* ]]; then echo no; '
+            'else echo MainPID=123; echo ActiveEnterTimestampMonotonic=456; fi',
             "nix": f'if flock -n "$NIXOS_DEPLOY_LOCK_FILE" true; then exit 91; fi; echo "{target}"',
         }
         for name, body in commands.items():
@@ -216,6 +221,57 @@ class NucDeployGuardTest(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.marker.exists())
+
+    def test_agent_restart_defers_busy_work_and_allows_unrelated_changes(self) -> None:
+        service = "mill-docs-coding-agent.service"
+        for plan, state, deferred in (
+            (f"would restart the following units: sshd.service, {service}", "activating", True),
+            (f"would stop the following units: {service}", "active", True),
+            (f"restarting the following units: {service}, sshd.service", "deactivating", True),
+            (f"stopping the following units: {service}", "unavailable", True),
+            (f"would restart the following units: {service}", "inactive", False),
+            (f"would restart the following units: {service}", "failed", False),
+            ("would stop the following units: opnix-secrets.service", "activating", True),
+            ("would restart the following units: opnix-secrets.service", "activating", True),
+            ("would restart the following units: opnix-secrets.service", "unavailable", True),
+            ("would restart the following units: opnix-secrets.service", "inactive", False),
+            ("would restart the following units: opnix-secrets.service", "failed", False),
+            ("would reload the following units: opnix-secrets.service", "activating", False),
+            ("would stop the following units: network-online.target", "activating", False),
+            ("would stop the following units: other-opnix-secrets.service", "activating", False),
+            ("would restart the following units: sshd.service", "activating", False),
+            (f"would reload the following units: {service}", "activating", False),
+            (f"would start the following units: {service}", "activating", False),
+            (f"would restart the following units: other-{service}", "activating", False),
+            (f"would stop the following units: {service}.backup", "activating", False),
+            ("unchanged", "unavailable", False),
+        ):
+            with self.subTest(plan=plan, state=state):
+                self.marker.unlink(missing_ok=True)
+                result = self.run_wrapper(
+                    *self.approved_switch(),
+                    env={"FAKE_GIT_REMOTE_MAIN": "a" * 40,
+                         "FAKE_ACTIVATION_PLAN": plan, "FAKE_AGENT_STATE": state},
+                )
+                self.assertEqual(result.returncode, 75 if deferred else 0, result.stderr)
+                self.assertEqual(self.marker.exists(), not deferred)
+                if deferred:
+                    self.assertIn("NUC agent restart deferred:", result.stderr)
+                    self.assertIn(service, result.stderr)
+
+    def test_deferred_agent_restart_can_retry_the_same_green_revision(self) -> None:
+        sha = "a" * 40
+        args = [f"--nuc-deploy-published={sha}", str(self.command), "switch", "--flake",
+                f"github:edmundmiller/dotfiles/{sha}#nuc"]
+        env = {"FAKE_GIT_REMOTE_MAIN": sha,
+               "FAKE_ACTIVATION_PLAN": "would restart the following units: opnix-secrets.service"}
+        busy = self.run_wrapper(*args, env=env | {"FAKE_AGENT_STATE": "activating"})
+        self.assertEqual(busy.returncode, 75, busy.stderr)
+        self.assertFalse(self.marker.exists())
+        idle = self.run_wrapper(*args, env=env | {"FAKE_AGENT_STATE": "inactive"})
+        self.assertEqual(idle.returncode, 0, idle.stderr)
+        self.assertTrue(self.marker.exists())
+        self.assertIn("ha_continuity=verified_same_pid_and_start", idle.stdout)
 
     def test_restart_authority_cannot_override_explicit_preservation(self) -> None:
         approved = self.approved_switch()

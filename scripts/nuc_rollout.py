@@ -131,7 +131,9 @@ def classify(previous, target, active, activation, health, log):
     """Classify from host readback, never from the exit status alone."""
     if activation == "success" and health == "success" and active == target:
         return "deployed"
-    if "NUC deployment lock is held" in log and active == previous:
+    if active == previous and (
+        "NUC deployment lock is held" in log or "NUC agent restart deferred:" in log
+    ):
         return "host_busy"
     if active == previous:
         return "not_activated"
@@ -142,7 +144,7 @@ def classify(previous, target, active, activation, health, log):
 
 NEXT = {
     "deployed": "None.",
-    "host_busy": "Deferred: another deployment held the host lock. The next trigger or hourly sweep retries.",
+    "host_busy": "Deferred: the deployment lock or an affected agent service was busy, or its activity could not be read. The next trigger or hourly sweep retries.",
     "not_activated": "Host unchanged on the previous generation. Fix forward with a new commit; this SHA is never retried automatically.",
     "activated_unhealthy": "Target is active but health failed. Repair forward or run `hey nuc rollback`; this SHA is never retried automatically.",
     "unknown": "Neither revision is active. Automatic rollout is blocked until a human inspects the host or deploys an exact SHA.",

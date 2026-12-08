@@ -208,6 +208,9 @@ class RolloutTests(unittest.TestCase):
         cases = [
             ("success", "success", target, "", "deployed"),
             ("failure", "skipped", prev, "nix-private-github: NUC deployment lock is held", "host_busy"),
+            ("failure", "skipped", prev, "nix-private-github: NUC agent restart deferred: mill-docs-coding-agent.service is activating", "host_busy"),
+            ("failure", "skipped", target, "nix-private-github: NUC agent restart deferred:", "activated_unhealthy"),
+            ("failure", "skipped", other, "nix-private-github: NUC agent restart deferred:", "unknown"),
             ("failure", "skipped", prev, "build failed", "not_activated"),
             ("failure", "skipped", target, "verification failed", "activated_unhealthy"),
             ("success", "failure", target, "", "activated_unhealthy"),

@@ -153,6 +153,32 @@ Actual HomeKit connection/characteristic internals still require HA-side
 instrumentation; see the [capture contract](../../modules/services/hass/README.md#automatic-checker-triggered-snapshots).
 Do not claim those fields are captured when running HA reports them unknown.
 
+## Agent restart deferral
+
+Before a pinned NUC switch or test activation, `nix-private-github` checks the
+target's dry-activation plan under the deployment lock. If it would stop or
+restart `mill-docs-coding-agent.service` or its required `opnix-secrets.service`,
+the wrapper reads the agent's `ActiveState`. Stopping the dependency also stops
+the agent, even if the plan does not list the unchanged agent. Its oneshot
+remains `activating` throughout a job. Only `inactive`
+or `failed` permits activation; busy, unknown or unreadable state exits 75 with
+`NUC agent restart deferred:` and leaves the running generation unchanged.
+An explicit HA restart approval does not bypass this check.
+
+Unrelated unit changes, service starts and reloads do not wait for the agent.
+Publication and CI are unchanged. Continuous rollout classifies this refusal as
+`host_busy` after confirming that the previous generation is still active. It
+uses the existing deferred marker and hourly retry, so the same green SHA can
+deploy after the job finishes. Manual deployments return the reason and need a
+retry after the job finishes. No new polling service or workflow gate is added.
+
+This is a pre-activation activity sample, not a lock against new agent jobs
+starting between the check and activation. The wrapper names the agent and its
+current required dependency explicitly; update the check if its stop-propagating
+dependencies change. Continuous Amp runners and rootless
+orbs do not expose the same local busy/idle contract and are not covered. Do not
+treat low CPU use, a connected runner or an open terminal as proof of idleness.
+
 ## Overview
 
 The NUC evaluates and builds its own NixOS configuration. The manual
@@ -656,13 +682,13 @@ configurationRevision, `/run/current-system`, `/run/booted-system`, failed
 units, and the service units whose state changed during the run. It classifies
 the result from that readback, never from the exit status alone:
 
-| Outcome               | Meaning                                 | Next                                                                             |
-| --------------------- | --------------------------------------- | -------------------------------------------------------------------------------- |
-| `deployed`            | Target active and health checks passed. | Writes `nuc-rollout-deployed`.                                                   |
-| `host_busy`           | Lock held; host unchanged.              | Writes `nuc-rollout-deferred`; the next trigger or sweep retries.                |
-| `not_activated`       | Previous generation still active.       | Writes `nuc-rollout-failed-<sha>`; fix forward.                                  |
-| `activated_unhealthy` | Target active, health failed.           | Writes `nuc-rollout-failed-<sha>`; repair forward or `hey nuc rollback`.         |
-| `unknown`             | Neither revision is active.             | Writes `nuc-rollout-blocked`; a human inspects the host or deploys an exact SHA. |
+| Outcome               | Meaning                                                                         | Next                                                                             |
+| --------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `deployed`            | Target active and health checks passed.                                         | Writes `nuc-rollout-deployed`.                                                   |
+| `host_busy`           | Deployment lock or affected agent busy, or activity unreadable; host unchanged. | Writes `nuc-rollout-deferred`; the next trigger or sweep retries.                |
+| `not_activated`       | Previous generation still active.                                               | Writes `nuc-rollout-failed-<sha>`; fix forward.                                  |
+| `activated_unhealthy` | Target active, health failed.                                                   | Writes `nuc-rollout-failed-<sha>`; repair forward or `hey nuc rollback`.         |
+| `unknown`             | Neither revision is active.                                                     | Writes `nuc-rollout-blocked`; a human inspects the host or deploys an exact SHA. |
 
 A failed SHA is never redeployed automatically. A successful exact deployment
 writes `nuc-rollout-deployed` and clears `blocked`.
