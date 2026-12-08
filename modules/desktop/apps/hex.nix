@@ -89,7 +89,10 @@ in
                 ([ "linkGeneration" ] ++ lib.optional (cfg.signingIdentity != null) "hexSigning")
                 ''
                   # Use the running app's settings API; leave unlisted keys local.
-                  run ${lib.escapeShellArg hexExecutable} settings apply ${settingsFile}
+                  # After an upgrade the old app may still be running with an older
+                  # control protocol; warn instead of failing the whole switch.
+                  run ${lib.escapeShellArg hexExecutable} settings apply ${settingsFile} \
+                    || echo "Hex settings: skipped; restart Hex, then re-run activation" >&2
                 '';
           }
           // lib.optionalAttrs (cfg.vocabularySecrets != [ ]) {
