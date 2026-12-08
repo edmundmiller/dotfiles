@@ -1,6 +1,6 @@
 # Hex
 
-Pins the Rust app at `v3.6.1`, matching source and release resources.
+Pins the Rust app at `v3.7.0`, matching source and release resources.
 Host setup, hotkeys, and the encrypted vocabulary lists are documented in
 [`config/hex/README.md`](../../config/hex/README.md).
 

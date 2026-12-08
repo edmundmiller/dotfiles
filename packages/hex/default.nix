@@ -20,13 +20,13 @@ let
 in
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "hex";
-  version = "3.6.1";
+  version = "3.7.0";
 
   src = fetchFromGitHub {
     owner = "anomalyco";
     repo = "hex";
     rev = "v${finalAttrs.version}";
-    hash = "sha256-1VAmbO/QCCrNbr56GMSYmwaJkJ1wfDT5sR1ZAG7OijY=";
+    hash = "sha256-C1Fw0IzGa1R461ib0y6kDDyHyZC0TXWeonJ+DKSWMB8=";
   };
 
   patches = [
@@ -37,8 +37,8 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   cargoDeps = rustPlatform.importCargoLock {
     lockFile = "${finalAttrs.src}/Cargo.lock";
     outputHashes = {
-      "accesskit_macos-0.27.2" = "sha256-h7g5m6MAQ+7SjmZjLfXbKaTvbCyBLcEGwop3oFzL4qg=";
-      "transcribe-cpp-0.4.1" = "sha256-u9RtB7XCK/hGFAZ1ZZBz/OneUuPUhvTDWAm662lx1dM=";
+      "accesskit_atspi_common-0.21.1" = "sha256-MvHOB1CsrDA6Qbudf8ZREz7vEhJI5f58T+sSyU40Q0w=";
+      "transcribe-cpp-0.6.0" = "sha256-11D+LltxUsXIrbCZvsOxXbS7KfofIHzMWvbCDxHpMks=";
       "transcribe-rs-0.3.11" = "sha256-MJJiug3LfbKsuHcL2+LJk95+j5kk/MWzb5ihdBlHLmE=";
     };
   };
@@ -47,7 +47,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   # libraries. Its executable is replaced with our source-built binary below.
   releaseBundle = fetchurl {
     url = "https://github.com/anomalyco/hex/releases/download/v${finalAttrs.version}/hex-${finalAttrs.version}-macos-arm64.zip";
-    hash = "sha256-rcnXfFhM/ovX5YmLmRZAoQURYNBVnW08t3bvVbDdQzE=";
+    hash = "sha256-jR+lrQFVa86BuZHvNdhz6QqmYahMd1k1h0dkObjx26I=";
   };
 
   nativeBuildInputs = [

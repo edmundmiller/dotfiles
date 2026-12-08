@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/anomalyco/hex.git",
-  "ref": "v3.6.1",
+  "ref": "v3.7.0",
   "patches": ["patches/0003-nix-swift-macro-build.patch"],
   "checks": [
     ["cargo", "fmt", "--all", "--check"],
