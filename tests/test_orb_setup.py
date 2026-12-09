@@ -157,6 +157,10 @@ case "$*" in
   'copy --from https://nix-cache.edmundmiller.dev '*)
     exit "${ORB_TEST_CACHE_STATUS:-0}" ;;
   'build '*'/orb-tools.nix --arg withHey '*' --out-link '*)
+    if [[ -n "${ORB_TEST_BUILD_SIGNAL:-}" ]]; then
+      kill -s "$ORB_TEST_BUILD_SIGNAL" "$PPID"
+      exit 0
+    fi
     if [[ "${ORB_TEST_BUILD_STATUS:-0}" != 0 ]]; then
       exit "$ORB_TEST_BUILD_STATUS"
     fi
@@ -325,6 +329,22 @@ esac""",
                 failed_build.stderr,
                 r'Orb setup failed during "Prepare public Orb commands for the snapshot" '
                 r'\(exit 37, step \d+s, total \d+s\)\.',
+            )
+
+            interrupted = subprocess.run(
+                [bash, ".agents/setup"],
+                cwd=repo,
+                env={**env, "ORB_TEST_BUILD_SIGNAL": "TERM"},
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(interrupted.returncode, 143, interrupted.stderr)
+            self.assertNotIn("Orb setup complete", interrupted.stdout)
+            self.assertRegex(
+                interrupted.stderr,
+                r'Orb setup failed during "Prepare public Orb commands for the snapshot" '
+                r'\(exit 143, step \d+s, total \d+s\)\.',
             )
 
             missing_tools = home / ".local/state/dotfiles-orb-tools"

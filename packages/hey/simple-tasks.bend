@@ -99,124 +99,201 @@ def dry_deploy(+host: String) -> TaskRequest:
     case host:
       HostOperation{Host.DeployHost{host, True{}}}
 
-def decode_task(+m: Cli.Matches, name: String) -> Cli.Dec(TaskRequest):
+type TaskName is Data:
+  RebuildTask{}
+  TestTask{}
+  RollbackTask{}
+  AgentTask{command: String}
+  SearchTask{}
+  ShellTask{}
+  ShowTask{}
+  UpdateTask{}
+  UpgradeTask{}
+  SkillsUpdateTask{}
+  SkillsSyncTask{}
+  SkillsBumpTask{}
+  PiUpdateTask{}
+  QaChangedTask{}
+  ReclaimMacTask{}
+  UnasRecoverTask{}
+  DeployTask{}
+  DeployDryTask{}
+  UnasTask{}
+  GcTask{}
+  MoleUpgradeTask{}
+  OpenCodeUpdateTask{}
+  NucServiceTask{}
+  NucLogsTask{}
+  NucOrbQuotaTask{}
+  NucStatusTask{}
+  DeployCheckTask{}
+  ErgodoxBuildFlashTask{}
+  NucRebuildTask{}
+  NucTestTask{}
+  NucSshTask{}
+  UnasSshTask{}
+  NucGenerationsTask{}
+  NucRollbackTask{}
+  ZbenchBaselineTask{}
+  ZbenchHistoryTask{}
+  UnknownTask{name: String}
+
+def task_name(+name: String) -> TaskName:
+  TaskCli.lookup_task(TaskName, [
+    TaskCli.TaskEntry{"rebuild", RebuildTask{}},
+    TaskCli.TaskEntry{"test", TestTask{}},
+    TaskCli.TaskEntry{"rollback", RollbackTask{}},
+    TaskCli.TaskEntry{"agent:adopt", AgentTask{"adopt"}},
+    TaskCli.TaskEntry{"agent:checkpoint", AgentTask{"checkpoint"}},
+    TaskCli.TaskEntry{"agent:complete", AgentTask{"complete"}},
+    TaskCli.TaskEntry{"agent:start", AgentTask{"start"}},
+    TaskCli.TaskEntry{"agent:sweep", AgentTask{"sweep"}},
+    TaskCli.TaskEntry{"search", SearchTask{}},
+    TaskCli.TaskEntry{"shell", ShellTask{}},
+    TaskCli.TaskEntry{"show", ShowTask{}},
+    TaskCli.TaskEntry{"update", UpdateTask{}},
+    TaskCli.TaskEntry{"upgrade", UpgradeTask{}},
+    TaskCli.TaskEntry{"skills:update", SkillsUpdateTask{}},
+    TaskCli.TaskEntry{"skills:sync", SkillsSyncTask{}},
+    TaskCli.TaskEntry{"skills:bump", SkillsBumpTask{}},
+    TaskCli.TaskEntry{"pi:update", PiUpdateTask{}},
+    TaskCli.TaskEntry{"qa-changed", QaChangedTask{}},
+    TaskCli.TaskEntry{"reclaim-mac-development", ReclaimMacTask{}},
+    TaskCli.TaskEntry{"unas:recover", UnasRecoverTask{}},
+    TaskCli.TaskEntry{"deploy", DeployTask{}},
+    TaskCli.TaskEntry{"deploy:dry", DeployDryTask{}},
+    TaskCli.TaskEntry{"unas", UnasTask{}},
+    TaskCli.TaskEntry{"gc", GcTask{}},
+    TaskCli.TaskEntry{"mole:upgrade", MoleUpgradeTask{}},
+    TaskCli.TaskEntry{"opencode:update", OpenCodeUpdateTask{}},
+    TaskCli.TaskEntry{"nuc:service", NucServiceTask{}},
+    TaskCli.TaskEntry{"nuc:logs", NucLogsTask{}},
+    TaskCli.TaskEntry{"nuc:orb-quota", NucOrbQuotaTask{}},
+    TaskCli.TaskEntry{"nuc:status", NucStatusTask{}},
+    TaskCli.TaskEntry{"deploy:check", DeployCheckTask{}},
+    TaskCli.TaskEntry{"ergodox:build-flash", ErgodoxBuildFlashTask{}},
+    TaskCli.TaskEntry{"nuc:rebuild", NucRebuildTask{}},
+    TaskCli.TaskEntry{"nuc:test", NucTestTask{}},
+    TaskCli.TaskEntry{"nuc:ssh", NucSshTask{}},
+    TaskCli.TaskEntry{"unas:ssh", UnasSshTask{}},
+    TaskCli.TaskEntry{"nuc:generations", NucGenerationsTask{}},
+    TaskCli.TaskEntry{"nuc:rollback", NucRollbackTask{}},
+    TaskCli.TaskEntry{"zbench:baseline", ZbenchBaselineTask{}},
+    TaskCli.TaskEntry{"zbench:history", ZbenchHistoryTask{}}], name, UnknownTask{name})
+
+def decode_named_task(+m: Cli.Matches, name: TaskName) -> Cli.Dec(TaskRequest):
   match name:
-    case "rebuild":
+    case RebuildTask{}:
       do Cli.Dec<TaskRequest>:
         action : String <- Cli.str(m, "action")
         args : List<&2, String> <- Cli.strs(m, "args")
         return SystemOperation{System.RebuildHost{action, args}}
-    case "test":
+    case TestTask{}:
       do Cli.Dec<TaskRequest>:
         args : List<&2, String> <- Cli.strs(m, "args")
         return SystemOperation{System.TestHost{args}}
-    case "rollback":
+    case RollbackTask{}:
       done(SystemOperation{System.RollbackHost{}})
-    case "agent:adopt":
-      agent_run(m, "adopt")
-    case "agent:checkpoint":
-      agent_run(m, "checkpoint")
-    case "agent:complete":
-      agent_run(m, "complete")
-    case "agent:start":
-      agent_run(m, "start")
-    case "agent:sweep":
-      agent_run(m, "sweep")
-    case "search":
+    case AgentTask{command}:
+      agent_run(m, command)
+    case SearchTask{}:
       do Cli.Dec<TaskRequest>:
         query : String <- Cli.str(m, "query")
         return ExternalCommand{["nix", "search", "nixpkgs", query]}
-    case "shell":
+    case ShellTask{}:
       do Cli.Dec<TaskRequest>:
         package : String <- Cli.str(m, "package")
         return ExternalCommand{["nix", "shell", "nixpkgs#" ++ package]}
-    case "show":
+    case ShowTask{}:
       done(ProjectCommands{[["nix", "flake", "show"]]})
-    case "update":
+    case UpdateTask{}:
       do Cli.Dec<TaskRequest>:
         override : Bool <- Cli.flag(m, "override")
         inputs : List<&2, String> <- Cli.strs(m, "inputs")
         update_request(FlakeInputs.update_request(override, inputs))
-    case "upgrade":
+    case UpgradeTask{}:
       done(CommandSequence{[["mise", "run", "update"], ["mise", "run", "rebuild"]]})
-    case "skills:update":
+    case SkillsUpdateTask{}:
       done(UpdateSkills{[]})
-    case "skills:sync":
+    case SkillsSyncTask{}:
       done(ProjectCommands{[["nix", "flake", "update", "skills-catalog"], ["mise", "run", "rebuild"]]})
-    case "skills:bump":
+    case SkillsBumpTask{}:
       done(UpdateSkills{[["nix", "flake", "update", "skills-catalog"], ["mise", "run", "rebuild"]]})
-    case "pi:update":
+    case PiUpdateTask{}:
       do Cli.Dec<TaskRequest>:
         version : String <- Cli.str(m, "version")
         return UpdatePi{version}
-    case "qa-changed":
+    case QaChangedTask{}:
       do Cli.Dec<TaskRequest>:
         args : List<&2, String> <- Cli.strs(m, "args")
         return ProjectScript{[], "bin/qa-changed", args}
-    case "reclaim-mac-development":
+    case ReclaimMacTask{}:
       do Cli.Dec<TaskRequest>:
         args : List<&2, String> <- Cli.strs(m, "args")
         return ProjectScript{["python3"], "scripts/reclaim-mac-development.py", args}
-    case "unas:recover":
+    case UnasRecoverTask{}:
       do Cli.Dec<TaskRequest>:
         root : String <- Cli.str(m, "root")
         system : String <- Cli.str(m, "system")
         return ProjectScript{["bash"], "bin/unas-recover", [root, system]}
-    case "deploy":
+    case DeployTask{}:
       do Cli.Dec<TaskRequest>:
         host : String <- Cli.str(m, "host")
         return HostOperation{Host.DeployHost{host, False{}}}
-    case "deploy:dry":
+    case DeployDryTask{}:
       do Cli.Dec<TaskRequest>:
         host : String <- Cli.str(m, "host")
         return dry_deploy(host)
-    case "unas":
+    case UnasTask{}:
       do Cli.Dec<TaskRequest>:
         mode : String <- Cli.str(m, "mode")
         return unas_request(String.eq(mode, "local"))
-    case "gc":
+    case GcTask{}:
       do Cli.Dec<TaskRequest>:
         keep : Bool <- Cli.flag(m, "keep-generations")
         return HostOperation{Host.GarbageCollection{keep}}
-    case "mole:upgrade":
+    case MoleUpgradeTask{}:
       done(HostOperation{Host.UpgradeMole{}})
-    case "opencode:update":
+    case OpenCodeUpdateTask{}:
       done(HostOperation{Host.CleanOpenCode{}})
-    case "nuc:service":
+    case NucServiceTask{}:
       do Cli.Dec<TaskRequest>:
         service : String <- Cli.str(m, "service")
         return ExternalCommand{["ssh", "nuc", Remote.service_status_command(service)]}
-    case "nuc:logs":
+    case NucLogsTask{}:
       do Cli.Dec<TaskRequest>:
         unit : Maybe<&2, String> <- Cli.str_opt(m, "unit")
         lines : U32 <- Cli.u32(m, "lines")
         return ExternalCommand{["ssh", "nuc", Remote.journal_command(Maybe.default(&2, String, unit, ""), lines)]}
-    case "nuc:orb-quota":
+    case NucOrbQuotaTask{}:
       done(ExternalCommand{["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "nuc", "set -eu; echo \"hostname=$(hostname)\"; uname -a; test \"$(hostname)\" = nuc; dataset=zroot/system/amp-orbs; test \"$(sudo -n zfs get -H -o value mountpoint \"$dataset\")\" = /var/lib/amp-orbs; test \"$(sudo -n zfs get -H -o value mounted \"$dataset\")\" = yes; quota=$(sudo -n zfs get -Hp -o value quota \"$dataset\"); case \"$quota\" in 68719476736|103079215104|187904819200) ;; *) echo \"Refusing to change an unexpected orb storage quota: $quota\" >&2; exit 1 ;; esac; sudo -n zfs set quota=175G \"$dataset\"; test \"$(sudo -n zfs get -Hp -o value quota \"$dataset\")\" = 187904819200; sudo -n zfs get -Hp -o name,property,value quota,used,available \"$dataset\"; df -h /var/lib/amp-orbs"]})
-    case "nuc:status":
+    case NucStatusTask{}:
       done(ExternalCommand{["ssh", "nuc", "echo \"Hostname: $(hostname)\"; echo \"Uptime: $(uptime)\"; echo; echo 'Current Generation:'; sudo nix-env --list-generations --profile /nix/var/nix/profiles/system | tail -1"]})
-    case "deploy:check":
+    case DeployCheckTask{}:
       done(ExternalCommand{["mise", "run", "nuc", "--", "dry-activate"]})
-    case "ergodox:build-flash":
+    case ErgodoxBuildFlashTask{}:
       done(CommandSequence{[["mise", "run", "ergodox:build"], ["mise", "run", "ergodox:flash"]]})
-    case "nuc:rebuild":
+    case NucRebuildTask{}:
       done(ExternalCommand{["mise", "run", "nuc"]})
-    case "nuc:test":
+    case NucTestTask{}:
       done(ExternalCommand{["mise", "run", "nuc", "--", "dry-activate"]})
-    case "nuc:ssh":
+    case NucSshTask{}:
       done(ExternalCommand{["ssh", "-t", "nuc"]})
-    case "unas:ssh":
+    case UnasSshTask{}:
       done(ExternalCommand{["ssh", "-t", "192.168.1.206"]})
-    case "nuc:generations":
+    case NucGenerationsTask{}:
       done(ExternalCommand{["ssh", "nuc", "sudo nix-env --list-generations --profile /nix/var/nix/profiles/system"]})
-    case "nuc:rollback":
+    case NucRollbackTask{}:
       done(ExternalCommand{["ssh", "-t", "nuc", "sudo nix-private-github nixos-rebuild --rollback switch"]})
-    case "zbench:baseline":
+    case ZbenchBaselineTask{}:
       done(BenchmarkFile{"", ".json", "No baseline saved. Run: hey zbench-save"})
-    case "zbench:history":
+    case ZbenchHistoryTask{}:
       done(BenchmarkFile{"history/", ".tsv", "No history. Run: hey zbench-save"})
-    case name:
+    case UnknownTask{name}:
       Cli.bug(TaskRequest, "no decoder for task " ++ name)
+
+def decode_task(+m: Cli.Matches, name: String) -> Cli.Dec(TaskRequest):
+  decode_named_task(m, task_name(name))
 
 def decode_path(+m: Cli.Matches, path: List<&2, String>) -> Cli.Dec(TaskRequest):
   match path:

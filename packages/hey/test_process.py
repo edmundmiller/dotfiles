@@ -21,7 +21,7 @@ class NativeProcessTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory(prefix="hey process build ")
         cls.addClassCleanup(cls.temp.cleanup)
         cls.source = Path(cls.temp.name)
-        for name in ("os.bend", "environment.c", "toolchain.c", "utf8-support.h", "process.c", "process-support.h", "resources.bend", "resources.c", "launcher.c"):
+        for name in ("os.bend", "environment.c", "toolchain.c", "utf8-support.h", "process.c", "process-support.h", "resources.bend", "resources.c", "launcher.c", "program-status.h"):
             shutil.copy2(SOURCE / name, cls.source)
         (cls.source / "main.bend").write_text(
             'import Base\nimport ./os.bend as OS\nimport ./resources.bend as Resources\n'

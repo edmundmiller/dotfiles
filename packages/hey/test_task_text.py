@@ -16,7 +16,7 @@ class NativeTaskTextTests(unittest.TestCase):
         cls.build = tempfile.TemporaryDirectory(prefix="hey text build ")
         cls.addClassCleanup(cls.build.cleanup)
         source = Path(cls.build.name)
-        for name in ("task-text.bend", "launcher.c"):
+        for name in ("task-text.bend", "launcher.c", "program-status.h"):
             shutil.copy2(SOURCE / name, source)
         (source / "text-driver.bend").write_text(
             'import Base\nimport ./task-text.bend as Text\n'

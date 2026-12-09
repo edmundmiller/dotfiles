@@ -80,6 +80,17 @@ def forwarded(name: String, about: String, help: String) -> Cli.Item:
 def tasks(items: List<&2, Cli.Item>) -> Cli.Cmd:
   Cli.cmd("hey", "Run a native hey task", items)
 
+# Large string-pattern dispatches duplicate fallback trees in Bend 2.0.40.
+# Resolve names through a table before matching the task's constructor tag.
+type TaskEntry<-A: Data> is Data:
+  TaskEntry{name: String, task: A}
+
+def lookup_task(-A: Data, entries: List<&2, TaskEntry<A>>, +name: String, fallback: A) -> A:
+  match entries:
+    case Nil{}: fallback
+    case TaskEntry{key, task} <> rest:
+      Bool.pick(A, String.eq(key, name), task, lookup_task(A, rest, name, fallback))
+
 # Run.main with hey's argument validation, task-name argv and cleanup.
 def run(~A: Type, ~decode: @+m: Cli.Matches -> Cli.Dec(A),
     ~act: @+t: Cli.Term -> A -> IO(U32), +c: Cli.Cmd) -> IO(Unit):

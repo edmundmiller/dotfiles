@@ -23,7 +23,11 @@ class NativeEvaluationLockTests(unittest.TestCase):
         source = Path(cls.build.name)
         for path in SOURCE.iterdir():
             if path.suffix in (".bend", ".c", ".h"):
-                shutil.copy2(path, source)
+                target = source / path.name
+                shutil.copy2(path, target)
+                if path.suffix == ".bend":
+                    text = target.read_text().replace('"/usr/bin/env"', json.dumps(shutil.which("env")))
+                    target.write_text(text)
         (source / "lock-driver.bend").write_text(
             'import Base\n'
             'import ./evaluation-lock.bend as Lock\n'

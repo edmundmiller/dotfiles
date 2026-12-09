@@ -1,5 +1,7 @@
 // Synchronous Bend 2.0.40 embedding for dispatch and native tasks.
 // Do not start its event loop, install signal handlers, or parse RTS options.
+// glibc must see this before launcher headers, not only in generated.c.
+#define _GNU_SOURCE
 #include <stdbool.h>
 #include "program-status.h"
 #define exit(status) hey_status_exit(status)

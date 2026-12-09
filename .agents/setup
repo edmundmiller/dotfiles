@@ -17,6 +17,8 @@ finish() {
   fi
 }
 trap finish EXIT
+# A terminated foreground build can otherwise leave $? at zero in EXIT.
+trap 'exit 143' TERM
 
 step() {
   if [[ "$step_name" != "Initialize setup" ]]; then

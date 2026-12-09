@@ -68,44 +68,54 @@ def cache_mode(apply: Bool) -> CacheMode:
     case False{}:
       PreviewCaches{}
 
-def decode_task(+m: Cli.Matches, name: String) -> Cli.Dec(DesktopTask):
+type TaskName is Data:
+  PlainTask{task: ContextDesktopTask}
+  FlashTask{}
+  ZshTestTask{}
+  ZshBenchmarkTask{mode: BenchmarkMode}
+  CachesTask{}
+  UnknownTask{name: String}
+
+def task_name(+name: String) -> TaskName:
+  TaskCli.lookup_task(TaskName, [
+    TaskCli.TaskEntry{"ergodox:build", PlainTask{BuildFirmware{}}},
+    TaskCli.TaskEntry{"ergodox:edit", PlainTask{EditFirmware{}}},
+    TaskCli.TaskEntry{"ergodox:flash", FlashTask{}},
+    TaskCli.TaskEntry{"ergodox:draw", PlainTask{DrawFirmware{}}},
+    TaskCli.TaskEntry{"ergodox:info", PlainTask{FirmwareInfo{}}},
+    TaskCli.TaskEntry{"repl", PlainTask{NixRepl{}}},
+    TaskCli.TaskEntry{"skillkit:sync", PlainTask{SynchronizeSkillkit{}}},
+    TaskCli.TaskEntry{"skills:cleanup-local-leaks", PlainTask{CleanSkillLeaks{}}},
+    TaskCli.TaskEntry{"ztest", ZshTestTask{}},
+    TaskCli.TaskEntry{"zbench", ZshBenchmarkTask{RunBenchmark{}}},
+    TaskCli.TaskEntry{"zbench:check", ZshBenchmarkTask{CheckBenchmark{}}},
+    TaskCli.TaskEntry{"zbench:compare", ZshBenchmarkTask{CompareBenchmark{}}},
+    TaskCli.TaskEntry{"zbench:save", ZshBenchmarkTask{SaveBenchmark{}}},
+    TaskCli.TaskEntry{"setup-caches", CachesTask{}}], name, UnknownTask{name})
+
+def decode_named_task(+m: Cli.Matches, name: TaskName) -> Cli.Dec(DesktopTask):
   match name:
-    case "ergodox:build":
-      context_task(BuildFirmware{})
-    case "ergodox:edit":
-      context_task(EditFirmware{})
-    case "ergodox:flash":
+    case PlainTask{task}:
+      context_task(task)
+    case FlashTask{}:
       do Cli.Dec<DesktopTask>:
         hex : Maybe<&2, String> <- Cli.str_opt(m, "hex")
         return ContextOperation{FlashFirmware{Maybe.default(&2, String, hex, "")}}
-    case "ergodox:draw":
-      context_task(DrawFirmware{})
-    case "ergodox:info":
-      context_task(FirmwareInfo{})
-    case "repl":
-      context_task(NixRepl{})
-    case "skillkit:sync":
-      context_task(SynchronizeSkillkit{})
-    case "skills:cleanup-local-leaks":
-      context_task(CleanSkillLeaks{})
-    case "ztest":
+    case ZshTestTask{}:
       do Cli.Dec<DesktopTask>:
         args : List<&2, String> <- Cli.strs(m, "args")
         return ContextOperation{TestZsh{args}}
-    case "zbench":
-      benchmark(m, RunBenchmark{})
-    case "zbench:check":
-      benchmark(m, CheckBenchmark{})
-    case "zbench:compare":
-      benchmark(m, CompareBenchmark{})
-    case "zbench:save":
-      benchmark(m, SaveBenchmark{})
-    case "setup-caches":
+    case ZshBenchmarkTask{mode}:
+      benchmark(m, mode)
+    case CachesTask{}:
       do Cli.Dec<DesktopTask>:
         apply : Bool <- Cli.flag(m, "apply")
         return ConfigureCaches{cache_mode(apply)}
-    case name:
+    case UnknownTask{name}:
       Cli.bug(DesktopTask, "no decoder for task " ++ name)
+
+def decode_task(+m: Cli.Matches, name: String) -> Cli.Dec(DesktopTask):
+  decode_named_task(m, task_name(name))
 
 def decode_path(+m: Cli.Matches, path: List<&2, String>) -> Cli.Dec(DesktopTask):
   match path:
