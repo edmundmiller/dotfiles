@@ -29,7 +29,6 @@
     # Development
     "claude"
     "linear" # Linear app
-    "superset"
     "lookaway"
     "vibeproxy" # AI subscription proxy on :8317
 
