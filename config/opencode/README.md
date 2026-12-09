@@ -14,7 +14,8 @@ This directory contains configuration for OpenCode V2, installed as `opencode`.
 
 ### Managed by Nix (via symlinks)
 
-- `opencode.jsonc` - Main configuration, seeded as a writable bootstrap
+- `opencode.jsonc` - Server configuration, seeded once as a writable bootstrap
+- `cli.json` - Terminal settings (theme, scrolling, keybinds), seeded once
 - `config/agents/core.md` - Global instructions deployed as `AGENTS.md`
 - `command/` - Slash commands
 
@@ -23,7 +24,9 @@ OpenCode-only skills use `~/.config/opencode/skills/`.
 
 ## Plugin Management
 
-Plugins are not currently deployed by this module. Add a plugin only after
+Plugins are not currently deployed by this module. V1 plugins (DCP,
+smart-title, the old `tool/` scripts) were removed; restore them from Git
+history only after porting to the V2 plugin API. Add a plugin only after
 wiring its source and explicit `opencode.jsonc` registration.
 
 ### Plugin Cache & Updates
@@ -56,4 +59,5 @@ Home Manager. Plugin cache contents remain untouched unless
 
 1. Edit files in `~/.config/dotfiles/config/opencode/`.
 2. Apply the requested host change with `hey re` without another approval.
-3. Changes take effect immediately.
+3. New hosts receive the seeded files; existing writable files are not replaced.
+   OpenCode reloads config edits without a restart.

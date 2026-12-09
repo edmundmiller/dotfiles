@@ -34,20 +34,20 @@ in
         xdg.configFile = {
           "opencode/AGENTS.md".text = builtins.readFile "${configDir}/agents/core.md";
 
-          # TODO(opencode-v2): Restore DCP after its plugin supports the V2 API.
-          # TODO(opencode-v2): Restore smart-title after its plugin supports the V2 API.
-
           "opencode/command" = {
             source = "${configDir}/opencode/command";
             recursive = true;
           };
         };
 
+        # Seed writable files once; OpenCode and the TUI settings dialog own them afterwards.
         home.activation.opencode-config-bootstrap = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-          target="${opencodeConfigDir}/opencode.jsonc"
-          if [ ! -e "$target" ]; then
-            ${pkgs.coreutils}/bin/install -D -m 0600 ${configDir}/opencode/opencode.jsonc "$target"
-          fi
+          for name in opencode.jsonc cli.json; do
+            target="${opencodeConfigDir}/$name"
+            if [ ! -e "$target" ]; then
+              ${pkgs.coreutils}/bin/install -D -m 0600 "${configDir}/opencode/$name" "$target"
+            fi
+          done
         '';
       };
   };

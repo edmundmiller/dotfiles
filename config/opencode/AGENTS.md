@@ -1,9 +1,11 @@
 # OpenCode sources
 
 `modules/agents/opencode/` seeds writable
-`~/.config/opencode/opencode.jsonc` from `opencode.jsonc` and manages
-`command/` as read-only links. Core instructions and modes come from
-`config/agents/`. Shared skills use `~/.agents/skills`; targeted skills use
+`~/.config/opencode/opencode.jsonc` and `cli.json` once, then leaves them to
+OpenCode. Server settings go in `opencode.jsonc`; terminal settings (theme,
+scrolling, keybinds) go in `cli.json`. The module manages
+`command/` as read-only links. Core instructions come from
+`config/agents/core.md`. Shared skills use `~/.agents/skills`; targeted skills use
 `~/.config/opencode/skills`.
 
 The host catalog `modules.agents.mcp` owns `mcp.servers` registrations through
