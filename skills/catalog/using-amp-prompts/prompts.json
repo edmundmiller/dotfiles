@@ -1,0 +1,37 @@
+[
+  {
+    "name": "ship",
+    "title": "Ship",
+    "scope": "builtin"
+  },
+  {
+    "name": "update-base",
+    "title": "Rebase",
+    "scope": "builtin"
+  },
+  {
+    "name": "refactor-commits",
+    "title": "Restack",
+    "scope": "builtin"
+  },
+  {
+    "name": "review",
+    "title": "Review",
+    "scope": "builtin"
+  },
+  {
+    "name": "new-model-who-dis",
+    "title": "New Model Who Dis",
+    "scope": "personal"
+  },
+  {
+    "name": "help-me-help-you",
+    "title": "help-me-help-you",
+    "scope": "personal"
+  },
+  {
+    "name": "unstructured-text-liability",
+    "title": "Unstructured text liability",
+    "scope": "personal"
+  }
+]

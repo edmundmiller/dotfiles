@@ -1,0 +1,1 @@
+Fetch origin and rebase the current work onto latest origin/HEAD. If rebasing floods add/add conflicts in unrelated files, run `git rebase --abort`, `git fetch --quiet --unshallow origin HEAD`, then rebase again. Preserve all uncommitted changes and restore them after rebasing.
