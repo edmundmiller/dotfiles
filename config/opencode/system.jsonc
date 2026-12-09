@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // Seqera Terraform freeze (2026-12-09), until HashiCorp gives the all-clear.
+  // modules/agents/opencode installs this as OpenCode's machine-wide config.
+  // Policies here outrank user and project config and "Allow always" approvals.
+  // The shell scanner checks each subcommand, so anchored patterns skip
+  // commit messages or echo text that merely mention the command.
+  "policies": [
+    { "action": "tool.use", "resource": "shell:terraform *init *-upgrade*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*/terraform *init *-upgrade*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:tofu *init *-upgrade*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*/tofu *init *-upgrade*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:tf *init *-upgrade*", "effect": "deny" },
+  ],
+}
