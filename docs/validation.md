@@ -169,7 +169,10 @@ Green main pushes also sign the same roots and upload their closure to the
 `dotfiles-nix-cache` R2 bucket, served at
 `https://nix-cache.edmundmiller.dev`. Orb setup trusts only its committed public
 key, so a cold Orb substitutes Hey instead of building Bend and generating C.
-Branch work and revisions CI has not published yet still compile locally.
+Each green main push checks the cache and publishes the current outputs when
+they are missing, so a Hey change whose own run failed or was cancelled is
+published by the next green push. Branch work and revisions not yet published
+still compile locally.
 Publication needs the `NIX_CACHE_SIGNING_KEY`, `NIX_CACHE_R2_ACCESS_KEY_ID` and
 `NIX_CACHE_R2_SECRET_ACCESS_KEY` repository secrets and skips itself without them.
 
