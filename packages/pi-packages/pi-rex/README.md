@@ -82,7 +82,10 @@ retrying, or resume that copy with `pi --session <path>`.
 
 ## Bring a pane into the conversation
 
-`/rex capture <pane ID or label>` reads a plain-text screen snapshot. Labels with
+`/rex screen <pane ID or label>` reads only the visible rows, without fetching
+scrollback. Use it to inspect a prompt or a full-screen program. If the session
+host doesn't support screen-only reads, Pi reports an error and attaches nothing. Use
+`/rex capture <pane ID or label>` when you also need earlier output. Labels with
 spaces work without quotes. An ambiguous target is an error, never a guess.
 The capture enters the next model turn without starting one or interrupting an
 active run. Ask your question after capturing.

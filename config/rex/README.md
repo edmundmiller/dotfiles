@@ -456,17 +456,19 @@ The keybinding asks the invoking Mac client to select the new session. Remote
 Control must be enabled in Rex. CLI calls print JSON without changing the app;
 pass `--client CLIENT_ID` to select it, or use prefix + `w`.
 
-With jj 0.46 and a colocated source, jj creates colocated children by default.
-Hunk runs only when Git and jj both report the task checkout as their root.
-On older jj, or in a non-colocated child, review shows `jj diff --git` instead.
-That view is a snapshot; prefix + `d` refreshes it in a new tab. For an existing
+Palette Review (prefix + `d`) runs `jj --no-pager diff --git` directly in a new
+tab on the focused checkout's host. It needs only `jj`; press it again for a
+fresh snapshot. The separate `rex-jj review` helper uses Hunk when Git and jj
+both report the task checkout as their root and Hunk is installed. For an existing
 non-colocated child on jj 0.46, verify `pwd` and `jj root`, run
 `jj git colocation enable`, then reopen review. Never use `jj git init` to
 convert an agent-created Git-only worktree.
 
-Run these commands on the machine holding the checkout. The Mac module does
-not install this workflow on the NUC; remote use requires the helper, agent,
-jj, and configuration on that server first.
+Palette New and Open run the workspace helper on the focused checkout's host.
+If the pinned executable is absent there, the launcher looks for `rex-jj` on
+that host's PATH. The Mac module does not provision remote hosts. New and Open
+need the helper, `jj`, `agent-run`, `AGENT`,
+and a Rex CLI connected to the host's local socket.
 
 Workspace creation does not prepare ignored dependencies or copy local secrets.
 Use the target repository's environment setup in the new checkout. The
@@ -528,7 +530,8 @@ the app, and the app must list the host, before telling anyone to pick it there.
 - A returned value prints JSON-encoded; use `print` for human output.
 - Session labels are not unique: look one up with `rex ls --json` before
   `rex new`, and run the script twice to prove reruns don't duplicate.
-- `rex send` has no Enter flag; follow it with `rex send-key ... enter`.
+- Use `rex send --submit -b "$block" "$text"` to paste text and press Enter
+  atomically. Omit `--submit` to leave the text unsubmitted.
 
 ## Appearance
 

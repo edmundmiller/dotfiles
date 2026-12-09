@@ -11,6 +11,15 @@ import { stripVTControlCharacters } from "node:util";
 
 type State = "idle" | "working" | "blocked" | "done" | "error" | "clear";
 
+const visibleScreenLua = `
+local pane = assert(rex.block())
+local info = assert(rex.session.describe_block{block_id = pane})
+local format = info.api.methods.format
+-- Older servers ignore area and would disclose the entire scrollback.
+assert(format and format.input_schema.properties.area, "This Rex pane does not support visible-screen capture. Update Rex on the session host.")
+local result = assert(pane:format{area = {from = {tag = "active", x = 0, y = 0}}, trim = true, unwrap = true})
+io.write(result.content)`;
+
 // Screen contents are data, not terminal commands or agent instructions.
 function plainText(text: string): string {
   return stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
@@ -230,9 +239,9 @@ ${guide ? `Installed Rex guide:\n${guide}` : "The installed guide could not be l
   });
 
   pi.registerCommand("rex", {
-    description: "Rex: status, refresh, capture <pane>, fork [split | tab]",
+    description: "Rex: status, refresh, screen <pane>, capture <pane>, fork [split | tab]",
     getArgumentCompletions: (prefix) => {
-      const items = ["status", "refresh", "capture ", "fork", "fork split", "fork tab"]
+      const items = ["status", "refresh", "screen ", "capture ", "fork", "fork split", "fork tab"]
         .filter((value) => value.startsWith(prefix))
         .map((value) => ({ value, label: value.trim() }));
       return items.length ? items : null;
@@ -243,11 +252,16 @@ ${guide ? `Installed Rex guide:\n${guide}` : "The installed guide could not be l
       const target = args.trim().slice(action.length).trim();
       if (action === "fork") return forkSession(target, ctx);
       try {
-        if (action === "capture") {
+        if (action === "capture" || action === "screen") {
           if (!target || target.startsWith("-")) {
-            throw new Error("Usage: /rex capture <pane ID or label>");
+            throw new Error(`Usage: /rex ${action} <pane ID or label>`);
           }
-          const screen = await readRex(["capture", "-b", target, "--trim", "--unwrap"], ctx);
+          const screen = await readRex(
+            action === "screen"
+              ? ["do", "-b", target, "-e", visibleScreenLua]
+              : ["capture", "-b", target, "--trim", "--unwrap"],
+            ctx
+          );
           const excerpt = truncateTail(screen, { maxLines: 500, maxBytes: 24 * 1024 });
           let text = excerpt.content || "(empty screen)";
           let fullOutputPath: string | undefined;
@@ -273,7 +287,7 @@ ${guide ? `Installed Rex guide:\n${guide}` : "The installed guide could not be l
         }
         if (target || (action !== "status" && action !== "refresh")) {
           throw new Error(
-            "Usage: /rex [status | refresh | capture <pane ID or label> | fork [split | tab]]"
+            "Usage: /rex [status | refresh | screen <pane> | capture <pane> | fork [split | tab]]"
           );
         }
         if (action === "refresh") {
@@ -284,7 +298,7 @@ ${guide ? `Installed Rex guide:\n${guide}` : "The installed guide could not be l
           `Rex session: ${process.env.REX_SESSION ?? "outside Rex; choose targets explicitly"}`,
           `Pi pane: ${process.env.REX_BLOCK ?? "none"}`,
           `Guide: ${guide ? "loaded from installed Rex" : guideError || "not loaded; use /rex refresh"}`,
-          "Capture a pane with /rex capture <ID or label>, then ask Pi about it.",
+          "Read visible rows with /rex screen <pane>, or include history with /rex capture <pane>.",
           "Fork this conversation into a split or tab with /rex fork.",
         ].join("\n");
         if (ctx.hasUI) ctx.ui.notify(summary, guideError ? "warning" : "info");

@@ -43,12 +43,12 @@ class RexWorkspaceTests(unittest.TestCase):
             "XDG_STATE_HOME": str(self.root / "state"),
             "AGENT": "/bin/pwd",
         }
-        # Apply the module's executable substitution to this test installation.
+        # Model a remote host: the client package path doesn't exist here.
         config = self.root / "init.lua"
         config.write_text(
             (ROOT / "config/rex/init.lua")
             .read_text()
-            .replace("@rexJj@", str(self.bin / "rex-jj"))
+            .replace("@rexJj@", str(self.root / "client-only/rex-jj"))
         )
         (self.root / "jj.toml").write_text(
             '[user]\nname = "Test"\nemail = "test@example.com"\n'
@@ -261,6 +261,8 @@ class RexWorkspaceTests(unittest.TestCase):
         output = self.run_ok(sys.executable, str(SCRIPT), "review", str(child))
         self.assertIn("+child-review-content", output)
         self.assertNotIn("parent-must-not-appear", output)
+        # Mask any installed helper: palette Review must work with jj alone.
+        (self.bin / "rex-jj").write_text("#!/bin/sh\nexit 127\n")
         session = json.loads(
             self.run_ok(
                 "rex",

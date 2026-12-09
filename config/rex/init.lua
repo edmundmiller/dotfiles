@@ -60,11 +60,15 @@ local function focused_cwd(ctx)
   return cwd
 end
 
--- Run the workspace helper in its own terminal, never type into the agent.
-local function jj_workspace_terminal(ctx, args, command)
-  local cwd = args.path or focused_cwd(ctx)
-  -- The module substitutes the packaged executable, independent of the app's PATH.
-  local argv = { "@rexJj@", command }
+local function jj_workspace_command(command, cwd, args, client_id)
+  if command == "review" then return { "jj", "--no-pager", "diff", "--git" } end
+  -- Resolve the helper inside the launch tab, on the host that owns the checkout.
+  local argv = { "/bin/sh", "-c", [[
+    if [ -x "$0" ]; then exec "$0" "$@"; fi
+    if command -v rex-jj >/dev/null; then exec rex-jj "$@"; fi
+    echo 'Install rex-jj on this Rex session host and put it on PATH.' >&2
+    exit 127
+  ]], "@rexJj@", command }
   if command == "new" then
     table.insert(argv, "--repo")
     table.insert(argv, cwd)
@@ -76,10 +80,17 @@ local function jj_workspace_terminal(ctx, args, command)
   else
     table.insert(argv, cwd)
   end
-  if command ~= "review" and ctx.client_id then
+  if client_id then
     table.insert(argv, "--client")
-    table.insert(argv, ctx.client_id)
+    table.insert(argv, client_id)
   end
+  return argv
+end
+
+-- Open a separate terminal, never type into the agent.
+local function jj_workspace_terminal(ctx, args, command)
+  local cwd = args.path or focused_cwd(ctx)
+  local argv = jj_workspace_command(command, cwd, args, ctx.client_id)
   local window, err = rex.session.new_window({
     window_label = command == "review" and "review" or "jj workspace",
     layout = rex.layout.block({
