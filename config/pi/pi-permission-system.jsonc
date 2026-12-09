@@ -93,6 +93,10 @@
       "*nixos-rebuild*--flake*#nuc*": "deny",
       "*--no-verify*": "deny",
       "*--no-gpg-sign*": "deny",
+      // Seqera Terraform freeze (2026-12-09): no provider/module upgrades.
+      "*terraform*init*-upgrade*": "deny",
+      "*tofu*init*-upgrade*": "deny",
+      "tf *init*-upgrade*": "deny",
       "*commit.gpgsign=false*": "deny",
       "*core.hooksPath*": "deny",
       "*git commit*--author*": "deny",

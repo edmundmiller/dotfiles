@@ -1,0 +1,7 @@
+# Seqera Terraform freeze (2026-12-09), until HashiCorp gives the all-clear.
+# shortcut: prefix match only; flags before -upgrade (e.g. -input=false -upgrade) slip through.
+prefix_rule(
+    pattern=[["terraform", "tofu", "tf"], "init", ["-upgrade", "-upgrade=true", "--upgrade"]],
+    decision="forbidden",
+    justification="Terraform upgrades are frozen; use plain init with the existing lock file.",
+)
