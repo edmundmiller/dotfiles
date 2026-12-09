@@ -200,6 +200,9 @@
     ],
     "deny": [
       "mcp__git__*",
+      "Bash(*terraform*init*-upgrade*)",
+      "Bash(*tofu*init*-upgrade*)",
+      "Bash(tf *init*-upgrade*)",
       "Bash(bd:*)",
       "Bash(bd *)",
       "Bash(br close *)",

@@ -87,6 +87,7 @@ in
         ".claude/rules/seqera-mcp.md".source = "${configDir}/claude/rules/seqera-mcp.md";
         ".claude/rules/ui-sdk.md".source = "${configDir}/claude/rules/ui-sdk.md";
         ".claude/rules/pr-context.md".source = "${configDir}/claude/rules/pr-context.md";
+        ".claude/rules/terraform-freeze.md".source = "${configDir}/claude/rules/terraform-freeze.md";
         ".claude/statusline.sh".source = "${statusline}/bin/claude-statusline";
         ".claude/hooks/session-budget".source = "${sessionBudgetHook}/bin/claude-session-budget";
       }
