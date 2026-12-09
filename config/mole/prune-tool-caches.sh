@@ -24,12 +24,14 @@ step() {
   fi
 }
 
-# Running uv jobs hold the cache lock; wait up to 15 minutes, then skip a week.
-UV_LOCK_TIMEOUT=${UV_LOCK_TIMEOUT:-900} step uv cache prune
+# uvx MCP servers hold uv's cache lock for days, so a polite prune never gets
+# it. --force only drops unreachable entries; running servers survived a test.
+step uv cache prune --force
 step brew cleanup --prune="$age"
 step pnpm store prune
 step npm cache verify
-step bun pm cache rm
+# `bun pm cache rm` refuses to run outside a project.
+step rm -rf "$HOME/.bun/install/cache"
 step mise prune --yes
 # Only when the Docker daemon (OrbStack) is already running; never start it.
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then

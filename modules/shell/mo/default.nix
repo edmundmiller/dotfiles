@@ -104,6 +104,8 @@ in
                   StandardOutPath = "${config.user.home}/Library/Logs/prune-tool-caches.log";
                   StandardErrorPath = "${config.user.home}/Library/Logs/prune-tool-caches.err.log";
                   EnvironmentVariables.HOME = config.user.home;
+                  # pnpm writes a temp file in the working directory; launchd's is /.
+                  WorkingDirectory = config.user.home;
                 };
               };
             }

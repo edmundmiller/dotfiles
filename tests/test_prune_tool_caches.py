@@ -15,6 +15,9 @@ class PruneToolCachesTests(unittest.TestCase):
         self.bin = Path(temp.name) / "bin"
         self.bin.mkdir()
         self.calls = Path(temp.name) / "calls"
+        self.home = Path(temp.name) / "home"
+        self.bun_cache = self.home / ".bun/install/cache"
+        self.bun_cache.mkdir(parents=True)
 
     def fake(self, name: str, code: int = 0) -> None:
         tool = self.bin / name
@@ -22,7 +25,7 @@ class PruneToolCachesTests(unittest.TestCase):
         tool.chmod(0o755)
 
     def run_prune(self, dry: bool = False) -> str:
-        env = {"PATH": f"{self.bin}:/usr/bin:/bin", "CACHE_PRUNE_DRY_RUN": "1" if dry else "0"}
+        env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "CACHE_PRUNE_DRY_RUN": "1" if dry else "0"}
         return subprocess.run(["/bin/bash", str(SCRIPT)], env=env, check=True, capture_output=True, text=True).stdout
 
     def recorded(self) -> list[str]:
@@ -35,16 +38,18 @@ class PruneToolCachesTests(unittest.TestCase):
         self.assertIn("would run uv cache prune", out)
         # Only the read-only daemon probe may run.
         self.assertEqual(self.recorded(), ["docker info"])
+        self.assertTrue(self.bun_cache.exists())
 
     def test_failure_does_not_stop_later_steps(self):
         self.fake("uv", code=2)
         self.fake("brew")
         self.fake("docker")
         out = self.run_prune()
-        self.assertIn("failed uv cache prune (exit 2)", out)
+        self.assertIn("failed uv cache prune --force (exit 2)", out)
         self.assertIn("brew cleanup --prune=30", self.recorded())
         self.assertIn("docker image prune --all --force --filter until=720h", self.recorded())
-        self.assertIn("cache prune: 3 ran, 1 failed", out)
+        self.assertFalse(self.bun_cache.exists())
+        self.assertIn("cache prune: 4 ran, 1 failed", out)
 
     def test_skips_docker_when_daemon_is_down(self):
         self.fake("docker", code=1)
