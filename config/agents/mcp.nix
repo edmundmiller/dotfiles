@@ -13,6 +13,17 @@
     command = lib.mkDefault "${pkgs.my.opencode-browse}/bin/browse";
     args = lib.mkDefault [ "mcp" ];
   };
+  bypane = {
+    transport = lib.mkDefault "stdio";
+    command = lib.mkDefault (lib.getExe pkgs.my.bypane);
+    args = lib.mkDefault [ "mcp" ];
+    excludeAgents = lib.mkDefault [
+      "claude"
+      "codex"
+      "opencode"
+      "amp"
+    ];
+  };
   linear.url = lib.mkDefault "https://mcp.linear.app/mcp";
   notion = {
     url = lib.mkDefault "https://mcp.notion.com/mcp";

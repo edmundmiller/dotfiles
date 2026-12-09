@@ -9,6 +9,27 @@ On macOS, this module installs `neorex`. Inside a Rex pane, `neorex file.txt`
 runs Neovim headless and opens `:split` and `:vsplit` as Rex panes. Floats render
 inside their parent pane.
 
+## BYPANE for Pi
+
+The Rex module enables `modules.shell.bypane`; the NUC enables it explicitly
+for its remote Rex server. Nix pins the CLI and Node 24, links the matching
+upstream skill into Pi, and registers `bypane mcp` with Pi's native MCP support
+through codemode. Other agents receive no BYPANE registration.
+
+Start Pi inside a Rex pane on either Mac or the NUC. Ask it to show a plan,
+review a file, compare a table, or build interactive controls in BYPANE. The
+companion opens to the right without taking focus. Comments and submissions
+return to Pi's composer without sending the prompt automatically. `pi mcp list`
+shows the server; `bypane --demo` opens the upstream demo.
+
+`modules/shell/bypane.nix` owns the layout and disables automatic Activity
+opening. Pi can still send activity milestones explicitly. No lifecycle hooks
+or extra Pi extension are installed. Do not run `bypane setup`, `skill setup`,
+`mcp setup`, or `hooks setup`, or ask BYPANE to save configuration changes.
+Those commands write files managed here. Change the Nix module and rebuild
+instead. Disabling `modules.shell.bypane.enable` removes the managed package,
+configuration, skill, and MCP registration on activation.
+
 ## Rex Spaces MVP
 
 `space.lua` runs in Rex's embedded Lua runtime and starts one persistent Pi head
