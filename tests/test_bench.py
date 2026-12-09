@@ -1,6 +1,7 @@
 """Exercise the benchmark CLI with real child processes and disposable baselines."""
 
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -207,6 +208,69 @@ class BenchTests(unittest.TestCase):
         self.assertEqual(self.run_bench("save").returncode, 0)
         self.assertEqual(self.run_bench("check").returncode, 0)
 
+    def test_memory_metrics_gate_budget_and_regression_with_wall_clock(self):
+        extra = "[cases.example.metric_budgets_mib]\npeak_mib = 100\n"
+        for value, expected in [(100, 0), (101, 1)]:
+            self.configure(f"print('peak_mib={value}')", extra)
+            result = self.run_bench("check")
+            self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+            self.assertIn("peak_mib: ", result.stdout)
+        self.configure("print('peak_mib=50')", extra)
+        self.assertEqual(self.run_bench("save").returncode, 0)
+        baseline = json.loads(self.baseline.read_text())
+        case = baseline["cases"]["example"]
+        self.assertEqual(case["metrics_mib"]["peak_mib"]["samples_mib"], [50] * 3)
+        self.assertEqual(case["metrics_ms"], {})
+        # Memory growth fails even when wall-clock time is unchanged.
+        case["metrics_mib"]["peak_mib"]["median_mib"] = 25
+        self.baseline.write_text(json.dumps(baseline))
+        result = self.run_bench("check")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("peak_mib: regression", result.stdout)
+        # Wall-clock is still compared: memory metrics are not a latency report.
+        case["metrics_mib"]["peak_mib"]["median_mib"] = 50
+        case["median_ms"] = 0.000001
+        self.baseline.write_text(json.dumps(baseline))
+        result = self.run_bench("check")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("wall-clock: regression", result.stdout)
+        self.configure(
+            "print('x=1')",
+            "[cases.example.metric_budgets_ms]\nx = 1\n[cases.example.metric_budgets_mib]\nx = 1\n",
+        )
+        self.assertIn("exactly one unit", self.run_bench("run").stderr)
+    def test_exclusive_cases_refuse_competing_work_outside_their_ancestry(self):
+        token = f"bench-competitor-{os.getpid()}"
+        env = os.environ | {"BENCH_COMPETING_WORK": token}
+        self.configure(extra="exclusive = true\n")
+        command = [
+            sys.executable, str(self.runner), "save", "--config", str(self.config),
+            "--baseline", str(self.baseline), "--runs", "1", "--warmups", "0",
+        ]
+        # The benchmark's own ancestors may match (for example `hey bench`).
+        result = subprocess.run(
+            ["bash", "-c", '"$@"; exit $?', token, *command],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.baseline.unlink()
+        competitor = subprocess.Popen(
+            # A trailing command stops bash from exec-ing sleep and dropping the token.
+            ["bash", "-c", "sleep 30; true", token], env=env
+        )
+        self.addCleanup(competitor.wait)
+        self.addCleanup(competitor.kill)
+        result = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("exclusive benchmark refused", result.stderr)
+        self.assertIn(str(competitor.pid), result.stderr)
+        self.assertFalse(self.baseline.exists())
+        # Cases without the flag ignore other work.
+        self.configure()
+        result = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.configure(extra='exclusive = "yes"\n')
+        self.assertIn("exclusive must be a boolean", self.run_bench("run").stderr)
 
 @unittest.skipUnless(shutil.which("rex") and shutil.which("jj"), "requires Rex and jj")
 class RexBenchTests(unittest.TestCase):

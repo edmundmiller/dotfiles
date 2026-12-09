@@ -1278,6 +1278,8 @@
                       toolingMise
                       pkgs.python3
                       pkgs.ripgrep
+                      # tests/test_bench.py: exclusive cases list processes with ps.
+                      pkgs.ps
                     ]
                     ++ lib.optionals pkgs.stdenv.isLinux [ pkgs.util-linux ];
                   }

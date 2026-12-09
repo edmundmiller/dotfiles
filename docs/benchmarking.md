@@ -36,6 +36,7 @@ hey bench run nix-shell
 | `jj-prompt`       | 100 ms median                                                          | Execute the repository's real `jj_status` function, excluding shell startup and configuration loading |
 | `nix-shell`       | 2,000 ms median                                                        | Default dev-shell entry through successful `true` exit, with dependencies already realized            |
 | `jj-status`       | Baseline comparison only                                               | Original standalone `jj status` case, requires a jj checkout                                          |
+| `bend-hey-task`   | Peak 8,192 MiB, plus baseline wall-clock                               | Bend compiles `packages/hey/task-main.bend` to C; exclusive, three samples, no warmups                |
 
 Only Git status and mise discovery run by default. These are initial targets,
 not claims about current performance. The shell case preserves the existing
@@ -112,6 +113,31 @@ without activating the host:
 
 ```sh
 nix shell --no-write-lock-file .#zsh-bench --command mise run bench check shell-readiness
+```
+
+## Exclusive and memory-heavy cases
+
+A case with `exclusive = true` refuses to start a sample while other heavy work
+runs: hey tasks, Bend compiles, Nix builds or evaluations, host rebuilds, Xcode
+or Gradle. The check runs before every sample, outside the timer, and ignores
+the benchmark's own ancestors such as `hey bench`. It lists the competing
+processes and fails the case. Pause other agent sessions first; parallel
+sessions make heavy measurements meaningless, because samples then measure swap.
+`BENCH_COMPETING_WORK` replaces the process pattern.
+
+`metric_budgets_mib` gates named peak-memory metrics in MiB, reported as
+`key=value` on stdout, like `metric_budgets_ms` does for latency. A metric
+has exactly one unit. Memory metrics are compared with the baseline alongside
+wall-clock time; latency metrics replace wall-clock comparison.
+
+`bend-hey-task` reports the compiler's macOS peak memory footprint, which
+counts compressed and swapped pages, from `/usr/bin/time -l`. On Linux it
+reports peak RSS. It measures the real compiler behind the `bend` wrapper,
+not the wrapper's lock. The 8 GiB budget is an initial ceiling above a 7.6 GiB
+observation from December 9; save a quiet-host baseline before comparing.
+
+```sh
+hey bench check bend-hey-task
 ```
 
 ## Baselines and reports

@@ -9,6 +9,7 @@ import json
 import math
 import os
 import platform
+import re
 import statistics
 import subprocess
 import sys
@@ -19,6 +20,57 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# Named stdout metrics: latency in milliseconds, peak memory in MiB.
+UNITS = ("ms", "mib")
+
+
+# Heavy work that invalidates an exclusive benchmark: other agent sessions running
+# hey, Bend compiles, Nix builds or evaluations, host rebuilds, Xcode or Gradle.
+# BENCH_COMPETING_WORK replaces the pattern, for tests or a narrower local policy.
+COMPETING_WORK = re.compile(
+    os.environ.get("BENCH_COMPETING_WORK")
+    or r"/libexec/bend\b|/libexec/hey/|\bhey-task|\bnix(-build)? (build|eval|flake|develop)\b"
+    r"|darwin-rebuild|nixos-rebuild|\bxcodebuild\b|GradleDaemon|\bgradlew\b"
+)
+
+
+def competing_work():
+    """Return heavy processes outside this benchmark's own ancestry."""
+    rows = subprocess.run(
+        ["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True, check=True
+    ).stdout.splitlines()
+    parents, commands = {}, {}
+    for row in rows:
+        pid, ppid, command = (row.split(None, 2) + [""])[:3]
+        parents[int(pid)], commands[int(pid)] = int(ppid), command
+    own, pid = set(), os.getpid()
+    while pid > 1 and pid not in own:
+        own.add(pid)
+        pid = parents.get(pid, 1)
+    return [
+        f"{pid} {command[:100]}"
+        for pid, command in sorted(commands.items())
+        if pid not in own and COMPETING_WORK.search(command)
+    ]
+
+
+def require_quiet_host(name):
+    busy = competing_work()
+    if busy:
+        print(
+            f"{name}: exclusive benchmark refused; other heavy work is running:\n  "
+            + "\n  ".join(busy[:10]),
+            file=sys.stderr,
+        )
+        raise ValueError("host is busy")
+
+
+def case_metrics(case):
+    return {
+        metric: (budget, unit)
+        for unit in UNITS
+        for metric, budget in case.get(f"metric_budgets_{unit}", {}).items()
+    }
 
 
 def positive(value):
@@ -46,8 +98,13 @@ def load_cases(path):
                 type(case[field]) is not int or case[field] < minimum
             ):
                 raise ValueError(f"{name}: {field} must be an integer >= {minimum}")
-        for metric, budget in case.get("metric_budgets_ms", {}).items():
-            case["metric_budgets_ms"][metric] = positive(budget)
+        for unit in UNITS:
+            for metric, budget in case.get(f"metric_budgets_{unit}", {}).items():
+                case[f"metric_budgets_{unit}"][metric] = positive(budget)
+        if set(case.get("metric_budgets_ms", {})) & set(case.get("metric_budgets_mib", {})):
+            raise ValueError(f"{name}: a metric must have exactly one unit")
+        if type(case.get("exclusive", False)) is not bool:
+            raise ValueError(f"{name}: exclusive must be a boolean")
         if case.get("fixture") not in (None, "rex-open", "rex-new"):
             raise ValueError(f"{name}: unknown fixture")
     return cases
@@ -135,11 +192,11 @@ def main():
     if args.mode == "list":
         for name, case in cases.items():
             suffix = "" if case.get("default", True) else " [explicit only]"
-            budgets = dict(case.get("metric_budgets_ms", {}))
+            budgets = case_metrics(case)
             if "budget_ms" in case:
-                budgets["wall-clock"] = case["budget_ms"]
+                budgets["wall-clock"] = (case["budget_ms"], "ms")
             targets = ", ".join(
-                f"{key} <= {value:g} ms" for key, value in budgets.items()
+                f"{key} <= {value:g} {unit}" for key, (value, unit) in budgets.items()
             )
             print(
                 f"{name}{suffix}: {case['description']}"
@@ -171,13 +228,13 @@ def main():
                     parser.error(
                         f"{name}: missing or changed command/fixture; save a new baseline"
                     )
-                if set(old.get("metrics_ms", {})) != set(
-                    cases[name].get("metric_budgets_ms", {})
+                if any(
+                    set(old.get(f"metrics_{unit}", {}))
+                    != set(cases[name].get(f"metric_budgets_{unit}", {}))
+                    for unit in UNITS
                 ):
                     parser.error(f"{name}: changed metrics; save a new baseline")
-            elif "budget_ms" not in cases[name] and not cases[name].get(
-                "metric_budgets_ms"
-            ):
+            elif "budget_ms" not in cases[name] and not case_metrics(cases[name]):
                 parser.error(f"{name}: no budget or baseline; run hey bench save first")
 
     report = {
@@ -198,34 +255,36 @@ def main():
         case = cases[name]
         runs = args.runs if args.runs is not None else case.get("runs", 10)
         warmups = args.warmups if args.warmups is not None else case.get("warmups", 2)
-        metric_budgets = case.get("metric_budgets_ms", {})
+        metric_budgets = case_metrics(case)
         result = {"command": case["command"], "runs": runs, "warmups": warmups}
         if "fixture" in case:
             result["fixture"] = case["fixture"]
         report["cases"][name] = result
-        try:
-            result["first_ms"], result["first_metrics_ms"] = measure(
+        if case.get("exclusive"):
+            result["exclusive"] = True
+
+        def observe():
+            # Recheck before every sample: another session may start mid-run.
+            if case.get("exclusive"):
+                require_quiet_host(name)
+            return measure(
                 case["command"],
                 case.get("timeout_s", 30),
                 metric_budgets,
                 case.get("fixture"),
             )
+
+        try:
+            result["first_ms"], first_metrics = observe()
             for _ in range(warmups):
-                measure(
-                    case["command"],
-                    case.get("timeout_s", 30),
-                    metric_budgets,
-                    case.get("fixture"),
-                )
-            observations = [
-                measure(
-                    case["command"],
-                    case.get("timeout_s", 30),
-                    metric_budgets,
-                    case.get("fixture"),
-                )
-                for _ in range(runs)
-            ]
+                observe()
+            observations = [observe() for _ in range(runs)]
+            for unit in UNITS:
+                result[f"first_metrics_{unit}"] = {
+                    metric: value
+                    for metric, value in first_metrics.items()
+                    if metric_budgets[metric][1] == unit
+                }
             samples = [elapsed for elapsed, _ in observations]
             median = statistics.median(samples)
             result.update(
@@ -239,33 +298,31 @@ def main():
                 result["budget_ms"] = case["budget_ms"]
                 if median > case["budget_ms"]:
                     violations.append(f"budget {case['budget_ms']:.2f} ms exceeded")
-            result["metrics_ms"] = {}
-            for metric, budget in metric_budgets.items():
+            for unit in UNITS:
+                result[f"metrics_{unit}"] = {}
+            for metric, (budget, unit) in metric_budgets.items():
                 metric_samples = [values[metric] for _, values in observations]
                 metric_median = statistics.median(metric_samples)
-                result["metrics_ms"][metric] = {
-                    "samples_ms": metric_samples,
-                    "median_ms": metric_median,
-                    "budget_ms": budget,
+                result[f"metrics_{unit}"][metric] = {
+                    f"samples_{unit}": metric_samples,
+                    f"median_{unit}": metric_median,
+                    f"budget_{unit}": budget,
                 }
-                print(f"  {metric}: {metric_median:.2f} ms (budget {budget:g} ms)")
+                print(f"  {metric}: {metric_median:.2f} {unit} (budget {budget:g} {unit})")
                 if metric_median > budget:
-                    violations.append(f"{metric}: budget {budget:g} ms exceeded")
+                    violations.append(f"{metric}: budget {budget:g} {unit} exceeded")
             comparison = ""
             if baseline is not None:
-                # Metric-producing tools report user latency; their total runtime is not readiness.
-                comparisons = (
-                    [
-                        (
-                            metric,
-                            value["median_ms"],
-                            baseline["cases"][name]["metrics_ms"][metric]["median_ms"],
-                        )
-                        for metric, value in result["metrics_ms"].items()
-                    ]
-                    if metric_budgets
-                    else [("wall-clock", median, baseline["cases"][name]["median_ms"])]
-                )
+                old = baseline["cases"][name]
+                # Latency metrics report user latency; their total runtime is not readiness.
+                # Memory metrics are compared alongside wall-clock time.
+                comparisons = [
+                    (metric, value[f"median_{unit}"], old[f"metrics_{unit}"][metric][f"median_{unit}"])
+                    for unit in UNITS
+                    for metric, value in result[f"metrics_{unit}"].items()
+                ]
+                if not result["metrics_ms"]:
+                    comparisons.insert(0, ("wall-clock", median, old["median_ms"]))
                 for metric, current, previous in comparisons:
                     previous = float(previous)
                     if not math.isfinite(previous) or previous < 0:
@@ -275,7 +332,7 @@ def main():
                         if previous > 0
                         else (math.inf if current > 0 else 0)
                     )
-                    if not metric_budgets:
+                    if metric == "wall-clock":
                         result["change_percent"] = delta
                     comparison += f", {metric} {delta:+.1f}% vs baseline"
                     if delta > args.max_regression:

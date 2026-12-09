@@ -83,6 +83,18 @@ default = false
 [cases.jj-prompt.metric_budgets_ms]
 jj_prompt_lag_ms = 100
 
+[cases.bend-hey-task]
+description = "Compile the largest native Hey controller (task-main.bend) to C with Bend"
+command = ["bash", "scripts/bench-bend-compile.sh", "task-main.bend"]
+default = false
+# Multi-GiB compile: refuse while other sessions run hey, Bend, Nix or rebuilds.
+exclusive = true
+runs = 3
+warmups = 0
+timeout_s = 1800
+[cases.bend-hey-task.metric_budgets_mib]
+bend_peak_mib = 8192
+
 [cases.nix-shell]
 description = "Enter the default dev shell with dependencies already realized and existing caches"
 command = ["nix", "develop", ".#default", "--no-update-lock-file", "--command", "true"]
