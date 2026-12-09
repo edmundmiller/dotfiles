@@ -47,6 +47,8 @@ in
           "Library/Application Support/rune-opencode/plugins/pr-status" = {
             source = "${configDir}/opencode/rune-plugins/pr-status";
             recursive = true;
+            # A hand-installed copy may already be there; replace it instead of failing.
+            force = true;
           };
         };
 
