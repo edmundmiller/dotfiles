@@ -151,10 +151,20 @@ function /usr/sbin/swapon { :; }""",
 test -z "${ORB_TEST_HOST_PROFILE:-}"
 case "$*" in
   'config show eval-cores') exit 1 ;;
-  *print-dev-env*) printf 'export ORB_TEST_SHELL=loaded\\n' ;;
-  'build '*'/orb-tools.nix --out-link '*)
+  'eval --raw --impure --file '*'orb-tools.nix paths --apply '*)
+    echo '/nix/store/fixture-hey /nix/store/fixture-generated' ;;
+  path-info*) exit "${ORB_TEST_LOCAL_STATUS:-1}" ;;
+  'copy --from https://nix-cache.edmundmiller.dev '*)
+    exit "${ORB_TEST_CACHE_STATUS:-0}" ;;
+  'build '*'/orb-tools.nix --arg withHey '*' --out-link '*)
     if [[ "${ORB_TEST_BUILD_STATUS:-0}" != 0 ]]; then
       exit "$ORB_TEST_BUILD_STATUS"
+    fi
+    if [[ "$*" == *'--arg withHey true '* ]]; then
+      printf '#!%s\\necho hey\\n' "$BASH" > "$HOME/agent-env/bin/hey"
+      chmod +x "$HOME/agent-env/bin/hey"
+    else
+      rm -f "$HOME/agent-env/bin/hey"
     fi
     ln -sfn "$HOME/agent-env" "${@: -1}" ;;
   --version) echo 'fixture Nix' ;;
@@ -216,11 +226,20 @@ esac""",
             run("git", "init", "--quiet")
             assert_untrusted(repo)
             assert_untrusted(unrelated)
-            # Both rootless containers and VM orbs must reach shell setup.
-            for container in ("1", "1", "0", "0"):
+            # Cache misses must still produce working core tools on containers
+            # and VMs. Later runs can add cached Hey or remove its stale link.
+            for container, cache_status, local_status in (
+                ("1", "1", "1"), ("1", "0", "1"),
+                ("0", "1", "1"), ("0", "0", "1"), ("0", "1", "0"),
+            ):
                 env["ORB_TEST_CONTAINER"] = container
+                env["ORB_TEST_CACHE_STATUS"] = cache_status
+                env["ORB_TEST_LOCAL_STATUS"] = local_status
                 env["ORB_TEST_BUILD_STATUS"] = "0"
-                self.assertRegex(run(bash, ".agents/setup"), r"Orb setup complete in \d+s\.")
+                has_hey = cache_status == "0" or local_status == "0"
+                output = run(bash, ".agents/setup")
+                self.assertRegex(output, r"Orb setup complete in \d+s\.")
+                self.assertEqual("core tools only" in output, not has_hey)
                 self.assertEqual((nix_config / "bend-memory-max").read_text(), f"{3 * 1024 ** 3}\n")
                 self.assertEqual((nix_config / "bend-memory-max").stat().st_mode & 0o777, 0o444)
                 self.assertEqual(
@@ -251,16 +270,22 @@ esac""",
                 self.assertEqual(
                     (home / ".local/bin/nix").resolve(), profile / "bin/nix"
                 )
-                for command in ("agent-run", "hey", "jj", "prek"):
+                for command in ("agent-run", "jj", "prek"):
                     self.assertEqual(
                         run(str(home / ".local/bin" / command)).strip(), command
                     )
+                if has_hey:
+                    self.assertEqual(run(str(home / ".local/bin/hey")).strip(), "hey")
+                else:
+                    self.assertFalse((home / ".local/bin/hey").is_symlink())
                 self.assertEqual(
                     run(
                         bash,
                         "-c",
                         'source "$HOME/.bash_profile"; '
-                        'test "$ORB_TEST_SHELL" = loaded; nix --version',
+                        'test "$DOTFILES_AGENT_ENV_ACTIVE" = 1; '
+                        'test "$(command -v jj)" = "$HOME/.local/state/dotfiles-orb-tools/bin/jj"; '
+                        'nix --version',
                     ).strip(),
                     "fixture Nix",
                 )

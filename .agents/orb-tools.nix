@@ -1,4 +1,7 @@
 # Snapshot only public prerequisites, without evaluating the private root flake.
+{
+  withHey ? true,
+}:
 let
   lock = builtins.fromJSON (builtins.readFile ../flake.lock);
   locked = lock.nodes.${lock.nodes.root.inputs.nixpkgs}.locked;
@@ -27,18 +30,24 @@ let
     inherit mise;
     my.bend = pkgs.callPackage ../packages/bend { };
   };
+  agentRun = pkgs.writeScriptBin "agent-run" ''
+    #!${pkgs.runtimeShell}
+    exec ${pkgs.python3}/bin/python3 ${../bin/agent-run} "$@"
+  '';
 in
 pkgs.buildEnv {
   name = "dotfiles-orb-tools";
-  paths = [
-    hey
-    mise
-    pkgs.prek
-    pkgs.jujutsu
-  ];
+  paths =
+    pkgs.lib.optional withHey hey
+    ++ [
+      mise
+      pkgs.prek
+      pkgs.jujutsu
+    ]
+    ++ pkgs.lib.optional (!withHey) agentRun;
   # Build-time inputs are not retained by the runtime's GC root. Keep the C
   # output too, so later acceptance tests can reuse it after store collection.
-  postBuild = ''
+  postBuild = pkgs.lib.optionalString withHey ''
     ln -s ${hey.generated} "$out/hey-generated-c"
   '';
 }

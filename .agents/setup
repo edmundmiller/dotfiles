@@ -113,6 +113,22 @@ fi
 step "Prepare public Orb commands for the snapshot"
 # Keep a GC root across snapshot reuse. Nix checks the pinned recipes on every
 # setup, reusing realized outputs rather than a custom success/fingerprint cache.
+# Never compile Bend/Hey during startup. A cache miss must not exhaust the
+# lifecycle's memory budget or prevent an otherwise usable Orb from starting.
+hey_outputs=$("$nix_bin" eval --raw --impure --file "$repo_root/.agents/orb-tools.nix" paths \
+  --apply 'ps: let hey = builtins.head ps; in "${hey} ${hey.generated}"')
+read -r hey_runtime hey_generated <<< "$hey_outputs"
+with_hey=false
+# `nix build --max-jobs 0` still fetches compiler dependencies on a cache miss.
+# Copy exact outputs instead; this cannot build or download their build inputs.
+if "$nix_bin" path-info "$hey_runtime" "$hey_generated" >/dev/null 2>&1 \
+  || "$nix_bin" copy --from https://nix-cache.edmundmiller.dev "$hey_runtime" "$hey_generated"; then
+  with_hey=true
+else
+  echo "Native Hey is not cached; preparing core tools only. Use mise run for repository tasks."
+  echo "To build native Hey explicitly, run: nix build --impure --file .agents/orb-tools.nix --out-link \"\$HOME/.local/state/dotfiles-orb-tools\" && .agents/resume"
+fi
 mkdir -p "$HOME/.local/state"
 "$nix_bin" build --print-build-logs --impure --file "$repo_root/.agents/orb-tools.nix" \
+  --arg withHey "$with_hey" \
   --out-link "$HOME/.local/state/dotfiles-orb-tools"

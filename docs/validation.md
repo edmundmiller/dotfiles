@@ -87,27 +87,47 @@ when changing the lifecycle or its public package recipe.
 
 Setup builds `.agents/orb-tools.nix` from only the public locked Nixpkgs source,
 existing Hey/Bend recipes, and the hash-pinned upstream Mise release in
-`.agents/mise-binary.nix`. Its GC-rooted tool environment survives snapshots and
-retains generated C through its `hey-generated-c` link. A runtime-only root does
-not retain build-time inputs after store collection. Nix rechecks the recipes on
-repeated setup. Resume only repairs command links,
+`.agents/mise-binary.nix`. Setup first reuses local native Hey and generated C,
+or copies their signed outputs from the public R2 cache. `nix copy` cannot
+compile packages or fetch their build-only dependencies. If either output is
+unavailable, setup builds the core environment with
+`--arg withHey false`: Mise, Prek, Jujutsu and `agent-run`. Use `mise run` for
+repository tasks in that environment. Tasks that require native Hey controllers
+still need an explicit build; their checks are not skipped.
+
+Its GC-rooted tool environment survives snapshots. When Hey is cached, the
+environment also retains generated C through its `hey-generated-c` link. A
+runtime-only root does not retain build-time inputs after store collection.
+Nix rechecks the recipes on repeated setup. Resume only repairs command links,
 trusts this checkout and restores the login hook. Missing tools fail with a request
 to rerun setup, not a background install. Rerun setup after changing those recipes
-in an existing Orb. The full `#agent` login environment still resolves the root
-flake with the current user's credentials after activation, never in shared setup.
-No credential or private flake input is added to the prepared public tool closure.
+in an existing Orb. Login exposes the prepared tools without evaluating the full
+flake or building packages. Run `nix develop .#agent` explicitly for the full
+environment, using the current user's credentials. No credential or private
+flake input is added to the prepared public tool closure.
+
+To prepare native Hey explicitly on a builder with enough memory, run
+`nix build --impure --file .agents/orb-tools.nix --out-link "$HOME/.local/state/dotfiles-orb-tools"`
+and then `.agents/resume`. The default recipe still includes Hey and generated C
+for CI validation and public cache publication.
 
 For slow startup, inspect `~/.cache/amp/logs/setup.log`. Setup prints step and
 total durations, streams Nix build logs, and reports the active step and exit
 status on ordinary command failure. A kernel OOM kill can terminate the entire
 setup process group without running its exit trap. Check kernel logs and the
 workload's cgroup memory limit, not only the Orb's total RAM, in that case.
-The public tool build still downloads the locked Nixpkgs source and compiler
-dependencies on a cold store, then compiles native Hey through Bend. On Linux
-builders with at most 4 GiB of physical or cgroup-limited memory, the Bend wrapper
+Cold setup downloads the locked Nixpkgs source and cached tool dependencies.
+Native Hey compilation is optional because a single Bend process can exhaust
+the workload's 3 GiB cgroup limit and 4 GiB swap even with one build job. The
+kernel then kills the entire setup scope through `memory.oom.group`; exit 137
+alone does not distinguish this from a timeout. Debian 12 and 13 use the same
+Nix tool recipes without release-specific apt library names.
+
+For explicit native builds on Linux builders with at most 4 GiB of physical
+or cgroup-limited memory, the Bend wrapper
 sets `BUN_JSC_forceRAMSize=1073741824` unless the caller already set it. This
-changes garbage-collection scheduling, not the hard heap limit. It trades slower
-cold code generation for a lower peak; larger CI builders keep the normal policy.
+changes garbage-collection scheduling, not the hard heap limit, and does not
+guarantee compilation fits. Larger CI builders keep the normal policy.
 Nix sandboxes hide cgroupfs. Orb setup and Linux CI detect the effective budget
 outside the sandbox and expose only `/etc/nix/bend-memory-max`, root-owned with
 mode 0444, through `extra-sandbox-paths`. The wrapper reads that budget when
@@ -117,14 +137,13 @@ Small builders also lock the shared compiler executable, queuing independent
 Nix builds instead of running multiple large compilers in the same memory budget.
 `max-jobs = 1` limits concurrent builds, not a single compiler's memory. Setup's
 existing swap provision remains for full-flake evaluation. The GC root avoids
-rebuilding unchanged outputs on a warm store. Resume's login hook separately
-evaluates the full `#agent` shell after activation, so time spent there is not
-part of `.agents/setup`.
+rebuilding unchanged outputs on a warm store. Neither setup nor resume's login
+hook compiles native Hey on a cache miss.
 
 `packages/bend` builds the pinned 2.0.40 source with weak-key syntax caches,
 so temporary trees created during code generation can be collected. The
 standalone compiler uses Bun's `--smol` mode. This keeps native Hey controllers
-and their checks intact rather than skipping compilation on small Orbs.
+and their checks intact for explicit builds and CI.
 The Bend package and `pkg-check bend` compile and run upstream fixtures through
 both native and JavaScript backends. No package-manager install is needed to
 build the compiler from its TypeScript sources.
