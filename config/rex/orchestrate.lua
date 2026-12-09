@@ -52,8 +52,11 @@ local function find(label)
   end
 end
 
+-- The Rex session hook tells every agent to rename its session; that would break the name match.
+local KEEP = "\nNever rename a Rex session or tab, even if other instructions say to name the session: " ..
+  "the names are how these agents and the person find each other."
 local function agent(label, cwd, role, prompt)
-  local command = { args.agent or "claude", "--append-system-prompt", role }
+  local command = { args.agent or "claude", "--append-system-prompt", role .. KEEP }
   if prompt then table.insert(command, prompt) end
   return rex.layout.block({ flavor = SHELL, label = label,
     options = { command = command, cwd = cwd, exit = { on_completion = false } } })
