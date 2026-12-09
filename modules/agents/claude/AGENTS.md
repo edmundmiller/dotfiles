@@ -9,10 +9,8 @@ three-way merges against the template it last applied
 (`~/.claude/settings.dotfiles-template.json`), so runtime writes survive
 rebuilds: auto-mode setup, "always allow" rules, `/config` toggles, plugins and
 Herdr/runtime hooks. Template scalars win; dropping a key or list entry from the
-template removes it on the next rebuild. Keep the retired DuckDB and WakaTime
-plugins removed. The runtime-managed Plannotator native plugin is supported for
-Inbox-launched Claude sessions and routines; preserve its marketplace and enabled
-state across rebuilds. See [Plannotator setup](../plannotator/README.md).
+template removes it on the next rebuild. Keep the retired DuckDB, Plannotator and
+WakaTime plugins removed.
 See [pstack integration](../../../docs/agents/pstack.md) for usage and pin updates.
 
 `claude.package.enable` selects the Nix CLI or the native `~/.local/bin/claude`.

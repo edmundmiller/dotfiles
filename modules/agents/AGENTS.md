@@ -11,8 +11,6 @@ hooks for enabled runtimes without changing native reporting or session state.
 Authorized repairs use the relevant rebuild/update command.
 
 `modules.agents.exo.enable` installs the Exo CLI for isolated agent environments.
-Plannotator owns its gated Inbox integrations; Codex
-uses local Inbox MCP, never the global Stop hook that interrupts normal responses.
 `callstack-diff skill` prints that tool's version-matched instructions.
 
 Use the runtime's nested guide and run `hey check modules/agents/<runtime>`.

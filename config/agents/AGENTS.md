@@ -18,8 +18,7 @@ repeatable workflow belongs in a skill.
 - Runtimes use their native scoped instructions, skills, hooks, and checks.
 - OpenCode loads its global `AGENTS.md`, not the legacy `instructions` array.
 
-Package and runtime deployment belong to the matching `modules/agents/` module;
-Plannotator integration belongs to `modules/agents/plannotator/`.
+Package and runtime deployment belong to the matching `modules/agents/` module.
 
 Run both `tests.test_agent_instruction_wiring` and
 `tests.test_agent_response_contract` with `python3 -m unittest` for shared

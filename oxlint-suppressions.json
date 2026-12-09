@@ -23,22 +23,6 @@
       "count": 3
     }
   },
-  "config/pi/extensions/lazy-extensions.test.ts": {
-    "anti-slop/no-unknown-parameters": {
-      "count": 5
-    },
-    "anti-slop/no-unknown-returns": {
-      "count": 10
-    }
-  },
-  "config/pi/extensions/lazy-plannotator.ts": {
-    "anti-slop/no-reflect-get": {
-      "count": 1
-    },
-    "anti-slop/no-unknown-parameters": {
-      "count": 10
-    }
-  },
   "config/pi/extensions/lib/commit-config.ts": {
     "anti-slop/no-reflect-get": {
       "count": 3
@@ -59,20 +43,6 @@
     },
     "anti-slop/no-unknown-parameters": {
       "count": 1
-    }
-  },
-  "config/pi/extensions/lib/lazy-extension.ts": {
-    "anti-slop/no-reflect-get": {
-      "count": 1
-    },
-    "anti-slop/no-runtime-typeof": {
-      "count": 2
-    },
-    "anti-slop/no-unknown-parameters": {
-      "count": 6
-    },
-    "anti-slop/no-unknown-returns": {
-      "count": 2
     }
   },
   "config/pi/extensions/lib/review-git.ts": {

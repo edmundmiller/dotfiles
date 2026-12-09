@@ -117,8 +117,6 @@
         claude.enable = true;
         # Use the native installer (~/.local/bin/claude); llm-agents lags releases.
         claude.package.enable = false;
-        # Keep the CLI self-updatable; Nix still owns integrations and launchd.
-        plannotator.package = null;
         codex = {
           enable = true;
         };
@@ -126,11 +124,6 @@
       };
 
       services = {
-        # Work Inbox stays local, separate from the personal tailnet.
-        plannotator = {
-          enable = config.modules.agents.plannotator.enable;
-          tailscale.enable = false;
-        };
         obsidian-sync.enable = false;
         containers = {
           enable = true;

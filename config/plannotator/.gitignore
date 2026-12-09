@@ -1,2 +1,0 @@
-# Plannotator's atomic config writes resolve the live symlink into this directory.
-*.json.*.tmp

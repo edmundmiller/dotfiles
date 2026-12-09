@@ -28,7 +28,6 @@ defaults to false; it opts into the additional `pi-context` package, not `pi-mem
 
 Feynman's research workflows and Confluence CLI's usage skill are intentional
 package-native resources. Session Hoarder archives sessions locally by default.
-Plannotator comes from its owning module.
 
 This is not a hook-free setup. `pi-subdir-agents` loads nested AGENTS.md guidance
 at discovery time without changing the system prompt or injecting workflow-selection
