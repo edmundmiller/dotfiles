@@ -137,6 +137,10 @@ cgroupfs is hidden. Other cgroup-limited Nix builders need the same handoff.
 Setup refreshes the budget on each run; no cgroup controls are exposed to builds.
 Small builders also lock the shared compiler executable, queuing independent
 Nix builds instead of running multiple large compilers in the same memory budget.
+On macOS the wrapper always locks output builds (`-o`), whatever the RAM size:
+agent sessions share one store, and parallel Hey controller compiles of 7 GiB or
+more each exhausted 36 GiB and swap on December 9. Compiles queue instead.
+The macOS wrapper sets no GC hint; its effect on a large Mac is unmeasured.
 `max-jobs = 1` limits concurrent builds, not a single compiler's memory. Setup's
 existing swap provision remains for full-flake evaluation. The GC root avoids
 rebuilding unchanged outputs on a warm store. Neither setup nor resume's login

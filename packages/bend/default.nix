@@ -8,6 +8,7 @@
   clang,
   python3,
   util-linux,
+  flock,
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "bend";
@@ -28,7 +29,8 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     clang
     python3
   ]
-  ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ util-linux ];
+  ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ util-linux ]
+  ++ lib.optionals stdenvNoCC.hostPlatform.isDarwin [ flock ];
   dontStrip = true;
   doCheck = true;
 
@@ -63,7 +65,8 @@ stdenvNoCC.mkDerivation (finalAttrs: {
       --set BEND_NO_TELEMETRY 1 \
       --prefix PATH : ${lib.makeBinPath [ clang ]} \
       ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''--run "bend_compiler=\"$out/libexec/bend\"; bend_flock=\"${util-linux}/bin/flock\""''} \
-      ${lib.optionalString stdenvNoCC.hostPlatform.isLinux "--run ${lib.escapeShellArg (builtins.readFile ./memory-limit.sh)}"}
+      ${lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''--run "bend_compiler=\"$out/libexec/bend\"; bend_flock=\"${flock}/bin/flock\"; bend_serialize=1"''} \
+      --run ${lib.escapeShellArg (builtins.readFile ./memory-limit.sh)}
     runHook postInstall
   '';
 

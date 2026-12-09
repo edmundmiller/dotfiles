@@ -13,7 +13,7 @@ SOURCE = Path(os.environ.get("BEND_MEMORY_LIMIT_SCRIPT", Path(__file__).with_nam
 
 
 class MemoryLimitTests(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("flock"), "Linux compiler locking requires flock")
+    @unittest.skipUnless(shutil.which("flock"), "compiler locking requires flock")
     def test_small_builders_wait_for_the_shared_compiler_lock(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -27,13 +27,17 @@ class MemoryLimitTests(unittest.TestCase):
             script = script.replace("/sys/fs/cgroup", str(root / "hidden-cgroups"))
             script = script.replace("/etc/nix/bend-memory-max", str(root / "budget"))
             cases = (
-                (4, ["fixture.bend", "-o", "out.c"], True),
-                (8, ["fixture.bend", "-o", "out.c"], False),
-                (4, ["fixture.bend", "--", "-o"], False),
-                (16, ["fixture.bend", "-o", "out.c"], True),
+                (4, ["fixture.bend", "-o", "out.c"], True, ""),
+                (8, ["fixture.bend", "-o", "out.c"], False, ""),
+                (4, ["fixture.bend", "--", "-o"], False, ""),
+                (16, ["fixture.bend", "-o", "out.c"], True, ""),
+                # macOS: large hosts still queue output builds across agent sessions.
+                (32, ["fixture.bend", "-o", "out.c"], True, "1"),
+                (32, ["fixture.bend", "--", "-o"], False, "1"),
             )
-            for gib, arguments, queued in cases:
-                with self.subTest(gib=gib, arguments=arguments), compiler.open("rb") as lock:
+            for gib, arguments, queued, serialize in cases:
+                with self.subTest(gib=gib, arguments=arguments, serialize=serialize), compiler.open("rb") as lock:
+                    (root / "budget").unlink(missing_ok=True)
                     (root / "meminfo").write_text(f"MemTotal: {gib * 1024 ** 2} kB\n")
                     if gib == 16:
                         (root / "budget").write_text(f"{3 * 1024 ** 3}\n")
@@ -44,6 +48,7 @@ class MemoryLimitTests(unittest.TestCase):
                             "BUN_JSC_forceRAMSize": "",
                             "bend_compiler": str(compiler),
                             "bend_flock": shutil.which("flock"),
+                            "bend_serialize": serialize,
                         },
                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                     )
@@ -73,6 +78,14 @@ class MemoryLimitTests(unittest.TestCase):
             ("large cgroup", 16 * gib, str(8 * gib), "max", "", ""),
             ("explicit override", 4 * gib, "max", "max", "2147483648", "2147483648"),
         )
+        # Without /proc (macOS), the script must not fail or hint the GC.
+        result = subprocess.run(
+            ["bash", "-eu", "-c",
+             SOURCE.read_text().replace("/proc/", "/nonexistent-proc/") + '\nprintf "%s" "${BUN_JSC_forceRAMSize:-}"'],
+            env=os.environ | {"BUN_JSC_forceRAMSize": "", "bend_serialize": "1"},
+            capture_output=True, text=True, check=True,
+        )
+        self.assertEqual(result.stdout, "", result.stderr)
         for name, physical, child, parent, override, expected in cases:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
