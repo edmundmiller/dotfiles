@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  pkgs,
   isDarwin,
   ...
 }:
@@ -31,14 +32,16 @@ in
       # Allow user to run `tailscale serve` without sudo for locally managed services
       services.tailscale.extraSetFlags = [ "--operator=${config.user.name}" ];
 
-      # MagicDNS
+      # Tailscale routes MagicDNS through tailscale0; global DNS needs public resolvers.
       services.resolved.enable = true;
+      systemd.services.systemd-resolved.serviceConfig.ExecStart = mkForce [
+        ""
+        "${pkgs.systemd-resolved-mdns}/lib/systemd/systemd-resolved"
+      ];
       networking.nameservers = [
-        "100.100.100.100"
         "8.8.8.8"
         "1.1.1.1"
       ];
-      networking.search = [ "cinnamon-rooster.ts.net" ];
     })
 
     # The standalone GUI app owns the macOS tunnel. Rex provides remote

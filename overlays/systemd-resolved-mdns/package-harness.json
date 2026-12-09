@@ -1,0 +1,6 @@
+{
+  "source": "https://github.com/systemd/systemd.git",
+  "ref": "v261",
+  "patches": ["patches/0001-no-mdns-conflict-advisories.patch"],
+  "checks": [["git", "diff", "--check"]]
+}
