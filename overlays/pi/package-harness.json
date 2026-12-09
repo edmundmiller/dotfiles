@@ -1,15 +1,8 @@
 {
   "source": "https://github.com/earendil-works/pi.git",
-  "ref": "de5344be516d160ba7d54ecb79abe37bd55cc8dc",
-  "patches": ["patches/0001-google-ai-plan.patch"],
+  "ref": "v1.9.0",
+  "patches": [],
   "checks": [
-    [
-      "curl",
-      "-fsSL",
-      "-o",
-      "packages/coding-agent/src/core/client-identity.ts",
-      "https://raw.githubusercontent.com/earendil-works/pi/421e93626f1a02d482a2f31ec7db8d9a10675c93/packages/coding-agent/src/core/client-identity.ts"
-    ],
     ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
     ["npm", "run", "hydrate:model-data"],
     ["npm", "run", "build:offline"],

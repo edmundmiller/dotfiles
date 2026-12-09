@@ -1,9 +1,5 @@
 {
-  "version": "1.7.0",
-  "sourceRev": "de5344be516d160ba7d54ecb79abe37bd55cc8dc",
-  "prHead": "421e93626f1a02d482a2f31ec7db8d9a10675c93",
-  "modelCatalogRev": "sha256-2f6cbe020a6095e2cd6279b360702a5710daccd35a7d105e74f8bedacb503754",
-  "sourceHash": "sha256-Xc1awgcOSMZA5WLPIio5Ev9wFkPQ8ttozi4TCgYBxmA=",
-  "clientIdentityHash": "sha256-MVEBZH7i587rpAZX1QicYF9gz797YC0LPH4wk0GwqVA=",
-  "npmDepsHash": "sha256-/IsxuJSoBguNy2UYN3XrPIxehjakzJfG1KlHzYgPjCg="
+  "version": "1.9.0",
+  "sourceHash": "sha256-HnPYPov2mIeJOjvq/A5frPLyVHcvlxzTTqh2exkva90=",
+  "npmDepsHash": "sha256-A+2LJGFoDGbfBa3027oKF8/Tju39F3kf3WcrMQl22P0="
 }
