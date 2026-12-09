@@ -6,7 +6,9 @@ control daemon uses a separate official-installer-managed writable binary under
 
 `config/codex/config.toml` seeds writable `~/.codex/config.toml`; subsequent
 settings are user-managed except enabled MCP blocks. Rules are writable seeds;
-`agents/*.toml` and the shared core `AGENTS.md` are managed. OAuth, sessions, and
+the shared core `AGENTS.md` is managed. There are no predefined subagent
+profiles; Codex designs subagents per task. `retire-worker-lanes.py` strips the
+retired Luna/Terra/Sol routing from live configs seeded before their removal. OAuth, sessions, and
 history remain runtime-owned. Shared skills use `~/.agents/skills`; Codex-only
 skills use `meta.targets = [ "codex" ]`.
 
@@ -35,8 +37,7 @@ skills use `meta.targets = [ "codex" ]`.
 
 ## Sources and checks
 
-Model defaults and delegation policy live in `config/codex/config.toml` and
-`config/codex/agents/`, not in this router. The writable live config may differ;
+Model defaults live in `config/codex/config.toml`, not in this router. The writable live config may differ;
 `codex features list` shows effective feature state.
 
 Focused checks: `python3 -m unittest tests.test_codex_model_config` and

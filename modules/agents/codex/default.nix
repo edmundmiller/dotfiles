@@ -54,9 +54,6 @@ in
     home.file = {
       # Keep startup context bounded; task procedures load through skills and routers.
       ".codex/AGENTS.md".text = agentCore;
-      ".codex/agents/luna_worker.toml".source = "${configDir}/codex/agents/luna_worker.toml";
-      ".codex/agents/terra_worker.toml".source = "${configDir}/codex/agents/terra_worker.toml";
-      ".codex/agents/sol_reviewer.toml".source = "${configDir}/codex/agents/sol_reviewer.toml";
     };
 
     home-manager.users.${config.user.name} =
@@ -105,6 +102,7 @@ in
           fi
 
           ${pkgs.coreutils}/bin/chmod u+w "$target" 2>/dev/null || true
+          ${pkgs.python3}/bin/python3 ${./retire-worker-lanes.py} "$target"
         '';
 
         home.activation.codex-vault-restore-guard-install =

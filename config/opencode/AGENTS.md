@@ -13,8 +13,8 @@ See [ADR 0013](../../docs/adr/0013-host-owned-agent-mcp.md) for ownership and
 `uv run --with json5 --with tomlkit python -m unittest tests.test_agent_mcp`
 for the focused adapter check.
 
-The module does not deploy `tool/`, `package.json`, `node_modules/`, or local
-plugins. Local plugins need explicit wiring and registration.
+There are no local tools or plugins. Add one only with explicit deployment
+wiring and registration.
 
 Run `hey check config/opencode modules/agents/opencode` for source and deployment
 changes. Cache deletion and activation are live repairs, not config validation.

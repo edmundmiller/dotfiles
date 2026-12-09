@@ -12,18 +12,11 @@ Runtime defaults:
 - On `nuc`, assume sessions are usually launched from Litter (originator `Litter`, source `vscode`) unless the user says otherwise.
 - On `nuc`, prefer terminal-first workflows and avoid GUI/open commands.
 - Keep escalation prompts low friction by requesting reusable prefix approvals for recurring safe commands.
-
-Delegation defaults:
-- Keep Sol as the primary coordinator and final decision-maker.
-- Delegate the smallest useful set of independent work: Luna for narrow or mechanical tasks, Terra for material judgment, and Sol review only when high risk warrants it. Do not delegate recursively.
-- Treat worker reports as claims. The primary waits for workers, inspects their changes, reruns relevant verification, and decides whether the requested outcome is complete.
 """
 
 [agents]
 enabled = true
 max_concurrent_threads_per_session = 100
-default_subagent_model = "gpt-5.6-luna"
-default_subagent_reasoning_effort = "max"
 
 [projects."/home/emiller/.config/dotfiles"]
 trust_level = "trusted"

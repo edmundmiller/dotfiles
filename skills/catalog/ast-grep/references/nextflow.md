@@ -34,21 +34,6 @@ ast-grep scan --rule rules/
 ast-grep run --pattern '$$$' --debug-query=ast workflow.nf
 ```
 
-## OpenCode MCP Tools
-
-OpenCode provides MCP tools for Nextflow ast-grep operations:
-
-| Tool                          | Purpose                         |
-| ----------------------------- | ------------------------------- |
-| `nf-ast-grep_find_processes`  | Find all process definitions    |
-| `nf-ast-grep_find_workflows`  | Find workflow definitions       |
-| `nf-ast-grep_find_channels`   | Find channel factory operations |
-| `nf-ast-grep_find_deprecated` | Find deprecated patterns        |
-| `nf-ast-grep_lint`            | Run all lint rules              |
-| `nf-ast-grep_search`          | Custom pattern search           |
-
----
-
 ## Common Patterns
 
 ### Channel Operations

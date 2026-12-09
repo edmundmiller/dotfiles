@@ -17,22 +17,10 @@ class CodexModelConfigTests(unittest.TestCase):
     def test_runtime_guidance_remains_top_level(self):
         self.assertTrue(self.config["developer_instructions"])
 
-    def test_custom_agent_lanes_are_deployed_with_read_only_reviewer(self):
-        expected = {
-            "luna_worker.toml": ("luna_worker", None),
-            "terra_worker.toml": ("terra_worker", None),
-            "sol_reviewer.toml": ("sol_reviewer", "read-only"),
-        }
-        module = MODULE.read_text(encoding="utf-8")
-
-        for filename, values in expected.items():
-            profile = tomllib.loads((AGENTS / filename).read_text(encoding="utf-8"))
-            name, sandbox = values
-            self.assertEqual(profile["name"], name)
-            self.assertEqual(profile.get("sandbox_mode"), sandbox)
-            self.assertTrue(profile["description"])
-            self.assertTrue(profile["developer_instructions"])
-            self.assertIn(f'".codex/agents/{filename}"', module)
+    def test_no_predefined_subagent_profiles(self):
+        self.assertFalse(AGENTS.exists())
+        self.assertNotIn(".codex/agents/", MODULE.read_text(encoding="utf-8"))
+        self.assertNotIn("default_subagent_model", self.config["agents"])
 
 
 if __name__ == "__main__":

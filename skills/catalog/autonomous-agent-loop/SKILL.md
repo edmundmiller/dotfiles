@@ -44,24 +44,6 @@ after unchanged status; do not poll immediately without a change or near deadlin
 Durable goals are checkpoints, not wake schedulers. Do not add a scheduler,
 dashboard, coordinator, or notification policy to keep this loop running.
 
-## Delegation return contract
-
-When delegation is authorized, share the acceptance criteria and authority.
-Request a compact structured report:
-
-- `status`: `DONE`, `CONTINUE`, `PARTIAL`, or `BLOCKED`.
-- `changed_paths`: every created, modified, or deleted path.
-- `verification`: exact checks and evidence, including failures.
-- `landing_state`: `UNLANDED`, `READY_FOR_DONE`, `LANDED`, or `BLOCKED`.
-- `next_action`: next owner and concrete action, or `none`.
-
-Include revision and checkout so the primary can inspect the actual changes.
-Wait for dependent workers, inspect their evidence, and resolve `CONTINUE` or
-`PARTIAL` results. A worker's `DONE` completes only its assignment. A verified
-local-only request can finish `UNLANDED`; when landing is requested and authorized,
-keep the goal open until landing is verified. Mark genuinely blocked work as
-blocked, not done.
-
 ## Evidence-first debugging
 
 Compare the original request, repeated follow-ups such as `continue` or `still

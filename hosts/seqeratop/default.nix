@@ -266,12 +266,6 @@
         # spawns entirely.
         home.sessionVariables = {
           SF_DISABLE_TELEMETRY = "true";
-
-          # Sol for coding, Terra for intent, Luna for done. Cursor stays on
-          # Pi's cycling list as the fallback when Codex is down.
-          PI_MODEL_SWITCH_INTENT = "openai-codex/gpt-6.1-sol";
-          PI_MODEL_SWITCH_CODING = "openai-codex/gpt-6.1-sol";
-          PI_MODEL_SWITCH_DONE = "openai-codex/gpt-6-luna";
         };
 
         home.activation.removeLegacyQmd = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

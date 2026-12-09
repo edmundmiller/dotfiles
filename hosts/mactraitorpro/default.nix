@@ -448,12 +448,6 @@ in
             "${config.dotfiles.configDir}/clin/config.toml";
         };
 
-        home.sessionVariables = {
-          PI_MODEL_SWITCH_INTENT = "openai-codex/gpt-6-astra";
-          PI_MODEL_SWITCH_CODING = "openai-codex/gpt-6.1-sol";
-          PI_MODEL_SWITCH_DONE = "openai-codex/gpt-6-luna";
-        };
-
         home.activation.removeLegacyQmd = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
           rm -f "$HOME/.bun/bin/qmd" "$HOME/.cache/npm/bin/qmd"
         '';
