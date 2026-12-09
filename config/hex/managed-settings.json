@@ -82,7 +82,7 @@
   "labs.keep_on_clipboard": false,
   "labs.copy_only": false,
   "labs.return_to_app": true,
-  "labs.spoken_formatting": false,
+  "labs.spoken_formatting": true,
   "labs.spoken_symbols": true,
   "labs.filler_words": true,
   "labs.clean_up_with_apple_intelligence": false,
