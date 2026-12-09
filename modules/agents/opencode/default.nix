@@ -2,6 +2,7 @@
   config,
   lib,
   pkgs,
+  isDarwin,
   ...
 }:
 let
@@ -36,6 +37,15 @@ in
 
           "opencode/command" = {
             source = "${configDir}/opencode/command";
+            recursive = true;
+          };
+        };
+
+        # OpenCode (Rune) desktop plugin: PR and default-branch status pills per session.
+        # The app asks once before running it, and again whenever its files change.
+        home.file = lib.optionalAttrs isDarwin {
+          "Library/Application Support/rune-opencode/plugins/pr-status" = {
+            source = "${configDir}/opencode/rune-plugins/pr-status";
             recursive = true;
           };
         };

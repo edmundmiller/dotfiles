@@ -1,0 +1,10 @@
+#:schema https://raw.githubusercontent.com/anomalyco/opencode-rune/dev/plugins/plugin.schema.json
+id = "pr-status"
+name = "PR status"
+version = "0.1.0"
+contract = "1.15"
+description = "Shows whether a session's PR merged and whether its commits reached the default branch"
+entry = "init.js"
+
+[[stores]]
+name = "status"

@@ -5,6 +5,11 @@ instructions, agents, and commands under `~/.config/opencode/`. Global
 instructions come from `config/agents/core.md`; sources are in
 `config/opencode/`.
 
+On Darwin it also deploys OpenCode (Rune) desktop plugins from
+`config/opencode/rune-plugins/` to
+`~/Library/Application Support/rune-opencode/plugins/`; each plugin's README
+says what it does and how to try it without deploying.
+
 Shared skills use `~/.agents/skills`; targeted skills use
 `~/.config/opencode/skills`. Plugin caches under `~/.cache/opencode` remain
 runtime-owned.
