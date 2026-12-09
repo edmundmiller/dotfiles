@@ -9,6 +9,9 @@ The requested host change authorizes its rebuild and activation; do not ask
 again. Leave unrelated pending drift alone. `hey re` can run long and may
 need a TTY for sudo. Piping its output can hide its exit status unless captured.
 
+- Activate only from the main checkout (`~/.config/dotfiles`). From an agent
+  worktree `hey re` refuses: land commits on main, then ask the operator to
+  update the main checkout and rebuild there. `hey re build` works anywhere.
 - Never run `hey re` through the bash tool.
 - Run it as a supervised PTY process in the current terminal session. When Rex
   or Herdr already hosts you, use it; never launch a nested one.

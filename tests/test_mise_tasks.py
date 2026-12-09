@@ -1188,5 +1188,68 @@ exit "${TEST_ACTIVATION_EXIT:-0}"
 
 
 
+class RebuildSourceGuardTests(unittest.TestCase):
+    """bin/hey.d/rebuild activates only from the repository's main checkout."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.main = self.tmp / "main"
+        self.worktree = self.tmp / "worktree"
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        subprocess.run([*git, "init", "-q", str(self.main)], check=True)
+        subprocess.run([*git, "-C", str(self.main), "commit", "-q", "--allow-empty", "-m", "base"], check=True)
+        subprocess.run([*git, "-C", str(self.main), "worktree", "add", "-q", "--detach", str(self.worktree)], check=True)
+        # Stand in for the real rebuild: record the arguments it would receive.
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        self.log = self.tmp / "calls"
+        stub = self.bin / "hey-task"
+        stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> {self.log}\n')
+        stub.chmod(0o755)
+
+    def run_task(self, cwd, *args, **env):
+        return subprocess.run(
+            ["bash", str(ROOT / "bin/hey.d/rebuild"), *args],
+            cwd=cwd,
+            env=os.environ | {"PATH": f"{self.bin}:{os.environ['PATH']}"} | env,
+            capture_output=True,
+            text=True,
+        )
+
+    def calls(self):
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def test_main_checkout_activates_with_arguments_intact(self):
+        result = self.run_task(self.main, "--show-trace")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), ["rebuild --show-trace"])
+
+    def test_worktree_activation_is_refused_and_names_the_main_checkout(self):
+        result = self.run_task(self.worktree)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("refusing to activate", result.stderr)
+        self.assertIn(str(self.main.resolve()), result.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_directory_outside_git_is_refused(self):
+        outside = self.tmp / "plain"
+        outside.mkdir()
+        result = self.run_task(outside)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.calls(), [])
+
+    def test_non_activating_actions_run_from_a_worktree(self):
+        for args in (["build"], ["check"], ["switch", "--dry-run"], ["--list-generations"], ["--rollback"], ["--help"]):
+            with self.subTest(args=args):
+                self.assertEqual(self.run_task(self.worktree, *args).returncode, 0)
+        self.assertEqual(len(self.calls()), 6)
+
+    def test_explicit_override_activates_from_a_worktree(self):
+        result = self.run_task(self.worktree, HEY_REBUILD_FROM_WORKTREE="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), ["rebuild"])
+
+
 if __name__ == "__main__":
     unittest.main()

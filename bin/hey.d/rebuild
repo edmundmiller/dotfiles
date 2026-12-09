@@ -3,4 +3,35 @@
 #MISE raw=true
 #MISE raw_args=true
 #MISE alias='re'
+set -euo pipefail
+
+# Activate only from the repository's main checkout. Agent worktrees and jj
+# workspaces lack the operator's in-progress work there, so activating one
+# silently rolls that work back off the host.
+activates() {
+  case "${1:-switch}" in build | check) return 1 ;; esac
+  local arg
+  for arg in "$@"; do
+    case "$arg" in -h | --help | --dry-run | --list-generations | --rollback) return 1 ;; esac
+  done
+}
+
+if activates "$@" && [[ "${HEY_REBUILD_FROM_WORKTREE:-}" != 1 ]]; then
+  top=$(git rev-parse --show-toplevel 2>/dev/null || true)
+  common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+  main=${common%/.git}
+  [[ -n $main ]] || main="the repository's main worktree"
+  if [[ -z $top || $common != */.git || $(cd "$top" && pwd -P) != $(cd "$main" && pwd -P) ]]; then
+    cat >&2 <<MSG
+hey re: refusing to activate from ${top:-$PWD}
+  Activate from the main checkout: $main
+  Other checkouts lack its in-progress work, so activating one rolls the host back.
+  Land your commits on main, update the main checkout, then run hey re there.
+  'hey re build' still works here. Set HEY_REBUILD_FROM_WORKTREE=1 only when this
+  checkout already contains everything in the main checkout.
+MSG
+    exit 1
+  fi
+fi
+
 exec hey-task rebuild "$@"

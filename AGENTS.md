@@ -88,6 +88,7 @@ Drop a row once its mistake can no longer happen.
 | Native binaries keep their real process name (no `.NAME-wrapped`)              | Blocking ast-grep `nix-wrapprogram-process-name` (pre-commit hook and `ast-grep-tests` check); `overlays/process-names.nix` for upstream packages |
 | Shared Darwin modules omit NixOS-only options with `optionalAttrs`, not `mkIf` | Advisory ast-grep `nix-darwin-mkif-option`; platform-guard trait                                                                                  |
 | Repo instructions live in `AGENTS.md`; repo skills in `.agents/skills/`        | Prek hooks (`hey check`, CI)                                                                                                                      |
+| Activate hosts only from the main checkout, never an agent worktree            | `bin/hey.d/rebuild` refuses other checkouts; `RebuildSourceGuardTests` in `tests/test_mise_tasks.py`                                              |
 
 ## Spring-cleaning history
 
