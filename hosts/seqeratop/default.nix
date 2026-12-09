@@ -98,8 +98,16 @@
             provider = "openrouter";
             id = "~typesafe/jev-latest";
           };
-          # Work host cycles only Sol 6.1 and Luna 6; shared defaults add Astra.
+          defaultProvider = "anthropic";
+          defaultModel = "claude-opus-5-5";
+          # Match the models shown in OpenCode Rune on this host.
           enabledModels = [
+            "anthropic/claude-opus-5-5"
+            "anthropic/claude-fable-5-2"
+            "anthropic/claude-sonnet-5-5"
+            "anthropic/claude-haiku-5-5"
+            "openai-codex/gpt-6.2-sol"
+            "openai-codex/gpt-6.1-terra"
             "openai-codex/gpt-6.1-sol"
             "openai-codex/gpt-6-luna"
           ];
