@@ -24,6 +24,12 @@
       "amp"
     ];
   };
+  # Read-only access to meetings Hex recorded on this machine; needs modules.desktop.apps.hex.
+  hex = {
+    transport = lib.mkDefault "stdio";
+    command = lib.mkDefault "/run/current-system/sw/bin/hex";
+    args = lib.mkDefault [ "mcp" ];
+  };
   linear.url = lib.mkDefault "https://mcp.linear.app/mcp";
   notion = {
     url = lib.mkDefault "https://mcp.notion.com/mcp";

@@ -1057,6 +1057,23 @@
         "type": "github"
       }
     },
+    "hex-repo": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796673309,
+        "narHash": "sha256-C1Fw0IzGa1R461ib0y6kDDyHyZC0TXWeonJ+DKSWMB8=",
+        "owner": "anomalyco",
+        "repo": "hex",
+        "rev": "741c789db9829fbb236165d62dd15eb4e268049c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "anomalyco",
+        "ref": "v3.7.0",
+        "repo": "hex",
+        "type": "github"
+      }
+    },
     "home-manager": {
       "inputs": {
         "nixpkgs": [
@@ -2170,6 +2187,7 @@
         "duckdb-skills": "duckdb-skills",
         "emilkowalski-skills": "emilkowalski-skills",
         "gitbutler-repo": "gitbutler-repo",
+        "hex-repo": "hex-repo",
         "humanlayer-skills": "humanlayer-skills",
         "kitlangton-skills": "kitlangton-skills",
         "marimo-pair-repo": "marimo-pair-repo",

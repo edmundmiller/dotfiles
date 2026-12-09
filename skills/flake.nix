@@ -127,6 +127,12 @@
       flake = false;
     };
 
+    # Keep this tag in step with packages/hex so skills match the installed CLI.
+    hex-repo = {
+      url = "github:anomalyco/hex/v3.7.0";
+      flake = false;
+    };
+
     modem-skills = {
       url = "github:modem-dev/skills";
       flake = false;
@@ -271,6 +277,19 @@
           opencode = opencodeEnabled;
         };
         activeSkillTargets = lib.filter (target: targetEnabled.${target}) allSkillTargets;
+        hexEnabled = moduleEnabled [
+          "modules"
+          "desktop"
+          "apps"
+          "hex"
+          "enable"
+        ];
+        # Upstream publishes its general CLI skill as site/public/skill.md.
+        hexSkills = pkgs.runCommand "hex-skills" { } ''
+          mkdir -p "$out/hex"
+          cp ${inputs.hex-repo}/site/public/skill.md "$out/hex/SKILL.md"
+          cp -R ${inputs.hex-repo}/skills/hex-annotate ${inputs.hex-repo}/skills/hex-personal-commands "$out/"
+        '';
         rexEnabled = moduleEnabled [
           "modules"
           "shell"
@@ -785,6 +804,12 @@
                   filter.maxDepth = 1;
                 };
 
+                hex = {
+                  path = hexSkills;
+                  subdir = ".";
+                  filter.maxDepth = 1;
+                };
+
                 modem = {
                   path = inputs.modem-skills.outPath;
                   subdir = ".";
@@ -895,6 +920,16 @@
                 skill-doctor.from = "common-skill-doctor";
                 skill-doctor.path = ".";
 
+              }
+              // lib.optionalAttrs hexEnabled {
+                hex.from = "hex";
+                hex.path = "hex";
+
+                hex-annotate.from = "hex";
+                hex-annotate.path = "hex-annotate";
+
+                hex-personal-commands.from = "hex";
+                hex-personal-commands.path = "hex-personal-commands";
               }
               // lib.optionalAttrs hunkEnabled {
                 hunk-review.from = "hunk";

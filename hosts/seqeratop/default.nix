@@ -90,6 +90,7 @@
             seqera.enable = true;
             linear.enable = false;
             openaiDeveloperDocs.enable = true;
+            hex.enable = true;
           };
         };
         pi = {
