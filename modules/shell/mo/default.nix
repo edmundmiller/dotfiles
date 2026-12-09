@@ -40,6 +40,15 @@ let
     ];
     text = builtins.readFile ../../../config/mole/prune-agent-data.sh;
   };
+  cachePrune = pkgs.writeShellApplication {
+    name = "prune-tool-caches";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      # launchd's PATH lacks Homebrew, mise, uv and OrbStack.
+      export PATH="${config.user.home}/.local/bin:/opt/homebrew/bin:/etc/profiles/per-user/${config.user.name}/bin:/run/current-system/sw/bin:/usr/local/bin:$PATH"
+      ${builtins.readFile ../../../config/mole/prune-tool-caches.sh}
+    '';
+  };
 in
 {
   options.modules.shell.mo = with types; {
@@ -48,6 +57,9 @@ in
     # Weekly removal of agent scratch, job output, evidence and clean worktrees
     # untouched for 30 days. AGENT_PRUNE_DRY_RUN=1 prune-agent-data previews it.
     agentPrune.enable = mkBoolOpt false;
+    # Weekly uv, Homebrew, pnpm, npm, bun, mise and Docker cache prune.
+    # CACHE_PRUNE_DRY_RUN=1 prune-tool-caches previews it.
+    cachePrune.enable = mkBoolOpt false;
     purgePaths = mkOpt' (listOf str) [ ] ''
       Project scan directories for `mo purge`, written to
       $XDG_CONFIG_HOME/mole/purge_paths (one path per line).
@@ -73,9 +85,29 @@ in
           homebrew.brews = [ "homebrew/core/mole" ];
           environment.systemPackages = [ mole ];
           user.packages =
-            optionals cfg.diskReport.enable [ diskReport ] ++ optionals cfg.agentPrune.enable [ agentPrune ];
+            optionals cfg.diskReport.enable [ diskReport ]
+            ++ optionals cfg.agentPrune.enable [ agentPrune ]
+            ++ optionals cfg.cachePrune.enable [ cachePrune ];
           launchd.user.agents =
-            optionalAttrs cfg.agentPrune.enable {
+            optionalAttrs cfg.cachePrune.enable {
+              prune-tool-caches = {
+                command = "${cachePrune}/bin/prune-tool-caches";
+                serviceConfig = {
+                  # Sunday, before the agent prune and the disk report.
+                  StartCalendarInterval = {
+                    Weekday = 0;
+                    Hour = 8;
+                    Minute = 0;
+                  };
+                  ProcessType = "Background";
+                  LowPriorityIO = true;
+                  StandardOutPath = "${config.user.home}/Library/Logs/prune-tool-caches.log";
+                  StandardErrorPath = "${config.user.home}/Library/Logs/prune-tool-caches.err.log";
+                  EnvironmentVariables.HOME = config.user.home;
+                };
+              };
+            }
+            // optionalAttrs cfg.agentPrune.enable {
               prune-agent-data = {
                 command = "${agentPrune}/bin/prune-agent-data";
                 serviceConfig = {

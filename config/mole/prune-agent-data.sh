@@ -47,7 +47,8 @@ remove_worktree() {
 
 for wt in "$HOME"/src/*/.claude/worktrees/* "$HOME"/src/*/*/.claude/worktrees/* \
   "$HOME"/src/*/*/*/.claude/worktrees/* "$HOME"/.t3/worktrees/* "$HOME"/.t3/worktrees/*/* \
-  "$HOME"/.codex/worktrees/*/*; do
+  "$HOME"/.codex/worktrees/*/* "$HOME"/*/.claude/worktrees/* "$HOME"/.cursor/worktrees/*/* \
+  "$HOME"/.warp-preview/worktrees/*/* "$HOME"/.omp/wt/*; do
   [[ -f $wt/.git ]] && remove_worktree "$wt"
 done
 
