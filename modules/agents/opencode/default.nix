@@ -37,10 +37,6 @@ in
           # TODO(opencode-v2): Restore DCP after its plugin supports the V2 API.
           # TODO(opencode-v2): Restore smart-title after its plugin supports the V2 API.
 
-          "opencode/agent" = {
-            source = "${configDir}/agents/modes";
-            recursive = true;
-          };
           "opencode/command" = {
             source = "${configDir}/opencode/command";
             recursive = true;

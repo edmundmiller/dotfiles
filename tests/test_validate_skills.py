@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VALIDATOR = ROOT / "skills" / "catalog" / "skill-quality" / "scripts" / "validate.py"
+VALIDATOR = ROOT / "scripts" / "validate_skills.py"
 
 
 class SkillQualityValidatorTests(unittest.TestCase):

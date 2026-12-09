@@ -1,6 +1,6 @@
 ---
 purpose: Explain shared agent configuration ownership and deployment.
-applies_to: Changes to shared agent skills, modes, or startup context.
+applies_to: Changes to shared agent skills or startup context.
 entrypoint: Use config/agents/AGENTS.md, then the relevant source directory.
 verification: Rebuild and inspect the affected runtime path.
 update_when: Supported runtimes, paths, or deployment behavior changes.
@@ -8,28 +8,27 @@ update_when: Supported runtimes, paths, or deployment behavior changes.
 
 # Agents Configuration
 
-Shared thin startup context and modes for AI coding agents. Global skills live
+Shared thin startup context for AI coding agents. Global skills live
 in `skills/catalog/`; validate them with
-`skills/catalog/skill-quality/scripts/validate.py`.
+`scripts/validate_skills.py`.
 
 ## Directory Structure
 
 ```
 config/agents/
-├── core.md      # Bounded universal startup invariants
-└── modes/       # Agent modes
+└── core.md      # Bounded universal startup invariants
 ```
 
 ## Supported Agents
 
 This configuration is shared across agent runtimes with generated skill targets:
 
-| Agent    | Shared skills         | Modes location              | Instruction surface            |
-| -------- | --------------------- | --------------------------- | ------------------------------ |
-| Claude   | Targeted shared links | `~/.claude/agents/`         | `~/.claude/CLAUDE.md`          |
-| Codex    | `~/.agents/skills/`   | Native profiles             | `~/.codex/AGENTS.md`           |
-| OpenCode | `~/.agents/skills/`   | `~/.config/opencode/agent/` | `~/.config/opencode/AGENTS.md` |
-| Pi       | `~/.agents/skills/`   | Native prompts and agents   | `~/.pi/agent/AGENTS.md`        |
+| Agent    | Shared skills         | Instruction surface            |
+| -------- | --------------------- | ------------------------------ |
+| Claude   | Targeted shared links | `~/.claude/CLAUDE.md`          |
+| Codex    | `~/.agents/skills/`   | `~/.codex/AGENTS.md`           |
+| OpenCode | `~/.agents/skills/`   | `~/.config/opencode/AGENTS.md` |
+| Pi       | `~/.agents/skills/`   | `~/.pi/agent/AGENTS.md`        |
 
 The [Claude module](../../modules/agents/claude/default.nix) selects which skills
 to link under `~/.claude/skills` from the canonical copies in `~/.agents/skills`.
@@ -73,15 +72,10 @@ Query live sources instead of maintaining an inventory:
 find skills/catalog .agents/skills skills/conditional -name SKILL.md -type f | sort
 ```
 
-## Modes
+## Subagents
 
-Agent modes are specialized configurations for different tasks:
-
-- **boomerang** - Orchestrator mode for complex multi-step tasks
-- **coder** - Default coding assistant mode
-- **code-simplifier** - Focused on simplifying existing code
-- **cursor** - Cursor-style code editing
-- **sem-review** - Flexible semantic diff/review mode (sem-first, expand when needed)
+There are no predefined subagent roles. Agents design subagents per task; put
+a repeatable workflow in a skill instead of a fixed role.
 
 ## Startup context
 

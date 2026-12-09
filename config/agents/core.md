@@ -29,10 +29,6 @@ update_when: Universal invariants change.
   Load matching skills; use existing guarded interfaces. Check the tool and
   skill list (loop, schedule, Monitor, scheduled-tasks) before saying waiting,
   watching, or checking back later is impossible.
-- Use `rex` for long-running work/subagents; first load the `rex` skill.
-  Track active processes through verified ephemeral-pane/session cleanup;
-  preserve persistent/user panes. Silently ignore cleared-ID notifications,
-  including empty process lists.
 - Prefer the smallest correct change; preserve useful capabilities.
 - Prove completion empirically. Implementers and reviewers
   verify observable behavior against the acceptance criteria from the

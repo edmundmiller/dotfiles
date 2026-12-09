@@ -9,5 +9,5 @@ Keep the entrypoint a concise task router. Link detailed runbooks/examples in
 when those resources earn their place. Short skills need no extra structure.
 
 Run the quality validator at
-`skills/catalog/skill-quality/scripts/validate.py` on each changed skill. Add
+`scripts/validate_skills.py` on each changed skill. Add
 package-owned tests for helpers; the validator does not test script semantics.

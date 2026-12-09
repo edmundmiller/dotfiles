@@ -4,7 +4,8 @@
 its limit is 400 words. Keep task procedures in skills or scoped guides.
 Unslop writing rules live in `skills/catalog/unslop/`; do not copy them into
 `core.md`.
-`modes/` deploys to `~/.claude/agents` and `~/.config/opencode/agent`.
+Do not add predefined subagent roles; agents design subagents per task. A
+repeatable workflow belongs in a skill.
 
 - Global skills: `skills/catalog/`, with selection and target wiring in
   `skills/flake.nix`; see [skills guidance](../../skills/AGENTS.md).

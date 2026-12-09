@@ -25,7 +25,7 @@ or symlinks preserve the overwrite guard rather than replacing local edits.
 ## Changes and checks
 
 - Local metadata/content needs no manufactured lock change. Validate with
-  `python3 skills/catalog/skill-quality/scripts/validate.py <skill-directory>`.
+  `python3 scripts/validate_skills.py <skill-directory>`.
 - Remote sources use pinned `flake = false` inputs and explicit selection.
   `hey skills-update` updates the child lock. `hey skills-sync` syncs the parent
   **and rebuilds the host**; use it without asking again when applying a requested

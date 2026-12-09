@@ -10,6 +10,6 @@ portable descriptions (historically `${uA}` → subagent tool, `${b$}` → searc
 Verify those substitutions against the selected version before updating the guide.
 
 Record the selected Claude version or commit in the change, then run
-the quality validator at `skills/catalog/skill-quality/scripts/validate.py` on
+the quality validator at `scripts/validate_skills.py` on
 `skills/catalog/deslop`. Historical minified identifiers do not prove that a
 new bundle exposes the same tool placeholders.

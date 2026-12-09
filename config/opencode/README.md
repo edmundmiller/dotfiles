@@ -17,7 +17,6 @@ This directory contains configuration for OpenCode V2, installed as `opencode`.
 - `opencode.jsonc` - Main configuration, seeded as a writable bootstrap
 - `config/agents/core.md` - Global instructions deployed as `AGENTS.md`
 - `command/` - Slash commands
-- `config/agents/modes/` - Custom agents
 
 Shared OpenCode skills are discovered from `~/.agents/skills/`; explicit
 OpenCode-only skills use `~/.config/opencode/skills/`.

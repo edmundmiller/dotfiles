@@ -100,8 +100,7 @@ for `poteto-mode` or `sharpen`.
 
 Pistack installs no extensions, delegation backend, or registered agents. The
 upstream agent briefs remain unchanged reference files, not discoverable Pi
-agents. The Pi module no longer deploys `config/pi/agents/` definitions for the
-removed backend. Other Pi extensions and the shared skills catalog are unchanged.
+agents. The repository carries no Pi agent definitions. Other Pi extensions and the shared skills catalog are unchanged.
 
 `PI.md` overrides Cursor-specific execution throughout the bundle. Run supported
 work inline in the current session. Report unavailable delegation, independent

@@ -1,7 +1,8 @@
 # Claude module
 
-`modules.agents.claude.enable` installs the CLI, `config/agents/core.md` as
-`~/.claude/CLAUDE.md`, and shared modes as `~/.claude/agents/`.
+`modules.agents.claude.enable` installs the CLI and `config/agents/core.md` as
+`~/.claude/CLAUDE.md`. There are no predefined subagents; Claude designs them
+per task.
 
 Settings are a writable bootstrap from `config/claude/settings.json`. It
 three-way merges against the template it last applied
@@ -28,13 +29,9 @@ marketplace without changing existing permissions, hooks, instructions, or MCP.
 into the canonical `~/.agents/skills` tree. Other Claude skill copies are
 removed; the full catalog must not be duplicated there. `skills/flake.nix` owns shared skill sources and selection.
 
-`claude-session-budget-hooks` upserts `config/claude/session-budget-hook.py` into
-the live settings on `SessionStart`, `UserPromptSubmit`, and `Stop`. The hook only
-warns, never blocks. Generation warnings run on `UserPromptSubmit` and `Stop`
-alongside the context check. `SessionStart` resume behavior is unchanged.
-Hooks are upserted by command string rather than declared in
-the template because the bootstrap keeps the runtime's hook list. Keep any new
-hook additive so Herdr, Entire, and plugin hooks survive.
+Runtime hooks such as Herdr's live in the writable settings, not the template.
+`claude-stale-hook-cleanup` drops entries whose `~/.claude/hooks/` target is
+gone, so removing a managed hook link also retires its registration.
 
 Run `python3 -m unittest tests.test_agent_instruction_wiring` and
 `hey check modules/agents/claude config/claude` for bootstrap or skill-link

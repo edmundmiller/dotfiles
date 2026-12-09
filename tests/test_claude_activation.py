@@ -33,11 +33,11 @@ class ClaudeActivationTests(unittest.TestCase):
             claude = Path(tmp) / ".claude"
             hooks_dir = claude / "hooks"
             hooks_dir.mkdir(parents=True)
-            (hooks_dir / "session-budget").write_text("#!/bin/sh\n")
+            (hooks_dir / "present-hook").write_text("#!/bin/sh\n")
             (hooks_dir / "scratch-env").symlink_to(Path(tmp) / "gone.sh")
             settings = claude / "settings.json"
             kept_pre = entry("/opt/runtime/pre-tool-use", matcher=".*")
-            kept_budget = entry("$HOME/.claude/hooks/session-budget")
+            kept_present = entry("$HOME/.claude/hooks/present-hook")
             kept_foreign = entry("bash '/elsewhere/.claude/hooks/missing.sh'")
             settings.write_text(
                 json.dumps(
@@ -49,7 +49,7 @@ class ClaudeActivationTests(unittest.TestCase):
                                 entry("$HOME/.claude/hooks/scratch-env", matcher="Bash"),
                             ],
                             "SessionStart": [entry("$HOME/.claude/hooks/scratch-env")],
-                            "Stop": [kept_budget, kept_foreign],
+                            "Stop": [kept_present, kept_foreign],
                         },
                     }
                 )
@@ -64,11 +64,11 @@ class ClaudeActivationTests(unittest.TestCase):
                 json.loads(settings.read_text()),
                 {
                     "model": "keep",
-                    "hooks": {"PreToolUse": [kept_pre], "Stop": [kept_budget, kept_foreign]},
+                    "hooks": {"PreToolUse": [kept_pre], "Stop": [kept_present, kept_foreign]},
                 },
             )
             self.assertFalse((hooks_dir / "scratch-env").is_symlink())
-            self.assertTrue((hooks_dir / "session-budget").exists())
+            self.assertTrue((hooks_dir / "present-hook").exists())
         self.assertIn(
             "${./claude-stale-hook-cleanup.py}", CLAUDE_MODULE.read_text()
         )

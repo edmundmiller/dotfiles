@@ -15,7 +15,7 @@ Refresh:
 2. Restore `metadata.source`, `metadata.pin`, and `metadata.tweet`.
 3. Keep the `This checkout` section.
 4. Point `metadata.pin` and the source URL at the new commit.
-5. Run `python3 skills/catalog/skill-quality/scripts/validate.py skills/catalog/unslop`.
+5. Run `python3 scripts/validate_skills.py skills/catalog/unslop`.
 
 Also run `python3 -m unittest tests.test_agent_instruction_wiring`; it verifies
 the pinned vendored body hash, routing, metadata, and local-section boundary.

@@ -24,7 +24,7 @@ limits. API examples were not runtime-tested here.
 
 Refresh from an explicit reviewed commit, copy both upstream files and the
 license, review their contents, update this pin, and run the repository
-skill-quality validator.
+skill validator (`scripts/validate_skills.py`).
 
 The catalog auto-enables this skill globally through existing Nix selection.
 No installer, project-convention write, or host activation ran during vendoring.

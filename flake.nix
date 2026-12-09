@@ -702,7 +702,7 @@
                 entry = toString (
                   pkgs.writeShellScript "agent-instructions" ''
                     set -eu
-                    ${pkgs.python3}/bin/python3 ${./skills/catalog/skill-quality/scripts/validate.py} \
+                    ${pkgs.python3}/bin/python3 ${./scripts/validate_skills.py} \
                       ${./skills/catalog} ${./.agents/skills} ${./skills/conditional}
                   ''
                 );
@@ -1178,7 +1178,7 @@
                     cd ${./.}
                     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest \
                       tests/test_agent_run.py \
-                      tests/test_skill_quality_validator.py
+                      tests/test_validate_skills.py
                     touch $out
                   '';
 
@@ -1482,20 +1482,6 @@
                       tests/test_retired_moshi.py \
                       tests/test_pi_update.py \
                       tests/test_codex_model_config.py
-                    touch $out
-                  '';
-
-              claude-session-budget-tests =
-                pkgs.runCommand "claude-session-budget-tests"
-                  {
-                    nativeBuildInputs = [ pkgs.python3 ];
-                    # The sandbox has no system zone database; the hook's
-                    # America/Chicago conversion needs a real one.
-                    PYTHONTZPATH = "${pkgs.tzdata}/share/zoneinfo";
-                  }
-                  ''
-                    cd ${./.}
-                    PYTHONDONTWRITEBYTECODE=1 python3 tests/test_claude_session_budget.py
                     touch $out
                   '';
 

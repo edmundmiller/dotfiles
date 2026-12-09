@@ -205,7 +205,7 @@ def main(argv: list[str] | None = None) -> int:
         for finding in findings:
             print(f"{finding.path}: {finding.code}: {finding.message}")
         status = "PASS" if not findings else "FAIL"
-        print(f"{status} skill-quality checked={len(skills)} findings={len(findings)}")
+        print(f"{status} validate-skills checked={len(skills)} findings={len(findings)}")
     return 1 if findings else 0
 
 

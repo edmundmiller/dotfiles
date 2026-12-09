@@ -152,8 +152,8 @@ CHECKS = {
         "bin/agent-*",
         "bin/hey.d/agent/*",
         "tests/test_agent_run.py",
-        "tests/test_skill_quality_validator.py",
-        "skills/catalog/skill-quality/*",
+        "tests/test_validate_skills.py",
+        "scripts/validate_skills.py",
     ],
     "done-delivery-tests": [
         "skills/catalog/done/*",
@@ -229,12 +229,6 @@ CHECKS = {
         "tests/test_agent_response_contract.py",
         "tests/test_pi_update.py",
         "tests/test_codex_model_config.py",
-    ],
-    "claude-session-budget-tests": [
-        "config/claude/session-budget-hook.py",
-        "modules/agents/claude/*",
-        "tests/fixtures/claude-session-budget/*",
-        "tests/test_claude_session_budget.py",
     ],
     "agent-skills-marker-migration-tests": [
         "modules/agents/skills/*",

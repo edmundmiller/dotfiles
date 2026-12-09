@@ -16,7 +16,7 @@ sensitive events out of reports. CLI and parser examples were not runtime-tested
 
 Refresh from an explicit reviewed commit, copy the upstream entrypoint and
 license, review the content, update this pin, and run the repository
-skill-quality validator.
+skill validator (`scripts/validate_skills.py`).
 
 Keep the guide at [analyze-logs.md](analyze-logs.md), without skill frontmatter.
 `review-logging-patterns` owns its discovery and safety boundaries. Refreshes
