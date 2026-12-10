@@ -180,7 +180,17 @@ CAPTURE
     printf 'configurationRevision=%s\n' "$(nixos-version --configuration-revision)"
     date -u +capacitySampleUTC=%FT%TZ
     printf 'CPUs=%s Load=%s\n' "$(getconf _NPROCESSORS_ONLN)" "$(cat /proc/loadavg)"
-    awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/' /proc/meminfo
+    awk '/^(MemTotal|MemFree|MemAvailable|Buffers|Cached|SwapTotal|SwapFree|AnonPages|Shmem|Slab|SReclaimable|SUnreclaim|Unevictable|KernelStack|PageTables):/' /proc/meminfo
+    # Distinguish workload memory from ZFS ARC before changing host capacity.
+    # Process names and cgroup accounting only, never arguments or environments.
+    printf 'residentMemoryKiBByProcess\n'
+    ps -eo pid,comm,rss --sort=-rss | sed -n '1,16p'
+    printf 'memoryBytesByCgroup\n'
+    systemd-cgtop --batch --iterations=1 --depth=2 --order=memory --raw | sed -n '1,25p'
+    if test -r /proc/spl/kstat/zfs/arcstats; then
+      printf 'zfsArcMemoryBytes\n'
+      awk '$1 ~ /^(size|c|c_min|c_max|memory_all_bytes|memory_free_bytes|memory_available_bytes)$/ {print $1 "=" $3}' /proc/spl/kstat/zfs/arcstats
+    fi
     for resource in cpu memory io; do
       printf '%sPressure\n' "$resource"
       cat "/proc/pressure/$resource"
