@@ -12,6 +12,7 @@ case "${1:-}" in
     sudo -n bash -s <<'RECLAIM'
     set -euo pipefail
     home=/var/lib/amp-orbs
+    cd "$home"
     uid=$(id -u amp-orbs)
     exec 9<"$home/.local/state/amp-orbs/dispatch.lock"
     flock -n 9 || { echo 'FAIL: orb lifecycle operation is active' >&2; exit 1; }

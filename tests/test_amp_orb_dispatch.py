@@ -61,7 +61,8 @@ class OrbDispatchTests(unittest.TestCase):
                     'hostname': 'echo nuc',
                     'id': 'echo 1001',
                     'nixos-version': 'echo exact-revision',
-                    'podman': 'echo running' if running else 'true',
+                    'podman': 'test "$PWD" = "$HOME" || exit 1\n' +
+                        ('echo running' if running else 'true'),
                     'sudo': 'shift; if [ "${1:-}" = -u ]; then shift 2; fi; exec "$@"',
                     'sync': f"printf 'MemAvailable: {after} kB\\n' > '{meminfo}'; touch '{root / 'synced'}'",
                     'systemctl': 'if [ "$1" = show ]; then\n'
