@@ -78,6 +78,11 @@ let
         default = { };
         description = "Per-tool Pi exposure overrides; keys are tool names or `*` patterns. Nix sorts keys, so overlapping patterns apply alphabetically; prefer exact names.";
       };
+      denyTools = mkOption {
+        type = types.listOf (types.strMatching "[A-Za-z0-9_.-]+");
+        default = [ ];
+        description = "Exact tool names every agent blocks: Pi hides them, Codex disables them, Claude, OpenCode and Amp deny them. Patterns are not portable, so none are accepted.";
+      };
       excludeAgents = mkOption {
         type = types.listOf (types.enum runtimes);
         default = [ ];
@@ -156,6 +161,7 @@ in
         lib.hm.dag.entryAfter
           [
             "linkGeneration"
+            "claude-settings-bootstrap"
             "codex-config-bootstrap"
             "claude-mcp-cleanup"
             "opencode-v1-cleanup"

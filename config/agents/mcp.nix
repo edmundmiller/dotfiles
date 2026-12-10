@@ -7,6 +7,15 @@
     bearerTokenEnv = lib.mkDefault "GITHUB_PAT";
     # App-launched Claude (T3, desktop) never sees the login environment.
     bearerTokenCommand = lib.mkDefault "${lib.getExe pkgs.gh} auth token";
+    # Remote writes skip local checks, signing and the main-first workflow; use git and gh.
+    denyTools = lib.mkDefault [
+      "push_files"
+      "create_or_update_file"
+      "delete_file"
+      "merge_pull_request"
+      "create_repository"
+      "fork_repository"
+    ];
   };
   browse = {
     transport = lib.mkDefault "stdio";
@@ -35,7 +44,28 @@
     url = lib.mkDefault "https://mcp.notion.com/mcp";
     excludeAgents = lib.mkDefault [ "amp" ];
   };
-  seqera.url = lib.mkDefault "https://mcp.seqera.io/mcp";
+  seqera = {
+    url = lib.mkDefault "https://mcp.seqera.io/mcp";
+    # Shared Platform state: deletions, credentials, organizations and compute environments.
+    # Launches stay available; they are this server's main use.
+    denyTools = lib.mkDefault [
+      "platform_delete_action"
+      "platform_delete_compute_env"
+      "platform_delete_credentials"
+      "platform_delete_data_link"
+      "platform_delete_data_link_content"
+      "platform_delete_dataset"
+      "platform_delete_organization"
+      "platform_delete_pipeline"
+      "platform_delete_studio"
+      "platform_create_credentials"
+      "platform_update_credentials"
+      "platform_create_organization"
+      "platform_update_organization"
+      "platform_create_compute_env"
+      "platform_update_compute_env"
+    ];
+  };
   # Hosted OAuth with dynamic client registration; sign in once per agent.
   rocketlane = {
     url = lib.mkDefault "https://rocket-mcp.rl-platforms.rocketlane.com/mcp";
@@ -50,6 +80,11 @@
   screen-studio = {
     url = lib.mkDefault "http://127.0.0.1:38240/mcp";
     description = lib.mkDefault "Record, edit, transcribe and export Screen Studio videos; needs the app open.";
+    # Share links upload recordings publicly; preferences are app-wide.
+    denyTools = lib.mkDefault [
+      "project_export_link"
+      "app_preferences_update"
+    ];
   };
   superlogical.url = lib.mkDefault "https://www.superlogical.com/rex/community-mcp";
   openaiDeveloperDocs.url = lib.mkDefault "https://developers.openai.com/mcp";

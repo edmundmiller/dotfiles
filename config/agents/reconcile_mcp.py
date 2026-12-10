@@ -61,13 +61,47 @@ def render(agent, server):
                 result["headers"] = {"Authorization": "Bearer " + reference}
                 if agent == "opencode":
                     result["oauth"] = False
+    deny = server.get("denyTools") or []
+    if agent == "codex" and deny:
+        result["disabled_tools"] = deny
     if agent == "pi":
         result["exposure"] = server.get("piExposure") or "codemode"
-        if server.get("piToolExposure"):
-            result["toolExposure"] = server["piToolExposure"]
+        exposure = {
+            **(server.get("piToolExposure") or {}),
+            **{tool: "hidden" for tool in deny},
+        }
+        if exposure:
+            result["toolExposure"] = exposure
         if server.get("description"):
             result["description"] = server["description"]
     return result
+
+
+# Agents without a per-server tool filter block tools in a top-level list.
+DENY_LISTS = {
+    "claude": (".claude/settings.json", ("permissions", "deny")),
+    "opencode": (None, ("permissions",)),
+    "amp": (None, ("amp.tools.disable",)),
+}
+
+
+def deny_entry(agent, server, tool):
+    if agent == "opencode":
+        return {"action": f"{server}_{tool}", "resource": "*", "effect": "deny"}
+    return f"mcp__{server}__{tool}"
+
+
+def apply_deny(data, keys, previous, desired):
+    cursor = data
+    for key in keys[:-1]:
+        cursor = cursor.setdefault(key, {})
+    entries = [
+        entry
+        for entry in cursor.get(keys[-1], [])
+        if entry not in previous and entry not in desired
+    ]
+    if entries or desired or keys[-1] in cursor:
+        cursor[keys[-1]] = entries + desired
 
 
 def write_atomic(path, content):
@@ -92,6 +126,10 @@ def reconcile(home, manifest, dry_run=False, detach_store_links=False):
     state_path = home / ".local/state/agents/mcp-managed.json"
     state = json.loads(state_path.read_text()) if state_path.exists() else {}
     plans = []
+    extra_writes = []
+    previous_deny = state.get("deny", {})
+    pending_deny = {}
+    managed_deny = {}
     # Reconcile removed agents too, so disabling a target removes only our entries.
     # State from a removed runtime (e.g. OMP) has no target left to clean; drop it.
     for agent in sorted(set(manifest["agents"]) | (set(state) & set(TARGETS))):
@@ -141,6 +179,35 @@ def reconcile(home, manifest, dry_run=False, detach_store_links=False):
         cursor.update(desired)
         if agent == "pi":
             data["autoEnableCodemode"] = True
+        old_deny = previous_deny.get(agent, [])
+        new_deny = [
+            deny_entry(agent, name, tool)
+            for name, server in sorted(manifest["servers"].items())
+            if name in desired
+            for tool in server.get("denyTools") or []
+        ]
+        if agent in DENY_LISTS and (old_deny or new_deny):
+            deny_relative, deny_keys = DENY_LISTS[agent]
+            if deny_relative is None:
+                apply_deny(data, deny_keys, old_deny, new_deny)
+            else:
+                deny_path = home / deny_relative
+                if deny_path.is_symlink():
+                    raise ValueError(f"Refusing config symlink: {deny_path}")
+                deny_old = deny_path.read_text() if deny_path.exists() else ""
+                try:
+                    settings = json5.loads(deny_old) if deny_old else {}
+                except ValueError:
+                    raise ValueError(
+                        f"Invalid {agent} configuration: {deny_path}. No configs updated."
+                    ) from None
+                apply_deny(settings, deny_keys, old_deny, new_deny)
+                extra_writes.append(
+                    (deny_path, deny_old, json.dumps(settings, indent=2) + "\n")
+                )
+            pending_deny[agent] = old_deny + [e for e in new_deny if e not in old_deny]
+            if new_deny:
+                managed_deny[agent] = new_deny
         output = (
             tomlkit.dumps(data)
             if agent == "codex"
@@ -158,27 +225,28 @@ def reconcile(home, manifest, dry_run=False, detach_store_links=False):
             str(path)
             for _, path, old, new, _, _ in plans
             if old != new or path.is_symlink()
-        ]
+        ] + [str(path) for path, old, new in extra_writes if old != new]
     if not plans:
         return
     # Retain ownership before updating configs, allowing interrupted runs to retry deletions.
     pending = {agent: sorted(owned) for agent, _, _, _, owned, _ in plans}
+    if pending_deny:
+        pending["deny"] = pending_deny
     write_atomic(state_path, json.dumps(pending, indent=2) + "\n")
     for _, path, old, new, _, _ in plans:
         if old != new or path.is_symlink():
             write_atomic(path, new)
-    write_atomic(
-        state_path,
-        json.dumps(
-            {
-                agent: names
-                for agent, _, _, _, _, names in plans
-                if agent in manifest["agents"]
-            },
-            indent=2,
-        )
-        + "\n",
-    )
+    for path, old, new in extra_writes:
+        if old != new:
+            write_atomic(path, new)
+    final = {
+        agent: names
+        for agent, _, _, _, _, names in plans
+        if agent in manifest["agents"]
+    }
+    if managed_deny:
+        final["deny"] = managed_deny
+    write_atomic(state_path, json.dumps(final, indent=2) + "\n")
 
 
 def main():

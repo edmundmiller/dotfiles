@@ -240,6 +240,60 @@ command = "obsolete-runner"
             with self.subTest(agent=agent):
                 self.assertEqual(self.servers(agent), EXPECTED[agent])
 
+    def test_deny_tools_block_tools_in_every_agent_and_are_removed_when_dropped(self):
+        self.seed_configs()
+        self.write(
+            ".claude/settings.json",
+            json.dumps({"permissions": {"deny": ["Bash(rm *)"]}, "theme": "dark"}),
+        )
+        amp = json5.loads((self.home / PATHS["amp"]).read_text())
+        self.write(PATHS["amp"], json.dumps({**amp, "amp.tools.disable": ["mcp__other__x"]}))
+        self.manifest["servers"]["remote"]["denyTools"] = ["delete_file", "push"]
+        self.manifest["servers"]["remote"]["piToolExposure"] = {"get_*": "direct"}
+        self.run_cli()
+        self.assertEqual(
+            self.servers("pi")["remote"]["toolExposure"],
+            {"get_*": "direct", "delete_file": "hidden", "push": "hidden"},
+        )
+        self.assertEqual(
+            self.servers("codex")["remote"]["disabled_tools"], ["delete_file", "push"]
+        )
+        claude = json5.loads((self.home / ".claude/settings.json").read_text())
+        self.assertEqual(
+            claude["permissions"]["deny"],
+            ["Bash(rm *)", "mcp__remote__delete_file", "mcp__remote__push"],
+        )
+        self.assertEqual(claude["theme"], "dark")
+        self.assertEqual(
+            self.read_config("opencode")["permissions"],
+            [
+                {"action": "remote_delete_file", "resource": "*", "effect": "deny"},
+                {"action": "remote_push", "resource": "*", "effect": "deny"},
+            ],
+        )
+        self.assertEqual(
+            self.read_config("amp")["amp.tools.disable"],
+            ["mcp__other__x", "mcp__remote__delete_file", "mcp__remote__push"],
+        )
+        before = self.snapshot()
+        self.run_cli()
+        self.assertEqual(self.snapshot(), before)
+
+        self.manifest["servers"]["remote"]["denyTools"] = ["push"]
+        self.run_cli()
+        claude = json5.loads((self.home / ".claude/settings.json").read_text())
+        self.assertEqual(
+            claude["permissions"]["deny"], ["Bash(rm *)", "mcp__remote__push"]
+        )
+        self.manifest["servers"]["remote"]["denyTools"] = []
+        self.run_cli()
+        claude = json5.loads((self.home / ".claude/settings.json").read_text())
+        self.assertEqual(claude["permissions"]["deny"], ["Bash(rm *)"])
+        self.assertEqual(self.read_config("amp")["amp.tools.disable"], ["mcp__other__x"])
+        self.assertEqual(self.read_config("opencode")["permissions"], [])
+        self.assertNotIn("disabled_tools", self.servers("codex")["remote"])
+        self.assertEqual(self.servers("pi")["remote"]["toolExposure"], {"get_*": "direct"})
+
     def test_each_agent_exclusion_removes_previously_managed_entry(self):
         self.run_cli()
         for agent in PATHS:
