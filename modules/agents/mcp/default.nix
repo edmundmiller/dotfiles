@@ -51,6 +51,33 @@ let
         default = null;
         description = "Shell command printing the bearer token. Used by runtimes that can fetch headers at connect time (Claude), where app-launched processes lack the shell environment.";
       };
+      description = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "One-sentence summary Pi lists in its system prompt and codemode namespaces.";
+      };
+      piExposure = mkOption {
+        type = types.enum [
+          "codemode"
+          "deferred"
+          "direct"
+          "hidden"
+        ];
+        default = "codemode";
+        description = "How Pi reaches this server's tools; see Pi's MCP docs, Control tool exposure.";
+      };
+      piToolExposure = mkOption {
+        type = types.attrsOf (
+          types.enum [
+            "codemode"
+            "deferred"
+            "direct"
+            "hidden"
+          ]
+        );
+        default = { };
+        description = "Per-tool Pi exposure overrides; keys are tool names or `*` patterns. Nix sorts keys, so overlapping patterns apply alphabetically; prefer exact names.";
+      };
       excludeAgents = mkOption {
         type = types.listOf (types.enum runtimes);
         default = [ ];

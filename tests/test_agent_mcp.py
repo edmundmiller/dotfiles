@@ -220,6 +220,26 @@ command = "obsolete-runner"
         for agent in set(PATHS) - {"claude"}:
             self.assertEqual(self.servers(agent), EXPECTED[agent])
 
+    def test_pi_exposure_tool_exposure_and_description_reach_only_pi(self):
+        self.manifest["servers"]["remote"].update(
+            description="Remote example tools.",
+            piExposure="deferred",
+            piToolExposure={"search_*": "direct", "delete_*": "hidden"},
+        )
+        self.run_cli()
+        self.assertEqual(
+            self.servers("pi")["remote"],
+            {
+                **EXPECTED["pi"]["remote"],
+                "exposure": "deferred",
+                "toolExposure": {"search_*": "direct", "delete_*": "hidden"},
+                "description": "Remote example tools.",
+            },
+        )
+        for agent in set(PATHS) - {"pi"}:
+            with self.subTest(agent=agent):
+                self.assertEqual(self.servers(agent), EXPECTED[agent])
+
     def test_each_agent_exclusion_removes_previously_managed_entry(self):
         self.run_cli()
         for agent in PATHS:

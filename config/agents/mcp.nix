@@ -36,6 +36,21 @@
     excludeAgents = lib.mkDefault [ "amp" ];
   };
   seqera.url = lib.mkDefault "https://mcp.seqera.io/mcp";
+  # Hosted OAuth with dynamic client registration; sign in once per agent.
+  rocketlane = {
+    url = lib.mkDefault "https://rocket-mcp.rl-platforms.rocketlane.com/mcp";
+    description = lib.mkDefault "Rocketlane projects, tasks, phases, timesheets and users.";
+  };
+  # Needs an Avoma Organization/Enterprise plan or the API Access add-on.
+  avoma = {
+    url = lib.mkDefault "https://mcp.avoma.com/mcp";
+    description = lib.mkDefault "Avoma meetings, transcripts, notes and scorecards.";
+  };
+  # Served by the Screen Studio app (4.2.1+) on localhost only while it runs.
+  screen-studio = {
+    url = lib.mkDefault "http://127.0.0.1:38240/mcp";
+    description = lib.mkDefault "Record, edit, transcribe and export Screen Studio videos; needs the app open.";
+  };
   superlogical.url = lib.mkDefault "https://www.superlogical.com/rex/community-mcp";
   openaiDeveloperDocs.url = lib.mkDefault "https://developers.openai.com/mcp";
   # Rex SDK tools for Claude's Code Mode (tools.mcp__rex__rex_search); Pi loads them natively.

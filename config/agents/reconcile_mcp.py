@@ -62,7 +62,11 @@ def render(agent, server):
                 if agent == "opencode":
                     result["oauth"] = False
     if agent == "pi":
-        result["exposure"] = "codemode"
+        result["exposure"] = server.get("piExposure") or "codemode"
+        if server.get("piToolExposure"):
+            result["toolExposure"] = server["piToolExposure"]
+        if server.get("description"):
+            result["description"] = server["description"]
     return result
 
 

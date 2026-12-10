@@ -128,7 +128,9 @@ activation boundaries. It does not certify native sudo, keychain or activation.
 `config/pi/settings.jsonc` enables codemode alongside the ordinary tools.
 The host catalog in `modules.agents.mcp` supplies native MCP registrations in
 writable `~/.pi/agent/mcp.json`, with tools available through codemode rather
-than loading every tool into each prompt. GitHub's stdio launcher reads
+than loading every tool into each prompt. A catalog entry's `piExposure`,
+`piToolExposure` and `description` set Pi's `exposure`, `toolExposure` and
+`description`; other runtimes ignore them. GitHub's stdio launcher reads
 `gh auth token` at process start. Linear needs a one-time
 `pi mcp login linear`; its credentials stay in writable `~/.pi/agent/mcp-auth.json`.
 Use `pi mcp list` and `/mcp` to check connections.

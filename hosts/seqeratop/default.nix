@@ -91,6 +91,9 @@
             linear.enable = false;
             openaiDeveloperDocs.enable = true;
             hex.enable = true;
+            rocketlane.enable = true;
+            avoma.enable = true;
+            screen-studio.enable = true;
           };
         };
         pi = {
