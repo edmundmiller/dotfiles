@@ -1,0 +1,101 @@
+{
+  config,
+  lib,
+  pkgs,
+  isDarwin,
+  ...
+}:
+let
+  cfg = config.modules.desktop.macos.indexing;
+  inHome = map (path: "${config.user.home}/${path}");
+  manifest = pkgs.writeText "macos-dev-exclusions.json" (
+    builtins.toJSON {
+      spotlight = cfg.spotlightPaths;
+      timeMachine = cfg.timeMachinePaths;
+    }
+  );
+  reconcile = pkgs.writeShellScriptBin "macos-dev-exclusions" ''
+    exec ${pkgs.python3}/bin/python3 ${../../../config/macos/indexing.py} ${manifest} "$@"
+  '';
+in
+{
+  options.modules.desktop.macos.indexing = {
+    spotlightPaths = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = inHome [
+        "src"
+        "repos"
+        "Code"
+        "dev"
+        "Projects"
+        "GitHub"
+        "Workspace"
+        "Development"
+        "www"
+        "worktrees"
+        "orca/workspaces"
+        "conductor"
+        ".config/dotfiles"
+        ".config/workspaces"
+        ".codex/worktrees"
+        ".claude/worktrees"
+        ".herdr/worktrees"
+        ".t3/worktrees"
+        ".local/share/rex/workspaces"
+        ".amp"
+      ];
+      description = ''
+        Absolute local project and agent directories excluded from Spotlight
+        Privacy. Existing directories only; symlinks resolve to their targets.
+        Descendants, including node_modules, .direnv and target, are covered.
+        Remote Amp Orb filesystems are unaffected.
+      '';
+    };
+    timeMachinePaths = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = inHome [
+        ".npm/_cacache"
+        ".bun/install/cache"
+        ".cache/uv"
+        ".cache/pnpm"
+        ".cargo/registry"
+        ".cargo/git"
+        ".local/share/mise/downloads"
+      ];
+      description = ''
+        Absolute disposable cache directories excluded with tmutil's sticky
+        exclusion. Source repositories and worktrees remain backed up by default
+        because they may contain unpushed work. Library/Caches is already excluded
+        by macOS. Add project roots here only if another backup protects them.
+      '';
+    };
+  };
+
+  config = lib.optionalAttrs isDarwin (
+    lib.mkIf config.modules.desktop.macos.enable {
+      environment.systemPackages = [ reconcile ];
+
+      # Custom activation names are not executed by nix-darwin. Run in the real
+      # user's context, as does the login agent, rather than root's search session.
+      system.activationScripts.postActivation.text = lib.mkAfter ''
+        if ! /usr/bin/sudo -H -u ${lib.escapeShellArg config.user.name} ${reconcile}/bin/macos-dev-exclusions; then
+          echo "warning: development indexing exclusions failed; run macos-dev-exclusions --check" >&2
+        fi
+      '';
+
+      # Retry missing future roots and transient Spotlight failures without
+      # crawling repositories or installing one watcher per dependency directory.
+      launchd.user.agents.macos-dev-exclusions = {
+        command = "${reconcile}/bin/macos-dev-exclusions";
+        serviceConfig = {
+          RunAtLoad = true;
+          StartInterval = 3600;
+          ProcessType = "Background";
+          LowPriorityIO = true;
+          StandardOutPath = "${config.user.home}/Library/Logs/macos-dev-exclusions.log";
+          StandardErrorPath = "${config.user.home}/Library/Logs/macos-dev-exclusions.err.log";
+        };
+      };
+    }
+  );
+}
