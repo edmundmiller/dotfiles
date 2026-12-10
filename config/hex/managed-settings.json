@@ -13,9 +13,8 @@
   "double_tap_lock": true,
   "double_tap_only": false,
   "shortcut_mode": "hold",
-  "dictation_hotkey": "right-option",
+  "dictation_hotkey": "control+option+command",
   "paste_last_hotkey": "option+shift+v",
-  "cancel_hotkey": "esc",
   "raw_dictation_hotkey": null,
   "second_dictation_hotkey": "f13",
   "model_switch_hotkey": null,
@@ -25,19 +24,30 @@
         "keys": [
           {
             "modifier": "control",
-            "side": "left"
+            "side": "any"
           },
           {
             "modifier": "option",
-            "side": "left"
+            "side": "any"
           },
           {
             "modifier": "command",
-            "side": "left"
+            "side": "any"
           },
           {
             "code": 46,
             "label": "M"
+          }
+        ]
+      },
+      "mode": "hold_or_double_tap"
+    },
+    {
+      "binding": {
+        "keys": [
+          {
+            "code": 176,
+            "label": "Mic"
           }
         ]
       },

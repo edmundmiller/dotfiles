@@ -35,16 +35,20 @@ No private key needs to leave its host.
 
 ## Hotkeys
 
-`managed-settings.json` sets three ways to dictate:
+`managed-settings.json` sets four ways to dictate:
 
-- Right Option (hold, double-tap to lock).
+- Hyper held alone (hold, double-tap to lock). Hyper is Control+Option+Command
+  without Shift, the same chord Spaceman uses. On the MacBook keyboard, Raycast's
+  Hyper Key turns Right Option into it; that Raycast setting lives in Raycast's
+  own database and is set by hand (Settings, Advanced, Hyper Key: Right Option,
+  "Include Shift" off). Hex therefore never sees a bare Right Option.
+- The MacBook's microphone key, F5 without fn (`labs.microphone_key`).
 - F13, which the PCsensor foot pedal sends while held. The pedal stores the key
   itself; program it with `footswitch-f13` ([docs/footswitch.md](../../docs/footswitch.md)).
   The ErgoDox Dictate keys, on the bottom row below V and below M, send the
   same F13 (`config/ergodox/README.md`).
   Nothing else may bind bare F13: a Raycast hotkey on F13 swallows the pedal.
-- Ctrl+Option+Command+M, which is the ErgoDox thumb Hyper key plus M
-  (`config/ergodox/README.md`).
+- Hyper+M, from either side's modifiers (`config/ergodox/README.md`).
 
 Option+Shift+V pastes the last dictation.
 
@@ -53,7 +57,9 @@ Option+Shift+V pastes the last dictation.
 Activation runs `hex settings apply` with `managed-settings.json`. Declared keys
 overwrite Hex's values; anything not listed stays as set in the window. An
 unknown key or bad value applies nothing and prints a warning without failing
-the switch. The JSON lands in the Nix store, so it must never hold credentials
+the switch. `cancel_hotkey` is deliberately unlisted: Hex 3.7.0 prints its
+default as `esc` but rejects `esc` as input, which skipped every other setting.
+The JSON lands in the Nix store, so it must never hold credentials
 or private terms.
 
 ## Vocabulary
