@@ -6,7 +6,6 @@ the remote default branch.
 - **Header pill** on each session: `PR #12 open`, `PR #12 merged`,
   `PR #12 → base` (merged elsewhere), `PR #12 closed`, `On main`,
   or `3 not on main`. A PR pill opens the PR; a git pill rechecks.
-- **Sidebar section** "Shipping": open tabs that have a status.
 - **Command**: "PR status: Recheck this session".
 
 ## Where the PR comes from

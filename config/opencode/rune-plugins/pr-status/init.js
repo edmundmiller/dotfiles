@@ -1,4 +1,4 @@
-// PR status: a pill in each session's header (and a sidebar section for open tabs) saying
+// PR status: a pill in each session's header saying
 // whether the session's PR merged and whether its commits reached the default branch.
 //
 // Where the PR comes from, first match wins:
@@ -22,7 +22,6 @@ module.exports = plugin.defineWindow((ctx) => {
   const Server = ctx.GetService("Server");
   const Process = ctx.GetService("Process");
   const System = ctx.GetService("System");
-  const Tabs = ctx.GetService("Tabs");
   const Store = ctx.GetService("Store");
   const Console = ctx.GetService("Console");
 
@@ -257,51 +256,6 @@ module.exports = plugin.defineWindow((ctx) => {
       return view.Memo("header", `${session.id}:${results.Version()}:${!!props.compact}`, () => {
         const pills = pillNodes(session, !!props.compact);
         return pills.length ? ui.row({ gap: 4, align: "center" }, pills) : null;
-      });
-    },
-  });
-
-  ctx.AddSlot({
-    id: "sidebar",
-    at: "sidebar.section",
-    order: 50,
-    render: (view) => {
-      const open = Sessions.Open().filter((s) => !s.parentId);
-      const key = open.map((s) => `${s.id}:${s.title}`).join("|");
-      return view.Memo("sidebar", `${key}:${results.Version()}`, () => {
-        const rows = [];
-        for (const session of open) {
-          const pills = pillNodes(session, true);
-          if (!pills.length) continue;
-          rows.push(
-            ui.row(
-              {
-                key: session.id,
-                gap: 6,
-                px: 8,
-                h: 26,
-                align: "center",
-                cursor: "pointer",
-                onPress: () => Tabs.Open({ server: session.serverId, sessionId: session.id }),
-              },
-              [
-                ui.text(session.title || session.id, {
-                  size: 12,
-                  color: "text-muted",
-                  noWrap: true,
-                  shrink: true,
-                  grow: 1,
-                }),
-                ...pills,
-              ]
-            )
-          );
-        }
-        if (!rows.length) return null;
-        return ui.col({ gap: 2, py: 6 }, [
-          ui.text("Shipping", { size: 11, color: "text-weak", px: 8, pb: 2 }),
-          ...rows,
-        ]);
       });
     },
   });
