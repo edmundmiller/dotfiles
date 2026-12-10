@@ -1312,7 +1312,13 @@ class CheckLogTests(unittest.TestCase):
         return subprocess.run(
             ["bash", str(ROOT / "bin/hey.d/check"), *args],
             env=os.environ
-            | {"MISE_PROJECT_ROOT": str(self.tmp / "project"), "XDG_STATE_HOME": str(self.tmp / "state")}
+            | {
+                "MISE_PROJECT_ROOT": str(self.tmp / "project"),
+                "XDG_STATE_HOME": str(self.tmp / "state"),
+                # Fixture runs must not queue behind a real run on this machine.
+                "HEY_MACHINE_LOCK": str(self.tmp / "fixture.lock"),
+                "HEY_MACHINE_LOCK_HELD": "",
+            }
             | env,
             capture_output=True,
             text=True,
@@ -1357,6 +1363,82 @@ class CheckLogTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("out", result.stdout)
         self.assertNotIn("full log", result.stderr)
+
+
+class MachineLockTests(unittest.TestCase):
+    """Rebuilds and checks from every worktree queue behind one lock in the main checkout."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.main = self.tmp / "main"
+        self.worktree = self.tmp / "worktree"
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        subprocess.run([*git, "init", "-q", str(self.main)], check=True)
+        subprocess.run([*git, "-C", str(self.main), "commit", "-q", "--allow-empty", "-m", "base"], check=True)
+        subprocess.run([*git, "-C", str(self.main), "worktree", "add", "-q", "--detach", str(self.worktree)], check=True)
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("HEY_MACHINE_LOCK")}
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        # Stand-ins for the real work: hold the lock until told to stop.
+        self.release = self.tmp / "release"
+        hold = f'echo held; while [ ! -e {self.release} ]; do sleep 0.05; done\n'
+        (bin_dir / "hey-task").write_text("#!/bin/sh\n" + hold)
+        (bin_dir / "hey-task").chmod(0o755)
+        project = self.tmp / "project/scripts"
+        project.mkdir(parents=True)
+        (project / "validation.py").write_text("print('checked')\n")
+        self.env |= {
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "MISE_PROJECT_ROOT": str(self.tmp / "project"),
+            "XDG_STATE_HOME": str(self.tmp / "state"),
+        }
+
+    def start_rebuild(self):
+        holder = subprocess.Popen(
+            ["bash", str(ROOT / "bin/hey.d/rebuild"), "build"],
+            cwd=self.main, env=self.env, stdout=subprocess.PIPE, text=True,
+        )
+        self.addCleanup(holder.stdout.close)
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        self.assertEqual(holder.stdout.readline(), "held\n")
+        return holder
+
+    def test_check_in_a_worktree_waits_for_a_rebuild_in_the_main_checkout(self):
+        holder = self.start_rebuild()
+        check = subprocess.Popen(
+            ["bash", str(ROOT / "bin/hey.d/check")],
+            cwd=self.worktree, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        self.addCleanup(check.wait)
+        self.addCleanup(check.kill)
+        waiting = check.stderr.readline()
+        self.assertIn(f"hey: waiting for hey re (pid {holder.pid}) in ", waiting)
+        self.assertIn(str((self.main / ".git/hey.lock").resolve()), waiting)
+        self.assertIsNone(check.poll())
+        self.release.touch()
+        output, _ = check.communicate(timeout=30)
+        self.assertEqual((check.returncode, output), (0, "checked\n"))
+
+    def test_lock_is_released_when_its_holder_dies(self):
+        holder = self.start_rebuild()
+        holder.kill()
+        holder.wait()
+        result = subprocess.run(
+            ["bash", str(ROOT / "bin/hey.d/check")],
+            cwd=self.worktree, env=self.env, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual((result.returncode, result.stdout), (0, "checked\n"))
+        self.assertNotIn("waiting", result.stderr)
+
+    def test_a_run_started_under_the_lock_does_not_wait_for_itself(self):
+        nested = ["python3", str(ROOT / "bin/hey.d/.lib/machine-lock"), "inner", "--", "echo", "ran"]
+        result = subprocess.run(
+            ["python3", str(ROOT / "bin/hey.d/.lib/machine-lock"), "outer", "--", *nested],
+            cwd=self.main, env=self.env, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "ran\n", ""))
 
 
 if __name__ == "__main__":

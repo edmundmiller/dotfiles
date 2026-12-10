@@ -9,6 +9,9 @@ a second task implementation layer.
 Caller tests substitute a disposable wait helper, so do not remove that fixture
 or let it wait on the developer's real processes.
 
+`machine-lock` is the one exception: the `check` and `rebuild` task scripts run
+their work under it so every worktree queues on `hey.lock` in the main checkout.
+
 Run `hey check bin/hey.d packages/hey` after changing a helper or its caller.
 Requested host changes include their activation. Do not add Nushell fallbacks or
 another validation selector here.

@@ -34,6 +34,14 @@ is `hey check: exit N; full log: PATH`, printed on the terminal too. For a
 background run, poll that line; do not infer the result from the process list or
 end a turn expecting to be woken. Logs older than seven days are pruned.
 
+`hey check` and `hey re` share one machine lock, `hey.lock` in the main
+checkout's Git directory, which every worktree resolves to. A second run from
+any checkout prints `hey: waiting for hey re (pid N) in CHECKOUT` and starts when
+the first finishes. The kernel releases the lock when its holder exits. CI calls
+the runner directly and does not queue. Bend compiles inside Nix builds keep
+their own compiler lock: the sandbox cannot see the checkout, and the run that
+started the build already holds this one.
+
 ### Local advisory hygiene pilot
 
 `hey check --hygiene [paths...]` runs only the optional ShellCheck/Ruff/ast-grep pilot;

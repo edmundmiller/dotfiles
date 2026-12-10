@@ -12,6 +12,8 @@ need a TTY for sudo. Piping its output can hide its exit status unless captured.
 - Activate only from the main checkout (`~/.config/dotfiles`). From an agent
   worktree `hey re` refuses: land commits on main, then ask the operator to
   update the main checkout and rebuild there. `hey re build` works anywhere.
+- `hey re` and `hey check` share one machine lock. `hey: waiting for ...` names
+  the run ahead of you; wait for it, never start a second copy or bypass it.
 - Never run `hey re` through the bash tool.
 - Run it as a supervised PTY process in the current terminal session. When Rex
   or Herdr already hosts you, use it; never launch a nested one.

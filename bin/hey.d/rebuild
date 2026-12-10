@@ -34,8 +34,19 @@ MSG
   fi
 fi
 
+# One heavy hey run per machine: rebuilds and checks from every worktree queue.
+run=(hey-task rebuild)
+lock=$(dirname "${BASH_SOURCE[0]}")/.lib/machine-lock
+queues=1
+for arg in "$@"; do
+  case "$arg" in -h | --help | --list-generations) queues=0 ;; esac
+done
+if [[ $queues == 1 && -f $lock ]] && command -v python3 >/dev/null 2>&1; then
+  run=(python3 "$lock" "hey re" -- "${run[@]}")
+fi
+
 if ! activates "$@" || [[ "${HEY_REBUILD_NO_TRANSCRIPT:-}" == 1 ]]; then
-  exec hey-task rebuild "$@"
+  exec "${run[@]}" "$@"
 fi
 
 # Activation scripts can fail to place files while the switch still exits 0.
@@ -46,14 +57,14 @@ status=0
 if [[ -t 0 && -t 1 ]] && command -v script >/dev/null 2>&1; then
   # A pseudo-terminal keeps sudo prompts and progress output as they were.
   if [[ $(uname -s) == Darwin ]]; then
-    script -q "$log" hey-task rebuild "$@" || status=$?
+    script -q "$log" "${run[@]}" "$@" || status=$?
   else
-    script -qec "$(printf '%q ' hey-task rebuild "$@")" "$log" || status=$?
+    script -qec "$(printf '%q ' "${run[@]}" "$@")" "$log" || status=$?
   fi
 else
   # Callers read the two streams separately; record both without merging them.
   {
-    hey-task rebuild "$@" 2>&1 1>&3 3>&- | tee -a "$log" >&2
+    "${run[@]}" "$@" 2>&1 1>&3 3>&- | tee -a "$log" >&2
     exit "${PIPESTATUS[0]}"
   } 3>&1 | tee -a "$log" || status=${PIPESTATUS[0]}
 fi

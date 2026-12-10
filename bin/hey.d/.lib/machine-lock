@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Run a command while holding this repository's one machine lock.
+
+Usage: machine-lock LABEL -- COMMAND...
+
+Rebuilds and checks from every worktree take the same lock, a file in the main
+checkout's Git directory, so one heavy run happens at a time and the rest
+queue. The kernel releases the lock when its holder exits, so a crash never
+strands it. A command started under the lock inherits it and does not wait.
+"""
+
+import fcntl
+import os
+import subprocess
+import sys
+
+
+def lock_path():
+    if override := os.environ.get("HEY_MACHINE_LOCK"):
+        return override
+    # Every worktree of a repository shares one common Git directory.
+    result = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        capture_output=True,
+        text=True,
+    )
+    common = result.stdout.strip()
+    if result.returncode != 0 or not common:
+        # A jj workspace without Git still queues behind the main checkout.
+        common = os.path.expanduser("~/.config/dotfiles/.git")
+    return os.path.join(common, "hey.lock") if os.path.isdir(common) else None
+
+
+def main():
+    arguments = sys.argv[1:]
+    if len(arguments) < 3 or arguments[1] != "--":
+        sys.exit("usage: machine-lock LABEL -- COMMAND...")
+    label, command = arguments[0], arguments[2:]
+    path = None if os.environ.get("HEY_MACHINE_LOCK_HELD") == "1" else lock_path()
+    if path:
+        try:
+            handle = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+        except OSError:
+            handle = None
+        if handle is not None:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                owner = os.pread(handle, 4096, 0).decode(errors="replace").strip()
+                print(
+                    f"hey: waiting for {owner or 'another hey run'}; lock {path}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                fcntl.flock(handle, fcntl.LOCK_EX)
+            os.ftruncate(handle, 0)
+            os.pwrite(handle, f"{label} (pid {os.getpid()}) in {os.getcwd()}\n".encode(), 0)
+            os.set_inheritable(handle, True)
+            os.environ["HEY_MACHINE_LOCK_HELD"] = "1"
+    try:
+        os.execvp(command[0], command)
+    except OSError as error:
+        sys.exit(f"machine-lock: {command[0]}: {error.strerror}")
+
+
+if __name__ == "__main__":
+    main()

@@ -5,6 +5,8 @@
 set -euo pipefail
 
 runner=(python3 "${MISE_PROJECT_ROOT}/scripts/validation.py")
+# One heavy hey run per machine: checks and rebuilds from every worktree queue.
+locked=(python3 "$(dirname "${BASH_SOURCE[0]}")/.lib/machine-lock" "hey check" -- "${runner[@]}")
 
 # Modes that print a result for another program, or nothing worth keeping.
 for arg in "$@"; do
@@ -24,13 +26,13 @@ if [[ -z $log ]]; then
   fi
 fi
 if [[ -z $log ]] || ! : >"$log" 2>/dev/null; then
-  exec "${runner[@]}" "$@"
+  exec "${locked[@]}" "$@"
 fi
 
 status=0
 # Callers read the two streams separately; record both without merging them.
 {
-  "${runner[@]}" "$@" 2>&1 1>&3 3>&- | tee -a "$log" >&2
+  "${locked[@]}" "$@" 2>&1 1>&3 3>&- | tee -a "$log" >&2
   exit "${PIPESTATUS[0]}"
 } 3>&1 | tee -a "$log" || status=${PIPESTATUS[0]}
 printf 'hey check: exit %s; full log: %s\n' "$status" "$log" | tee -a "$log" >&2
