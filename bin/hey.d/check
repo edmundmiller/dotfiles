@@ -3,4 +3,35 @@
 #MISE raw_args=true
 #MISE raw=true
 set -euo pipefail
-exec python3 "${MISE_PROJECT_ROOT}/scripts/validation.py" "$@"
+
+runner=(python3 "${MISE_PROJECT_ROOT}/scripts/validation.py")
+
+# Modes that print a result for another program, or nothing worth keeping.
+for arg in "$@"; do
+  case "$arg" in --plan | --hygiene | -h | --help) exec "${runner[@]}" "$@" ;; esac
+done
+
+# Keep the whole run in a file outside the checkout. Agent tool output is
+# truncated and background runs outlive their caller; the last line of the log
+# says whether the run finished and how, so a waiter polls the file instead of
+# guessing from the process list.
+log=${HEY_CHECK_LOG:-}
+if [[ -z $log ]]; then
+  dir=${XDG_STATE_HOME:-${HOME:-}/.local/state}/hey/check
+  if mkdir -p "$dir" 2>/dev/null; then
+    find "$dir" -name '*.log' -mtime +7 -delete 2>/dev/null || true
+    log=$dir/$(date +%Y%m%dT%H%M%S)-$$.log
+  fi
+fi
+if [[ -z $log ]] || ! : >"$log" 2>/dev/null; then
+  exec "${runner[@]}" "$@"
+fi
+
+status=0
+# Callers read the two streams separately; record both without merging them.
+{
+  "${runner[@]}" "$@" 2>&1 1>&3 3>&- | tee -a "$log" >&2
+  exit "${PIPESTATUS[0]}"
+} 3>&1 | tee -a "$log" || status=${PIPESTATUS[0]}
+printf 'hey check: exit %s; full log: %s\n' "$status" "$log" | tee -a "$log" >&2
+exit "$status"

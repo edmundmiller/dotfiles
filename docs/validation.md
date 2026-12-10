@@ -28,6 +28,12 @@ runner needs Python 3.11+, Git, Nix and Prek; package QA needs Bun/Node.
 CI invokes `python3 scripts/validation.py`, the exact implementation
 behind `hey check`, without starting the host-oriented `hey` environment.
 
+`hey check` also writes the whole run to
+`~/.local/state/hey/check/<time>-<pid>.log` (or `HEY_CHECK_LOG`). Its last line
+is `hey check: exit N; full log: PATH`, printed on the terminal too. For a
+background run, poll that line; do not infer the result from the process list or
+end a turn expecting to be woken. Logs older than seven days are pruned.
+
 ### Local advisory hygiene pilot
 
 `hey check --hygiene [paths...]` runs only the optional ShellCheck/Ruff/ast-grep pilot;

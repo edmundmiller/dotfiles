@@ -1251,5 +1251,72 @@ class RebuildSourceGuardTests(unittest.TestCase):
         self.assertEqual(self.calls(), ["rebuild"])
 
 
+class CheckLogTests(unittest.TestCase):
+    """bin/hey.d/check keeps every run in a log whose last line is the verdict."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        # Stand in for the validator: echo arguments on both streams, then exit as told.
+        scripts = self.tmp / "project/scripts"
+        scripts.mkdir(parents=True)
+        (scripts / "validation.py").write_text(
+            "import os, sys\n"
+            "print('out', *sys.argv[1:])\n"
+            "print('err', file=sys.stderr)\n"
+            "sys.exit(int(os.environ.get('STUB_EXIT', '0')))\n"
+        )
+
+    def run_task(self, *args, **env):
+        return subprocess.run(
+            ["bash", str(ROOT / "bin/hey.d/check"), *args],
+            env=os.environ
+            | {"MISE_PROJECT_ROOT": str(self.tmp / "project"), "XDG_STATE_HOME": str(self.tmp / "state")}
+            | env,
+            capture_output=True,
+            text=True,
+        )
+
+    def logs(self):
+        return sorted((self.tmp / "state/hey/check").glob("*.log"))
+
+    def test_success_is_logged_with_both_streams_and_a_final_verdict(self):
+        result = self.run_task("docs/a.md")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "out docs/a.md\n")
+        self.assertTrue(result.stderr.startswith("err\n"), result.stderr)
+        (log,) = self.logs()
+        lines = log.read_text().splitlines()
+        self.assertIn("out docs/a.md", lines)
+        self.assertIn("err", lines)
+        self.assertEqual(lines[-1], f"hey check: exit 0; full log: {log}")
+        self.assertIn(lines[-1], result.stderr)
+
+    def test_failure_keeps_the_validator_exit_status(self):
+        result = self.run_task(STUB_EXIT="3")
+        self.assertEqual(result.returncode, 3)
+        (log,) = self.logs()
+        self.assertEqual(log.read_text().splitlines()[-1], f"hey check: exit 3; full log: {log}")
+
+    def test_caller_chosen_log_path_is_used(self):
+        target = self.tmp / "mine.log"
+        self.assertEqual(self.run_task(HEY_CHECK_LOG=str(target)).returncode, 0)
+        self.assertTrue(target.read_text().endswith(f"full log: {target}\n"))
+        self.assertEqual(self.logs(), [])
+
+    def test_plan_output_stays_machine_readable_and_unlogged(self):
+        result = self.run_task("--plan", "docs/a.md")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "out --plan docs/a.md\n", "err\n"))
+        self.assertEqual(self.logs(), [])
+
+    def test_unwritable_state_directory_still_runs_the_check(self):
+        blocker = self.tmp / "blocked"
+        blocker.write_text("")
+        result = self.run_task(XDG_STATE_HOME=str(blocker), STUB_EXIT="2")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("out", result.stdout)
+        self.assertNotIn("full log", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
