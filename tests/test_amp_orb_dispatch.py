@@ -28,6 +28,66 @@ DISPATCH = Path(__file__).resolve().parents[1] / "config/amp-orbs/dispatch.sh"
 
 
 class OrbDispatchTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'linux', 'Host cache recovery uses Linux flock')
+    def test_memory_reclaim_requires_idle_orbs_headroom_and_unchanged_ha(self):
+        import fcntl
+
+        required = 10 * 1024 ** 2
+        cases = (
+            ('reclaimed', required - 1, required, False, False, False, True),
+            ('already enough', required, required, False, False, False, True),
+            ('still short', required - 1, required - 1, False, False, False, False),
+            ('active orb', required - 1, required, True, False, False, False),
+            ('active lifecycle', required - 1, required, False, True, False, False),
+            ('HA changed', required - 1, required, False, False, True, False),
+        )
+        source = DISPATCH.parents[2] / 'scripts/amp-orb-pilot.sh'
+        for name, before, after, running, locked, ha_changed, accepted in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                home = root / 'home'
+                lock = home / '.local/state/amp-orbs/dispatch.lock'
+                lock.parent.mkdir(parents=True)
+                lock.touch()
+                disk = home / 'retained-disk'
+                disk.write_text('uncommitted work')
+                meminfo = root / 'meminfo'
+                meminfo.write_text(f'MemAvailable: {before} kB\n')
+                caches = root / 'drop_caches'
+                caches.write_text('')
+                tools = root / 'bin'
+                tools.mkdir()
+                scripts = {
+                    'hostname': 'echo nuc',
+                    'id': 'echo 1001',
+                    'nixos-version': 'echo exact-revision',
+                    'podman': 'echo running' if running else 'true',
+                    'sudo': 'shift; if [ "${1:-}" = -u ]; then shift 2; fi; exec "$@"',
+                    'sync': f"printf 'MemAvailable: {after} kB\\n' > '{meminfo}'; touch '{root / 'synced'}'",
+                    'systemctl': 'if [ "$1" = show ]; then\n'
+                        f'  if [ "{int(ha_changed)}" = 1 ] && [ -f "{root / "synced"}" ]; then echo MainPID=9; else echo MainPID=8; fi\n'
+                        'fi',
+                }
+                for tool, body in scripts.items():
+                    path = tools / tool
+                    path.write_text('#!/bin/sh\n' + body + '\n')
+                    path.chmod(0o755)
+                script = root / 'pilot.sh'
+                script.write_text(source.read_text().replace('/var/lib/amp-orbs', str(home))
+                    .replace('/proc/meminfo', str(meminfo))
+                    .replace('/proc/sys/vm/drop_caches', str(caches)))
+                with lock.open() as held:
+                    if locked:
+                        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    result = subprocess.run(['bash', str(script), 'memory-reclaim'],
+                        env=dict(os.environ, PATH=f'{tools}:{os.environ["PATH"]}'),
+                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode == 0, accepted, result.stderr)
+                self.assertEqual(caches.read_text(),
+                    '3\n' if before < required and not running and not locked else '')
+                self.assertEqual(disk.read_text(), 'uncommitted work')
+                self.assertEqual('PASS:' in result.stdout, accepted)
+
     @unittest.skipUnless(sys.platform == 'linux', 'Rootless Podman dispatcher uses Linux flock')
     def test_capacity_admission(self):
         gib = 1024 ** 3

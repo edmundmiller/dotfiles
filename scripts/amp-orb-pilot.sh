@@ -7,6 +7,37 @@ uname -a
 [[ $(hostname) == nuc ]] || { echo 'Wrong host' >&2; exit 1; }
 
 case "${1:-}" in
+  memory-reclaim)
+    # One cache-only maintenance pass. Never stop workloads or lower admission.
+    sudo -n bash -s <<'RECLAIM'
+    set -euo pipefail
+    home=/var/lib/amp-orbs
+    uid=$(id -u amp-orbs)
+    exec 9<"$home/.local/state/amp-orbs/dispatch.lock"
+    flock -n 9 || { echo 'FAIL: orb lifecycle operation is active' >&2; exit 1; }
+    running=$(sudo -n -u amp-orbs env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" \
+      CONTAINERS_STORAGE_CONF=/etc/amp-orbs/storage.conf podman ps -q 9>&-)
+    test -z "$running" || { echo 'FAIL: pause active orbs safely before reclaim' >&2; exit 1; }
+    revision=$(nixos-version --configuration-revision)
+    systemctl is-active --quiet home-assistant.service
+    ha_before=$(systemctl show home-assistant.service -p ActiveState -p MainPID -p ExecMainStartTimestampMonotonic)
+    available_before=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+    [[ $available_before =~ ^[0-9]+$ ]]
+    if ((available_before < 10 * 1024 * 1024)); then
+      # sync preserves dirty data; drop_caches evicts only recreatable caches.
+      timeout 60 sync
+      printf '3\n' > /proc/sys/vm/drop_caches
+    fi
+    available_after=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+    test "$(nixos-version --configuration-revision)" = "$revision"
+    test "$(systemctl show home-assistant.service -p ActiveState -p MainPID -p ExecMainStartTimestampMonotonic)" = "$ha_before"
+    printf 'configurationRevision=%s\nMemAvailableBeforeKiB=%s\nMemAvailableAfterKiB=%s\nhaRuntimeUnchanged=true\n' "$revision" "$available_before" "$available_after"
+    [[ $available_after =~ ^[0-9]+$ ]] && ((available_after >= 10 * 1024 * 1024)) || {
+      echo 'FAIL: cache reclaim did not restore 8 GiB plus 2 GiB host reserve' >&2; exit 1;
+    }
+    echo 'PASS: host has admission headroom; all orb disks retained'
+RECLAIM
+    ;;
   preflight)
     cpus=$(getconf _NPROCESSORS_ONLN)
     available_kib=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
@@ -247,5 +278,5 @@ DIAGNOSTICS
       _UID="$uid" _SYSTEMD_USER_UNIT=amp-orb-provider.service |
       sudo -n -u amp-orbs env HOME="$home" bash -c 'cd "$HOME"; exec .amp/bin/amp orb redact-output'
     ;;
-  *) echo 'Usage: amp-orb-pilot.sh preflight|recover|verify|diagnostics|serial-enable|dji-capture-enable SHA [approved-orb-id for serial-enable]' >&2; exit 2 ;;
+  *) echo 'Usage: amp-orb-pilot.sh preflight|recover|verify|diagnostics|memory-reclaim|serial-enable|dji-capture-enable SHA [approved-orb-id for serial-enable]' >&2; exit 2 ;;
 esac

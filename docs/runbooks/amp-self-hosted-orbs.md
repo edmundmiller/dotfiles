@@ -594,6 +594,15 @@ running/start/finish fields, and recent controller journal entries. Amp's
 redactor runs in the dedicated account before journal text leaves the NUC.
 It does not print container environments, stop containers, or touch HA.
 
+If cache usage blocks the 8-GiB policy, `operation=orb-memory-reclaim` runs one
+cache-only maintenance pass through the same exact-main CI gate. It holds the
+existing lifecycle lock and refuses to run with active orbs. Below 10 GiB of
+available host memory, it syncs dirty data and drops recreatable kernel caches
+once. It requires unchanged HA PID/start and active revision, then checks the
+full 8-GiB allowance plus 2-GiB host reserve. It does not stop services, change
+limits, delete container disks, or activate a revision. A failed headroom check
+requires investigation, not a retry loop or a weaker reserve.
+
 The module enables account lingering, installs Amp's mutable CLI independently,
 and places the dispatcher at `/etc/amp-orbs/dispatch`. Provider registration must
 run on the NUC in this account so the CLI stores its token there. Never paste the

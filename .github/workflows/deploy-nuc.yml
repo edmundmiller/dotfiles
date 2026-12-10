@@ -28,6 +28,7 @@ on:
           - gatus-email-client-diagnostic
           - nix-source-recovery
           - orb-diagnostics
+          - orb-memory-reclaim
           - note4c-voice-diagnostics
           - note4c-voice-provider-check
           - orb-note4c-serial
@@ -830,6 +831,12 @@ jobs:
         run: |
           set -euo pipefail
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'bash -s -- diagnostics' < scripts/amp-orb-pilot.sh
+      - name: Reclaim host caches once with idle orbs and unchanged HA
+        if: inputs.operation == 'orb-memory-reclaim'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'bash -s -- memory-reclaim' < scripts/amp-orb-pilot.sh
       - name: Probe and refresh existing Nix source access without activation
         if: inputs.operation == 'nix-source-recovery'
         shell: bash
