@@ -125,6 +125,30 @@ original shell with the native dispatcher. This keeps Nix's signal changes out o
 the task process and preserves the caller's working directory. The installed
 dispatcher does not invoke Nix or Bend; tasks still need their selected tools.
 
+### Compile cost
+
+Do not `match` on string literals in these sources, including list and record
+patterns that contain one (`case "rebuild":`, `case ["nuc"]:`,
+`case TaskContext{root, host, "Darwin"}:`). Bend 2.0.40 expands each such case
+into a decision tree costing about 50 MiB of compiler memory and 125 KiB of
+generated C, and it checks every definition in every imported module. With
+about 130 such cases, one task program needed 8 GiB to compile; without them
+each needs about 1 GiB on macOS. The package build rejects the pattern, and
+rejects `Cli.path`, which only exists to read a task name back as text.
+
+Use what bend-cli provides instead:
+
+- Subcommands: one `Cli.route` table per program, pairing each task name with
+  its `decode_*` def (`decode` in `simple-tasks.bend`). bend-cli reports a row
+  that names no task, and a task without a row.
+- A fixed set of argument values: `Cli.choose`, pairing each value with typed
+  data (`decode_unas`).
+- Text from the system (platform, host name, a mode word): `String.eq` matched
+  as a `Bool` in a helper def, or `task_text_contains` / `task_text_find` from
+  `task-text.bend` for several values.
+
+Most of the remaining compile cost is the vendored `cli/` library itself.
+
 With Bend and clang on PATH, local dispatcher development is:
 
 ```sh

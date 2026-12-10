@@ -68,64 +68,72 @@ def cache_mode(apply: Bool) -> CacheMode:
     case False{}:
       PreviewCaches{}
 
-type TaskName is Data:
-  PlainTask{task: ContextDesktopTask}
-  FlashTask{}
-  ZshTestTask{}
-  ZshBenchmarkTask{mode: BenchmarkMode}
-  CachesTask{}
-  UnknownTask{name: String}
+def decode_ergodox_build(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
+  context_task(BuildFirmware{})
 
-def task_name(+name: String) -> TaskName:
-  TaskCli.lookup_task(TaskName, [
-    TaskCli.TaskEntry{"ergodox:build", PlainTask{BuildFirmware{}}},
-    TaskCli.TaskEntry{"ergodox:edit", PlainTask{EditFirmware{}}},
-    TaskCli.TaskEntry{"ergodox:flash", FlashTask{}},
-    TaskCli.TaskEntry{"ergodox:draw", PlainTask{DrawFirmware{}}},
-    TaskCli.TaskEntry{"ergodox:info", PlainTask{FirmwareInfo{}}},
-    TaskCli.TaskEntry{"repl", PlainTask{NixRepl{}}},
-    TaskCli.TaskEntry{"skillkit:sync", PlainTask{SynchronizeSkillkit{}}},
-    TaskCli.TaskEntry{"skills:cleanup-local-leaks", PlainTask{CleanSkillLeaks{}}},
-    TaskCli.TaskEntry{"ztest", ZshTestTask{}},
-    TaskCli.TaskEntry{"zbench", ZshBenchmarkTask{RunBenchmark{}}},
-    TaskCli.TaskEntry{"zbench:check", ZshBenchmarkTask{CheckBenchmark{}}},
-    TaskCli.TaskEntry{"zbench:compare", ZshBenchmarkTask{CompareBenchmark{}}},
-    TaskCli.TaskEntry{"zbench:save", ZshBenchmarkTask{SaveBenchmark{}}},
-    TaskCli.TaskEntry{"setup-caches", CachesTask{}}], name, UnknownTask{name})
+def decode_ergodox_edit(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
+  context_task(EditFirmware{})
 
-def decode_named_task(+m: Cli.Matches, name: TaskName) -> Cli.Dec(DesktopTask):
-  match name:
-    case PlainTask{task}:
-      context_task(task)
-    case FlashTask{}:
-      do Cli.Dec<DesktopTask>:
-        hex : Maybe<&2, String> <- Cli.str_opt(m, "hex")
-        return ContextOperation{FlashFirmware{Maybe.default(&2, String, hex, "")}}
-    case ZshTestTask{}:
-      do Cli.Dec<DesktopTask>:
-        args : List<&2, String> <- Cli.strs(m, "args")
-        return ContextOperation{TestZsh{args}}
-    case ZshBenchmarkTask{mode}:
-      benchmark(m, mode)
-    case CachesTask{}:
-      do Cli.Dec<DesktopTask>:
-        apply : Bool <- Cli.flag(m, "apply")
-        return ConfigureCaches{cache_mode(apply)}
-    case UnknownTask{name}:
-      Cli.bug(DesktopTask, "no decoder for task " ++ name)
+def decode_ergodox_flash(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
+  do Cli.Dec<DesktopTask>:
+    hex : Maybe<&2, String> <- Cli.str_opt(m, "hex")
+    return ContextOperation{FlashFirmware{Maybe.default(&2, String, hex, "")}}
 
-def decode_task(+m: Cli.Matches, name: String) -> Cli.Dec(DesktopTask):
-  decode_named_task(m, task_name(name))
+def decode_ergodox_draw(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
+  context_task(DrawFirmware{})
 
-def decode_path(+m: Cli.Matches, path: List<&2, String>) -> Cli.Dec(DesktopTask):
-  match path:
-    case [name]:
-      decode_task(m, name)
-    case path:
-      Cli.bug(DesktopTask, "a task runner reads exactly one task")
+def decode_ergodox_info(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
+  context_task(FirmwareInfo{})
 
+def decode_repl(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
+  context_task(NixRepl{})
+
+def decode_skillkit_sync(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
+  context_task(SynchronizeSkillkit{})
+
+def decode_skills_cleanup_local_leaks(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
+  context_task(CleanSkillLeaks{})
+
+def decode_ztest(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
+  do Cli.Dec<DesktopTask>:
+    args : List<&2, String> <- Cli.strs(m, "args")
+    return ContextOperation{TestZsh{args}}
+
+def decode_zbench(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
+  benchmark(m, RunBenchmark{})
+
+def decode_zbench_check(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
+  benchmark(m, CheckBenchmark{})
+
+def decode_zbench_compare(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
+  benchmark(m, CompareBenchmark{})
+
+def decode_zbench_save(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
+  benchmark(m, SaveBenchmark{})
+
+def decode_setup_caches(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
+  do Cli.Dec<DesktopTask>:
+    apply : Bool <- Cli.flag(m, "apply")
+    return ConfigureCaches{cache_mode(apply)}
+
+# One row per task in spec(): Cli.route rejects a row that names no task and
+# reports a task without a row, so names never need a match.
 def decode(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
-  decode_path(m, Cli.path(m))
+  Cli.route(DesktopTask, m, [
+    ("ergodox:build", decode_ergodox_build),
+    ("ergodox:edit", decode_ergodox_edit),
+    ("ergodox:flash", decode_ergodox_flash),
+    ("ergodox:draw", decode_ergodox_draw),
+    ("ergodox:info", decode_ergodox_info),
+    ("repl", decode_repl),
+    ("skillkit:sync", decode_skillkit_sync),
+    ("skills:cleanup-local-leaks", decode_skills_cleanup_local_leaks),
+    ("ztest", decode_ztest),
+    ("zbench", decode_zbench),
+    ("zbench:check", decode_zbench_check),
+    ("zbench:compare", decode_zbench_compare),
+    ("zbench:save", decode_zbench_save),
+    ("setup-caches", decode_setup_caches)])
 
 def select_file(include: Bool, name: String, selected: List<&2, String>) -> List<&2, String>:
   match include:
@@ -340,12 +348,15 @@ def benchmark_zsh(ctx: Context.TaskContext, mode: BenchmarkMode, args: List<&2, 
 def approved_cache_block() -> String:
   "# BEGIN dotfiles binary caches\nexperimental-features = nix-command flakes\nsubstituters = https://cache.nixos.org https://nix-community.cachix.org https://hyprland.cachix.org https://cosmic.cachix.org/ https://cache.numtide.com\ntrusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0H4HLrtLxA0fK5nQ1rG6Rt4p6MxY5U= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs= hyprland.cachix.org-1:a7pgxzMz7+chwVL3/pzj6jIBMioiJM7ypFP8PwtkuGc= cosmic.cachix.org-1:Dya9IyXD4xdBehWjrkPv6rtxpmMdRel02smYzA85dPE= niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=\n# END dotfiles binary caches"
 
-def restart_nix_daemon(platform: String) -> IO(Unit):
-  match platform:
-    case "Darwin":
+def restart_nix_daemon_os(platform: String, is_darwin: Bool) -> IO(Unit):
+  match is_darwin:
+    case True{}:
       OS.checked(["sudo", "launchctl", "kickstart", "-k", "system/org.nixos.nix-daemon"])
-    case platform:
+    case False{}:
       OS.checked(["sudo", "systemctl", "restart", "nix-daemon"])
+
+def restart_nix_daemon(+platform: String) -> IO(Unit):
+  restart_nix_daemon_os(platform, String.eq(platform, "Darwin"))
 
 def apply_cache_block(+path: String) -> IO(Unit):
   do IO<Unit>:
@@ -362,12 +373,15 @@ def apply_cache_block(+path: String) -> IO(Unit):
     restart_nix_daemon(platform)
     IO.print("Nix cache bootstrap complete. You can now run `hey re`.")
 
-def confirm_cache_write(path: String, answer: String) -> IO(Unit):
-  match answer:
-    case "yes":
+def confirm_cache_write_value(path: String, answer: String, confirmed: Bool) -> IO(Unit):
+  match confirmed:
+    case True{}:
       apply_cache_block(path)
-    case answer:
+    case False{}:
       IO.print("aborted")
+
+def confirm_cache_write(path: String, +answer: String) -> IO(Unit):
+  confirm_cache_write_value(path, answer, String.eq(answer, "yes"))
 
 def offer_cache_write(+path: String, mode: CacheMode) -> IO(Unit):
   match mode:

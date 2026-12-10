@@ -1,5 +1,6 @@
 import Base
 import ./repository-policy.bend as Repository
+import ./task-text.bend as Text
 
 def snapshot_storage_root() -> String:
   "/tmp"
@@ -21,37 +22,39 @@ type NucAction is Data:
 type NucConfiguration is Data:
   NucConfiguration{name: String}
 
-def parse_action(mode: String) -> Maybe<&2, NucAction>:
-  match mode:
-    case "dry-activate":
+# Bend 2.0.40 expands a match on string literals into a very large decision
+# tree, so names are looked up in a list and matched by position instead.
+def action_at(index: U32) -> Maybe<&2, NucAction>:
+  match index:
+    case 0:  # dry-activate
       Some{Activate{DryActivate{}}}
-    case "test":
+    case 1:  # test
       Some{Activate{TestGeneration{}}}
-    case "switch":
+    case 2:  # switch
       Some{Activate{SwitchGeneration{}}}
-    case "build":
+    case 3:  # build
       Some{Inspect{BuildSystem{}}}
-    case "vm":
+    case 4:  # vm
       Some{Inspect{BuildVirtualMachine{}}}
-    case "validate":
+    case 5:  # validate
       Some{Inspect{ValidateSnapshot{}}}
-    case mode:
+    case index:
       None{}
 
-def parse_configuration(name: String) -> Maybe<&2, NucConfiguration>:
-  match name:
-    case "nuc":
-      Some{NucConfiguration{"nuc"}}
-    case "nuc-buzz-scintillate":
-      Some{NucConfiguration{"nuc-buzz-scintillate"}}
-    case "nuc-buzz-scintillate-finn":
-      Some{NucConfiguration{"nuc-buzz-scintillate-finn"}}
-    case "nuc-buzz-scintillate-finn-amosburton":
-      Some{NucConfiguration{"nuc-buzz-scintillate-finn-amosburton"}}
-    case "nuc-buzz-scintillate-finn-amosburton-anne":
-      Some{NucConfiguration{"nuc-buzz-scintillate-finn-amosburton-anne"}}
-    case name:
+def parse_action(mode: String) -> Maybe<&2, NucAction>:
+  action_at(Text.task_text_find(mode, ["dry-activate", "test", "switch", "build", "vm", "validate"], 0))
+
+def known_configuration(name: String, known: Bool) -> Maybe<&2, NucConfiguration>:
+  match known:
+    case True{}:
+      Some{NucConfiguration{name}}
+    case False{}:
       None{}
+
+def parse_configuration(+name: String) -> Maybe<&2, NucConfiguration>:
+  known_configuration(name, Text.task_text_contains(name, [
+    "nuc", "nuc-buzz-scintillate", "nuc-buzz-scintillate-finn",
+    "nuc-buzz-scintillate-finn-amosburton", "nuc-buzz-scintillate-finn-amosburton-anne"]))
 
 def activation_name(action: ActivationAction) -> String:
   match action:

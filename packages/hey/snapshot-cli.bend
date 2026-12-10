@@ -45,12 +45,5 @@ def decode_snapshot(+m: Cli.Matches) -> Cli.Dec(List<&2, String>):
     configuration : Maybe<&2, String> <- Cli.str_opt(m, "configuration")
     return present(mode, present(configuration, []))
 
-def decode_path(+m: Cli.Matches, path: List<&2, String>) -> Cli.Dec(List<&2, String>):
-  match path:
-    case ["nuc:worktree"]:
-      decode_snapshot(m)
-    case path:
-      Cli.bug(List<&2, String>, "a task runner reads exactly one task")
-
 def decode(+m: Cli.Matches) -> Cli.Dec(List<&2, String>):
-  decode_path(m, Cli.path(m))
+  Cli.route(List<&2, String>, m, [("nuc:worktree", decode_snapshot)])

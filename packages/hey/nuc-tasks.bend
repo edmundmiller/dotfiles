@@ -28,22 +28,31 @@ def execute_local_checked(+root: String, +hostname: String) -> IO(Unit):
     allowed : String <- OS.env("NUC_DEPLOY_ALLOW_STALE")
     local_source(root, intent, String.eq(allowed, "1"))
 
-def execute_local(root: String, hostname: String, platform: String) -> IO(Unit):
-  match hostname platform:
-    case "nuc" "Linux":
+def is_nuc_linux(hostname: String, platform: String) -> Bool:
+  Bool.and(String.eq(hostname, "nuc"), String.eq(platform, "Linux"))
+
+def execute_local_on(root: String, on_nuc: Bool) -> IO(Unit):
+  match on_nuc:
+    case True{}:
       execute_local_checked(root, "nuc")
-    case hostname platform:
+    case False{}:
       IO.die(Unit, 1, "Local NUC activation requires the actual nuc Linux host")
+
+def execute_local(root: String, hostname: String, platform: String) -> IO(Unit):
+  execute_local_on(root, is_nuc_linux(hostname, platform))
 
 def delegate_worktree(action: Policy.NucAction) -> IO(Unit):
   OS.checked(["mise", "run", "nuc:worktree", "--", Policy.action_name(action)])
 
-def execute_auto(root: String, hostname: String, platform: String, action: Policy.NucAction) -> IO(Unit):
-  match hostname platform action:
-    case "nuc" "Linux" Policy.Activate{Policy.SwitchGeneration{}}:
+def execute_auto_on(root: String, on_nuc: Bool, action: Policy.NucAction) -> IO(Unit):
+  match on_nuc action:
+    case True{} Policy.Activate{Policy.SwitchGeneration{}}:
       execute_local_checked(root, "nuc")
-    case hostname platform action:
+    case on_nuc action:
       delegate_worktree(action)
+
+def execute_auto(root: String, hostname: String, platform: String, action: Policy.NucAction) -> IO(Unit):
+  execute_auto_on(root, is_nuc_linux(hostname, platform), action)
 
 def execute_context(context: Context.TaskContext, request: NucCli.NucTask) -> IO(Unit):
   match context request:

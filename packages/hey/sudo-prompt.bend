@@ -50,12 +50,15 @@ def print_capture(result: OS.ProcessResult) -> IO(Unit):
     case OS.ProcessResult{status, out, error}:
       IO.print_err("hey: sudo pane output could not be captured: " ++ error)
 
-def require_absent(pane: OwnedSudoPane, absent: String) -> IO(Unit):
-  match pane absent:
-    case OwnedSudoPane{session, block} "true":
+def require_absent_result(pane: OwnedSudoPane, is_absent: Bool) -> IO(Unit):
+  match pane is_absent:
+    case OwnedSudoPane{session, block} True{}:
       IO.pure(Unit, Unit{})
-    case OwnedSudoPane{session, block} absent:
+    case OwnedSudoPane{session, block} False{}:
       IO.die(Unit, 1, "hey: owned sudo pane did not close: " ++ block)
+
+def require_absent(pane: OwnedSudoPane, absent: String) -> IO(Unit):
+  require_absent_result(pane, String.eq(absent, "true"))
 
 def verify_absent(pane: OwnedSudoPane) -> IO(Unit):
   match pane:

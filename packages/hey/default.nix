@@ -39,6 +39,19 @@ let
       ulimit -s "$stack_kib"
       export BUN_JSC_maxPerThreadStackUsage=33554432
 
+      # Bend 2.0.40 expands a match on string literals into a decision tree
+      # costing about 50 MiB of compiler memory and 125 KiB of C per case,
+      # which put one task program at 8 GiB. See "Compile cost" in README.md.
+      if grep -nE '^[[:space:]]*case[[:space:]][^:#]*"' *.bend; then
+        echo 'hey: match on a string literal; use Cli.route, Cli.choose or task-text.bend' >&2
+        exit 1
+      fi
+      # Task names are dispatched by a Cli.route table, never read back as text.
+      if grep -nF 'Cli.path(' *.bend; then
+        echo 'hey: dispatch subcommands with a Cli.route table, not Cli.path' >&2
+        exit 1
+      fi
+
       mkdir -p "$out"
       bend PROOF.bend
       bend main.bend -o "$out/hey.c"

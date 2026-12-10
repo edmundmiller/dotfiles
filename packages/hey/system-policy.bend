@@ -1,5 +1,6 @@
 import Base
 import ./posix.bend as Posix
+import ./task-text.bend as Text
 
 type DarwinPlan is Data:
   UserBuild{}
@@ -18,27 +19,7 @@ def rebuild_flags(agent: Bool) -> List<&2, String>:
       ["--no-write-lock-file"]
 
 def passthrough_flag(arg: String) -> Bool:
-  match arg:
-    case "--flake":
-      True{}
-    case "--no-flake":
-      True{}
-    case "-p":
-      True{}
-    case "--profile-name":
-      True{}
-    case "--rollback":
-      True{}
-    case "-G":
-      True{}
-    case "--switch-generation":
-      True{}
-    case "--list-generations":
-      True{}
-    case "--dry-run":
-      True{}
-    case arg:
-      False{}
+  Text.task_text_contains(arg, ["--flake", "--no-flake", "-p", "--profile-name", "--rollback", "-G", "--switch-generation", "--list-generations", "--dry-run"])
 
 def has_passthrough_flag(args: List<&2, String>) -> Bool:
   match args:
@@ -47,16 +28,19 @@ def has_passthrough_flag(args: List<&2, String>) -> Bool:
     case arg <> rest:
       Bool.or(passthrough_flag(arg), has_passthrough_flag(rest))
 
-def plan_darwin_action(action: String) -> DarwinPlan:
-  match action:
-    case "switch":
+def plan_darwin_action_index(action: String, index: U32) -> DarwinPlan:
+  match index:
+    case 0:  # switch
       PrebuiltSwitch{}
-    case "check":
+    case 1:  # check
       PrebuiltCheck{}
-    case "build":
+    case 2:  # build
       UserBuild{}
-    case action:
+    case index:
       UpstreamAction{action}
+
+def plan_darwin_action(+action: String) -> DarwinPlan:
+  plan_darwin_action_index(action, Text.task_text_find(action, ["switch", "check", "build"], 0))
 
 def choose_darwin_plan(action: String, passthrough: Bool) -> DarwinPlan:
   match passthrough:

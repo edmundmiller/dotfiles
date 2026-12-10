@@ -1,6 +1,7 @@
 import Base
 import ./os.bend as OS
 import ./posix.bend as Posix
+import ./task-text.bend as Text
 
 type TaskContext is Data:
   TaskContext{root: String, host: String, platform: String}
@@ -12,20 +13,23 @@ def default_value(value: String, fallback: String) -> String:
     case value:
       value
 
-def host_alias(host: String) -> String:
-  match host:
-    case "Mac":
+def host_alias_index(host: String, index: U32) -> String:
+  match index:
+    case 0:  # Mac
       "MacTraitor-Pro"
-    case "mactraitor-pro":
+    case 1:  # mactraitor-pro
       "MacTraitor-Pro"
-    case "mactraitorpro":
+    case 2:  # mactraitorpro
       "MacTraitor-Pro"
-    case "seqeratop":
+    case 3:  # seqeratop
       "Seqeratop"
-    case "L19W56QXR4":
+    case 4:  # L19W56QXR4
       "Seqeratop"
-    case host:
+    case index:
       host
+
+def host_alias(+host: String) -> String:
+  host_alias_index(host, Text.task_text_find(host, ["Mac", "mactraitor-pro", "mactraitorpro", "seqeratop", "L19W56QXR4"], 0))
 
 def root_found(fuel: Nat, +path: String, found: Bool) -> IO(String):
   match fuel found:

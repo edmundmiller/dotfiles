@@ -9,12 +9,15 @@ import ./nuc-source.bend as Source
 import ./snapshot-worker.bend as Worker
 import ./nuc-effects.bend as Effects
 
-def execution_target(action: Policy.NucAction, hostname: String, platform: String) -> Effects.ExecutionTarget:
-  match action hostname platform:
-    case Policy.Inspect{Policy.ValidateSnapshot{}} "nuc" "Linux":
+def execution_target_on(action: Policy.NucAction, on_nuc: Bool) -> Effects.ExecutionTarget:
+  match action on_nuc:
+    case Policy.Inspect{Policy.ValidateSnapshot{}} True{}:
       Effects.LocalTarget{}
-    case action hostname platform:
+    case action on_nuc:
       Effects.RemoteNuc{}
+
+def execution_target(action: Policy.NucAction, hostname: String, platform: String) -> Effects.ExecutionTarget:
+  execution_target_on(action, Bool.and(String.eq(hostname, "nuc"), String.eq(platform, "Linux")))
 
 def execute_worktree(+root: String, +hostname: String, platform: String, action: Policy.NucAction, configuration: Policy.NucConfiguration) -> IO(Unit):
   do IO<Unit>:

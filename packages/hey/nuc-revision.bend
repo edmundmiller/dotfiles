@@ -32,14 +32,15 @@ def restart_mode(guard: NucCli.RevisionGuard, +authority: String) -> IO(HomeAssi
   restart_decision(guard, authority, String.is_empty(authority))
 
 # HA is preserved unless NUC_PRESERVE_HA explicitly opts out with exact-main restart authority.
-def home_assistant_mode(guard: NucCli.RevisionGuard, preserve: String, authority: String) -> IO(HomeAssistantMode):
-  match preserve:
-    case SNil{}:
+def home_assistant_choice(guard: NucCli.RevisionGuard, preserved: Bool, authority: String) -> IO(HomeAssistantMode):
+  match preserved:
+    case True{}:
       IO.pure(HomeAssistantMode, PreserveHomeAssistant{})
-    case "true":
-      IO.pure(HomeAssistantMode, PreserveHomeAssistant{})
-    case preserve:
+    case False{}:
       restart_mode(guard, authority)
+
+def home_assistant_mode(guard: NucCli.RevisionGuard, +preserve: String, authority: String) -> IO(HomeAssistantMode):
+  home_assistant_choice(guard, Bool.or(String.is_empty(preserve), String.eq(preserve, "true")), authority)
 
 def home_assistant_flag(mode: HomeAssistantMode) -> String:
   match mode:

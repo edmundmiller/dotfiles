@@ -2,6 +2,7 @@ import Base
 import ./nuc-policy.bend as Policy
 import ./repository-policy.bend as Repository
 import ./task-cli.bend as TaskCli
+import ./task-text.bend as Text
 import ./cli/cli.bend as Cli
 
 type NucTask is Data:
@@ -17,14 +18,17 @@ type RevisionGuard is Data:
   ExactMain{}
   PublishedMain{}
 
-def parse_guard(value: String) -> Maybe<&2, RevisionGuard>:
-  match value:
-    case "exact":
+def guard_at(index: U32) -> Maybe<&2, RevisionGuard>:
+  match index:
+    case 0:  # exact
       Some{ExactMain{}}
-    case "published":
+    case 1:  # published
       Some{PublishedMain{}}
-    case value:
+    case index:
       None{}
+
+def parse_guard(value: String) -> Maybe<&2, RevisionGuard>:
+  guard_at(Text.task_text_find(value, ["exact", "published"], 0))
 
 def delegated_request(action: Maybe<&2, Policy.NucAction>) -> NucTask:
   match action:
@@ -88,20 +92,23 @@ def direct_arguments(action: Maybe<&2, Policy.NucAction>, args: List<&2, String>
     case action args:
       InvalidNucArguments{}
 
-def nuc_mode_request(mode: String, args: List<&2, String>) -> NucTask:
-  match mode:
-    case "auto":
+def nuc_mode_at(index: U32, mode: String, args: List<&2, String>) -> NucTask:
+  match index:
+    case 0:  # auto
       auto_arguments(args)
-    case "local":
+    case 1:  # local
       local_arguments(args)
-    case "wt":
+    case 2:  # wt
       delegated_arguments(args)
-    case "worktree":
+    case 3:  # worktree
       delegated_arguments(args)
-    case "revision":
+    case 4:  # revision
       revision_arguments(args)
-    case mode:
+    case index:
       direct_arguments(Policy.parse_action(mode), args)
+
+def nuc_mode_request(+mode: String, args: List<&2, String>) -> NucTask:
+  nuc_mode_at(Text.task_text_find(mode, ["auto", "local", "wt", "worktree", "revision"], 0), mode, args)
 
 def nuc_arguments(args: List<&2, String>) -> NucTask:
   match args:
@@ -132,12 +139,5 @@ def decode_nuc(+m: Cli.Matches) -> Cli.Dec(NucTask):
     guard : Maybe<&2, String> <- Cli.str_opt(m, "guard")
     return nuc_arguments(present(mode, present(target, present(guard, []))))
 
-def decode_path(+m: Cli.Matches, path: List<&2, String>) -> Cli.Dec(NucTask):
-  match path:
-    case ["nuc"]:
-      decode_nuc(m)
-    case path:
-      Cli.bug(NucTask, "a task runner reads exactly one task")
-
 def decode(+m: Cli.Matches) -> Cli.Dec(NucTask):
-  decode_path(m, Cli.path(m))
+  Cli.route(NucTask, m, [("nuc", decode_nuc)])

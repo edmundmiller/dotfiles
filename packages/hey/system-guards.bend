@@ -181,24 +181,27 @@ def command_basename(text: String, name: String) -> String:
     case SCon{head, rest}:
       command_basename(rest, SCon{head, name})
 
-def noise_command(name: String, args: String) -> Bool:
-  match name:
-    case "bash":
+def noise_command_index(name: String, args: String, index: U32) -> Bool:
+  match index:
+    case 0:  # bash
       String.starts_with(args, "-c ")
-    case "sh":
+    case 1:  # sh
       String.starts_with(args, "-c ")
-    case "zsh":
+    case 2:  # zsh
       String.starts_with(args, "-c ")
-    case "grep":
+    case 3:  # grep
       True{}
-    case "rg":
+    case 4:  # rg
       True{}
-    case "ps":
+    case 5:  # ps
       True{}
-    case "timeout":
+    case 6:  # timeout
       True{}
-    case name:
+    case index:
       False{}
+
+def noise_command(+name: String, args: String) -> Bool:
+  noise_command_index(name, args, Text.task_text_find(name, ["bash", "sh", "zsh", "grep", "rg", "ps", "timeout"], 0))
 
 def noise_process(line: String) -> Bool:
   +command = process_command(line)

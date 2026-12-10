@@ -11,21 +11,20 @@ type PrepareRun is Data:
 def spec() -> Cli.Cmd:
   TaskCli.tasks([Tasks.prepare_task(), Sup.sup_task()])
 
-def decode_path(+m: Cli.Matches, path: List<&2, String>) -> Cli.Dec(PrepareRun):
-  match path:
-    case ["agents:prepare"]:
-      do Cli.Dec<PrepareRun>:
-        task : Tasks.PrepareTask <- Tasks.decode_prepare(m)
-        return Prepare{task}
-    case ["sup"]:
-      do Cli.Dec<PrepareRun>:
-        request : Sup.SupRequest <- Sup.decode_sup(m)
-        return CheckUpstream{request}
-    case path:
-      Cli.bug(PrepareRun, "a task runner reads exactly one task")
+def decode_agents_prepare(+m: Cli.Matches) -> Cli.Dec(PrepareRun):
+  do Cli.Dec<PrepareRun>:
+    task : Tasks.PrepareTask <- Tasks.decode_prepare(m)
+    return Prepare{task}
+
+def decode_sup(+m: Cli.Matches) -> Cli.Dec(PrepareRun):
+  do Cli.Dec<PrepareRun>:
+    request : Sup.SupRequest <- Sup.decode_sup(m)
+    return CheckUpstream{request}
 
 def decode(+m: Cli.Matches) -> Cli.Dec(PrepareRun):
-  decode_path(m, Cli.path(m))
+  Cli.route(PrepareRun, m, [
+    ("agents:prepare", decode_agents_prepare),
+    ("sup", decode_sup)])
 
 def execute(run: PrepareRun) -> IO(Unit):
   match run:

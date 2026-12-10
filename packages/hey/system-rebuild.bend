@@ -8,6 +8,7 @@ import ./system-guards.bend as Guards
 import ./evaluation-lock.bend as Lock
 import ./sudo-prompt.bend as Sudo
 import ./privilege.bend as Privilege
+import ./task-text.bend as Text
 
 type DarwinContext is Data:
   DarwinContext{root: String, host: String, config: String, rebuild: String, sudo: String}
@@ -40,18 +41,39 @@ def validate_project(ctx: Context.TaskContext, intent: RebuildIntent) -> IO(Unit
     case ctx TestGeneration{}:
       IO.pure(Unit, Unit{})
 
-def rebuild_context(ctx: Context.TaskContext) -> IO(RebuildContext):
-  match ctx:
-    case Context.TaskContext{root, host, "Darwin"}:
+def rebuild_context_index(root: String, host: String, index: U32) -> IO(RebuildContext):
+  match index:
+    case 0:  # Darwin
       do IO<RebuildContext>:
         config : String <- Guards.authenticated_nix_config()
         return DarwinRebuild{DarwinContext{root, host, config, "/run/current-system/sw/bin/darwin-rebuild", "/usr/bin/sudo"}}
-    case Context.TaskContext{root, host, "Linux"}:
+    case 1:  # Linux
       do IO<RebuildContext>:
         config : String <- OS.env("NIX_CONFIG")
         return NixosRebuild{NixosContext{root, host, config, "/run/current-system/sw/bin/nix-private-github"}}
-    case ctx:
+    case index:
       IO.die(RebuildContext, 1, "hey: system rebuild requires Darwin or Linux")
+
+def rebuild_context(ctx: Context.TaskContext) -> IO(RebuildContext):
+  match ctx:
+    case Context.TaskContext{root, host, platform}:
+      rebuild_context_index(root, host, Text.task_text_find(platform, ["Darwin", "Linux"], 0))
+
+def rollback_context_index(index: U32) -> IO(Unit):
+  match index:
+    case 0:  # Darwin
+      do IO<Unit>:
+        config : String <- OS.env("NIX_CONFIG")
+        Sudo.run_sudo_command("/usr/bin/sudo", ["/run/current-system/sw/bin/darwin-rebuild", "--rollback"], config)
+    case 1:  # Linux
+      Privilege.run_privileged(["nixos-rebuild", "--sudo", "--rollback", "switch"])
+    case index:
+      IO.die(Unit, 1, "hey: rollback requires Darwin or Linux")
+
+def rollback_context(ctx: Context.TaskContext) -> IO(Unit):
+  match ctx:
+    case Context.TaskContext{root, host, platform}:
+      rollback_context_index(Text.task_text_find(platform, ["Darwin", "Linux"], 0))
 
 def selected_rebuild_flags() -> IO(List<&2, String>):
   do IO<List<&2, String>>:
@@ -243,14 +265,17 @@ def evaluation_label(ctx: RebuildContext, action: String) -> String:
     case NixosRebuild{NixosContext{root, host, config, private}}:
       "hey " ++ action ++ " " ++ host
 
-def lock_sudo(ctx: RebuildContext, action: String) -> String:
-  match ctx action:
-    case ctx "build":
+def lock_sudo_action(ctx: RebuildContext, build: Bool) -> String:
+  match ctx build:
+    case ctx True{}:
       ""
-    case DarwinRebuild{DarwinContext{root, host, config, rebuild, sudo}} action:
+    case DarwinRebuild{DarwinContext{root, host, config, rebuild, sudo}} False{}:
       sudo
-    case NixosRebuild{context} action:
+    case NixosRebuild{context} False{}:
       "sudo"
+
+def lock_sudo(ctx: RebuildContext, action: String) -> String:
+  lock_sudo_action(ctx, String.eq(action, "build"))
 
 def system_rebuild(+ctx: RebuildContext, +action: String, args: List<&2, String>, flags: List<&2, String>) -> IO(Unit):
   do IO<Unit>:
@@ -261,28 +286,20 @@ def system_rebuild(+ctx: RebuildContext, +action: String, args: List<&2, String>
     run_platform(ctx, action, args, flags)
     Lock.release_evaluation_lock(lease)
 
-def rollback_context(ctx: Context.TaskContext) -> IO(Unit):
-  match ctx:
-    case Context.TaskContext{root, host, "Darwin"}:
-      do IO<Unit>:
-        config : String <- OS.env("NIX_CONFIG")
-        Sudo.run_sudo_command("/usr/bin/sudo", ["/run/current-system/sw/bin/darwin-rebuild", "--rollback"], config)
-    case Context.TaskContext{root, host, "Linux"}:
-      Privilege.run_privileged(["nixos-rebuild", "--sudo", "--rollback", "switch"])
-    case ctx:
-      IO.die(Unit, 1, "hey: rollback requires Darwin or Linux")
-
 def project_root(ctx: Context.TaskContext) -> String:
   match ctx:
     case Context.TaskContext{root, host, platform}:
       root
 
-def warn_switch(root: String, action: String, message: String) -> IO(Unit):
-  match action:
-    case "switch":
+def warn_switch_action(root: String, message: String, is_switch: Bool) -> IO(Unit):
+  match is_switch:
+    case True{}:
       Guards.warn_unpublished(root, message)
-    case action:
+    case False{}:
       IO.pure(Unit, Unit{})
+
+def warn_switch(root: String, action: String, message: String) -> IO(Unit):
+  warn_switch_action(root, message, String.eq(action, "switch"))
 
 def execute_rebuild_request(+action: String, args: List<&2, String>, +intent: RebuildIntent) -> IO(Unit):
   do IO<Unit>:

@@ -1,7 +1,6 @@
 import Base
 import ./os.bend as OS
 import ./posix.bend as Posix
-import ./task-text.bend as Text
 import ./task-cli.bend as TaskCli
 import ./cli/cli.bend as Cli
 
@@ -50,15 +49,8 @@ def decode_setup(+m: Cli.Matches) -> Cli.Dec(XcodeTask):
     destination : Maybe<&2, String> <- Cli.str_opt(m, "install-to")
     return SetupXcode{application, xcode_action(apply), admin_mode(prompt), destination}
 
-def decode_path(+m: Cli.Matches, path: List<&2, String>) -> Cli.Dec(XcodeTask):
-  match path:
-    case ["xcode:setup"]:
-      decode_setup(m)
-    case path:
-      Cli.bug(XcodeTask, "a task runner reads exactly one task")
-
 def decode(+m: Cli.Matches) -> Cli.Dec(XcodeTask):
-  decode_path(m, Cli.path(m))
+  Cli.route(XcodeTask, m, [("xcode:setup", decode_setup)])
 
 type PreparedXcode is Data:
   PreparedXcode{application: String, developer: String, destination: InstallLocation, previous: String, action: XcodeAction, admin: AdminMode}
@@ -276,16 +268,19 @@ def inspect_installed_xcode(application: String, developer: String, action: Xcod
         previous : String <- OS.output_value(observed)
         inspect_xcode_version(PreparedXcode{application, developer, install, previous, action, mode})
 
-def prepare_xcode(task: XcodeTask, platform: String) -> IO(Unit):
-  match task platform:
-    case SetupXcode{raw, action, mode, destination} "Darwin":
+def prepare_xcode_os(task: XcodeTask, platform: String, is_darwin: Bool) -> IO(Unit):
+  match task is_darwin:
+    case SetupXcode{raw, action, mode, destination} True{}:
       do IO<Unit>:
         +application : String <- Posix.absolute_path(raw)
         +developer : String = application ++ "/Contents/Developer"
         exists : Bool <- Posix.path_exists(developer ++ "/usr/bin/xcodebuild")
         inspect_installed_xcode(application, developer, action, mode, destination, exists)
-    case task platform:
+    case task False{}:
       IO.die(Unit, 1, "Xcode setup is only supported on macOS")
+
+def prepare_xcode(task: XcodeTask, +platform: String) -> IO(Unit):
+  prepare_xcode_os(task, platform, String.eq(platform, "Darwin"))
 
 def execute_macos_task(task: XcodeTask) -> IO(Unit):
   do IO<Unit>:

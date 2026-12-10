@@ -3,6 +3,7 @@ import ./cli/cli.bend as Cli
 import ./cli/run.bend as Run
 import ./os.bend as OS
 import ./resources.bend as Resources
+import ./task-text.bend as TaskText
 
 # Task runners declare their arguments with bend-cli (hub cli@0.1.0.0,
 # 0x846aad52831f8111f93a9c322d7de83c), vendored in cli/ because Nix builds
@@ -15,36 +16,27 @@ def share_arguments(args: List<String>) -> List<&2, String>:
     case head <> rest:
       head <> share_arguments(rest)
 
+def continue_wants_help(hit: Bool, later: Bool) -> Bool:
+  match hit:
+    case True{}:
+      True{}
+    case False{}:
+      later
+
 def wants_help(args: List<&2, String>) -> Bool:
   match args:
-    case "--help" <> rest:
-      True{}
-    case "-h" <> rest:
-      True{}
     case arg <> rest:
-      wants_help(rest)
+      continue_wants_help(TaskText.task_text_contains(arg, ["--help", "-h"]), wants_help(rest))
     case Nil{}:
       False{}
 
 # These tasks hand their arguments to another program, so options such as
 # --show-trace are operands; a help flag anywhere still shows hey's help.
 def passes_through(name: String) -> Bool:
-  match name:
-    case "rebuild": True{}
-    case "test": True{}
-    case "agent:adopt": True{}
-    case "agent:checkpoint": True{}
-    case "agent:complete": True{}
-    case "agent:start": True{}
-    case "agent:sweep": True{}
-    case "qa-changed": True{}
-    case "reclaim-mac-development": True{}
-    case "ztest": True{}
-    case "zbench": True{}
-    case "zbench:check": True{}
-    case "zbench:compare": True{}
-    case "zbench:save": True{}
-    case name: False{}
+  TaskText.task_text_contains(name, [
+    "rebuild", "test", "agent:adopt", "agent:checkpoint", "agent:complete",
+    "agent:start", "agent:sweep", "qa-changed", "reclaim-mac-development",
+    "ztest", "zbench", "zbench:check", "zbench:compare", "zbench:save"])
 
 def raw_argv(+name: String, args: List<&2, String>, help: Bool) -> List<&2, String>:
   match help:
@@ -79,17 +71,6 @@ def forwarded(name: String, about: String, help: String) -> Cli.Item:
 
 def tasks(items: List<&2, Cli.Item>) -> Cli.Cmd:
   Cli.cmd("hey", "Run a native hey task", items)
-
-# Large string-pattern dispatches duplicate fallback trees in Bend 2.0.40.
-# Resolve names through a table before matching the task's constructor tag.
-type TaskEntry<-A: Data> is Data:
-  TaskEntry{name: String, task: A}
-
-def lookup_task(-A: Data, entries: List<&2, TaskEntry<A>>, +name: String, fallback: A) -> A:
-  match entries:
-    case Nil{}: fallback
-    case TaskEntry{key, task} <> rest:
-      Bool.pick(A, String.eq(key, name), task, lookup_task(A, rest, name, fallback))
 
 # Run.main with hey's argument validation, task-name argv and cleanup.
 def run(~A: Type, ~decode: @+m: Cli.Matches -> Cli.Dec(A),

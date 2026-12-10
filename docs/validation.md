@@ -128,6 +128,8 @@ or cgroup-limited memory, the Bend wrapper
 sets `BUN_JSC_forceRAMSize=1073741824` unless the caller already set it. This
 changes garbage-collection scheduling, not the hard heap limit, and does not
 guarantee compilation fits. Larger CI builders keep the normal policy.
+Hey's sources avoid `match` on string literals, which cost Bend 2.0.40 about
+50 MiB per case; see [Compile cost](../packages/hey/README.md#compile-cost).
 Nix sandboxes hide cgroupfs. Orb setup and Linux CI detect the effective budget
 outside the sandbox and expose only `/etc/nix/bend-memory-max`, root-owned with
 mode 0444, through `extra-sandbox-paths`. The wrapper reads that budget when

@@ -3,6 +3,7 @@ import ./os.bend as OS
 import ./posix.bend as Posix
 import ./resources.bend as Resources
 import ./task-context.bend as Context
+import ./task-text.bend as Text
 import ./sudo-prompt.bend as Sudo
 
 type OwnerObservation is Data:
@@ -31,14 +32,15 @@ def nonzero_pid(pid: Maybe<&2, U32>) -> Maybe<&2, U32>:
     case pid:
       pid
 
-def pid_field(key: String, value: String) -> Maybe<&2, U32>:
-  match key:
-    case "{pid":
+def pid_field_match(value: String, is_pid: Bool) -> Maybe<&2, U32>:
+  match is_pid:
+    case True{}:
       nonzero_pid(U32.read(String.trim(value)))
-    case "{\"pid\"":
-      nonzero_pid(U32.read(String.trim(value)))
-    case key:
+    case False{}:
       None{}
+
+def pid_field(key: String, value: String) -> Maybe<&2, U32>:
+  pid_field_match(value, Text.task_text_contains(key, ["{pid", "{\"pid\""]))
 
 def pid_parts(parts: List<&2, String>) -> Maybe<&2, U32>:
   match parts:

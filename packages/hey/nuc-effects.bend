@@ -66,12 +66,15 @@ def encode_program(script: String) -> IO(String):
     encoded : String <- OS.output_value(result)
     return Text.replace_task_text(encoded, "\n", "")
 
-def identity_result(hostname: String, platform: String) -> IO(Unit):
-  match hostname platform:
-    case "nuc" "Linux":
+def identity_verdict(is_nuc_linux: Bool) -> IO(Unit):
+  match is_nuc_linux:
+    case True{}:
       IO.pure(Unit, Unit{})
-    case hostname platform:
+    case False{}:
       IO.die(Unit, 1, "NUC target identity check failed; expected nuc on Linux before any snapshot or deployment operation")
+
+def identity_result(hostname: String, platform: String) -> IO(Unit):
+  identity_verdict(Bool.and(String.eq(hostname, "nuc"), String.eq(platform, "Linux")))
 
 def verify_target_identity(target: ExecutionTarget) -> IO(Unit):
   do IO<Unit>:

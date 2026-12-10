@@ -1,5 +1,33 @@
 import Base
 
+def continue_task_text_contains(hit: Bool, later: Bool) -> Bool:
+  match hit:
+    case True{}:
+      True{}
+    case False{}:
+      later
+
+def task_text_contains(+value: String, values: List<&2, String>) -> Bool:
+  match values:
+    case Nil{}:
+      False{}
+    case +head <> rest:
+      continue_task_text_contains(String.eq(head, value), task_text_contains(value, rest))
+
+def continue_task_text_find(hit: Bool, here: U32, later: U32) -> U32:
+  match hit:
+    case True{}:
+      here
+    case False{}:
+      later
+
+def task_text_find(+value: String, values: List<&2, String>, +index: U32) -> U32:
+  match values:
+    case Nil{}:
+      index
+    case +head <> rest:
+      continue_task_text_find(String.eq(head, value), index, task_text_find(value, rest, (index + 1 : U32)))
+
 def append_reversed_text(text: String, reversed: String) -> String:
   match text:
     case SNil{}:
