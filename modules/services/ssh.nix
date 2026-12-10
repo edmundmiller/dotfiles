@@ -31,57 +31,72 @@ in
 
       environment.shellAliases.utd = "sshuttle --dns -r pubssh 10.0.0.0/8 129.110.0.0/16";
 
-      programs.ssh.extraConfig = ''
-        Host *
-            IdentityAgent ${onePassPath}
+      programs.ssh.extraConfig =
+        optionalString isDarwin (builtins.readFile ../../config/ssh/1password-quiet-hours.conf)
+        + ''
+          Host *
+              IdentityAgent ${onePassPath}
 
-        Host pubssh
-            HostName pubssh.utdallas.edu
-            User eam150030
+          Host pubssh
+              HostName pubssh.utdallas.edu
+              User eam150030
 
-        Host europa
-            HostName europa.trecis.cloud
-            User emiller
+          Host europa
+              HostName europa.trecis.cloud
+              User emiller
 
-        Host ganymede
-            HostName ganymede.utdallas.edu
-            User eam150030
+          Host ganymede
+              HostName ganymede.utdallas.edu
+              User eam150030
 
-        Host juno
-            HostName juno.hpcre.utdallas.edu
-            User eam150030
+          Host juno
+              HostName juno.hpcre.utdallas.edu
+              User eam150030
 
-        Host mz
-            HostName mz.utdallas.edu
-            User eam150030
+          Host mz
+              HostName mz.utdallas.edu
+              User eam150030
 
-        Host sysbio
-            HostName sysbio.utdallas.edu
-            User eam150030
+          Host sysbio
+              HostName sysbio.utdallas.edu
+              User eam150030
 
-        Host zhanggpu?
-            HostName %h.utdallas.edu
-            User eam150030
+          Host zhanggpu?
+              HostName %h.utdallas.edu
+              User eam150030
 
-        Host mk
-            HostName mk.utdallas.edu
-            User eam150030
+          Host mk
+              HostName mk.utdallas.edu
+              User eam150030
 
-        Host promoter
-            HostName promoter.utdallas.edu
-            User emiller
+          Host promoter
+              HostName promoter.utdallas.edu
+              User emiller
 
-        # NUC server (Tailscale/MagicDNS)
-        Host nuc
-            HostName nuc.cinnamon-rooster.ts.net
-            User emiller
-            ForwardAgent yes
-      '';
+          # NUC server (Tailscale/MagicDNS)
+          Host nuc
+              HostName nuc.cinnamon-rooster.ts.net
+              User emiller
+              ForwardAgent yes
+        '';
     }
 
     # Darwin: enable Remote Login for SSH over Tailscale.
     (optionalAttrs isDarwin {
       services.openssh.enable = true;
+
+      home-manager.users.${config.user.name} =
+        { lib, ... }:
+        {
+          # User config only: system ssh_config rejects `~` in Include. Hosts may
+          # route GitHub to an on-disk key there; a missing file is ignored.
+          home.file.".ssh/1password-quiet-hours.conf".text =
+            "Include ~/.ssh/github-without-1password.conf\n"
+            + builtins.readFile ../../config/ssh/1password-quiet-hours.conf;
+          home.activation.ssh-quiet-hours = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+            ${pkgs.bash}/bin/bash ${../../config/ssh/install-quiet-hours.sh}
+          '';
+        };
 
       # Remote Login restricts SSH to members of the com.apple.access_ssh
       # group. Ensure our user is enrolled so SSH bootstrap is not

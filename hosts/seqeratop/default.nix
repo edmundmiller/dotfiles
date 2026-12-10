@@ -246,6 +246,16 @@
         home.file.".ssh/seqera.pub".text =
           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKLH5ywipRADaxVcZ/kK2Pg9kwRZyj/ABEurj+5KXHty Seqera Key\n";
 
+        # GitHub auth bypasses 1Password so agent pushes cannot trigger approval
+        # prompts. This key is already a GitHub auth key and the signing key.
+        # Included first via ~/.ssh/1password-quiet-hours.conf (modules/services/ssh.nix).
+        home.file.".ssh/github-without-1password.conf".text = ''
+          Host github.com
+              IdentityAgent none
+              IdentityFile ~/.ssh/id_ed25519
+              IdentitiesOnly yes
+        '';
+
         # sf CLI's bundled plugin-telemetry (3.7.2) spawns a detached
         # upload.js per invocation that finishes its upload but never exits:
         # the AppInsights reporter leaves un-unref'd libuv handles, so each
