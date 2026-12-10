@@ -146,6 +146,7 @@
           ];
           settings = lib.importJSON ../../config/hex/managed-settings.json;
         };
+        apps.raycast.enable = true;
         apps.spaceman.enable = true;
         apps.tinybar.enable = true;
         apps.tldraw.enable = true;

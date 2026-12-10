@@ -142,3 +142,8 @@ workspace_steps = true
 # Add Shift to move a window instead. Conventional four-modifier Hyper
 # would already hold Shift and trigger those Move shortcuts.
 modifier = "ctrl+alt+cmd"
+
+[shortcuts.bindings]
+# Omarchy's pop-and-pin, without taking Command+O from Mac applications.
+# Keep defaults enabled so focus, workspace, float and scratchpad keys survive.
+"ctrl+alt+cmd+o" = "pin"

@@ -66,6 +66,39 @@ This is not exact BSPWM parity. The pinned dev build supports the configurable
 shortcut modifier above. Fullscreen Layout applies to the workspace, not a single
 BSPWM node. Move/nest is not guaranteed to be the old swap operation.
 
+## Omarchy concepts on macOS
+
+Keep native Command+C/V/X for copy, paste and cut. Do not bind plain Command+O,
+Command+G or Command+Comma globally, since applications own those shortcuts.
+Both hosts enable the shared Raycast module as well as Spaceman. Raycast's
+command hotkeys live in its encrypted database, not the managed defaults.
+
+| Concept                  | Mac action                                                                                                                    | Configuration status                                                            |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Pop-and-pin              | Hyper+O floats and pins the focused window across its display's Spaceman workspaces; press again to unpin                     | Managed in `[shortcuts.bindings]`                                               |
+| Float / retile           | Hyper+Shift+Space                                                                                                             | Existing Spaceman default, unchanged                                            |
+| Clipboard history        | Command+Space, then `Clipboard History` in Raycast                                                                            | Built-in Raycast command; optional direct hotkey below                          |
+| Region OCR               | Control+Shift+Command+4 copies a selected region; Raycast Clipboard History offers `Copy Text from Image` in its action panel | Native capture plus Raycast's on-device OCR, not a one-chord region OCR command |
+| Notification center      | Fn+N, also called Globe+N                                                                                                     | Native macOS shortcut; does not take Command+Comma                              |
+| Notification suppression | Control Center > Focus > Do Not Disturb                                                                                       | Native macOS control, not notification dismissal                                |
+
+For direct clipboard access, assign Hyper+V to `Clipboard History` in Raycast
+Settings > Shortcuts on each Mac. Nix does not write the encrypted database.
+This is a suggested binding until configured in that app, not a managed shortcut.
+Raycast needs Accessibility to paste into other apps. Native region capture needs
+Screen Recording permission for the invoking app when macOS requests it.
+Do not change clipboard retention or excluded applications as part of shortcut setup.
+
+The pinned Spaceman build has no Hyprland-style tab groups, directional group
+join, group-only cycle, or named save/restore-width slots. Application-native
+tabs remain application-specific. Hyper+backtick cycles workspace windows, not
+tabs in a group. Hyper+- / Hyper+= adjusts tile size; `spaceman ctl resize width
+POINTS` sets a width, but neither saves a width for later restoration. Leave
+grouping and width-slot chords unbound rather than pretending these are equivalent.
+Spaceman's pin is display-local and a second press unpins without promising a
+return to tiling; use the existing float/retile shortcut when needed. Spaceman
+shortcuts only register while automatic tiling is enabled.
+
 ## Configuration and recovery
 
 Edit `config/spaceman/config.toml` and rebuild. The deployed file is Nix-owned;
