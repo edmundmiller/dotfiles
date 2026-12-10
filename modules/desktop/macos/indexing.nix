@@ -37,12 +37,21 @@ in
         "conductor"
         ".config/dotfiles"
         ".config/workspaces"
-        ".codex/worktrees"
-        ".claude/worktrees"
+        ".codex"
+        ".claude"
+        ".cursor"
+        ".gemini"
+        ".grok"
         ".herdr/worktrees"
         ".t3/worktrees"
         ".local/share/rex/workspaces"
         ".amp"
+        "Library/Caches"
+        "Library/pnpm"
+        "Library/Application Support/Claude"
+        "Library/Application Support/Codex"
+        "Library/Application Support/Cursor"
+        "Library/Application Support/Antigravity"
       ];
       description = ''
         Absolute local project and agent directories excluded from Spotlight
@@ -61,6 +70,8 @@ in
         ".cargo/registry"
         ".cargo/git"
         ".local/share/mise/downloads"
+        # Keep pnpm's other state and agent settings, history and worktrees backed up.
+        "Library/pnpm/store"
       ];
       description = ''
         Absolute disposable cache directories excluded with tmutil's sticky
