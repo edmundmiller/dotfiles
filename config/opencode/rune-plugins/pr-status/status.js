@@ -34,6 +34,7 @@ function prPill(pr, defaultBranch) {
       ? {
           ...base,
           kind: "pr",
+          state: "merged",
           text: `${name} merged`,
           short: `#${pr.number}`,
           tone: "success",
@@ -43,6 +44,7 @@ function prPill(pr, defaultBranch) {
       : {
           ...base,
           kind: "pr",
+          state: "elsewhere",
           text: `${name} → ${pr.baseRefName}`,
           short: `#${pr.number}`,
           tone: "warning",
@@ -54,6 +56,7 @@ function prPill(pr, defaultBranch) {
     return {
       ...base,
       kind: "pr",
+      state: "closed",
       text: `${name} closed`,
       short: `#${pr.number}`,
       tone: "danger",
@@ -64,6 +67,7 @@ function prPill(pr, defaultBranch) {
   return {
     ...base,
     kind: "pr",
+    state: pr.isDraft ? "draft" : "open",
     text: pr.isDraft ? `${name} draft` : `${name} open`,
     short: `#${pr.number}`,
     tone: "accent",
@@ -83,6 +87,8 @@ function gitPill(sessionCommits, cherryOutput, defaultRef) {
   if (missing > 0) {
     return {
       kind: "git",
+      state: "unshipped",
+      count: missing,
       text: `${missing} not on ${shortRef(defaultRef)}`,
       short: `${missing}↑`,
       tone: "warning",
@@ -93,6 +99,7 @@ function gitPill(sessionCommits, cherryOutput, defaultRef) {
   }
   return {
     kind: "git",
+    state: "landed",
     text: `On ${shortRef(defaultRef)}`,
     short: "✓",
     tone: "success",
@@ -114,4 +121,34 @@ function combine(pr, git) {
   return pills;
 }
 
-module.exports = { latestPrUrl, metadataPr, prPill, gitPill, combine, shortRef };
+/**
+ * What Rune's Shipping row item reads from the session's `metadata.shipping`:
+ * `{ state, label, help }` for the most important pill, or null when there is none.
+ */
+function shippingOf(pills) {
+  const pill = pills[0];
+  if (!pill) return null;
+  const label =
+    pill.kind === "pr" ? pill.short : pill.state === "unshipped" ? String(pill.count) : "";
+  return {
+    state: pill.state,
+    label,
+    help: pill.kind === "pr" ? pill.text : pill.help.replace(/ Click to recheck\.$/, ""),
+  };
+}
+
+/** True when two `metadata.shipping` values say the same thing. */
+function sameShipping(a, b) {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+module.exports = {
+  latestPrUrl,
+  metadataPr,
+  prPill,
+  gitPill,
+  combine,
+  shortRef,
+  shippingOf,
+  sameShipping,
+};

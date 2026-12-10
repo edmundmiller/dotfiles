@@ -127,9 +127,8 @@ module.exports = plugin.defineWindow((ctx) => {
     return res.ok && res.json ? res.json : null;
   }
 
-  async function findPr(session, git) {
-    const info = await serverJson(`/api/session/${Server.EncodeUri(session.id)}`, session);
-    const fromMetadata = status.metadataPr(info && info.data && info.data.metadata);
+  async function findPr(session, git, metadata) {
+    const fromMetadata = status.metadataPr(metadata);
     if (fromMetadata) return fromMetadata;
 
     if (
@@ -182,14 +181,34 @@ module.exports = plugin.defineWindow((ctx) => {
     }
   }
 
+  // Rune's Shipping row item reads `metadata.shipping`. PATCH replaces the whole metadata
+  // object, so keep every other key as it was read.
+  async function writeShipping(session, metadata, shipping) {
+    if (status.sameShipping(metadata.shipping, shipping)) return;
+    const next = { ...metadata };
+    if (shipping) next.shipping = shipping;
+    else delete next.shipping;
+    const res = await Server.RequestAsync(
+      "PATCH",
+      `/api/session/${Server.EncodeUri(session.id)}`,
+      { metadata: next },
+      { server: session.serverId, timeout: 15 }
+    );
+    if (!res.ok) Console.Warn(`pr-status: ${session.id}: metadata write failed (${res.status})`);
+  }
+
   async function check(session) {
     if (session == null || session.parentId || inflight[session.id]) return;
     inflight[session.id] = true;
     try {
+      const info = await serverJson(`/api/session/${Server.EncodeUri(session.id)}`, session);
+      const metadata = (info && info.data && info.data.metadata) || {};
       const gitInfo = await gitState(session);
-      const url = await findPr(session, gitInfo);
+      const url = await findPr(session, gitInfo, metadata);
       const pr = url ? await prState(url, session.directory) : null;
-      results.Set(session.id, { checked: Date.now(), pills: status.combine(pr, gitInfo.pill) });
+      const pills = status.combine(pr, gitInfo.pill);
+      results.Set(session.id, { checked: Date.now(), pills });
+      await writeShipping(session, metadata, status.shippingOf(pills));
     } catch (err) {
       Console.Warn(`pr-status: ${session.id}: ${err}`);
     } finally {
