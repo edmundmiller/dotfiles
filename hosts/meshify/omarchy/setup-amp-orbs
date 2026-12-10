@@ -7,6 +7,24 @@ umask 077
   echo 'Run as root on Meshify only' >&2
   exit 1
 }
+home=/var/lib/amp-orbs
+
+mask_headless_pods() {
+  [[ $(getent passwd amp-orbs | cut -d: -f6) == "$home" ]]
+  # The Pods package hook starts setup in every running user manager, even
+  # headless ones. Mask both entry points persistently, for this account only.
+  systemctl --user --machine=amp-orbs@.host mask --now pods-setup.service podsd.service
+}
+
+if (($#)); then
+  [[ $# == 1 && $1 == --pods-policy-only ]] || {
+    echo "Usage: $0 [--pods-policy-only]" >&2
+    exit 2
+  }
+  mask_headless_pods
+  exit
+fi
+
 # shellcheck source=/dev/null
 source /etc/os-release
 [[ $ID == omarchy ]]
@@ -15,7 +33,6 @@ exec 9>/run/lock/meshify-amp-orbs.lock
 flock -n 9
 
 repo=$(realpath "$(dirname "$0")/../../..")
-home=/var/lib/amp-orbs
 backing=/var/lib/amp-orb-storage
 image=$backing/storage.ext4
 bytes=68719476736
@@ -108,6 +125,7 @@ chmod 0644 /etc/systemd/user/amp-orb-provider.service.d/meshify.conf
 loginctl enable-linger amp-orbs
 uid=$(id -u amp-orbs)
 systemctl start "user@$uid.service"
+mask_headless_pods
 runuser -u amp-orbs -- env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" \
   DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
   CONTAINERS_STORAGE_CONF=/etc/amp-orbs/storage.conf bash -s <<'PROVIDER'

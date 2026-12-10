@@ -52,6 +52,7 @@ CHECKS = {
         "config/amp-orbs/*",
         "scripts/amp-orb-pilot.sh",
         "tests/test_amp_orb_dispatch.py",
+        "hosts/meshify/omarchy/setup-amp-orbs",
         "scripts/candidate_ci.py",
         "tests/test_candidate_ci.py",
         "scripts/ci_check_cache.py",

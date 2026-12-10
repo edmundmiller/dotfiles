@@ -61,6 +61,17 @@ a preallocated 64-GiB ext4 image in a separate Btrfs subvolume at
 The image mounts at `/var/lib/amp-orbs` and bounds retained disks and snapshots
 as well as running containers. Existing unexpected storage is not overwritten.
 
+Provisioning persistently masks `podsd.service` and `pods-setup.service` for
+`amp-orbs` only. The Pods package hook starts setup in every running user
+manager, including lingering headless accounts. Disabling the daemon alone
+does not prevent that hook from starting a second AirPods controller. The
+personal desktop's Pods and Hex units remain unchanged. Apply just this policy
+to an existing provider without rerunning storage or package provisioning:
+
+```bash
+sudo hosts/meshify/omarchy/setup-amp-orbs --pods-policy-only
+```
+
 The controller allows two concurrent orbs, each with two CPUs and 2 GiB RAM,
 using the shared dispatcher's host headroom and free-space checks. A service
 condition prevents startup without the bounded home mount. Provisioning does

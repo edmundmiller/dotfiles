@@ -1325,5 +1325,71 @@ print('no' if 'NeedDaemonReload' in sys.argv else 'inactive')
                 self.assertEqual(len(writes), 0 if case == 'expired' else 1)
 
 
+class MeshifyPodsPolicyTests(unittest.TestCase):
+    def test_headless_masks_are_persistent_and_leave_desktop_and_provider_untouched(self):
+        setup = DISPATCH.parents[2] / 'hosts/meshify/omarchy/setup-amp-orbs'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tools = root / 'bin'
+            tools.mkdir()
+            units = {
+                'podsd.service': {'active': True, 'mask': None},
+                'pods-setup.service': {'active': False, 'mask': None},
+                'amp-orb-provider.service': {'active': True, 'mask': None},
+            }
+            initial = {'amp-orbs': units, 'edmundmiller': units}
+            state = root / 'units.json'
+            state.write_text(json.dumps(initial))
+            scripts = {
+                'hostname': '#!/usr/bin/env bash\necho meshify\n',
+                'id': '#!/usr/bin/env bash\necho 0\n',
+                'getent': '#!/usr/bin/env bash\necho amp-orbs:x:955:955::/var/lib/amp-orbs:/bin/bash\n',
+                # Fail closed if this mode accidentally enters storage provisioning.
+                'stat': '#!/usr/bin/env bash\nexit 97\n',
+                'systemctl': f'#!{sys.executable}\n' + '''
+import json, os, sys
+from pathlib import Path
+if os.environ.get('FAIL_MASK') == '1':
+    sys.exit(1)
+args = sys.argv[1:]
+path = Path(os.environ['TEST_STATE'])
+state = json.loads(path.read_text())
+account = next((arg.split('=', 1)[1].split('@')[0]
+                for arg in args if arg.startswith('--machine=')), 'edmundmiller')
+if '--user' not in args or 'mask' not in args:
+    sys.exit(2)
+for unit in (arg for arg in args if arg.endswith('.service')):
+    state[account][unit]['mask'] = 'runtime' if '--runtime' in args else 'persistent'
+    if '--now' in args:
+        state[account][unit]['active'] = False
+path.write_text(json.dumps(state))
+''',
+            }
+            for name, body in scripts.items():
+                path = tools / name
+                path.write_text(body)
+                path.chmod(0o755)
+            env = os.environ | {
+                'PATH': f'{tools}:{os.environ["PATH"]}',
+                'TEST_STATE': str(state),
+            }
+            expected = json.loads(json.dumps(initial))
+            for unit in ('podsd.service', 'pods-setup.service'):
+                expected['amp-orbs'][unit] = {'active': False, 'mask': 'persistent'}
+            for _ in range(2):
+                result = subprocess.run(
+                    ['bash', str(setup), '--pods-policy-only'], env=env,
+                    capture_output=True, text=True, timeout=10, check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(json.loads(state.read_text()), expected)
+            result = subprocess.run(
+                ['bash', str(setup), '--pods-policy-only'], env=env | {'FAIL_MASK': '1'},
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(json.loads(state.read_text()), expected)
+
+
 if __name__ == '__main__':
     unittest.main()
