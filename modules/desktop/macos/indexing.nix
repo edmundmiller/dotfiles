@@ -15,7 +15,9 @@ let
     }
   );
   reconcile = pkgs.writeShellScriptBin "macos-dev-exclusions" ''
-    exec ${pkgs.python3}/bin/python3 ${../../../config/macos/indexing.py} ${manifest} "$@"
+    # nixpkgs' default Python (3.14) aborts in `import ctypes` on macOS 27
+    # (libffi trampoline assertion), which killed every run. 3.11 imports it.
+    exec ${pkgs.python311}/bin/python3 ${../../../config/macos/indexing.py} ${manifest} "$@"
   '';
 in
 {
