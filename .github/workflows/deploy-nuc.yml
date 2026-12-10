@@ -93,7 +93,7 @@ on:
         default: true
         type: boolean
       ha_restart_authority:
-        description: Exact-SHA restart authority with Edmund's verifiable GitHub issue approval comment; see runbook
+        description: Exact-SHA restart authority referencing Edmund's explicit approval, including chat; see runbook
         type: string
       orb_pilot:
         description: Run NUC orb capacity preflight and live container-backend smoke tests

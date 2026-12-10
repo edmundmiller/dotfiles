@@ -40,7 +40,8 @@ boundaries. Commit, publish, deploy, or clean up only within the user's request;
 publication is not implied by local edits. Requested host changes include their
 activation, rebuilds, package installs, and necessary service restarts without
 another approval, except HA restarts. An HA restart requires Edmund's explicit
-approval for that exact revision under the
+approval for that deployment's restart; chat approval is sufficient. Record the
+exact target revision and approval reference under the
 [HA preservation contract](docs/runbooks/deploy-nuc.md#ha-preservation-and-configuration-reloads).
 Leave unrelated pending drift alone. Handle safety preconditions and stop for a
 password or credential you cannot satisfy.

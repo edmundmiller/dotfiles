@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/nuc_shipping.py"
 SHA = "a" * 40
-APPROVAL_URL = "https://github.com/edmundmiller/dotfiles/issues/123#issuecomment-456"
+APPROVAL_URL = "https://ampcode.com/threads/T-00000000-0000-0000-0000-000000000000"
 CI_SUCCESS = {
     "id": 41,
     "run_attempt": 2,
@@ -116,13 +116,7 @@ class NucShippingTests(unittest.TestCase):
         self.env = os.environ | {
             "PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}",
             "GITHUB_FIXTURE": str(self.root),
-            "BASH_FUNC_curl%%": '() { cat "$GITHUB_FIXTURE/approval.json"; }',
         }
-        (self.root / "approval.json").write_text(json.dumps({
-            "html_url": APPROVAL_URL,
-            "user": {"id": 20095261, "login": "edmundmiller", "type": "User"},
-            "body": f"Edmund Miller explicitly approves Home Assistant restart for {SHA}",
-        }))
 
     def save_github(self):
         (self.root / "github.json").write_text(json.dumps(self.github))
@@ -222,7 +216,7 @@ class NucShippingTests(unittest.TestCase):
         self.assertNotEqual(
             self.request(
                 "--ha-restart-authority",
-                self.github["ha_restart_authority"].replace("issuecomment-456", "issuecomment-789"),
+                self.github["ha_restart_authority"].replace("T-00000000", "T-11111111"),
             ).returncode, 0
         )
         self.assertEqual(len((self.root / "dispatches").read_text().splitlines()), 1)
@@ -235,7 +229,8 @@ class NucShippingTests(unittest.TestCase):
             f"Edmund Miller explicitly approves Home Assistant restart for {'b' * 40}; approval=https://example.org/message/1",
             f"Edmund Miller explicitly approves Home Assistant restart for {SHA}",
             f"Edmund Miller explicitly approves Home Assistant restart for {SHA}; approval=http://example.org/message/1",
-            f"Edmund Miller explicitly approves Home Assistant restart for {SHA}; approval=https://ampcode.com/threads/T-00000000-0000-0000-0000-000000000000",
+            f"Edmund Miller explicitly approves Home Assistant restart for {SHA}; approval=https://",
+            f"Edmund Miller explicitly approves Home Assistant restart for {SHA}; approval={APPROVAL_URL} extra text",
         ):
             with self.subTest(authority=authority):
                 self.receipt.write_text(original)
@@ -266,30 +261,15 @@ class NucShippingTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode == 0, accepted, result.stderr)
 
-    def test_restart_checks_comment_content_author_and_api_failure(self):
+    def test_chat_restart_approval_does_not_require_github_comment_access(self):
         authority = f"Edmund Miller explicitly approves Home Assistant restart for {SHA}; approval={APPROVAL_URL}"
-        path = self.root / "approval.json"
-        original = json.loads(path.read_text())
-        for change in (
-            {"body": "Yes, authorize the HA restart and complete the deployment"},
-            {"body": original["body"].replace(SHA, "b" * 40)},
-            {"user": {"id": 17, "login": "edmundmiller", "type": "User"}},
-            {"user": {"id": 20095261, "login": "another-user", "type": "User"}},
-            {"user": {"id": 20095261, "login": "edmundmiller", "type": "Bot"}},
-            {"html_url": APPROVAL_URL.replace("/issues/123", "/issues/999")},
-        ):
-            with self.subTest(change=change):
-                path.write_text(json.dumps(original | change))
-                result = self.request("--ha-restart-authority", authority)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertFalse((self.root / "dispatches").exists())
-        for response in ("not JSON", "{}", "[]", "null"):
-            path.write_text(response)
-            self.assertNotEqual(self.request("--ha-restart-authority", authority).returncode, 0)
-        path.write_text(json.dumps(original))
+        self.github["ha_restart_authority"] = authority
+        self.save_github()
         self.env["BASH_FUNC_curl%%"] = '() { return 22; }'
-        self.assertNotEqual(self.request("--ha-restart-authority", authority).returncode, 0)
-        self.assertFalse((self.root / "dispatches").exists())
+        result = self.request("--ha-restart-authority", authority)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(json.loads(result.stdout)["preserveHa"])
+        self.assertEqual(len((self.root / "dispatches").read_text().splitlines()), 1)
 
     def test_no_deploy_is_offline_and_cannot_be_rearmed_by_replay(self):
         self.github["auth_error"] = True

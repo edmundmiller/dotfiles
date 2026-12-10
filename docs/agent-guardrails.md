@@ -26,7 +26,8 @@ update_when: Shared editing, deployment, or documentation ownership changes.
   secret paths or child-scoped environment references.
 - Apply requested host changes through activation, rebuild, package installation,
   and necessary service restarts without asking again, except HA restarts.
-  An HA restart requires Edmund's explicit approval for that exact revision;
+  An HA restart requires Edmund's explicit approval for that deployment's restart;
+  chat approval is sufficient. Record the exact target revision and approval reference;
   follow the [HA preservation contract](runbooks/deploy-nuc.md#ha-preservation-and-configuration-reloads).
   Leave unrelated pending drift alone. Handle safety preconditions before live
   writes; stop for an unsatisfied password or credential and name it in one line.

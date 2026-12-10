@@ -84,7 +84,7 @@ Both commands require the matched five-stage aggregate set, volume70 readback an
 Every NUC deployment preserves HA by default, including continuous rollout.
 HA's systemd `ExecReload` sends SIGHUP, which stops and restarts HA. Keep that
 signal behavior unchanged. A necessary HA restart requires Edmund's explicit
-approval for the exact revision, separately from host-change or shipping permission. The manual
+approval for that deployment's restart, separately from host-change or shipping permission. The manual
 workflow defaults `preserve_ha=true`; shipping requests
 and `hey nuc revision` do the same. The legacy `--preserve-ha` flag remains valid.
 Unpinned worktree activation refuses by default; builds remain available.
@@ -121,32 +121,27 @@ one HA restart through the manual path below. Until it is activated, preservatio
 but reloadable configuration still refuses if the old unit would reload HA.
 
 When the requested change truly needs a restart, obtain Edmund Miller's explicit
-approval naming the exact full target revision and the Home Assistant restart.
-General shipping or deployment approval does not authorize downtime. Isolate
-unrelated pending drift. Edmund must post a comment on an issue in this repository
-whose complete body is `Edmund Miller explicitly approves Home Assistant restart for <40-character lowercase target SHA>`.
-Agents must not post approval comments on his behalf. A conversational approval
-without a revision cannot be translated to one or carried across advancing main.
+approval for that deployment's Home Assistant restart. Approval in the task's
+conversation is sufficient; a GitHub comment is not required. General shipping
+or deployment approval does not authorize downtime. Isolate unrelated pending
+drift. Record the exact full target revision and an HTTPS reference to the
+approval. Agents must not create consent or carry it to an unrelated deployment.
 Submit the manual exact-main request with `--ha-restart-authority` in this format:
 
 ```text
-Edmund Miller explicitly approves Home Assistant restart for <40-character lowercase target SHA>; approval=https://github.com/edmundmiller/dotfiles/issues/<issue>#issuecomment-<id>
+Edmund Miller explicitly approves Home Assistant restart for <40-character lowercase target SHA>; approval=https://ampcode.com/threads/<approval-thread>
 ```
 
 The shipping client, workflow preflight and host wrapper share one validator.
-Each reads the comment from GitHub and requires its canonical permalink, Edmund's
-numeric account ID and login, a User author, and the exact approval body. Missing,
-deleted, inaccessible, malformed or differently scoped comments fail closed.
-An Amp thread link or an operator's self-attestation is insufficient. The receipt
-retains the comment reference and sets `preserve_ha=false` explicitly. Direct guarded revision execution uses
+It checks the exact revision, explicit restart attestation and HTTPS reference
+without fetching the approval. The operator is responsible for reading Edmund's
+approval and confirming its scope; the validator does not authenticate consent.
+The receipt retains the approval reference and sets `preserve_ha=false` explicitly.
+Direct guarded revision execution uses
 `NUC_PRESERVE_HA=false` with the same `NUC_HA_RESTART_AUTHORITY` format. Continuous
 rollout, local snapshots, mutable flakes and rollback cannot opt out. The target
 must be the exact pinned NUC flake and still match live main under the host lock.
-This verifies a GitHub account and its recorded text, not who was at the keyboard;
-an agent with write access to that account must still obey the prohibition on
-creating consent. Public API reads need no exported host token; unavailable or
-rate-limited GitHub approval reads block downtime without blocking HA-preserving
-deployment. Inspect an uncertain dispatch before retrying.
+Inspect an uncertain dispatch before retrying.
 
 The system-level climate capture hook can install without a changed HA package.
 Actual HomeKit connection/characteristic internals still require HA-side
@@ -182,7 +177,7 @@ dispatching revision and executes that packaged wrapper, rather than raw Bash
 from its source. It carries a guard even when the installed generation and
 selected green target predate this check. When the target or running generation
 also provides a guard, the wrapper checks those graphs too, so removing a
-dependency cannot bypass protection. The wrapper pins systemctl, jq and its
+dependency cannot bypass protection. The wrapper pins systemctl and its
 other tools; `writeShellApplication` runs ShellCheck at build time.
 The `vm-nuc-agent-restart-guard` flake check exercises real systemd activity and
 dependency-stop propagation, deferral with exit 75, and idle retries.

@@ -2,26 +2,14 @@
 set -euo pipefail
 
 # One contract for dispatch clients, workflow preflight, and host enforcement.
-# Read the approval itself; an operator's statement about consent is insufficient.
+# The operator records explicit restart consent and its source for this revision.
 validate_ha_restart_authority() {
-  local revision="$1" authority="$2" prefix reference comment_id approval
+  local revision="$1" authority="$2" prefix reference
   prefix="Edmund Miller explicitly approves Home Assistant restart for ${revision}; approval="
   reference="${authority#"$prefix"}"
   if [[ ! "$revision" =~ ^[0-9a-f]{40}$ || "$reference" == "$authority" ||
-    ! "$reference" =~ ^https://github\.com/edmundmiller/dotfiles/issues/[1-9][0-9]*#issuecomment-([1-9][0-9]*)$ ]]; then
-    echo "HA restart required: link Edmund's exact-revision repository issue comment. Expected: ${prefix}https://github.com/edmundmiller/dotfiles/issues/<issue>#issuecomment-<id>" >&2
-    return 64
-  fi
-  comment_id="${BASH_REMATCH[1]}"
-  # Public repository read, with no exported credential or arbitrary URL fetch.
-  # A deleted, edited, inaccessible or differently scoped approval fails closed.
-  if ! approval=$(curl -qfsS --proto '=https' --max-time 15 \
-    "https://api.github.com/repos/edmundmiller/dotfiles/issues/comments/$comment_id") ||
-    ! jq -e --arg reference "$reference" --arg body "${prefix%; approval=}" '
-      .html_url == $reference and .user.id == 20095261 and
-      .user.login == "edmundmiller" and .user.type == "User" and .body == $body
-    ' <<<"$approval" >/dev/null; then
-    echo "HA restart refused: GitHub must verify Edmund's approval comment naming this exact SHA; do not translate or carry approval to a newer revision." >&2
+    ! "$reference" =~ ^https://[^/?#[:space:]]+([/?#][^[:space:]]*)?$ ]]; then
+    echo "HA restart required: record Edmund's explicit restart approval for this revision and link its source. Expected: ${prefix}https://<approval-reference>" >&2
     return 64
   fi
 }

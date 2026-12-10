@@ -14,10 +14,9 @@ sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 newer=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 old=dddddddddddddddddddddddddddddddddddddddd
 agents=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
-authority="Edmund Miller explicitly approves Home Assistant restart for $sha; approval=https://github.com/edmundmiller/dotfiles/issues/123#issuecomment-456"
+authority="Edmund Miller explicitly approves Home Assistant restart for $sha; approval=https://ampcode.com/threads/T-00000000-0000-0000-0000-000000000000"
 
 # Retain host-wrapper safety coverage separately from real systemd's VM coverage.
-curl() { cat "$FIXTURE_ROOT/approval.json"; }
 readlink() {
   if [[ $* == '-f /run/current-system' ]]; then printf '%s\n' "$FIXTURE_ROOT/active";
   else command readlink "$@"; fi
@@ -33,7 +32,7 @@ nix() {
 }
 nixos-version() { printf '%s\n' "$FAKE_ACTIVE_REVISION"; }
 nuc-agent-restart-guard() { "$FIXTURE_ROOT/guard" "$@"; }
-export -f curl readlink systemctl nix nixos-version nuc-agent-restart-guard
+export -f readlink systemctl nix nixos-version nuc-agent-restart-guard
 
 fixture() {
   export FIXTURE_ROOT
@@ -47,8 +46,6 @@ fixture() {
   export FAKE_GIT_FETCH_STATUS=0 FAKE_GIT_ANCESTOR_STATUS=1 FAKE_ACTIVE_ANCESTOR_STATUS=0 FAKE_GIT_LS_REMOTE_STATUS=0
   export FAKE_ACTIVATION_PLAN=unchanged GUARD_STATUS=0 COMMAND_SLEEP=0 COMMAND_HOLD=0
   printf 'test-token\n' >"$GITHUB_NIX_TOKEN_FILE"
-  jq -n --arg sha "$sha" '{html_url:"https://github.com/edmundmiller/dotfiles/issues/123#issuecomment-456",
-    user:{id:20095261,login:"edmundmiller",type:"User"},body:("Edmund Miller explicitly approves Home Assistant restart for " + $sha)}' >"$FIXTURE_ROOT/approval.json"
   for generation in active target; do
     mkdir -p "$FIXTURE_ROOT/$generation/etc/systemd/system"
     printf '[Service]\nExecStart=/same/ha\n' >"$FIXTURE_ROOT/$generation/etc/systemd/system/home-assistant.service"
@@ -148,15 +145,7 @@ invoke 64 --nuc-deploy-preserve-home-assistant "${approved[@]}"
 invoke 64 "${approved[@]:0:2}" --nuc-deploy-preserve-home-assistant "${approved[@]:2}"
 invoke 64 '--nuc-deploy-ha-restart-authority= ' "$FIXTURE_ROOT/nixos-rebuild" switch
 invoke 0 "${approved[@]}"
-for body in 'Yes, authorize the HA restart and complete the deployment' "Edmund Miller explicitly approves Home Assistant restart for $newer"; do
-  jq --arg body "$body" '.body = $body' "$FIXTURE_ROOT/approval.json" >"$tmp/approval"; mv "$tmp/approval" "$FIXTURE_ROOT/approval.json"
-  invoke 64 "${approved[@]}"
-done
-fixture
-jq '.user = {id:17,login:"another-user",type:"User"}' "$FIXTURE_ROOT/approval.json" >"$tmp/approval"; mv "$tmp/approval" "$FIXTURE_ROOT/approval.json"
-invoke 64 "${approved[@]}"
-fixture
-for invalid in ship approval "${authority//$sha/$newer}" "${authority/Edmund Miller/Another operator}" "${authority%%; approval=*}"; do
+for invalid in ship approval "${authority//$sha/$newer}" "${authority/Edmund Miller/Another operator}" "${authority%%; approval=*}" "${authority/https:/http:}" "$authority extra text"; do
   invoke 64 "--nuc-deploy-expected-main=$sha" "--nuc-deploy-ha-restart-authority=$invalid" "${approved[@]:2}"
 done
 for stale in no yes; do

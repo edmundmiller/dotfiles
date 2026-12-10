@@ -13,9 +13,10 @@ owns infrastructure, core config, and custom components; explicitly imported
 - Native HA backup integration is intentionally disabled: nightly restic covers
   `/var/lib/hass`; see [README.md](README.md). Removing that config is not a fix.
 - Deploy with HA preservation enabled. A systemd HA reload sends SIGHUP and
-  restarts HA. A restart needs Edmund Miller's explicit approval naming the exact
-  target revision and HA restart, with its message permalink. General shipping
-  permission is insufficient. Use the manual exact-revision path and isolate
+  restarts HA. A restart needs Edmund Miller's explicit approval for that
+  deployment's HA restart; chat approval is sufficient. Record the exact target
+  revision and approval reference. General shipping permission is insufficient.
+  Use the manual exact-revision path and isolate
   unrelated drift rather than restarting HA for it. Nix-owned
   automation/script/scene changes use `hass-reload-config.service` and HA's own
   reload APIs. Core/package changes refuse by default. See the

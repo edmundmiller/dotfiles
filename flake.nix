@@ -1556,12 +1556,10 @@
                     name = "nix-private-github";
                     runtimeInputs = [
                       pkgs.coreutils
-                      pkgs.curl
                       pkgs.diffutils
                       pkgs.flock
                       pkgs.git
                       pkgs.gnugrep
-                      pkgs.jq
                     ];
                     text = builtins.readFile ./bin/nix-private-github;
                   };
@@ -1572,7 +1570,6 @@
                       pkgs.bash
                       pkgs.flock
                       pkgs.git
-                      pkgs.jq
                     ];
                   }
                   ''

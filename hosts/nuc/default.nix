@@ -157,13 +157,11 @@ let
     name = "nix-private-github";
     runtimeInputs = [
       pkgs.coreutils
-      pkgs.curl
       pkgs.diffutils
       pkgs.flock
       pkgs.git
       pkgs.gnugrep
       pkgs.gnused
-      pkgs.jq
       pkgs.systemd
       config.system.build.nuc-agent-restart-guard
     ];
