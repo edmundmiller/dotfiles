@@ -70,10 +70,17 @@ else
 fi
 [[ $status -eq 0 ]] || exit "$status"
 
-# Build logs before activation may mention these words harmlessly.
-activation=$(LC_ALL=C awk '/Activating /{on=1} on' "$log" | LC_ALL=C tr -d '\r')
-failed=$(grep -E "would be clobbered|Permission denied|Moving '.*' failed!" <<<"$activation" | sort -u || true)
-skipped=$(grep -E ': skipped; ' <<<"$activation" | sort -u || true)
+# home-manager's own messages are distinctive, so look for them anywhere: the
+# two streams are recorded separately and their order in the log is not exact.
+# "Permission denied" also appears in harmless build output, so it only counts
+# after activation starts.
+transcript=$(LC_ALL=C tr -d '\r' <"$log")
+activation=$(LC_ALL=C awk '/Activating /{on=1} on' <<<"$transcript")
+failed=$({
+  grep -E "would be clobbered|Moving '.*' failed!" <<<"$transcript" || true
+  grep -E "Permission denied" <<<"$activation" || true
+} | sort -u)
+skipped=$(grep -E ': skipped; ' <<<"$transcript" | sort -u || true)
 if [[ -n $skipped ]]; then
   echo 'hey re: switched, but these activation steps were skipped:' >&2
   printf '  %s\n' "${skipped//$'\n'/$'\n'  }" >&2
