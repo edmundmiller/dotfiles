@@ -1205,7 +1205,10 @@ class RebuildSourceGuardTests(unittest.TestCase):
         self.bin.mkdir()
         self.log = self.tmp / "calls"
         stub = self.bin / "hey-task"
-        stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> {self.log}\n')
+        stub.write_text(
+            f'#!/bin/sh\nprintf "%s\\n" "$*" >> {self.log}\n'
+            'printf "%b" "${STUB_OUTPUT:-}"\nprintf "%b" "${STUB_ERROR:-}" >&2\nexit "${STUB_EXIT:-0}"\n'
+        )
         stub.chmod(0o755)
 
     def run_task(self, cwd, *args, **env):
@@ -1249,6 +1252,44 @@ class RebuildSourceGuardTests(unittest.TestCase):
         result = self.run_task(self.worktree, HEY_REBUILD_FROM_WORKTREE="1")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), ["rebuild"])
+
+    def test_activation_that_could_not_place_files_fails_the_rebuild(self):
+        for line in (
+            "Existing file '/Users/t/.claude/agents/coder.md' would be clobbered",
+            "Moving '/Users/t/.claude/agents/coder.md' failed!",
+            "cp: /Users/t/x: Permission denied",
+        ):
+            with self.subTest(line=line):
+                result = self.run_task(self.main, STUB_OUTPUT=f"Activating linkGeneration\\n{line}\\n")
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, f"Activating linkGeneration\n{line}\n")
+                self.assertIn("could not place some files", result.stderr)
+                self.assertIn(f"  {line}", result.stderr)
+
+    def test_failures_on_stderr_are_seen_and_streams_stay_separate(self):
+        line = "Existing file '/Users/t/.zshrc' would be clobbered"
+        result = self.run_task(self.main, STUB_OUTPUT="Activating checkLinkTargets\\n", STUB_ERROR=f"{line}\\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "Activating checkLinkTargets\n")
+        self.assertTrue(result.stderr.startswith(f"{line}\n"), result.stderr)
+        self.assertIn("could not place some files", result.stderr)
+
+    def test_skipped_steps_are_summarised_without_failing(self):
+        line = "Hex settings: skipped; restart Hex, then re-run activation"
+        result = self.run_task(self.main, STUB_OUTPUT=f"Activating hexSettings\\n{line}\\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("activation steps were skipped", result.stderr)
+        self.assertIn(f"  {line}", result.stderr)
+
+    def test_clean_activation_and_build_log_noise_stay_quiet(self):
+        noise = "builder: Permission denied while probing cache\\nActivating linkGeneration\\ndone\\n"
+        result = self.run_task(self.main, STUB_OUTPUT=noise)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    def test_rebuild_failure_status_is_kept(self):
+        result = self.run_task(self.main, STUB_EXIT="7", STUB_OUTPUT="Activating x\\nwould be clobbered\\n")
+        self.assertEqual(result.returncode, 7)
+        self.assertNotIn("could not place", result.stderr)
 
 
 class CheckLogTests(unittest.TestCase):

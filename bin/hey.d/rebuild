@@ -34,4 +34,43 @@ MSG
   fi
 fi
 
-exec hey-task rebuild "$@"
+if ! activates "$@" || [[ "${HEY_REBUILD_NO_TRANSCRIPT:-}" == 1 ]]; then
+  exec hey-task rebuild "$@"
+fi
+
+# Activation scripts can fail to place files while the switch still exits 0.
+# Keep a transcript so that case is reported as a failure, not scrolled past.
+log=$(mktemp "${TMPDIR:-/tmp}/hey-rebuild.XXXXXX")
+trap 'rm -f "$log"' EXIT
+status=0
+if [[ -t 0 && -t 1 ]] && command -v script >/dev/null 2>&1; then
+  # A pseudo-terminal keeps sudo prompts and progress output as they were.
+  if [[ $(uname -s) == Darwin ]]; then
+    script -q "$log" hey-task rebuild "$@" || status=$?
+  else
+    script -qec "$(printf '%q ' hey-task rebuild "$@")" "$log" || status=$?
+  fi
+else
+  # Callers read the two streams separately; record both without merging them.
+  {
+    hey-task rebuild "$@" 2>&1 1>&3 3>&- | tee -a "$log" >&2
+    exit "${PIPESTATUS[0]}"
+  } 3>&1 | tee -a "$log" || status=${PIPESTATUS[0]}
+fi
+[[ $status -eq 0 ]] || exit "$status"
+
+# Build logs before activation may mention these words harmlessly.
+activation=$(LC_ALL=C awk '/Activating /{on=1} on' "$log" | LC_ALL=C tr -d '\r')
+failed=$(grep -E "would be clobbered|Permission denied|Moving '.*' failed!" <<<"$activation" | sort -u || true)
+skipped=$(grep -E ': skipped; ' <<<"$activation" | sort -u || true)
+if [[ -n $skipped ]]; then
+  echo 'hey re: switched, but these activation steps were skipped:' >&2
+  printf '  %s\n' "${skipped//$'\n'/$'\n'  }" >&2
+fi
+if [[ -n $failed ]]; then
+  echo 'hey re: the system switched, but activation could not place some files:' >&2
+  printf '  %s\n' "${failed//$'\n'/$'\n'  }" >&2
+  echo '  Those changes are not live. Rerunning unchanged fails the same way; fix the' >&2
+  echo '  named path or owner first.' >&2
+  exit 1
+fi

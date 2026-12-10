@@ -31,5 +31,9 @@ need a TTY for sudo. Piping its output can hide its exit status unless captured.
 - If sudo needs a password you cannot supply, provide the attached prompt and
   state exactly what the user needs to enter in one line. Never put it in chat.
 - Never claim a rebuild succeeded without `hey`'s own unpiped exit status.
+- `hey re` exits 1 after a successful switch when activation could not place
+  files ("would be clobbered", "Moving ... failed!", "Permission denied"): the
+  change is not live, and rerunning unchanged fails the same way. Steps that
+  print `: skipped; ` are listed at the end without failing the rebuild.
 - Nix failure output is a cascade; `Reason: 1 dependency failed.` is noise.
   Diagnose from the first failing derivation, not the tail.
