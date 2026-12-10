@@ -18,8 +18,9 @@ podman() {
 max_active=${AMP_ORB_MAX_ACTIVE:-2}
 [[ $max_active == 1 || $max_active == 2 ]] || fail "invalid active orb limit"
 
-# NUC opts into 8 GiB; other hosts retain the small-orb policy.
-memory_gib=${AMP_ORB_MEMORY_GIB:-2}
+# Amp strips AMP_* variables before dispatch. Keep this host policy outside
+# that namespace so NUC's 8-GiB setting reaches creation and stopped-orb resume.
+memory_gib=${DOTFILES_ORB_MEMORY_GIB:-2}
 case "$memory_gib" in
   2) aggregate_memory_gib=5 ;;
   8) aggregate_memory_gib=16 ;;

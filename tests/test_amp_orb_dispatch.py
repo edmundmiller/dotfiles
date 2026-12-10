@@ -147,7 +147,7 @@ elif args[0] != 'exec':
                         HOME=str(root), XDG_STATE_HOME=str(root / 'state'),
                         FIXTURE_ROOT=str(root), ORB_ID='amp-test',
                         AMP_ORB_MAX_ACTIVE=str(max_active),
-                        AMP_ORB_MEMORY_GIB=str(memory_gib),
+                        DOTFILES_ORB_MEMORY_GIB=str(memory_gib),
                         ORB_OPERATION='spawn', ORB_IMAGE='fixture', ORB_TOKEN='fixture'),
                     capture_output=True, text=True, timeout=5)
                 self.assertEqual(result.returncode == 0, accepted, result.stderr)

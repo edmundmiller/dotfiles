@@ -24,7 +24,7 @@ in
     builtins.readFile ../../config/amp-orbs/provider.service
     + ''
       [Service]
-      Environment=AMP_ORB_MEMORY_GIB=8
+      Environment=DOTFILES_ORB_MEMORY_GIB=8
     ''
   );
 
