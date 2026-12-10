@@ -35,20 +35,22 @@ No private key needs to leave its host.
 
 ## Hotkeys
 
-`managed-settings.json` sets four ways to dictate:
+`managed-settings.json` sets three ways to dictate:
 
-- Hyper held alone (hold, double-tap to lock). Hyper is Control+Option+Command
-  without Shift, the same chord Spaceman uses. On the MacBook keyboard, Raycast's
-  Hyper Key turns Right Option into it; that Raycast setting lives in Raycast's
-  own database and is set by hand (Settings, Advanced, Hyper Key: Right Option,
-  "Include Shift" off). Hex therefore never sees a bare Right Option.
-- The MacBook's microphone key, F5 without fn (`labs.microphone_key`).
+- The MacBook's microphone key, F5 without fn (hold, double-tap to lock;
+  `labs.microphone_key`).
 - F13, which the PCsensor foot pedal sends while held. The pedal stores the key
   itself; program it with `footswitch-f13` ([docs/footswitch.md](../../docs/footswitch.md)).
   The ErgoDox Dictate keys, on the bottom row below V and below M, send the
   same F13 (`config/ergodox/README.md`).
   Nothing else may bind bare F13: a Raycast hotkey on F13 swallows the pedal.
 - Hyper+M, from either side's modifiers (`config/ergodox/README.md`).
+
+Hyper is Control+Option+Command without Shift, the chord Spaceman uses. Never
+bind Hyper held alone here: it would start dictation on every Spaceman
+shortcut. On the MacBook keyboard Raycast's Hyper Key turns Right Option into
+Hyper; that setting lives in Raycast's own database and is set by hand
+(Settings, Advanced, Hyper Key: Right Option, "Include Shift" off).
 
 Option+Shift+V pastes the last dictation.
 

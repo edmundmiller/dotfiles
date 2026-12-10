@@ -13,7 +13,7 @@
   "double_tap_lock": true,
   "double_tap_only": false,
   "shortcut_mode": "hold",
-  "dictation_hotkey": "control+option+command",
+  "dictation_hotkey": "mic",
   "paste_last_hotkey": "option+shift+v",
   "raw_dictation_hotkey": null,
   "second_dictation_hotkey": "f13",
@@ -37,17 +37,6 @@
           {
             "code": 46,
             "label": "M"
-          }
-        ]
-      },
-      "mode": "hold_or_double_tap"
-    },
-    {
-      "binding": {
-        "keys": [
-          {
-            "code": 176,
-            "label": "Mic"
           }
         ]
       },
