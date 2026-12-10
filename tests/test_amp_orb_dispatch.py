@@ -11,6 +11,7 @@ from pathlib import Path
 import queue
 import re
 import runpy
+import shutil
 import signal
 import socket
 import stat
@@ -1340,12 +1341,13 @@ class MeshifyPodsPolicyTests(unittest.TestCase):
             initial = {'amp-orbs': units, 'edmundmiller': units}
             state = root / 'units.json'
             state.write_text(json.dumps(initial))
+            bash = f'#!{shutil.which("bash")}\n'
             scripts = {
-                'hostname': '#!/usr/bin/env bash\necho meshify\n',
-                'id': '#!/usr/bin/env bash\necho 0\n',
-                'getent': '#!/usr/bin/env bash\necho amp-orbs:x:955:955::/var/lib/amp-orbs:/bin/bash\n',
+                'hostname': bash + 'echo meshify\n',
+                'id': bash + 'echo 0\n',
+                'getent': bash + 'echo amp-orbs:x:955:955::/var/lib/amp-orbs:/bin/bash\n',
                 # Fail closed if this mode accidentally enters storage provisioning.
-                'stat': '#!/usr/bin/env bash\nexit 97\n',
+                'stat': bash + 'exit 97\n',
                 'systemctl': f'#!{sys.executable}\n' + '''
 import json, os, sys
 from pathlib import Path
