@@ -100,23 +100,3 @@ jback() {
         echo "Current commit has changes, use 'jj abandon' explicitly if you want to lose them"
     fi
 }
-
-# =============================================================================
-# JJ Workspace (jw) - workspace management
-# =============================================================================
-# See: jw help
-# Full tool at: packages/jw
-
-# Core jw aliases
-alias jws='jw switch'       # Switch to workspace
-alias jwl='jw list'         # List workspaces with status
-alias jwr='jw remove'       # Remove workspace
-alias jwm='jw merge'        # Merge workspace to trunk
-
-# Quick create + launch agent
-alias jwc='jw switch -c -x claude'    # Create + Claude
-alias jwo='jw switch -c -x opencode'  # Create + OpenCode
-
-# Legacy aliases (for backward compatibility)
-alias ja='jw switch -c'     # Create workspace (old: ja)
-alias jwd='jw remove'       # Remove workspace (old: jwd)

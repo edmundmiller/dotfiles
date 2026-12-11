@@ -29,7 +29,6 @@ in
       my.jj-forklift
       my.jj-hunk
       my.jj-vine
-      my.jw
     ];
 
     # Use home-manager's xdg.configFile with text to avoid source symlink issues
