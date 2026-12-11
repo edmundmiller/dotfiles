@@ -43,9 +43,10 @@ function _load_antidote {
   local antidote_cache_file="$ZSH_CACHE/antidote_path"
   local antidote_path=""
 
-  if [[ -f "$antidote_cache_file" ]]; then
-    antidote_path="$(cat "$antidote_cache_file")"
-  else
+  # Trust the cache only while the store path it names still exists.
+  [[ -f "$antidote_cache_file" ]] && antidote_path="$(<"$antidote_cache_file")"
+  if [[ ! -f "$antidote_path" ]]; then
+    antidote_path=""
     for antidote_file in /nix/store/*antidote*/share/antidote/antidote.zsh; do
       if [[ -f "$antidote_file" ]]; then
         antidote_path="$antidote_file"
@@ -92,9 +93,8 @@ else
   fi
 fi
 
-# P10k is loaded by antidote from .zsh_plugins.txt
-# Load p10k config after antidote has sourced the theme
-[[ -f $ZDOTDIR/.p10k.zsh ]] && source $ZDOTDIR/.p10k.zsh
+# P10k is loaded by antidote from .zsh_plugins.txt; prompt.zsh (sourced via
+# extra.zshrc) configures it.
 
 ## Bootstrap interactive sessions
 if [[ $TERM != dumb ]]; then

@@ -1,7 +1,7 @@
 # Zsh startup
 
 Preserve `.zshrc` startup order: Powerlevel10k instant prompt → essential XDG
-defaults/helpers → `config.zsh` → Antidote/static bundle → `.p10k.zsh` →
+defaults/helpers → `config.zsh` → Antidote/static bundle →
 interactive keybindings/completion/generated rc/local hooks.
 
 `.zshenv` owns noninteractive environment and PATH ordering. Tool-specific
