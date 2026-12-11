@@ -105,7 +105,7 @@ jback() {
 # JJ Workspace (jw) - workspace management
 # =============================================================================
 # See: jw help
-# Full tool at: bin/jw
+# Full tool at: packages/jw
 
 # Core jw aliases
 alias jws='jw switch'       # Switch to workspace

@@ -13,14 +13,14 @@ Agenix secrets are encrypted at rest in `hosts/nuc/secrets/` and decrypted at ac
 1. **Edit the secret** (agenix decrypts, opens in `$EDITOR`, re-encrypts):
 
    ```bash
-   cd ~/.config/dotfiles
-   nix run .#agenix -- -e hosts/nuc/secrets/<secret-name>.age
+   cd ~/.config/dotfiles/hosts/nuc/secrets
+   agenix -e <secret-name>.age -i ~/.ssh/id_ed25519
    ```
 
 2. **Commit the updated `.age` file:**
 
    ```bash
-   git add hosts/nuc/secrets/<secret-name>.age
+   git add <secret-name>.age
    git commit -m "chore: rotate <secret-name>"
    ```
 
@@ -38,7 +38,8 @@ Agenix secrets are encrypted at rest in `hosts/nuc/secrets/` and decrypted at ac
 2. **Create the secret:**
 
    ```bash
-   nix run .#agenix -- -e hosts/nuc/secrets/<new-secret>.age
+   cd ~/.config/dotfiles/hosts/nuc/secrets
+   agenix -e <new-secret>.age -i ~/.ssh/id_ed25519
    ```
 
 3. **Reference it in Nix config** via `config.age.secrets.<name>.file`.
@@ -50,9 +51,9 @@ Agenix secrets are encrypted at rest in `hosts/nuc/secrets/` and decrypted at ac
 If an SSH key is rotated or a new host key is added:
 
 ```bash
-cd ~/.config/dotfiles
-nix run .#agenix -- -r  # re-encrypts all secrets with current keys
-git add hosts/nuc/secrets/*.age
+cd ~/.config/dotfiles/hosts/nuc/secrets
+agenix -r -i ~/.ssh/id_ed25519  # re-encrypts all secrets with current keys
+git add *.age
 git commit -m "chore: rekey all secrets"
 ```
 

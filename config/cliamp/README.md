@@ -15,7 +15,3 @@ only when the live file does not exist.
 The Nightrider source is not vendored here. `modules/shell/cliamp/default.nix`
 fetches a pinned upstream revision, installs it into the live plugin directory,
 and records its content hash in CLIamp's trust manifest.
-
-When both CLIamp and Herdr are enabled, the Herdr module installs
-`coryshaw1/herdr-cliamp`. The tracked Herdr config enables nested sessions for
-the persistent floating player.

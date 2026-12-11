@@ -6,7 +6,7 @@ verification: Evaluate a fixture-backed prototype and compare usability and main
 update_when: The exploration selects an approach, rules it out, or establishes deployment requirements.
 ---
 
-# ADR 0012: Explore a Pinesdash-inspired Home Assistant dashboard
+# ADR 0014: Explore a Pinesdash-inspired Home Assistant dashboard
 
 ## Status
 

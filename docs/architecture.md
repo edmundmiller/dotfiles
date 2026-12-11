@@ -47,16 +47,16 @@ graph TB
 
 The repository is a single Nix flake (`flake.nix`) built with **flake-parts**. Key outputs:
 
-| Output                 | Description                                                   |
-| ---------------------- | ------------------------------------------------------------- |
-| `darwinConfigurations` | macOS system configs (MacTraitor-Pro, Seqeratop)              |
-| `nixosConfigurations`  | NixOS system configs (nuc, unas and NUC rollout variants)     |
-| `deploy.nodes`         | deploy-rs targets for remote deployment                       |
-| `packages`             | Custom Nix derivations (zele, hunk, zunit, …)                 |
-| `overlays`             | `pkgs.unstable` and `pkgs.my` (custom packages)               |
-| `devShells`            | Development shells (`default` with linters, `agent` headless) |
-| `checks`               | deploy-rs validation, zunit tests, HA assertions              |
-| `templates`            | Starter configs (full, minimal)                               |
+| Output                 | Description                                                        |
+| ---------------------- | ------------------------------------------------------------------ |
+| `darwinConfigurations` | macOS system configs (MacTraitor-Pro, Seqeratop)                   |
+| `nixosConfigurations`  | NixOS system configs (nuc, unas and NUC rollout variants)          |
+| `deploy.nodes`         | deploy-rs targets for remote deployment                            |
+| `packages`             | Custom Nix derivations (zele, hunk, zunit, …)                      |
+| `overlays`             | `pkgs.unstable` and `pkgs.my` (custom packages)                    |
+| `devShells`            | Development shells (`default`, `full`, `agent`, `display-devices`) |
+| `checks`               | deploy-rs validation, zunit tests, HA assertions                   |
+| `templates`            | Starter config (`minimal`)                                         |
 
 ## Module System
 
@@ -185,7 +185,7 @@ Custom derivations available as `pkgs.my.*` via the default overlay. ~40 package
 
 Bun workspace monorepo with Pi agent extensions:
 
-- **pi-dcp**, **pi-qmd**, **pi-scurl** — agent tool extensions
+- **pi-dcp**, **pi-qmd** — agent tool extensions
 - **pi-beads**, **pi-context-repo** — context and issue tracking
 - **pi-bash-live-view**, **pi-non-interactive** — terminal interaction
 - Shared `tsconfig.base.json`, tested via `packages/pi-packages/tests/`

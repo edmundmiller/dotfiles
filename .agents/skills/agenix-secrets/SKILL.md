@@ -22,7 +22,7 @@ hosts/shared/secrets/
 
 ## Auto-Wiring
 
-`modules/agenix.nix` auto-generates `age.secrets` from `secrets.nix`:
+`modules/agenix/default.nix` auto-generates `age.secrets` from `secrets.nix`:
 
 - Each `"name.age"` entry becomes `age.secrets.<name>` (`.age` suffix stripped)
 - Default `owner = config.user.name` (via `mkDefault` — overridable)

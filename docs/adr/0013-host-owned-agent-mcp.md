@@ -1,6 +1,6 @@
 ---
 purpose: Record the host-owned MCP catalog and agent adapter decision.
-applies_to: Host MCP selection and Pi, OMP, Claude, Codex, OpenCode, and Amp configuration.
+applies_to: Host MCP selection and Pi, Claude, Codex, OpenCode, and Amp configuration.
 entrypoint: Edit modules.agents.mcp in the host configuration.
 verification: Run uv run --with json5 --with tomlkit python -m unittest tests.test_agent_mcp.
 update_when: MCP ownership, adapters, credential handling, or host selection changes.
@@ -33,7 +33,7 @@ selected only for OpenCode and Pi on those two Macs. Superlogical is
 project-local in this repository's `.pi/mcp.json` and `.amp/settings.json`,
 never a host-wide registration.
 
-Use six per-agent adapters in
+Use five per-agent adapters in
 [`config/agents/reconcile_mcp.py`](../../config/agents/reconcile_mcp.py).
 Each agent connects directly to its servers; there is no shared MCP gateway.
 Native adapters avoid running another service and preserve each client's OAuth
@@ -44,7 +44,6 @@ read-only links were rejected because Pi writes MCP settings in place.
 | Adapter           | Writable target                     | Server key       |
 | ----------------- | ----------------------------------- | ---------------- |
 | Pi 1.0 native MCP | `~/.pi/agent/mcp.json`              | `mcpServers`     |
-| OMP               | `~/.omp/agent/mcp.json`             | `mcpServers`     |
 | Claude            | `~/.claude.json`                    | `mcpServers`     |
 | Codex             | `~/.codex/config.toml`              | `mcp_servers`    |
 | OpenCode          | `~/.config/opencode/opencode.jsonc` | `mcp.servers`    |
@@ -71,9 +70,6 @@ removes previous registrations. Unrelated user symlinks are refused.
 JSON/JSONC output is rewritten as JSON, so preservation applies to data, not
 comments or formatting. Codex uses a TOML-aware editor. Pi registrations use
 codemode exposure and reconciliation enables `autoEnableCodemode`.
-OMP can inherit servers from other clients. Its adapter also reconciles
-catalog names in `disabledServers` and `enabledServers`, so an exclusion cannot
-reappear through discovery. Unrelated names in those lists remain user-owned.
 
 Authentication remains local to the runtime or credential launcher. Prefer
 hosted HTTP servers over stdio launchers: every agent session starts its own

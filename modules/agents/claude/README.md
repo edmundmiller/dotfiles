@@ -21,7 +21,7 @@ modules.agents.claude.enable = true;
 - `claude-code` package
 - `~/.claude/settings.json` from `config/claude/settings.json`
 - `~/.claude/CLAUDE.md` from the bounded `config/agents/core.md`
-- `~/.claude/skills/{test-quality,github-cli-media,lore,pe-verify}` linked to shared catalog copies
+- `~/.claude/skills/{test-quality,github-cli-media,lore,pe-verify,version-control}` linked to shared catalog copies (plus `tldraw-offline` when tldraw is enabled)
 
 ## Plugin policy
 
@@ -34,7 +34,7 @@ does not install any marketplace other than that pstack link.
 ## Notes
 
 - Shared skills live in `~/.agents/skills`; Claude receives only the
-  `test-quality`, `github-cli-media`, `lore`, and `pe-verify` links while
+  `test-quality`, `github-cli-media`, `lore`, `pe-verify`, and `version-control` links while
   activation removes other Claude skill copies
 - Project-local skills belong in `.agents/skills/`
 - If Claude reports settings schema errors, check `config/claude/settings.json`

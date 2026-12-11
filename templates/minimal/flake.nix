@@ -2,17 +2,14 @@
   description = "A grossly incandescent nixos config.";
 
   inputs = {
-    dotfiles.url = "github:hlissner/dotfiles";
+    dotfiles.url = "github:edmundmiller/dotfiles";
   };
 
   outputs =
     { dotfiles, ... }:
     {
       nixosConfigurations = dotfiles.lib.mapHosts ./hosts {
-        imports = [
-          # If this is a linode machine
-          # "${dotfiles}/hosts/linode.nix"
-        ];
+        imports = [ ];
       };
     };
 }

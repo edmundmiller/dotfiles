@@ -2,7 +2,7 @@
 purpose: Keep project-local agent skills out of the global runtime target.
 applies_to: Changes to skill ownership, installation, or Home Manager wiring.
 entrypoint: Put global skills in skills/catalog and local skills in .agents/skills.
-verification: Run hey skills-check-local-leaks.
+verification: hey re fails on a leak; hey skills-cleanup-local-leaks removes it.
 update_when: Skill source lanes or deployment targets change.
 ---
 

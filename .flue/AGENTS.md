@@ -12,7 +12,7 @@ This is the Node Flue application for bounded Renovate patch repair. Verify with
 - Do not sample accounting records.
 - Keep `.flue/observability.ts` as application policy: the adapter owns events
   and accounting; this app owns storage and CI metadata.
-- Logging guidance lives in `../skills/catalog/review-logging-patterns`,
-  `build-audit-logs`, and `analyze-logs`. Do not run an ad hoc skills installer.
+- Logging guidance lives in `../skills/catalog/review-logging-patterns`
+  (which includes the log-analysis guide) and `build-audit-logs`. Do not run an ad hoc skills installer.
 - Repair only the allowed patch stack. Telemetry does not authorize more tools,
   broader file writes, model-driven publication, deployments, or credential access.

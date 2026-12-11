@@ -75,7 +75,7 @@ print(json.dumps(reply))
 
 
 def expected_hunk_argv(repo, *args):
-    # Independent contract from workspace-manager.yml, with positional parameters.
+    # Independent contract for the hunk launcher argv, with positional parameters.
     return ["sh", "-c",
             'cd "$1" || exit; shift; if command -v hunk >/dev/null 2>&1; '
             'then exec hunk diff --no-transparent-bg "$@"; '
