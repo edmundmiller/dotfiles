@@ -173,13 +173,7 @@ and Nicopreme references, supplies directed peer communication. Rex's installed 
 and [session export example](https://www.superlogical.com/rex/docs/automate/lua-scripts#example-export-the-session)
 establish the session/block IDs used to track the work.
 
-Run `python3 -m unittest tests.test_rex_space -v` for real isolated Rex-server
-checks with a deterministic Pi stand-in. They cover parallel jobs, focus,
-quoting, working directories, failures, restart/resume, and worker limits without
-model usage or changes to the live Rex server. A simulated macOS power probe also
-checks launch rejection without partial state, plus open-lid and supported docked
-controls; it does not simulate hardware sleep. The Python test harness invokes
-`rex do space.lua`; the coordinator itself is Lua. For a model-backed smoke test,
+The coordinator is Lua and runs through `rex do space.lua`. For a model-backed smoke test,
 give the head two facts that it must not include in its worker prompts. Have it
 delegate two read-only jobs that ask for those facts through Intercom, then check
 each worker received the correct reply and completed in the same task. Inspect
@@ -303,10 +297,6 @@ the orchestrator and `<task>.md` from each worker.
 - Nothing closes tabs or sessions. Close a job's session when you have its report.
 - The CLI example runs the script from this checkout. The palette action uses the
   copy the Nix module installs, so it changes only after a rebuild.
-
-Run `python3 -m unittest tests.test_rex_orchestrate -v` for checks against an
-isolated Rex server with a stand-in agent that sends the same status reports. No
-model is used.
 
 ## Leaf document and diff reader
 
@@ -482,10 +472,7 @@ There is deliberately no delete-workspace key. Cleanup requires explicit
 authority, preserved changes, and a closed or merged PR before forgetting a
 workspace or removing its directory. Closing a session alone is not cleanup.
 
-Validate with `python3 -m unittest tests.test_rex_jj_workspace` on a Mac with
-Rex and jj installed. Tests start isolated Rex servers and disposable repos;
-they do not reload or stop your running Rex. Run `hey check config/rex
-modules/shell/rex.nix tests/test_rex_jj_workspace.py` for source checks.
+Run `hey check config/rex modules/shell/rex.nix` for source checks.
 Apply the requested host change with `hey re` without another approval, followed by
 `rex config reload`. The helper and these actions are not live before that.
 

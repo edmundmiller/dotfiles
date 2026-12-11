@@ -61,12 +61,6 @@ This checks the live Privacy list, requires zero `mdfind` results in each projec
 root, and checks cache backup exclusions. De-indexing may take several minutes.
 It never changes exclusions in check mode.
 
-Run `DOTFILES_TEST_SPOTLIGHT=1 python3 -m unittest tests.test_macos_indexing -v`
-outside a Nix sandbox for the native integration test. It first requires an
-indexed positive control, excludes a temporary project directory, checks that
-the control stays searchable and source stays backed up, and removes its test
-exclusions afterward. Linux cannot validate these macOS APIs.
-
 To undo a managed Spotlight exclusion, remove it from the Nix list and from
 System Settings > Spotlight > Search Privacy. To undo a cache backup exclusion,
 remove it from the Nix list and run `tmutil removeexclusion` on that directory.

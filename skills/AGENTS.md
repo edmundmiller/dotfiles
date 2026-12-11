@@ -18,8 +18,6 @@ links selected canonical shared copies; do not copy the full catalog there.
 - For remote overlays, use a transform for SKILL.md-only edits, or
   `skills/overlays/<name>/` patches via `pkgs.applyPatches` for bundled resources.
   Patch failure on update must not silently discard local behavior.
-- `tests/skill-evals/` owns deterministic scorer contracts and opt-in live
-  evaluation. A skipped live case is not behavior evidence.
 - Marimo selection is intentionally curated (authoring/conversion, widgets,
   WASM validation, paper implementation, pairing). Metadata cleanup does not
   expand selection.

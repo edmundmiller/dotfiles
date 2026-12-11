@@ -818,8 +818,6 @@ No passwordless boot or lock bypass is configured.
 
 Inspect failures on Meshify with
 `journalctl --user -u meshify-play-ssh.service -u rocket-league-ready.service`.
-Run `python3 tests/test_meshify_play.py` for the action's wait/failure and
-command-restriction regression tests.
 
 On December 4, 2026, the NUC action launched the real game on workspace 5. A
 separate round trip suspended Meshify at 08:26:00 Central, sent one NUC magic
