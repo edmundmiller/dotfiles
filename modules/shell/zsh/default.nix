@@ -70,6 +70,9 @@ in
       environment.etc.zshrc.knownSha256Hashes = [
         "e883d7097b48bd3b2bde8ee40013c7a145abd6bf675cea2a6233d81c748ef970"
       ];
+
+      # .zshenv runs a cached `brew shellenv`; skip the second one in /etc/zshrc.
+      nix-homebrew.enableZshIntegration = false;
     })
 
     {

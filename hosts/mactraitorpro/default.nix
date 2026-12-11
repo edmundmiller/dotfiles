@@ -116,10 +116,8 @@ in
         zsh = {
           enable = true;
           envInit = ''
-            # Homebrew 5.1.11 on macOS 27 requires Xcode 27, even when the
-            # installed CLT is already 27-compatible. Keep interactive `brew`
-            # commands usable until Homebrew/Xcode catches up by matching the
-            # activation-time workaround below.
+            # Match the activation-time HOMEBREW_FAKE_MACOS below so
+            # interactive `brew` commands behave the same.
             export HOMEBREW_FAKE_MACOS=26.0
           '';
         };
@@ -240,7 +238,6 @@ in
       enableRosetta = false; # ARM-only Homebrew on this host; no Intel prefix management needed now.
       autoMigrate = true; # Migrate existing homebrew installation
       mutableTaps = true; # Allow mutable taps for flexibility
-      enableZshIntegration = false; # We handle brew in .zshenv with caching
     };
 
     # The Amp Mac app owns the runner. See workload-placement.md for setup.
@@ -385,9 +382,8 @@ in
         cleanup = "none"; # Don't remove anything for now
         upgrade = false; # Don't upgrade formulae during activation
         extraEnv = {
-          # Homebrew 5.1.11 does not know macOS 27 yet; OS::Mac.version.to_sym
-          # becomes :dunno and brew bundle crashes while resolving dependencies.
-          # Pretend to be the newest Homebrew-supported macOS until brew adds 27.
+          # Pretend to be the newest Homebrew-supported macOS until brew knows
+          # macOS 27; otherwise brew bundle crashes resolving dependencies.
           HOMEBREW_FAKE_MACOS = "26.0";
 
           # MAS installs are unreliable during headless activation. Keep the apps
