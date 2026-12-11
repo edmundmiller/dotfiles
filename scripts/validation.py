@@ -187,6 +187,7 @@ CHECKS = {
         "bin/check-agent-context-layout",
         "bin/hey.d/agent/context",
         "tests/test_agent_context_layout.py",
+        "config/agents/AGENTS.md",
         "skills/catalog/unslop/*",
         "skills/flake.nix",
         "skills/flake.lock",

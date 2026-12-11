@@ -53,7 +53,7 @@ The separate `packages/oxlint-plugin-jev` package retains its three local
 questions, targets, error severities and cutoffs of 0.8, 0.8 and 0.6. Its exact
 fork build provenance lives beside the build. Semantic presets require a second
 explicit `--presets` opt-in; diff review is another executable. None is a hook,
-editor default, or CI gate. See `docs/agents/oxlint.md` for disclosure boundaries
-and verification commands. Full activation remains deferred because the proposal
+editor default, or CI gate. Verify with
+`python3 -m unittest tests.test_oxlint_jev`. Full activation remains deferred because the proposal
 exposes thousands of source findings and suppression incompatibilities. Existing
 suppressions are unchanged.

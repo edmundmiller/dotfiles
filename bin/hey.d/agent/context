@@ -44,7 +44,7 @@ else
       ;;
     Darwin::seqeratop | Darwin::l19w56qxr4)
       host=seqeratop
-      guide=hosts/seqeratop/default.nix
+      guide=hosts/seqeratop/AGENTS.md
       management="nix-darwin via hey re (a requested host change authorizes its rebuild)"
       ;;
     Linux:nixos:nuc)

@@ -146,7 +146,7 @@ class AgentExecutorContextTests(unittest.TestCase):
                 "Darwin",
                 "",
                 "seqeratop",
-                "hosts/seqeratop/default.nix",
+                "hosts/seqeratop/AGENTS.md",
                 "nix-darwin",
             ),
             (
@@ -154,7 +154,7 @@ class AgentExecutorContextTests(unittest.TestCase):
                 "Darwin",
                 "",
                 "seqeratop",
-                "hosts/seqeratop/default.nix",
+                "hosts/seqeratop/AGENTS.md",
                 "nix-darwin",
             ),
             ("NUC.lan", "Linux", "nixos", "nuc", "hosts/nuc/AGENTS.md", "NixOS"),
