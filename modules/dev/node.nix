@@ -69,15 +69,12 @@ in
         ]
         ++ lib.optionals (!cfg.useFnm) [ node ];
 
-      # Run locally installed bin-script, e.g. n coffee file.coffee
       environment.shellAliases = {
-        n = ''PATH="$(${node}/bin/npm bin):$PATH"'';
         ya = "yarn";
       };
 
       env.BUN_INSTALL = "$HOME/.bun";
       env.PATH = mkAfter [
-        "$(${pkgs.yarn}/bin/yarn global bin)"
         "$HOME/.bun/bin" # bun global packages
       ];
     })
