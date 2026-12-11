@@ -393,7 +393,7 @@ jobs:
           # Trusted main code drives the same pinned flake, provenance readback and
           # host lock as exact deployments; only the guard accepts a trailing target.
           nixpkgs=$(jq -er '.nodes[.nodes[.root].inputs.nixpkgs].locked.rev' flake.lock)
-          nix shell "github:NixOS/nixpkgs/$nixpkgs#nushell" "github:NixOS/nixpkgs/$nixpkgs#mise" --command \
+          nix shell "github:NixOS/nixpkgs/$nixpkgs#mise" --command \
             env MISE_TRUSTED_CONFIG_PATHS="$PWD" mise run nuc revision "$TARGET" published 2>&1 |
             tee "$RUNNER_TEMP/activate.log"
       - name: Inspect existing network event sources without device traffic
@@ -418,7 +418,7 @@ jobs:
         run: |
           set -euo pipefail
           nixpkgs=$(jq -er '.nodes[.nodes[.root].inputs.nixpkgs].locked.rev' flake.lock)
-          nix shell "github:NixOS/nixpkgs/$nixpkgs#nushell" "github:NixOS/nixpkgs/$nixpkgs#mise" --command \
+          nix shell "github:NixOS/nixpkgs/$nixpkgs#mise" --command \
             env MISE_TRUSTED_CONFIG_PATHS="$PWD" mise run nuc revision "$DEPLOY_SHA"
       - name: Verify automatic climate capture from the existing checker
         if: inputs.operation == 'deploy' && inputs.preserve_ha
