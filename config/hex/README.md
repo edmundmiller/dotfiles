@@ -190,6 +190,30 @@ hey check config/hex modules/desktop/apps/hex.nix hosts/shared/secrets
 The `hex-words` Nix check also runs the fixture tests with real age encryption.
 These checks do not prove host activation or actual dictation output.
 
+## Weekly review
+
+Once a week, open a local coding agent in this dotfiles checkout on the machine
+you dictate on and send:
+
+```text copy Copy Weekly Review
+Use reviewing-hex-vocabulary for my weekly Hex review.
+```
+
+The [review skill](../../.agents/skills/reviewing-hex-vocabulary/SKILL.md)
+reads the last seven days, proposes at most five recurring mishearings, and
+asks which fixes to apply. Reply with the numbers or "apply all". It verifies
+the saved vocabulary without changing the pedal, models, or history retention.
+Repeat on each machine whose dictations you want reviewed.
+
+History enters the current agent's model context, so use a work-approved agent
+on Seqeratop. Run locally, not in an Amp orb. The skill lives in this checkout
+and needs no Nix rebuild; if your agent does not discover it, ask it to read
+`.agents/skills/reviewing-hex-vocabulary/SKILL.md` directly. Update the checkout
+on each host before first use.
+
+Fixes remain local unless you also ask to save them to the encrypted personal
+or work source. No weekly job or reminder is installed.
+
 ## Adding a host or a list
 
 1. Add the host's public recipient key to `host-keys.nix` and to the
