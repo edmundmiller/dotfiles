@@ -32,6 +32,25 @@ in
       # Allow user to run `tailscale serve` without sudo for locally managed services
       services.tailscale.extraSetFlags = [ "--operator=${config.user.name}" ];
 
+      # One writer owns all named services. Retry if tailscaled is not ready yet;
+      # registering routes does not require the application backends to be up.
+      systemd.services.tailscale-serve = mkIf config.services.tailscale.serve.enable {
+        unitConfig.StartLimitIntervalSec = 0;
+        serviceConfig = {
+          Restart = "on-failure";
+          RestartSec = "2s";
+          # Withdraw named services without resetting node-level forwarding.
+          ExecStop = "${lib.getExe config.services.tailscale.package} serve set-config --all ${
+            pkgs.writeText "tailscale-serve-empty.json" (
+              builtins.toJSON {
+                version = "0.0.1";
+                services = { };
+              }
+            )
+          }";
+        };
+      };
+
       # Tailscale routes MagicDNS through tailscale0; global DNS needs public resolvers.
       services.resolved.enable = true;
       systemd.services.systemd-resolved.serviceConfig.ExecStart = mkForce [

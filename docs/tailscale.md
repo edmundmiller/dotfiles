@@ -29,17 +29,23 @@ Generate API keys at https://login.tailscale.com/admin/settings/keys
 
 ## Tailscale Services (`svc:`)
 
-NUC exposes services via `tailscale serve --service=svc:<name>`:
+NUC declares named services through `services.tailscale.serve.services`:
 
-| Service        | URL                                              | Module                   |
-| -------------- | ------------------------------------------------ | ------------------------ |
-| Home Assistant | `https://homeassistant.cinnamon-rooster.ts.net/` | `modules/services/hass/` |
-| Homebridge     | `https://homebridge.cinnamon-rooster.ts.net/`    | `modules/services/hass/` |
-| OpenCode       | `https://opencode.cinnamon-rooster.ts.net/`      | (manual)                 |
+| Service        | URL                                              | Module                       |
+| -------------- | ------------------------------------------------ | ---------------------------- |
+| Home Assistant | `https://homeassistant.cinnamon-rooster.ts.net/` | `modules/services/hass/`     |
+| Homebridge     | `https://homebridge.cinnamon-rooster.ts.net/`    | `modules/services/hass/`     |
+| OpenCode       | `https://opencode.cinnamon-rooster.ts.net/`      | `modules/services/opencode/` |
 
 Services need **two things** to work:
 
-1. **Nix systemd service** — runs `tailscale serve --bg --service=svc:<name> --https=443 http://localhost:<port>`
+1. **Nix declaration** in the owning module, for example:
+   ```nix
+   services.tailscale.serve = {
+     enable = true;
+     services.homeassistant.endpoints."tcp:443" = "http://localhost:8123";
+   };
+   ```
 2. **ACL grant** — in `policy.hujson`, services need an explicit grant:
    ```hujson
    {
@@ -50,6 +56,20 @@ Services need **two things** to work:
    ```
 
 Without the ACL grant, you get "Advertising the service, but some required ports are missing".
+
+The upstream `tailscale-serve.service` applies one generated configuration with
+`tailscale serve set-config --all` and reapplies it when declarations change.
+It owns all named services on the host daemon, including removal of undeclared
+services. Do not mix it with manual or per-service Serve writers.
+The shared Tailscale module retries failed configuration attempts every two
+seconds. Stopping or disabling the shared unit withdraws all named services
+without resetting node-level forwarding. Restarting the unit withdraws and then
+reapplies its routes. Backends can start independently; registration does not
+wait for them.
+Inspect `journalctl -u tailscale-serve` and `tailscale serve get-config --all`.
+qBittorrent uses a separate container daemon with node-level TCP forwarding and
+does not join this configuration. This change does not create VIP definitions
+or change tailnet grants.
 
 ## Module: `modules/services/tailscale.nix`
 

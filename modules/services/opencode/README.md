@@ -72,10 +72,10 @@ ssh nuc "systemctl status podman-opencode"
 
 ```bash
 # Check serve logs
-ssh nuc "sudo journalctl -u opencode-tailscale-serve.service -n 50"
+ssh nuc "sudo journalctl -u tailscale-serve.service -n 50"
 
-# Restart serve proxy
-ssh nuc "sudo systemctl restart opencode-tailscale-serve"
+# Reapply the shared named-service configuration
+ssh nuc "sudo systemctl restart tailscale-serve"
 ```
 
 ### "Approval required" error
@@ -86,7 +86,7 @@ ssh nuc "sudo systemctl restart opencode-tailscale-serve"
 ### Port mismatch error
 
 - Ensure admin console endpoint matches module config
-- Currently: `https:443` in admin, `--https=443` in module
+- The module declares `endpoints."tcp:443"` for its HTTPS service
 
 ## Architecture
 

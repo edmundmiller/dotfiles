@@ -10,7 +10,6 @@
 {
   config,
   lib,
-  pkgs,
   isDarwin,
   ...
 }:
@@ -73,20 +72,10 @@ in
       # setgid bit so files added over SSH also inherit the audiobookshelf group.
       systemd.tmpfiles.rules = map (dir: "d ${dir} 2775 emiller audiobookshelf -") cfg.libraryDirs;
 
-      systemd.services.audiobookshelf-tailscale-serve = mkIf cfg.tailscaleService.enable {
-        description = "Tailscale Service proxy for Audiobookshelf";
-        wantedBy = [ "multi-user.target" ];
-        after = [
-          "audiobookshelf.service"
-          "tailscaled.service"
-        ];
-
-        serviceConfig = {
-          Type = "oneshot";
-          RemainAfterExit = true;
-          ExecStart = "${pkgs.bash}/bin/bash -c '${pkgs.util-linux}/bin/flock /run/tailscale-serve.lock ${pkgs.bash}/bin/bash -c \"for i in \\$(seq 1 15); do ${pkgs.tailscale}/bin/tailscale serve --bg --service=svc:${cfg.tailscaleService.serviceName} --https=443 http://localhost:${toString cfg.port} && exit 0; sleep 1; done; exit 1\"'";
-          ExecStop = "${pkgs.bash}/bin/bash -c '${pkgs.tailscale}/bin/tailscale serve clear svc:${cfg.tailscaleService.serviceName} || true'";
-        };
+      services.tailscale.serve = mkIf cfg.tailscaleService.enable {
+        enable = true;
+        services.${cfg.tailscaleService.serviceName}.endpoints."tcp:443" =
+          "http://localhost:${toString cfg.port}";
       };
     }
   );

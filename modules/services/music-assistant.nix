@@ -1,7 +1,6 @@
 {
   config,
   lib,
-  pkgs,
   isDarwin,
   ...
 }:
@@ -60,20 +59,10 @@ in
 
       networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ cfg.port ];
 
-      systemd.services.music-assistant-tailscale-serve = mkIf cfg.tailscaleService.enable {
-        description = "Tailscale Service proxy for Music Assistant";
-        wantedBy = [ "multi-user.target" ];
-        after = [
-          "${config.virtualisation.oci-containers.backend}-music-assistant.service"
-          "tailscaled.service"
-        ];
-
-        serviceConfig = {
-          Type = "oneshot";
-          RemainAfterExit = true;
-          ExecStart = "${pkgs.bash}/bin/bash -c '${pkgs.util-linux}/bin/flock /run/tailscale-serve.lock ${pkgs.bash}/bin/bash -c \"for i in \\$(seq 1 15); do ${pkgs.tailscale}/bin/tailscale serve --bg --service=svc:${cfg.tailscaleService.serviceName} --https=443 http://localhost:${toString cfg.port} && exit 0; sleep 1; done; exit 1\"'";
-          ExecStop = "${pkgs.bash}/bin/bash -c '${pkgs.tailscale}/bin/tailscale serve clear svc:${cfg.tailscaleService.serviceName} || true'";
-        };
+      services.tailscale.serve = mkIf cfg.tailscaleService.enable {
+        enable = true;
+        services.${cfg.tailscaleService.serviceName}.endpoints."tcp:443" =
+          "http://localhost:${toString cfg.port}";
       };
 
     }

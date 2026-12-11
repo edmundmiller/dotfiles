@@ -28,11 +28,11 @@ let
       (
         route:
         let
-          serve = cfg.systemd.services."${route.name}-tailscale-serve".serviceConfig;
+          endpoints = cfg.services.tailscale.serve.services.${route.name}.endpoints;
         in
         {
           test =
-            pkgs.lib.hasInfix "--service=svc:${route.name} --https=443 http://127.0.0.1:${route.port}" serve.ExecStart
+            endpoints."tcp:443" == "http://127.0.0.1:${route.port}"
             &&
               cfg.modules.services.${route.name}.registry.homepage.href
               == "https://${route.name}.cinnamon-rooster.ts.net";
@@ -71,6 +71,10 @@ pkgs.runCommand "nuc-tailscale-ssh" { } ''
   EOF
     exit 1
   fi
+
+  ${pkgs.python3.interpreter} ${./serve-cleanup.py} ${
+    pkgs.lib.escapeShellArg (cfg.systemd.services.tailscale-serve.serviceConfig.ExecStop or "")
+  }
 
   touch "$out"
 ''

@@ -602,7 +602,9 @@ let
       test =
         !(haConfig ? http)
         && builtins.elem 8123 nixosConfig.config.networking.firewall.allowedTCPPorts
-        && hasInfix "http://localhost:8123" nixosConfig.config.systemd.services.hass-tailscale-serve.serviceConfig.ExecStart;
+        &&
+          nixosConfig.config.services.tailscale.serve.services.homeassistant.endpoints."tcp:443"
+          == "http://localhost:8123";
       msg = "HTTP must stay UI-managed after migration while firewall and Tailscale retain port 8123";
     }
     {

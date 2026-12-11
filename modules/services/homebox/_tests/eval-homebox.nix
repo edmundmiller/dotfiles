@@ -9,15 +9,12 @@ let
     isList
     length
     ;
-  inherit (pkgs.lib.strings) hasInfix;
-
   cfg = nixosConfig.config;
   homebox = cfg.services.homebox or { };
   settings = homebox.settings or { };
   homeboxService = cfg.systemd.services.homebox or { };
   environmentFile = homeboxService.serviceConfig.EnvironmentFile or null;
-  serveService = cfg.systemd.services.homebox-tailscale-serve or { };
-  serveExecStart = serveService.serviceConfig.ExecStart or "";
+  serve = cfg.services.tailscale.serve;
   backup = cfg.services.restic.backups.homebox-state or { };
   homepageServices = cfg.services.homepage-dashboard.services or [ ];
   homeSection = head (filter (section: section ? Home) homepageServices);
@@ -70,11 +67,11 @@ let
       msg = "Homebox must load /run/agenix/homebox-env";
     }
     {
-      test = hasInfix "--service=svc:homebox" serveExecStart;
+      test = serve.enable && serve.services ? homebox;
       msg = "Homebox Tailscale Serve must advertise svc:homebox";
     }
     {
-      test = hasInfix "http://127.0.0.1:7745" serveExecStart;
+      test = serve.services.homebox.endpoints."tcp:443" == "http://127.0.0.1:7745";
       msg = "Homebox Tailscale Serve must proxy to loopback port 7745";
     }
     {

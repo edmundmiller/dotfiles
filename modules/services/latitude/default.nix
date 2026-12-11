@@ -125,22 +125,6 @@ let
     chmod 600 "$env_file"
   '';
 
-  mkTailscaleServeService = name: port: afterUnit: {
-    description = "Tailscale Service proxy for Latitude ${name}";
-    wantedBy = [ "multi-user.target" ];
-    after = [
-      afterUnit
-      "tailscaled.service"
-    ];
-    requires = [ afterUnit ];
-
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-      ExecStart = "${pkgs.bash}/bin/bash -c '${pkgs.util-linux}/bin/flock /run/tailscale-serve.lock ${pkgs.bash}/bin/bash -c \"for i in \\$(seq 1 15); do ${pkgs.tailscale}/bin/tailscale serve --bg --service=svc:${name} --https=443 http://127.0.0.1:${toString port} && exit 0; sleep 1; done; exit 1\"'";
-      ExecStop = "${pkgs.bash}/bin/bash -c '${pkgs.tailscale}/bin/tailscale serve clear svc:${name} || true'";
-    };
-  };
 in
 {
   options.modules.services.latitude = {
@@ -215,15 +199,15 @@ in
         };
       };
 
-      systemd.services.latitude-web-tailscale-serve = mkIf cfg.tailscaleServices.enable (
-        mkTailscaleServeService cfg.tailscaleServices.webName cfg.webPort "latitude-compose.service"
-      );
-      systemd.services.latitude-api-tailscale-serve = mkIf cfg.tailscaleServices.enable (
-        mkTailscaleServeService cfg.tailscaleServices.apiName cfg.apiPort "latitude-compose.service"
-      );
-      systemd.services.latitude-ingest-tailscale-serve = mkIf cfg.tailscaleServices.enable (
-        mkTailscaleServeService cfg.tailscaleServices.ingestName cfg.ingestPort "latitude-compose.service"
-      );
+      services.tailscale.serve = mkIf cfg.tailscaleServices.enable {
+        enable = true;
+        services = {
+          ${cfg.tailscaleServices.webName}.endpoints."tcp:443" = "http://127.0.0.1:${toString cfg.webPort}";
+          ${cfg.tailscaleServices.apiName}.endpoints."tcp:443" = "http://127.0.0.1:${toString cfg.apiPort}";
+          ${cfg.tailscaleServices.ingestName}.endpoints."tcp:443" =
+            "http://127.0.0.1:${toString cfg.ingestPort}";
+        };
+      };
 
       environment.systemPackages = [ pkgs.unstable.docker-compose ];
     }

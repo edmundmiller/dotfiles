@@ -432,8 +432,8 @@ ssh nuc "systemctl list-timers gatus-healthcheck-ping.timer"
 **Dashboard unreachable via Tailscale:**
 
 ```bash
-hey nuc-service gatus-tailscale-serve
-ssh nuc "tailscale serve status"
+hey nuc-service tailscale-serve
+ssh nuc "tailscale serve get-config --all"
 ```
 
 **Endpoint showing down but service is running:**

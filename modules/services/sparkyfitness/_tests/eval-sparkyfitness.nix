@@ -14,8 +14,7 @@ let
   service = cfg.systemd.services.sparkyfitness or { };
   execStart = service.serviceConfig.ExecStart or "";
   execStop = service.serviceConfig.ExecStop or "";
-  serve = cfg.systemd.services.sparkyfitness-tailscale-serve or { };
-  serveExecStart = serve.serviceConfig.ExecStart or "";
+  serve = cfg.services.tailscale.serve;
   backup = cfg.services.restic.backups.sparkyfitness-state or { };
   firewallPorts = cfg.networking.firewall.allowedTCPPorts or [ ];
   tmpfilesRules = cfg.systemd.tmpfiles.rules or [ ];
@@ -68,11 +67,11 @@ let
       msg = "SparkyFitness shutdown must stop its Compose stack cleanly";
     }
     {
-      test = hasInfix "--service=svc:sparkyfitness" serveExecStart;
+      test = serve.enable && serve.services ? sparkyfitness;
       msg = "SparkyFitness Tailscale Serve must advertise svc:sparkyfitness";
     }
     {
-      test = hasInfix "http://127.0.0.1:3004" serveExecStart;
+      test = serve.services.sparkyfitness.endpoints."tcp:443" == "http://127.0.0.1:3004";
       msg = "SparkyFitness Tailscale Serve must proxy to loopback port 3004";
     }
     {
@@ -98,12 +97,6 @@ let
     {
       test = hasInfix "start sparkyfitness.service" (backup.backupCleanupCommand or "");
       msg = "SparkyFitness backup must restart the stack after snapshotting";
-    }
-    {
-      test = hasInfix "start sparkyfitness.service sparkyfitness-tailscale-serve.service" (
-        backup.backupCleanupCommand or ""
-      );
-      msg = "SparkyFitness backup must restore the Tailscale ingress";
     }
   ];
 

@@ -510,37 +510,17 @@ in
         inherit (cfg.homebridge) uiSettings;
       };
 
-      # Tailscale Service proxy (HTTPS -> local HA)
-      systemd.services.hass-tailscale-serve = mkIf cfg.tailscaleService.enable {
-        description = "Tailscale Service proxy for Home Assistant";
-        wantedBy = [ "multi-user.target" ];
-        after = [
-          "home-assistant.service"
-          "tailscaled.service"
-        ];
-        serviceConfig = {
-          Type = "oneshot";
-          RemainAfterExit = true;
-          ExecStart = "${pkgs.bash}/bin/bash -c '${pkgs.util-linux}/bin/flock /run/tailscale-serve.lock ${pkgs.bash}/bin/bash -c \"for i in \\$(seq 1 15); do ${pkgs.tailscale}/bin/tailscale serve --bg --service=svc:${cfg.tailscaleService.serviceName} --https=443 http://localhost:8123 && exit 0; sleep 1; done; exit 1\"'";
-          ExecStop = "${pkgs.bash}/bin/bash -c '${pkgs.tailscale}/bin/tailscale serve clear svc:${cfg.tailscaleService.serviceName} || true'";
-        };
-      };
-
-      # Tailscale Service proxy for Homebridge
-      systemd.services.homebridge-tailscale-serve = mkIf cfg.homebridge.tailscaleService.enable {
-        description = "Tailscale Service proxy for Homebridge";
-        wantedBy = [ "multi-user.target" ];
-        after = [
-          "homebridge.service"
-          "tailscaled.service"
-        ];
-        serviceConfig = {
-          Type = "oneshot";
-          RemainAfterExit = true;
-          ExecStart = "${pkgs.bash}/bin/bash -c '${pkgs.util-linux}/bin/flock /run/tailscale-serve.lock ${pkgs.bash}/bin/bash -c \"for i in \\$(seq 1 15); do ${pkgs.tailscale}/bin/tailscale serve --bg --service=svc:${cfg.homebridge.tailscaleService.serviceName} --https=443 http://localhost:${toString cfg.homebridge.tailscaleService.port} && exit 0; sleep 1; done; exit 1\"'";
-          ExecStop = "${pkgs.bash}/bin/bash -c '${pkgs.tailscale}/bin/tailscale serve clear svc:${cfg.homebridge.tailscaleService.serviceName} || true'";
-        };
-      };
+      services.tailscale.serve = mkMerge [
+        (mkIf cfg.tailscaleService.enable {
+          enable = true;
+          services.${cfg.tailscaleService.serviceName}.endpoints."tcp:443" = "http://localhost:8123";
+        })
+        (mkIf cfg.homebridge.tailscaleService.enable {
+          enable = true;
+          services.${cfg.homebridge.tailscaleService.serviceName}.endpoints."tcp:443" =
+            "http://localhost:${toString cfg.homebridge.tailscaleService.port}";
+        })
+      ];
     }
   );
 }

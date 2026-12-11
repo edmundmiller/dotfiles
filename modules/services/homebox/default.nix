@@ -108,24 +108,11 @@ in
         group = "homebox";
       };
 
-      systemd.services = {
-        homebox.serviceConfig.EnvironmentFile = cfg.environmentFile;
+      systemd.services.homebox.serviceConfig.EnvironmentFile = cfg.environmentFile;
 
-        homebox-tailscale-serve = mkIf cfg.tailscaleService.enable {
-          description = "Tailscale Service proxy for Homebox";
-          wantedBy = [ "multi-user.target" ];
-          after = [
-            "homebox.service"
-            "tailscaled.service"
-          ];
-
-          serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
-            ExecStart = "${pkgs.bash}/bin/bash -c '${pkgs.util-linux}/bin/flock /run/tailscale-serve.lock ${pkgs.bash}/bin/bash -c \"for i in \\$(seq 1 15); do ${pkgs.tailscale}/bin/tailscale serve --bg --service=svc:${cfg.tailscaleService.serviceName} --https=443 http://127.0.0.1:7745 && exit 0; sleep 1; done; exit 1\"'";
-            ExecStop = "${pkgs.bash}/bin/bash -c '${pkgs.tailscale}/bin/tailscale serve clear svc:${cfg.tailscaleService.serviceName} || true'";
-          };
-        };
+      services.tailscale.serve = mkIf cfg.tailscaleService.enable {
+        enable = true;
+        services.${cfg.tailscaleService.serviceName}.endpoints."tcp:443" = "http://127.0.0.1:7745";
       };
     }
   );

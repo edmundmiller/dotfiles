@@ -23,6 +23,10 @@ let
         ../default.nix
         ({ lib, ... }: {
           options = {
+            services.tailscale.serve = lib.mkOption {
+              type = lib.types.attrsOf lib.types.anything;
+              default = { };
+            };
             systemd.services = lib.mkOption {
               type = lib.types.attrsOf lib.types.anything;
               default = { };
