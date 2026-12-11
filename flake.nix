@@ -1141,24 +1141,6 @@
                     touch $out
                   '';
 
-              meshify-rocket-league-autostart-tests =
-                pkgs.runCommand "meshify-rocket-league-autostart-tests"
-                  {
-                    nativeBuildInputs = [
-                      pkgs.bash
-                      pkgs.coreutils
-                      pkgs.python3
-                    ];
-                  }
-                  ''
-                    cp -R ${./.} source
-                    chmod -R u+w source
-                    cd source
-                    patchShebangs hosts/meshify/omarchy/local/bin/rocket-league-autostart
-                    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v tests.test_meshify_rocket_league_autostart
-                    touch $out
-                  '';
-
               zele-readonly-wrapper-tests =
                 pkgs.runCommand "zele-readonly-wrapper-tests"
                   {

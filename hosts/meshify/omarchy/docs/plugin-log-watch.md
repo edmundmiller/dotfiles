@@ -56,6 +56,8 @@ Repository sources:
 - `config/systemd/user/omarchy-plugin-watch.timer` owns cadence and resume
   catch-up.
 - `manifest.json` installs those files and enables the timer through `manage`.
+- `tests/test_omarchy_plugin_watch.py` exercises filtering, cursor advancement,
+  cleanup, actionable notification dispatch, and repair launch arguments.
 
 The corresponding files under `~/.local/bin` and `~/.config/systemd/user` are
 managed runtime copies. Never edit them as source.
@@ -143,6 +145,7 @@ protecting evidence.
 From the dotfiles repository:
 
 ```bash
+python3 tests/test_omarchy_plugin_watch.py
 python3 tests/test_meshify_omarchy_manage.py
 hosts/meshify/omarchy/manage check --no-secrets
 ```
