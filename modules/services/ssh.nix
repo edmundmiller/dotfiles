@@ -89,9 +89,9 @@ in
         { lib, ... }:
         {
           # User config only: system ssh_config rejects `~` in Include. Hosts may
-          # route GitHub to an on-disk key there; a missing file is ignored.
+          # route SSH to on-disk keys there; a missing file is ignored.
           home.file.".ssh/1password-quiet-hours.conf".text =
-            "Include ~/.ssh/github-without-1password.conf\n"
+            "Include ~/.ssh/on-disk-keys.conf\n"
             + builtins.readFile ../../config/ssh/1password-quiet-hours.conf;
           home.activation.ssh-quiet-hours = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
             ${pkgs.bash}/bin/bash ${../../config/ssh/install-quiet-hours.sh}

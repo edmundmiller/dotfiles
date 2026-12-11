@@ -293,14 +293,19 @@
         home.file.".ssh/seqera.pub".text =
           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKLH5ywipRADaxVcZ/kK2Pg9kwRZyj/ABEurj+5KXHty Seqera Key\n";
 
-        # GitHub auth bypasses 1Password so agent pushes cannot trigger approval
-        # prompts. This key is already a GitHub auth key and the signing key.
-        # Included first via ~/.ssh/1password-quiet-hours.conf (modules/services/ssh.nix).
-        home.file.".ssh/github-without-1password.conf".text = ''
+        # All SSH uses on-disk keys, never the 1Password agent, so agents
+        # (and locked-screen or lid-shut runs) cannot raise approval prompts.
+        # id_ed25519 is already a GitHub auth key and the signing key; other
+        # hosts fall back to ssh's default key files or their own IdentityFile.
+        # Included first via ~/.ssh/1password-quiet-hours.conf (modules/services/ssh.nix),
+        # so these values win over the later `Host *` 1Password agent setting.
+        home.file.".ssh/on-disk-keys.conf".text = ''
           Host github.com
-              IdentityAgent none
               IdentityFile ~/.ssh/id_ed25519
               IdentitiesOnly yes
+
+          Host *
+              IdentityAgent none
         '';
 
         # sf CLI's bundled plugin-telemetry (3.7.2) spawns a detached
