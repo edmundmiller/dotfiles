@@ -110,14 +110,6 @@
       "count": 1
     }
   },
-  "packages/claude-max-api-proxy-patches/openai-to-cli.ts": {
-    "anti-slop/no-known-value-widening": {
-      "count": 1
-    },
-    "anti-slop/no-runtime-typeof": {
-      "count": 1
-    }
-  },
   "packages/pi-packages/pi-agentmap/tests/extension.test.ts": {
     "anti-slop/require-safety-comment-for-type-assertion": {
       "count": 2

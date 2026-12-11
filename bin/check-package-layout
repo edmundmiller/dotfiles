@@ -3,26 +3,15 @@
 invalid=0
 for path in "$@"; do
   case "$path" in
-    packages/catgpt.nix | \
-    packages/claude-max-api-proxy.nix | \
-    packages/fennel.nix | \
     packages/git-hunks.nix | \
-    packages/git-sim.nix | \
-    packages/gw.nix | \
     packages/gxf2bed.nix | \
     packages/inspect.nix | \
     packages/jj-vine.nix | \
     packages/jsongrep.nix | \
-    packages/llama-fs.nix | \
     packages/nf-core.nix | \
-    packages/oauth2ms.nix | \
-    packages/omnivore-x.nix | \
-    packages/omnivoreql.nix | \
     packages/revolver.nix | \
     packages/sem.nix | \
-    packages/slop-scan.nix | \
     packages/snakefmt.nix | \
-    packages/sqruff.nix | \
     packages/zunit.nix)
       ;;
     *)

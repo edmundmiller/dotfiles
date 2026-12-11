@@ -63,7 +63,6 @@ in
           "mpd.nix"
           "nginx.nix"
           "ollama.nix"
-          "paperless.nix"
           "prowlarr.nix"
           "qb.nix"
           "radarr.nix"

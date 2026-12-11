@@ -40,7 +40,7 @@ a second runner would duplicate PRs.
 - `fetchurl` and `fetchzip` packages that download GitHub Release archives or
   binaries, including multi-platform `sources` tables such as `packages/bend`.
 - Self-contained npm-tarball packages built with `stdenvNoCC.mkDerivation` and
-  no local `package-lock.json`, such as `ntn`, `slop-scan` and `opencode-browse`.
+  no local `package-lock.json`, such as `ntn` and `opencode-browse`.
 
 `scripts/renovate_update_nix_hashes.py` dispatches each changed path on Linux:
 

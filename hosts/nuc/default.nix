@@ -596,12 +596,7 @@ in
       amoxide.enable = true;
       agentBrowser.enable = true;
       bypane.enable = true;
-      git = {
-        enable = true;
-        # Temporarily disabled on NUC: package build currently fails in npm deps
-        # with `node: command not found`, blocking nixos-rebuild.
-        stack.enable = false;
-      };
+      git.enable = true;
       zsh.enable = true;
       displayctl.enable = true;
       herdr.enable = true;

@@ -75,11 +75,8 @@
     emacs-overlay.url = "github:nix-community/emacs-overlay";
     ghostty.url = "github:ghostty-org/ghostty";
     rex.url = "https://pkgs.superlogical.com/rex/nix/snapshot.tar.gz";
-    wezterm.url = "github:wez/wezterm?dir=nix";
-    wezterm.inputs.nixpkgs.follows = "nixpkgs";
     "op-shell-plugins".url = "github:1Password/shell-plugins";
     opnix.url = "github:brizzbuzz/opnix";
-    zen-browser.url = "github:MarceColl/zen-browser-flake";
     brew-src = {
       url = "github:Homebrew/brew/6.0.14";
       flake = false;
@@ -87,8 +84,6 @@
     nix-homebrew.url = "github:zhaofengli/nix-homebrew";
     nix-homebrew.inputs.brew-src.follows = "brew-src";
     clin.url = "github:reekta92/clin-rs";
-    try.url = "github:edmundmiller/try";
-    try.inputs.nixpkgs.follows = "nixpkgs";
     tnote = {
       url = "github:edmundmiller/tnote/2085d519e13ebdcd5a9e896e35cb2ede185f4e06";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -149,9 +144,6 @@
       url = "path:./skills";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-
-    # NOTE: jj-spr temporarily disabled - upstream has broken cargo vendoring after flake update
-    # jj-spr.url = "github:LucioFranco/jj-spr";
   };
 
   outputs =
@@ -347,7 +339,6 @@
             "lgtm"
             "neorex"
             "quill"
-            "stack"
             "work-calendar-busy"
           ]
           // {
@@ -363,14 +354,11 @@
             inherit (pkgs.llm-agents) pi;
             tnote = inputs.tnote.packages.${linuxSystem}.default;
           };
-        # NOTE: jj-spr temporarily disabled - upstream has broken cargo vendoring after flake update
         packages."${darwinSystem}" =
           let
             callPackageWithInputs = lib.callPackageWith (darwinPkgs // { inherit inputs; });
           in
-          builtins.removeAttrs (mapModules ./packages (p: callPackageWithInputs p { })) [
-            "stack"
-          ]
+          mapModules ./packages (p: callPackageWithInputs p { })
           // {
             inherit (inputs.llm-agents.packages.${darwinSystem})
               agent-browser

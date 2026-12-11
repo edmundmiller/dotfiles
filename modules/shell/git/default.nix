@@ -95,7 +95,6 @@ in
     lazydiff.enable = mkBoolOpt false;
     diffs.enable = mkBoolOpt false;
     diffity.enable = mkBoolOpt false;
-    stack.enable = mkBoolOpt false;
   };
 
   config = mkIf cfg.enable (mkMerge [
@@ -124,7 +123,6 @@ in
           (mkIf cfg.hunk.enable hunkPackageWrapped)
           (mkIf cfg.lazydiff.enable my.lazydiff)
           (mkIf cfg.diffs.enable my.diffs-rs)
-          (mkIf cfg.stack.enable my.stack)
         ]
         ++ lib.optionals stdenv.hostPlatform.isDarwin (
           [

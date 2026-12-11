@@ -127,7 +127,7 @@ class PackagePolicyTest(unittest.TestCase):
             [
                 "bash",
                 script,
-                "packages/stack/patches/fix.patch",
+                "packages/critique/patches/fix.patch",
                 "overlays/hunk/patches/fix.patch",
                 "skills/overlays/skill-doctor/pi-support.patch",
                 "hosts/meshify/omarchy/patches/6844-amp-default-agent.patch",
@@ -179,7 +179,7 @@ class PackagePolicyTest(unittest.TestCase):
             ),
             (
                 [
-                    "packages/stack/patches/fix.patch",
+                    "packages/critique/patches/fix.patch",
                     "misc/fix.patch",
                     "overlays/hunk/patches/fix.patch",
                 ],
@@ -504,7 +504,6 @@ class PackagePolicyTest(unittest.TestCase):
             ("packages/buzz/default.nix", "github-tags"),
             ("packages/nf-core.nix", "github-tags"),
             ("packages/ntn/default.nix", "npm"),
-            ("packages/slop-scan.nix", "npm"),
             ("packages/opencode-browse/default.nix", "npm"),
         ):
             with self.subTest(expected_file=expected_file):
@@ -515,16 +514,13 @@ class PackagePolicyTest(unittest.TestCase):
 
         # Commit-pinned, unexposed, and custom-lockfile packages must not get broken bumps.
         for excluded_file in (
-            "packages/llama-fs.nix",
             "packages/openwiki/default.nix",
             "packages/pistack/default.nix",
             "packages/critique/default.nix",
-            "packages/claude-max-api-proxy.nix",
             "packages/zele/default.nix",
             "packages/zsh-bench/default.nix",
             "packages/acpx/default.nix",
             "packages/vercel/default.nix",
-            "packages/stack/default.nix",
             "packages/inspect.nix",
         ):
             with self.subTest(excluded_file=excluded_file):
