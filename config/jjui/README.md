@@ -16,8 +16,6 @@ Using **Catppuccin Mocha** - a warm, dark theme with good contrast. Colors sourc
 
 | Sequence | Action                         |
 | -------- | ------------------------------ |
-| `a d`    | AI-generated commit message    |
-| `a e`    | AI commit message (with edit)  |
 | `g s`    | Git sync (fetch all remotes)   |
 | `g P`    | Git push with named branch     |
 | `w w`    | Mark as WIP                    |
@@ -26,7 +24,6 @@ Using **Catppuccin Mocha** - a warm, dark theme with good contrast. Colors sourc
 | `w c`    | Cleanup empty commits          |
 | `w d`    | Tidy (safe cleanup)            |
 | `p p`    | PR preview in neovim           |
-| `p s`    | Stacked pull requests          |
 
 ### Single Keys
 

@@ -10,14 +10,11 @@ Jujutsu (jj) configuration managed via nix-darwin.
 
 ## Merge Tools
 
-| Tool            | Command      | Use Case                                                  |
-| --------------- | ------------ | --------------------------------------------------------- |
-| `diffconflicts` | `jj resolve` | Default - nvim-based conflict resolution                  |
-| `diffconflicts` | `jj resolve` | Use for `.beads/` files too; legacy `bd merge` is retired |
+`ui.diff-editor` and `ui.merge-editor` are jj's `:builtin` TUI. `jj resolve` uses it for every file, `.beads/` included.
 
 ### Beads conflicts
 
-The legacy `bd` CLI and its `bd merge` flow are retired. For conflicts in `.beads/issues.jsonl`, use normal `jj resolve` / `diffconflicts`, then validate with:
+The legacy `bd` CLI and its `bd merge` flow are retired. For conflicts in `.beads/issues.jsonl`, use normal `jj resolve`, then validate with:
 
 ```bash
 br sync --import-only

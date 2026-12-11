@@ -130,21 +130,6 @@ mode = "fuzzy" # Fuzzy matching for : commands
 # =============================================================================
 
 # -----------------------------------------------------------------------------
-# AI Commit Messages (a = AI)
-# Press 'a' to see AI-related commands
-# -----------------------------------------------------------------------------
-
-[custom_commands."ai describe"]
-key_sequence = ["a", "d"]
-desc = "AI-generated commit message"
-args = ["aid"]
-
-[custom_commands."ai describe edit"]
-key_sequence = ["a", "e"]
-desc = "AI-generated commit message (with edit)"
-args = ["aide"]
-
-# -----------------------------------------------------------------------------
 # Clipboard Operations (Y = Yank)
 # Context-aware: copies file path, change_id, or checked files
 # -----------------------------------------------------------------------------
@@ -291,8 +276,3 @@ os.execute("nvim " .. file)
 key_sequence = ["p", "p"]
 desc = "Preview PR diff in neovim"
 args = ["nd"]
-
-[custom_commands."pr stacked"]
-key_sequence = ["p", "s"]
-desc = "Stacked pull requests"
-args = ["spr"]
