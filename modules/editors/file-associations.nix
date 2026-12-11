@@ -89,6 +89,8 @@ let
     ${bundleId} .csv all
     ${bundleId} .sql all
   '';
+
+  dutiConfigFile = pkgs.writeText "duti-config.txt" dutiConfig;
 in
 {
   options.modules.editors.file-associations = {
@@ -101,25 +103,17 @@ in
     (mkIf pkgs.stdenv.isDarwin {
       environment.systemPackages = with pkgs; [ duti ];
 
-      # Configure file associations using duti
-      system.activationScripts.dutiConfiguration.text = ''
+      # nix-darwin only runs a fixed set of activation phases; a custom-named
+      # script is silently ignored, so append to postActivation. Activation runs
+      # under `set -e` with its own PATH, so call duti by store path and keep
+      # failures non-fatal.
+      system.activationScripts.postActivation.text = mkAfter ''
         echo "Configuring default text editor file associations for ${cfg.editor}..."
-
-        # Create duti configuration
-        cat > /tmp/duti-config.txt <<EOF
-        ${dutiConfig}
-        EOF
-
-        # Apply the duti configuration as the primary user
-        if command -v duti >/dev/null 2>&1; then
-          sudo -u ${config.system.primaryUser or "$(whoami)"} duti /tmp/duti-config.txt
+        if sudo -u ${config.system.primaryUser or "$(whoami)"} ${pkgs.duti}/bin/duti ${dutiConfigFile}; then
           echo "File associations configured for ${cfg.editor}"
         else
-          echo "Warning: duti not found, skipping file associations"
+          echo "Warning: duti failed, file associations not fully applied" >&2
         fi
-
-        # Clean up
-        rm -f /tmp/duti-config.txt
       '';
     })
   ]);
