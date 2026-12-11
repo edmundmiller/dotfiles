@@ -143,7 +143,6 @@ in
       ]
       ++ optionals cfg.leaf.enable [ pkgs.my.leaf-reader ];
       modules.shell.bypane.enable = mkDefault true;
-      modules.agents.mcp.servers.superlogical.enable = mkDefault true;
       # Rex SDK tools for Claude's Code Mode; Pi loads them natively.
       modules.agents.mcp.servers.rex.enable = mkDefault config.modules.agents.claude.enable;
     }

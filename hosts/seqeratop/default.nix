@@ -87,13 +87,62 @@
           agents.amp = true;
           servers = {
             github.enable = true;
-            seqera.enable = true;
-            linear.enable = false;
             openaiDeveloperDocs.enable = true;
-            hex.enable = true;
-            rocketlane.enable = true;
-            avoma.enable = true;
-            screen-studio.enable = true;
+            # Work integrations stay on this host, never in the shared catalog.
+            seqera = {
+              enable = true;
+              url = "https://mcp.seqera.io/mcp";
+              # Launches stay available; protect shared Platform state.
+              denyTools = [
+                "platform_delete_action"
+                "platform_delete_compute_env"
+                "platform_delete_credentials"
+                "platform_delete_data_link"
+                "platform_delete_data_link_content"
+                "platform_delete_dataset"
+                "platform_delete_organization"
+                "platform_delete_pipeline"
+                "platform_delete_studio"
+                "platform_create_credentials"
+                "platform_update_credentials"
+                "platform_create_organization"
+                "platform_update_organization"
+                "platform_create_compute_env"
+                "platform_update_compute_env"
+              ];
+            };
+            rocketlane = {
+              enable = true;
+              url = "https://rocket-mcp.rl-platforms.rocketlane.com/mcp";
+              description = "Rocketlane projects, tasks, phases, timesheets and users.";
+            };
+            # Needs an Avoma Organization/Enterprise plan or the API Access add-on.
+            avoma = {
+              enable = true;
+              url = "https://mcp.avoma.com/mcp";
+              description = "Avoma meetings, transcripts, notes and scorecards.";
+            };
+            superlogical = {
+              enable = true;
+              url = "https://www.superlogical.com/rex/community-mcp";
+            };
+            # Read meetings recorded locally by the enabled Hex app.
+            hex = {
+              enable = true;
+              transport = "stdio";
+              command = "/run/current-system/sw/bin/hex";
+              args = [ "mcp" ];
+            };
+            # Screen Studio serves this endpoint only while the app is open.
+            screen-studio = {
+              enable = true;
+              url = "http://127.0.0.1:38240/mcp";
+              description = "Record, edit, transcribe and export Screen Studio videos; needs the app open.";
+              denyTools = [
+                "project_export_link"
+                "app_preferences_update"
+              ];
+            };
           };
         };
         pi = {

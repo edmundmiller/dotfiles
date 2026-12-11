@@ -624,7 +624,6 @@ in
         agents.amp = true;
         servers = {
           github.enable = true;
-          linear.enable = false;
           notion.enable = true;
           openaiDeveloperDocs.enable = true;
         };

@@ -22,6 +22,19 @@ TARGETS = {
     "amp": (".config/amp/settings.json", ("amp.mcpServers",)),
 }
 
+# Former shared catalog names, including definitions now owned only by Seqeratop.
+# Clean first-adoption configs too, before a managed-state file exists.
+LEGACY_SERVERS = {
+    "avoma",
+    "hex",
+    "homeassistant",
+    "linear",
+    "rocketlane",
+    "screen-studio",
+    "seqera",
+    "superlogical",
+}
+
 
 def render(agent, server):
     if server["transport"] == "stdio":
@@ -169,6 +182,7 @@ def reconcile(home, manifest, dry_run=False, detach_store_links=False):
         owned = set(state.get(agent, []))
         if agent in manifest["agents"]:
             owned.update(manifest["servers"])
+            owned.update(LEGACY_SERVERS)
         cursor = data
         for key in keys:
             if key not in cursor:

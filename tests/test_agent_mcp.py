@@ -339,6 +339,35 @@ command = "obsolete-runner"
         for agent in PATHS:
             self.assertIn("tools", self.servers(agent))
 
+    def test_old_shared_servers_are_removed_on_first_adoption_unless_selected(self):
+        legacy_names = (
+            "avoma", "hex", "homeassistant", "linear", "rocketlane",
+            "screen-studio", "seqera", "superlogical",
+        )
+        for agent, relative in PATHS.items():
+            servers = {name: {"url": "https://obsolete.test/mcp"} for name in legacy_names}
+            servers["private"] = {"url": "https://personal.test/mcp"}
+            if agent == "codex":
+                self.write(relative, tomlkit.dumps({"mcp_servers": servers}))
+            else:
+                data = (
+                    {"mcp": {"servers": servers}}
+                    if agent == "opencode"
+                    else {"amp.mcpServers" if agent == "amp" else "mcpServers": servers}
+                )
+                self.write(relative, json.dumps(data))
+        self.run_cli()
+        for agent in PATHS:
+            self.assertEqual(
+                self.servers(agent),
+                {**EXPECTED[agent], "private": {"url": "https://personal.test/mcp"}},
+            )
+        # Seqeratop explicitly selects its work servers; cleanup must preserve them.
+        self.manifest["servers"]["seqera"] = self.manifest["servers"]["remote"].copy()
+        self.run_cli()
+        for agent in PATHS:
+            self.assertEqual(self.servers(agent)["seqera"], EXPECTED[agent]["remote"])
+
     def test_preserves_unrelated_servers_settings_auth_and_quoted_toml_tables(self):
         self.seed_configs()
         self.run_cli()

@@ -156,18 +156,10 @@ in
           enable = true;
           agents.amp = true;
           servers = {
-            amp = {
-              enable = true;
-              url = "https://ampcode.com/mcp";
-              excludeAgents = [ "amp" ];
-            };
+            amp.enable = true;
             browse.enable = true;
-            exa = {
-              enable = true;
-              url = "https://mcp.exa.ai/mcp?tools=web_search_exa,web_fetch_exa";
-            };
+            exa.enable = true;
             github.enable = true;
-            linear.enable = false;
             notion.enable = true;
             openaiDeveloperDocs.enable = true;
           };

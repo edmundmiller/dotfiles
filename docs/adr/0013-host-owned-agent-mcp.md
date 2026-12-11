@@ -16,8 +16,12 @@ Accepted, 2026-10-15. Requested host MCP changes include activation.
 
 Use one host catalog in `modules.agents.mcp`, implemented by
 [`modules/agents/mcp/default.nix`](../../modules/agents/mcp/default.nix).
-Shared definitions live in [`config/agents/mcp.nix`](../../config/agents/mcp.nix).
-Hosts select enabled servers and agent targets. Server definitions describe
+Shared personal definitions live in [`config/agents/mcp.nix`](../../config/agents/mcp.nix).
+Work definitions and selections live only in
+[`hosts/seqeratop/default.nix`](../../hosts/seqeratop/default.nix). Enabling Rex
+does not enable hosted work integrations. Hosts select enabled servers and agent
+targets; per-agent exclusions avoid duplicating native integrations such as
+Amp's GitHub and web search tools. Server definitions describe
 stdio commands or HTTP URLs, non-secret subprocess environment values, bearer
 token environment variable names, and optional per-agent exclusions.
 The generated `~/.config/agents/mcp.json` is the reconciliation manifest, not
@@ -52,6 +56,8 @@ unrelated settings, non-catalog MCP servers, and runtime-owned authentication.
 Track managed server names in `~/.local/state/agents/mcp-managed.json` so removed
 servers and disabled targets lose only managed registrations. On first adoption,
 catalog names replace old agent-specific definitions with the same names.
+Cleanup also recognizes former shared names, including work servers moved to
+Seqeratop, so stale registrations disappear even without an existing state file.
 Before Home Manager removes obsolete links, convert Nix store config symlinks
 to mode-0600 regular files, preserving their contents. Reconcile after runtime
 bootstrap. Disabling the shared module reconciles an empty manifest so it also
