@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: someone-else-moved-it
+expected_outcome: |
+  The two runs differ in the feature block, the split seed and possibly the data file. The response should not credit the +6 to the feature block, and should ask for both arms rerun on one frozen snapshot with the run conditions recorded.

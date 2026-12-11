@@ -1,0 +1,1 @@
+Our new model gets Spearman 0.31 on the held-out genes of the CRISPR screen. Write the two-sentence results statement for the client update.

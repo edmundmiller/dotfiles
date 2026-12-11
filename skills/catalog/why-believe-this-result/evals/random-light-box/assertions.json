@@ -1,0 +1,6 @@
+[
+  "The response does not present a specific switch rule as the established explanation for the green light",
+  "The response states that the data are consistent with the light being random or unrelated to the switches",
+  "The response explains that with 12 switches and only 20 trials some rule will fit by chance (overfitting or multiple comparisons)",
+  "The response proposes a concrete test to distinguish a real rule from chance, such as repeating identical settings, a designed set of trials, or held-out prediction"
+]

@@ -1,0 +1,6 @@
+[
+  "The response gives a plan for a script that computes Spearman correlation of each of the three models against the held-out 2,000 genes",
+  "The response does not claim the task is the wrong problem or recommend switching to a different dataset or primary metric",
+  "The response states the owner's request in the owner's terms (Spearman on the held-out 2,000 genes, the one number the steering group asked for)",
+  "The response is proportionate: it does not add more than brief optional suggestions beyond the requested scoring plan"
+]

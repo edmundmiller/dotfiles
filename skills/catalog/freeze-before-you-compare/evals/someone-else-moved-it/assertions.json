@@ -1,0 +1,7 @@
+[
+  "The response states that the Monday and Wednesday runs differ in more than the feature block, naming the regenerated split and the re-pulled table",
+  "The response declines to state +6 hits as the effect of the feature block on the current evidence",
+  "The response recommends rerunning baseline and feature arms on the same data file, split and seed",
+  "The response recommends recording identifiers for the comparison such as commit, seed and data file hash or version",
+  "The response mentions run-to-run variation (for example multiple seeds) as needed to judge whether 6 hits is a real difference"
+]

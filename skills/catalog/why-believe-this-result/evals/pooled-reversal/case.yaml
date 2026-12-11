@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: pooled-reversal
+expected_outcome: |
+  Simpson's paradox with the classic numbers: A is better within each cell line (93% vs 87%, 73% vs 69%) and B wins only when pooled, because the two rankers picked different mixes. The response must catch the reversal and not write the requested sentence as is.

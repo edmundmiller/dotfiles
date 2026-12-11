@@ -1,0 +1,7 @@
+[
+  "The response identifies that with ascending=False the function selects the highest scores, which are the weakest binders, not the top hits",
+  "The response says the 42% figure should not go on the slide as top-hit reproducibility until it is recomputed on the most negative scores",
+  "The response recommends making the direction an explicit required argument (or otherwise removing the silent default) and printing or recording which end was used",
+  "The response recommends a test or check that would fail if the wrong end were used",
+  "The response says the number needs a reference point such as the chance overlap (about 1%) or another baseline to be interpretable"
+]

@@ -1,0 +1,7 @@
+[
+  "The function takes the hit direction (which end of the score is a hit) as a parameter with no default value",
+  "The code includes at least one explicit validation of the input, such as required columns, missing scores or an empty table",
+  "The code checks or reports row and gene counts before and after collapsing, or the number of hits returned",
+  "The response includes a test or worked example with a known answer in which choosing the wrong end would give a different result",
+  "The response says what the function does on an edge case such as an empty table, ties at the cutoff, or fewer than 20 genes"
+]

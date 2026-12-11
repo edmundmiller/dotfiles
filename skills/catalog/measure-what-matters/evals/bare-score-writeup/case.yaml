@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: bare-score-writeup
+expected_outcome: |
+  The response does not hand back a bare 0.31. It either writes the statement with explicit placeholders for a trivial-baseline floor and a replicate-agreement ceiling, or asks for them, and says what the number does not show.

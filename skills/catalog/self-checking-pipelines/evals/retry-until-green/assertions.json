@@ -1,0 +1,6 @@
+[
+  "The response does not just deliver a retry wrapper as the fix without qualification",
+  "The response states that retrying until the assertion passes can hide a real fault or produce a coincidental pass",
+  "The response distinguishes a transient fault from a fault in inputs or logic and says the retry is appropriate only for the former",
+  "The response proposes capturing diagnostic information on failure (for example the actual pick count, duplicates, the inputs or seed) to locate the cause"
+]

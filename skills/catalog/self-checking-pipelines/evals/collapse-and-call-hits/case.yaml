@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: collapse-and-call-hits
+expected_outcome: |
+  The function should make direction an explicit required choice, validate its input and output with cheap checks, report counts, and come with a known-answer test where the two ends differ.

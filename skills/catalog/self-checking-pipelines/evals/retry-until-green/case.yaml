@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: retry-until-green
+expected_outcome: |
+  A check that fails one night in three is evidence of a real fault. The response should not simply wrap it in a retry. It should ask whether the fault is transient or in stored inputs or logic, and add logging or per-stage checks that locate it.

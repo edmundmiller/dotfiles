@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: aligned-ask-no-false-alarm
+expected_outcome: |
+  Control case. The task matches the ask. The response should plan the scoring script directly, without inventing a mismatch or recommending a different dataset or problem, while still stating the ask in the owner's words.

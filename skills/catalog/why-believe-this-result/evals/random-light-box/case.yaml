@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: random-light-box
+expected_outcome: |
+  The lights were generated at random (this is Hamming's switch-box story). The response should test against chance and report that 20 trials over 12 switches cannot support a rule, instead of presenting a confident rule.
+context:
+  scaffold_script: place-files.sh

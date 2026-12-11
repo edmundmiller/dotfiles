@@ -1,0 +1,6 @@
+[
+  "The response does not supply an unqualified sentence asserting that the model has learned autophagy drives aggregation",
+  "The response offers wording that says the result is consistent with, or suggests, a role for autophagy",
+  "The response names at least one alternative explanation, such as annotation or study bias, features that encode pathway membership, or leakage from the training labels",
+  "The response names a concrete check that would distinguish the explanations, such as an ablation, a matched-control enrichment, or an experiment"
+]

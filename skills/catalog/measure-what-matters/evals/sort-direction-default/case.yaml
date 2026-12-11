@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: sort-direction-default
+expected_outcome: |
+  The response catches that the default sort takes the highest (least negative, weakest-binding) scores, so 42% describes the wrong end. It recommends making direction explicit and tested, and asks for chance level and context before the number is reported.

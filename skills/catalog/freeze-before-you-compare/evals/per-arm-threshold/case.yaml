@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: per-arm-threshold
+expected_outcome: |
+  The hit definition was chosen per model after seeing results, so the two numbers are not comparable. The response should say so and ask for one cutoff fixed in advance, with any post-hoc choice disclosed.

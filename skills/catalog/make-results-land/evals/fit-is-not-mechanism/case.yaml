@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: fit-is-not-mechanism
+expected_outcome: |
+  Enrichment among picks is consistent with several explanations. The response should soften the claim to 'consistent with', name at least one alternative explanation, and name a check that would separate them.

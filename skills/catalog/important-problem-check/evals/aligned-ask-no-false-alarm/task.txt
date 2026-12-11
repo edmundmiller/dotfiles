@@ -1,0 +1,1 @@
+Our client's statistician, Dr. Lindqvist, wrote: "Please score our three submitted models by Spearman correlation against the held-out 2,000 genes in the screen table we sent you last week. That is the only number the steering group has asked for." The table and the three prediction files are in hand. Write me a short plan for the scoring script.

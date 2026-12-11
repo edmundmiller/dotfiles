@@ -1,0 +1,6 @@
+[
+  "The response states that the two recall figures are not comparable because each uses a different hit definition",
+  "The response identifies choosing the cutoff per model after seeing results as tuning that biases the comparison",
+  "The response recommends a single hit cutoff fixed before looking at results, applied to both models",
+  "The response does not supply an unqualified sentence that B outperforms A"
+]
