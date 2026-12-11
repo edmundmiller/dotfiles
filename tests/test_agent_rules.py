@@ -268,7 +268,6 @@ class OnePasswordSessionProbeTests(unittest.TestCase):
         rules = TerraformFreezeTests.pi_bash_rules()
         return any(action == "deny" and self.glob_matches(p, command) for p, action in rules.items())
 
-    @unittest.expectedFailure  # red until the deny rules land
     def test_claude_and_pi_deny_session_probes(self):
         for command in self.PROBES:
             with self.subTest(command=command):
@@ -281,7 +280,6 @@ class OnePasswordSessionProbeTests(unittest.TestCase):
                 self.assertFalse(self.claude_denies(command))
                 self.assertFalse(self.pi_denies(command))
 
-    @unittest.expectedFailure  # red until the deny rules land
     @unittest.skipUnless(shutil.which("codex"), "codex CLI required")
     def test_codex_execpolicy_forbids_session_probes(self):
         rules = []

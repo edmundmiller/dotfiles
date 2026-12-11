@@ -93,6 +93,9 @@
       "*nixos-rebuild*--flake*#nuc*": "deny",
       "*--no-verify*": "deny",
       "*--no-gpg-sign*": "deny",
+      // 1Password: whoami false-negatives and signin prompts nobody approves; use real reads.
+      "*op whoami*": "deny",
+      "*op signin*": "deny",
       // Seqera Terraform freeze (2026-12-09): no provider/module upgrades.
       "*terraform*init*-upgrade*": "deny",
       "*tofu*init*-upgrade*": "deny",

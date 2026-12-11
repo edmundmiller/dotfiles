@@ -236,7 +236,9 @@
       "Bash(mise trust --all*)",
       "Bash(mise trust -a*)",
       "Bash(mise trust * --all*)",
-      "Bash(mise trust * -a*)"
+      "Bash(mise trust * -a*)",
+      "Bash(*op whoami*)",
+      "Bash(*op signin*)"
     ]
   },
   "alwaysThinkingEnabled": true
