@@ -1,25 +1,16 @@
 # Shared agent configuration
 
-`core.md` supplies startup instructions for Codex, Claude, Pi, and OpenCode;
-its limit is 400 words. Keep task procedures in skills or scoped guides.
-Unslop writing rules live in `skills/catalog/unslop/`; do not copy them into
-`core.md`.
-Do not add predefined subagent roles; agents design subagents per task. A
-repeatable workflow belongs in a skill.
+Keep `core.md` to cross-runtime invariants; task procedures belong in skills
+or scoped guides, and a repeatable workflow belongs in a skill. Do not copy
+unslop writing rules from `skills/catalog/unslop/` into `core.md`.
+Do not add predefined subagent roles; agents design subagents per task.
 
-- Global skills: `skills/catalog/`, with selection and target wiring in
-  `skills/flake.nix`; see [skills guidance](../../skills/AGENTS.md).
+- Global skills: see [skills guidance](../../skills/AGENTS.md).
 - Dotfiles-only skills: `.agents/skills/`; excluded from global deployment.
-- Default shared target: `~/.agents/skills`. Runtime-specific targets are
-  synchronized only for enabled modules and explicitly targeted skills.
-- Claude does not discover that shared directory. The
-  [Claude module](../../modules/agents/claude/default.nix) selects shared skills
-  to link into `~/.claude/skills`, preserving one canonical copy.
 - Runtimes use their native scoped instructions, skills, hooks, and checks.
-- OpenCode loads its global `AGENTS.md`, not the legacy `instructions` array.
+  Package and runtime deployment belong to the matching `modules/agents/`
+  module.
 
-Package and runtime deployment belong to the matching `modules/agents/` module.
-
-Run both `tests.test_agent_instruction_wiring` and
-`tests.test_agent_response_contract` with `python3 -m unittest` for shared
-instruction or deployment changes, then `hey check` on the task-owned paths.
+For shared instruction or deployment changes, run
+`python3 -m unittest tests.test_agent_instruction_wiring tests.test_agent_response_contract`,
+then `hey check` on the task-owned paths.

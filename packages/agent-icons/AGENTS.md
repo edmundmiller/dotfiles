@@ -1,12 +1,11 @@
 # Agent icons
 
-Monochrome SVGs build an OTF font for Ghostty's `font-codepoint-map`. Keep
-`default.nix` and Ghostty's mapping aligned:
-U+F5000 Claude, U+F5001 Amp, U+F5002 OpenCode, U+F5003 Anthropic.
+Codepoints in `build-font.py` are a contract with Ghostty's
+`font-codepoint-map`, which lives outside this package. Do not renumber them;
+when adding an icon, update the Ghostty mapping too. A successful font build
+does not prove Ghostty uses the same codepoint, so inspect the mapping.
 
-Claude/Anthropic assets come from Simple Icons (CC0); Amp from its press kit,
-OpenCode from its brand kit. Preserve attribution/licensing when adding assets.
+Preserve attribution and licensing when adding assets: Amp and OpenCode
+logos come from their brand kits, not CC0 sources, despite `meta.license`.
 
 Run `hey check packages/agent-icons` after SVG, codepoint, or packaging changes.
-Also inspect the generated font mapping in Ghostty;
-a successful font build does not prove those consumers use the same codepoint.

@@ -1,18 +1,15 @@
 # Critique
 
-Fetch `remorses/critique` upstream and carry the former fork delta as ordered
-plain patches. The fully patched tree owns the checked-in package-lock and
-`npmDepsHash`; the fork is not a build input. Binary/rename changes require
-Git-aware patch application rather than ordinary `patch` semantics.
+Pin and patch updates follow `nix-package-patching`. Regenerate the lock and
+`npmDepsHash` from the fully patched tree, never from the fork. Patches with
+binary or rename changes need Git-aware application, not plain `patch`.
 
-Preserve Pi ACP review support, direct JSONL fallback for sessions ACP cannot
-load, and `--no-ext-diff` for parseable Git output. Runtime needs `pi-acp` in
-the user environment.
+Keep Pi ACP review support, the direct JSONL fallback for sessions ACP cannot
+load, and `--no-ext-diff` so Git output stays parseable. At runtime `pi-acp`
+must be in the user environment.
 
-The wrapper runs `src/cli.tsx` on Bun with production dependencies. `public/`
-font assets are runtime inputs for PDF/image generation, not disposable build
-artifacts. Pin/patch updates follow `nix-package-patching`.
+`public/` font assets are runtime inputs for PDF and image generation. Do not
+treat them as disposable build artifacts.
 
-Build the package for pin, lock, patch, or wrapper changes, then run `hey check`
-on `packages/critique`. Include a PDF/image smoke check when fonts or the
-production dependency closure changes.
+Build the package after pin, lock, patch, or wrapper changes. Run a PDF or image
+smoke check when fonts or the production dependency closure change.

@@ -1,18 +1,16 @@
 # OpenCode service
 
-NUC runs a Podman OpenCode container, distinct from the workstation V2 CLI
-module. Backend port 4096 is loopback-only; `svc:opencode` exposes
-`https://opencode.cinnamon-rooster.ts.net` over Tailscale HTTPS.
+The NUC Podman container here is separate from the workstation OpenCode CLI
+module; change the one the task owns.
 
-`default.nix` owns image/port/project mount options. The container runs as root
-inside its namespace; `projectDir` is mounted at `/app`. Inspect
-`podman-opencode.service`, `opencode-tailscale-serve.service`, their journals,
-and `tailscale status --json` service proxies.
+Tailscale Service VIP definitions and ACL grants belong in the tailnet repo,
+not manual admin-console approval, even where `default.nix` comments describe
+console steps.
 
-VIP definitions and ACL grants belong to the tailnet repo, not manual console
-approval. A deploy timeout does not establish that activation failed; inspect
-target units before retrying a state change.
+A deploy timeout does not mean activation failed. Before retrying any state
+change, inspect the target units (`podman-opencode.service`,
+`opencode-tailscale-serve.service`, their journals, and the service proxies
+in `tailscale status --json`).
 
-Run `hey check modules/services/opencode` before a NUC build. After deployment,
-verify the container unit, Serve unit, and private HTTPS endpoint separately;
-inspection after a timeout must precede any retry.
+After deployment, verify the container unit, the Serve unit, and the private
+HTTPS endpoint separately.

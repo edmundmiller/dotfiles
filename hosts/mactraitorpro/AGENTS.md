@@ -1,13 +1,5 @@
 # MacTraitor-Pro
 
-Personal nix-darwin host, user `emiller`. `default.nix` owns enabled modules;
-`homebrew.nix` owns casks/formulae. `hey re` is passwordless for this user;
-`hey rollback` restores the previous generation.
-
-- Homebrew is ARM-only, Rosetta disabled, with mutable taps and auto-migration.
-  Activation does not auto-update, upgrade, or clean up Homebrew.
-- QMD comes from `pkgs.llm-agents.qmd`; activation removes stale bun/npm shims.
-  Zele comes from `pkgs.my.zele`, not a global Bun install.
 - The standalone Tailscale GUI app owns the tunnel; Rex owns remote terminals.
   Nix tailscaled and the Homebrew formula must stay disabled. App login is a
   one-time state change; see [Tailscale](../../docs/tailscale.md).
@@ -16,5 +8,4 @@ Personal nix-darwin host, user `emiller`. `default.nix` owns enabled modules;
 
 Workload routing: [workload-placement.md](workload-placement.md).
 Use `hey check hosts/mactraitorpro` for portable routing and
-`hey check --platform darwin` for host evaluation. Then apply the requested
-host change with `hey re` and verify it, without another approval question.
+`hey check --platform darwin` for host evaluation.

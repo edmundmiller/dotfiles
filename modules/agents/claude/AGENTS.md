@@ -1,36 +1,22 @@
 # Claude module
 
-`modules.agents.claude.enable` installs the CLI and `config/agents/core.md` as
-`~/.claude/CLAUDE.md`. There are no predefined subagents; Claude designs them
-per task.
-
-Settings are a writable bootstrap from `config/claude/settings.json`. It
-three-way merges against the template it last applied
-(`~/.claude/settings.dotfiles-template.json`), so runtime writes survive
-rebuilds: auto-mode setup, "always allow" rules, `/config` toggles, plugins and
-Herdr/runtime hooks. Template scalars win; dropping a key or list entry from the
-template removes it on the next rebuild. Keep the retired DuckDB, Plannotator and
-WakaTime plugins removed.
+Settings are a writable bootstrap from `config/claude/settings.json`,
+three-way merged against the last applied template, so runtime writes
+(auto-mode, "always allow" rules, `/config` toggles, plugins, Herdr/runtime
+hooks) survive rebuilds. Template scalars win; dropping a key or list entry
+from the template removes it on the next rebuild. Put runtime hooks such as
+Herdr's in the writable settings, not the template. A live writable settings
+file is not source-of-truth evidence.
 See [pstack integration](../../../docs/agents/pstack.md) for usage and pin updates.
 
-`claude.package.enable` selects the Nix CLI or the native `~/.local/bin/claude`.
-Activation also syncs existing T3 Claude providers in `~/.t3/userdata/settings.json`
-to that selection through `t3-claude-settings.py`. It preserves other settings
-and disabled providers, and leaves absent T3 settings alone. Restart T3 if it
-retains the previous path. A pstack-only setup does not sync T3.
+T3 Claude providers follow `claude.package.enable` on activation; restart T3 if
+it keeps the previous path. A pstack-only setup (as on NUC) does not sync T3 and
+leaves permissions, hooks, instructions and MCP untouched.
 
-`modules.agents.claude.pstack.enable` defaults to the full module's enable flag.
-It can be enabled alone, as on NUC, to merge only pstack settings and link its
-marketplace without changing existing permissions, hooks, instructions, or MCP.
-
-`claude-shared-skill-links` in [default.nix](default.nix) selects Claude's links
-into the canonical `~/.agents/skills` tree. Other Claude skill copies are
-removed; the full catalog must not be duplicated there. `skills/flake.nix` owns shared skill sources and selection.
-
-Runtime hooks such as Herdr's live in the writable settings, not the template.
-`claude-stale-hook-cleanup` drops entries whose `~/.claude/hooks/` target is
-gone, so removing a managed hook link also retires its registration.
+Claude skills are links into `~/.agents/skills`; do not duplicate the full
+catalog under `~/.claude/skills`. `skills/flake.nix` owns shared skill sources
+and selection.
 
 Run `python3 -m unittest tests.test_agent_instruction_wiring` and
 `hey check modules/agents/claude config/claude` for bootstrap or skill-link
-changes. A live writable settings file is not source-of-truth evidence.
+changes.
