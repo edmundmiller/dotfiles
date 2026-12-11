@@ -82,12 +82,14 @@
 
       agents = {
         default = "pi";
+        browse.enable = true;
         mcp = {
           enable = true;
           agents.amp = true;
           servers = {
+            browse.enable = true;
             github.enable = true;
-            openaiDeveloperDocs.enable = true;
+            openrouter.enable = true;
             # Work integrations stay on this host, never in the shared catalog.
             seqera = {
               enable = true;
@@ -121,10 +123,6 @@
               enable = true;
               url = "https://mcp.avoma.com/mcp";
               description = "Avoma meetings, transcripts, notes and scorecards.";
-            };
-            superlogical = {
-              enable = true;
-              url = "https://www.superlogical.com/rex/community-mcp";
             };
             # Read meetings recorded locally by the enabled Hex app.
             hex = {

@@ -1,5 +1,8 @@
 {
   "mcpServers": {
+    "superlogical": {
+      "url": "https://www.superlogical.com/rex/community-mcp"
+    },
     "homeassistant": {
       "url": "https://homeassistant.cinnamon-rooster.ts.net/api/mcp",
       "oauth": {

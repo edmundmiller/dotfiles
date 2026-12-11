@@ -27,6 +27,12 @@ token environment variable names, and optional per-agent exclusions.
 The generated `~/.config/agents/mcp.json` is the reconciliation manifest, not
 another hand-maintained server inventory.
 
+OpenAI developer docs are disabled on every host. OpenRouter is selected on
+MacTraitor-Pro and Seqeratop, excluding Amp's existing integration. Browse is
+selected only for OpenCode and Pi on those two Macs. Superlogical is
+project-local in this repository's `.pi/mcp.json` and `.amp/settings.json`,
+never a host-wide registration.
+
 Use six per-agent adapters in
 [`config/agents/reconcile_mcp.py`](../../config/agents/reconcile_mcp.py).
 Each agent connects directly to its servers; there is no shared MCP gateway.

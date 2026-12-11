@@ -625,7 +625,6 @@ in
         servers = {
           github.enable = true;
           notion.enable = true;
-          openaiDeveloperDocs.enable = true;
         };
       };
       # Claude's CLI is a backend here; keep its existing permissions/settings.

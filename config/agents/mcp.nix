@@ -19,6 +19,11 @@
     transport = lib.mkDefault "stdio";
     command = lib.mkDefault "${pkgs.my.opencode-browse}/bin/browse";
     args = lib.mkDefault [ "mcp" ];
+    excludeAgents = lib.mkDefault [
+      "claude"
+      "codex"
+      "amp"
+    ];
   };
   bypane = {
     transport = lib.mkDefault "stdio";
@@ -43,7 +48,10 @@
     url = lib.mkDefault "https://mcp.notion.com/mcp";
     excludeAgents = lib.mkDefault [ "amp" ];
   };
-  openaiDeveloperDocs.url = lib.mkDefault "https://developers.openai.com/mcp";
+  openrouter = {
+    url = lib.mkDefault "https://mcp.openrouter.ai/mcp";
+    excludeAgents = lib.mkDefault [ "amp" ];
+  };
   # Rex SDK tools for Claude's Code Mode (tools.mcp__rex__rex_search); Pi loads them natively.
   rex = {
     transport = lib.mkDefault "stdio";

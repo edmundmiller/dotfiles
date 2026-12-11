@@ -29,6 +29,7 @@ LEGACY_SERVERS = {
     "hex",
     "homeassistant",
     "linear",
+    "openaiDeveloperDocs",
     "rocketlane",
     "screen-studio",
     "seqera",

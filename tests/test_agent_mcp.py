@@ -342,7 +342,7 @@ command = "obsolete-runner"
     def test_old_shared_servers_are_removed_on_first_adoption_unless_selected(self):
         legacy_names = (
             "avoma", "hex", "homeassistant", "linear", "rocketlane",
-            "screen-studio", "seqera", "superlogical",
+            "screen-studio", "seqera", "superlogical", "openaiDeveloperDocs",
         )
         for agent, relative in PATHS.items():
             servers = {name: {"url": "https://obsolete.test/mcp"} for name in legacy_names}

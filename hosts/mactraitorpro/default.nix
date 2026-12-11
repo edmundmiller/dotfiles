@@ -161,7 +161,7 @@ in
             exa.enable = true;
             github.enable = true;
             notion.enable = true;
-            openaiDeveloperDocs.enable = true;
+            openrouter.enable = true;
           };
         };
         pi = {

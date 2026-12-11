@@ -1,5 +1,8 @@
 {
   "amp.mcpServers": {
+    "superlogical": {
+      "url": "https://www.superlogical.com/rex/community-mcp"
+    },
     "traits": {
       "command": "op",
       "args": ["run", "--no-masking", "--", "npx", "-y", "traits"],
