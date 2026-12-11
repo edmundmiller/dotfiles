@@ -7,12 +7,8 @@
     bearerTokenEnv = lib.mkDefault "GITHUB_PAT";
     # App-launched Claude (T3, desktop) never sees the login environment.
     bearerTokenCommand = lib.mkDefault "${lib.getExe pkgs.gh} auth token";
-    # Remote writes skip local checks, signing and the main-first workflow; use git and gh.
+    # New repositories and forks are rare; create them deliberately with gh.
     denyTools = lib.mkDefault [
-      "push_files"
-      "create_or_update_file"
-      "delete_file"
-      "merge_pull_request"
       "create_repository"
       "fork_repository"
     ];
