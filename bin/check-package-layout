@@ -13,7 +13,6 @@ for path in "$@"; do
     packages/inspect.nix | \
     packages/jj-vine.nix | \
     packages/jsongrep.nix | \
-    packages/lgtm.nix | \
     packages/llama-fs.nix | \
     packages/nf-core.nix | \
     packages/oauth2ms.nix | \

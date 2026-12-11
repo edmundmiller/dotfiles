@@ -98,19 +98,8 @@ fi
 
 ## Bootstrap interactive sessions
 if [[ $TERM != dumb ]]; then
-  # nix-darwin handles compinit via enableGlobalCompInit = true
-  # so we don't need to manually initialize it here
-  
   # Add custom completions directory before sourcing other configs
   fpath=($ZDOTDIR/completions $fpath)
-
-  # JJ completion setup - choose one method:
-  # Option 1: Fast static completion (current, ~6ms)
-  # (already loaded via fpath/_jj_fast)
-
-  # Option 2: Official dynamic completion (~9ms, more features)
-  # Uncomment to use dynamic completion instead of static:
-  # eval "$(COMPLETE=zsh jj)" 2>/dev/null
 
   source $ZDOTDIR/keybinds.zsh
   source $ZDOTDIR/completion.zsh
@@ -120,23 +109,12 @@ if [[ $TERM != dumb ]]; then
   # If you have host-local configuration, put it here
   _source $ZDOTDIR/local.zshrc
 
-  # P10k config already loaded above when P10k theme was loaded
-  # [[ -f $ZDOTDIR/.p10k.zsh ]] && source $ZDOTDIR/.p10k.zsh
-
   # zoxide bakes these two settings into its generated functions.
   if [[ -r "$ZDOTDIR/zoxide-init.zsh" && ${_ZO_ECHO:-0} != 1 && ${_ZO_RESOLVE_SYMLINKS:-0} != 1 ]]; then
     source "$ZDOTDIR/zoxide-init.zsh"
   elif (( $+commands[zoxide] )); then
     eval "$(command zoxide init zsh)"
   fi
-  
-  # Defer only autopair which is not immediately needed
-  {
-    # Initialize autopair (deferred - happens when plugins are fully loaded)
-    if (( $+functions[autopair-init] )); then
-      autopair-init
-    fi
-  } &!
 fi
 
 

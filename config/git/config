@@ -49,7 +49,7 @@
 	unadd = reset HEAD
 	undo-commit = reset --soft "HEAD^"
 	# data analysis
-	ranked-authors = !git authors | sort | uniq -c | sort -n
+	ranked-authors = !git log --format='%aN' | sort | uniq -c | sort -n
 	emails = !git log --format="%aE" | sort -u
 	email-domains = !git log --format="%aE" | awk -F'@' '{print $2}' | sort -u
 [filter "lfs"]

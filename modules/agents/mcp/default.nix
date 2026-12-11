@@ -164,7 +164,6 @@ in
             "claude-settings-bootstrap"
             "codex-config-bootstrap"
             "claude-mcp-cleanup"
-            "opencode-v1-cleanup"
             "opencode-config-bootstrap"
           ]
           ''

@@ -54,7 +54,6 @@ in
           "yubikey.nix"
           # NixOS-only services
           "services/deploy-rs.nix"
-          "audiobookshelf.nix"
           "calibre.nix"
           "gitea.nix"
           "hass/default.nix"

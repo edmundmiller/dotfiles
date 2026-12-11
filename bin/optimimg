@@ -29,7 +29,7 @@ EOL
 
 _filesize() {
   case $OSTYPE in
-    darwin*) stat -c%s "$1" ;;
+    darwin*) stat -f%z "$1" ;;
     *) stat --printf="%s" "$1" ;;
   esac
 }
@@ -60,7 +60,7 @@ fi
 
 for file in $@; do
   if [[ -d $file ]]; then
-    imgoptim $file/*
+    "$0" $file/*
   elif [[ -f $file ]]; then
     pre_size=$(_filesize "$file")
     case ${file##*.} in

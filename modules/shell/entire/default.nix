@@ -15,7 +15,7 @@ in
     enable = mkBoolOpt false;
     integrations = {
       claude.enable = mkOption {
-        type = bool;
+        type = types.bool;
         default = true;
         description = ''
           Automatically add entire hooks to Claude Code settings when

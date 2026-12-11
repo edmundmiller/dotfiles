@@ -23,7 +23,7 @@ jobs:
           # Categorize changes
           NIX_CHANGED=$(printf '%s\n' "$CHANGED" | grep -c '\.nix$' || true)
           TS_CHANGED=$(printf '%s\n' "$CHANGED" | grep -c '\.ts$' || true)
-          SKILLS_CHANGED=$(printf '%s\n' "$CHANGED" | grep -c '^config/agents/skills/' || true)
+          SKILLS_CHANGED=$(printf '%s\n' "$CHANGED" | grep -c '^skills/' || true)
           MODULES_CHANGED=$(printf '%s\n' "$CHANGED" | grep '^modules/' | sort -u | head -20 || true)
 
           {

@@ -111,7 +111,7 @@ CHECKS = {
     "hass-health-tests": ["modules/services/hass/*"],
     "gatus-alerting-tests": ["modules/services/gatus/*", "overlays/gatus/*"],
     "gatus-native-tests": ["modules/services/gatus/*", "overlays/gatus/*"],
-    "zunit-tests": ["config/zsh/*", "packages/zunit/*"],
+    "zunit-tests": ["config/*/tests/*", "config/zsh/*", "packages/zunit.nix"],
     "hex-words": [
         "config/hex/*",
         "modules/desktop/apps/hex.nix",
@@ -212,7 +212,7 @@ CHECKS = {
         "tests/test_codex_model_config.py",
     ],
     "agent-skills-marker-migration-tests": [
-        "modules/agents/skills/*",
+        "skills/scripts/adopt-legacy-agent-skills.py",
         "tests/test_agent_skills_marker_migration.py",
     ],
     "ast-grep-tests": ["ast-grep/*", "sgconfig.yml"],
@@ -221,7 +221,6 @@ CHECKS = {
     "trmnl-agent-message-structure": ["config/trmnl/agent-message/*"],
     "nix-private-github": [
         "bin/nix-private-github",
-        "bin/tests/*nix_private*",
         "bin/tests/nix-private*",
     ],
     "pi-herdr-settings-tests": [

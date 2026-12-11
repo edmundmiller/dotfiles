@@ -9,5 +9,5 @@ dkclr() {
 }
 
 dke() {
-  dk exec -it "$1" "${@:1}"
+  dk exec -it "$1" "${@:2}"
 }
