@@ -96,6 +96,11 @@ CHECKS = {
         "packages/bend/*",
         ".agents/mise-binary.nix",
     ],
+    "meshify-rocket-league-autostart-tests": [
+        "hosts/meshify/omarchy/local/bin/rocket-league-autostart",
+        "tests/test_meshify_rocket_league_autostart.py",
+    ],
+    "zele-readonly-wrapper-tests": ["packages/zele/readonly-wrapper*"],
     "hey-mise-tests": [
         "bin/hey",
         "bin/hey-task*",
