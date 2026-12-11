@@ -188,11 +188,6 @@ in
 {
   options.modules.agents.pi = {
     enable = mkBoolOpt false;
-    memoryRemote = mkOption {
-      type = types.str;
-      default = "";
-      description = "Git remote URL for pi global memory (~/.pi/memory)";
-    };
     enabledModels = mkOption {
       type = types.listOf types.str;
       default = piSettingsParsed.enabledModels or [ ];
@@ -331,12 +326,8 @@ in
     # Individual writable files (sessions, auth, cache) live alongside the
     # managed symlinks under ~/.pi/agent.
     env.PI_CODING_AGENT_DIR = "$HOME/.pi/agent";
-    # pi-notify sound after system notification
-    env.PI_NOTIFY_SOUND_CMD = "afplay /System/Library/Sounds/Hero.aiff";
     # pi-github-tools PAT (from gh CLI)
     env.GITHUB_PAT = "$(gh auth token 2>/dev/null)";
-    # pi-tasks backend
-    env.PI_TASKS_BACKEND = "beads";
     environment.shellAliases = {
       nbt = "pi -nbt";
     };
@@ -367,7 +358,6 @@ in
 
         home.activation = import ./lib/_activation.nix {
           inherit
-            cfg
             pkgs
             secretRefsJson
             honchoEnvJson

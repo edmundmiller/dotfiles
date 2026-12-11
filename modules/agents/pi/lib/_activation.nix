@@ -1,5 +1,4 @@
 {
-  cfg,
   pkgs,
   hmLib,
   escapeShellArg,
@@ -156,20 +155,6 @@ in
       ${pkgs.coreutils}/bin/rm -f "$tmp"
     fi
   '';
-
-  pi-memory-remote = hmLib.mkIf (cfg.memoryRemote != "") (
-    hmLib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      pi_mem="$HOME/.pi/memory"
-      if [ -d "$pi_mem/.git" ]; then
-        cur=$(${pkgs.git}/bin/git -C "$pi_mem" remote get-url origin 2>/dev/null || true)
-        if [ "$cur" != "${cfg.memoryRemote}" ]; then
-          ${pkgs.git}/bin/git -C "$pi_mem" remote set-url origin "${cfg.memoryRemote}" 2>/dev/null \
-            || ${pkgs.git}/bin/git -C "$pi_mem" remote add origin "${cfg.memoryRemote}"
-          echo "pi memory remote set to ${cfg.memoryRemote}"
-        fi
-      fi
-    ''
-  );
 
   pi-qmd-deps = hmLib.hm.dag.entryAfter [ "writeBoundary" ] ''
     pkg_dir="$HOME/.config/dotfiles/packages/pi-packages/pi-qmd"

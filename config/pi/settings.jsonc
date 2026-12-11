@@ -43,17 +43,6 @@
   // (MCP, computer-use, git tooling, status UI, and context/memory).
   // Keep this list for packages that should be broad Pi defaults on every enabled host.
   "packages": [
-    {
-      "source": "shitty-extensions",
-      "extensions": [
-        "clipboard.ts",
-        "oracle.ts",
-        "cost-tracker.ts",
-        "speedreading.ts",
-        "process-info.ts", // writes PID and status into session JSONL
-      ],
-      "skills": [],
-    },
     // Rex location, installed guide, pane captures, and native task status.
     // Automatic integration stays dormant outside Rex terminals.
     "~/.config/dotfiles/packages/pi-packages/pi-rex",

@@ -162,7 +162,6 @@
             "openai-codex/gpt-6.1-sol"
             "openai-codex/gpt-6-luna"
           ];
-          memoryRemote = "git@github.com:edmundmiller/pi-memory";
         };
         agentsview.enable = true;
         claude.enable = true;
