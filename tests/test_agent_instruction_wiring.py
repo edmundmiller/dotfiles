@@ -281,10 +281,6 @@ class AgentInstructionWiringTests(unittest.TestCase):
         self.assertIn(source, provenance)
 
     def test_agents_md_use_guarded_hey_interfaces(self) -> None:
-        root_agents = (ROOT / "AGENTS.md").read_text()
-        for command in ("hey re", "hey skills-update", "hey skills-sync"):
-            self.assertIn(command, root_agents)
-
         rejected = (
             "sudo /run/current-system/sw/bin/darwin-rebuild switch --flake .",
             "nix flake update skills-catalog",

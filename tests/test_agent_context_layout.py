@@ -146,7 +146,7 @@ class AgentExecutorContextTests(unittest.TestCase):
                 "Darwin",
                 "",
                 "seqeratop",
-                "hosts/seqeratop/AGENTS.md",
+                "hosts/seqeratop/default.nix",
                 "nix-darwin",
             ),
             (
@@ -154,7 +154,7 @@ class AgentExecutorContextTests(unittest.TestCase):
                 "Darwin",
                 "",
                 "seqeratop",
-                "hosts/seqeratop/AGENTS.md",
+                "hosts/seqeratop/default.nix",
                 "nix-darwin",
             ),
             ("NUC.lan", "Linux", "nixos", "nuc", "hosts/nuc/AGENTS.md", "NixOS"),
@@ -193,7 +193,7 @@ class AgentExecutorContextTests(unittest.TestCase):
                 self.assertEqual(fields["Managed host"], "unknown")
                 self.assertEqual(fields["Hostname"], hostname)
                 self.assertEqual(
-                    fields["Guide"], "docs/validation.md#orb-lifecycle-checks"
+                    fields["Guide"], "AGENTS.md"
                 )
         for hostname, kernel, os_id in (
             ("new-host", "Linux", "nixos"),

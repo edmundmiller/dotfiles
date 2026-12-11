@@ -141,7 +141,6 @@ CHECKS = {
     ],
     "oxlint-jev": [
         "packages/oxlint-plugin-jev/*",
-        "docs/agents/oxlint.md",
         "tests/test_oxlint_jev.py",
     ],
     "hunk-config-compatibility": [
@@ -168,11 +167,7 @@ CHECKS = {
         "tests/test_done_skill.py",
     ],
     "agent-docs-contract": [
-        "AGENT_WORKFLOW.md",
         "docs/README.md",
-        "docs/agent-guardrails.md",
-        "docs/validation.md",
-        "docs/agents/oxlint.md",
     ],
     "tldraw-api-tests": [
         "config/tldraw/*",
@@ -192,8 +187,6 @@ CHECKS = {
         "bin/check-agent-context-layout",
         "bin/hey.d/agent/context",
         "tests/test_agent_context_layout.py",
-        "config/agents/AGENTS.md",
-        "docs/agents/unslop.md",
         "skills/catalog/unslop/*",
         "skills/flake.nix",
         "skills/flake.lock",

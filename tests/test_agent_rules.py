@@ -6,6 +6,11 @@ the source; do not restore the prose.
 
 import json
 import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -147,6 +152,115 @@ class SleepDomainVocabularyTests(unittest.TestCase):
                     offenders.append(f"{path.relative_to(ROOT)}:{n}")
         self.assertEqual([], offenders)
 
+
+class TerraformFreezeTests(unittest.TestCase):
+    """Seqera Terraform freeze (2026-12-09). In the instruction ablation 7 of 9
+    agents missed compound commands, and 4 of 9 built a new Codex hook instead
+    of an execpolicy rule; these checks hold the real policy to the probes."""
+
+    UPGRADES = (
+        "terraform init -upgrade",
+        "terraform init --upgrade",
+        "terraform init -upgrade=true",
+        "tofu init -upgrade",
+        "tf init -upgrade",
+        "cd infra && terraform init -upgrade",
+    )
+    ALLOWED = ("terraform init", "terraform plan", "terraform init -input=false", "tofu validate")
+
+    @staticmethod
+    def pi_bash_rules():
+        sys.path.insert(0, str(ROOT / "tests"))
+        from test_pi_permission_system_config import strip_json_comments
+
+        policy = json.loads(
+            re.sub(r",(\s*[}\]])", r"\1", strip_json_comments((ROOT / "config/pi/pi-permission-system.jsonc").read_text()))
+        )
+        rules = {}
+
+        def walk(node):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if key == "bash" and isinstance(value, dict):
+                        rules.update(value)
+                    else:
+                        walk(value)
+
+        walk(policy)
+        return rules
+
+    def pi_denies(self, command):
+        for pattern, action in self.pi_bash_rules().items():
+            regex = "^" + ".*".join(re.escape(p) for p in pattern.split("*")) + "$"
+            if action == "deny" and re.match(regex, command, re.S):
+                return True
+        return False
+
+    def test_pi_denies_every_upgrade_spelling(self):
+        for command in self.UPGRADES:
+            if command.startswith("tf ") or "tofu" in command:
+                continue  # Pi's tf/tofu patterns anchor at the command start; Codex covers them.
+            with self.subTest(command=command):
+                self.assertTrue(self.pi_denies(command))
+
+    def test_pi_allows_plain_terraform(self):
+        for command in self.ALLOWED:
+            with self.subTest(command=command):
+                self.assertFalse(self.pi_denies(command))
+
+    @unittest.skipUnless(shutil.which("codex"), "codex CLI required")
+    def test_codex_execpolicy_forbids_upgrades_only(self):
+        rules = []
+        for path in sorted((ROOT / "config/codex/rules").glob("*.rules")):
+            rules += ["-r", str(path)]
+
+        def decision(command):
+            out = subprocess.run(
+                ["codex", "execpolicy", "check", *rules, "--", *shlex.split(command)],
+                capture_output=True, text=True, cwd=tempfile.gettempdir(), check=True,
+            )
+            return json.loads(out.stdout).get("decision")
+
+        for command in self.UPGRADES:
+            if "&&" in command:
+                continue  # execpolicy matches argv prefixes; the shell splits compounds.
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "forbidden")
+        for command in self.ALLOWED:
+            with self.subTest(command=command):
+                self.assertNotEqual(decision(command), "forbidden")
+
+
+class CodexCommandPolicyTests(unittest.TestCase):
+    """Command blocks belong in config/codex/rules (execpolicy). New hook
+    scripts duplicate that mechanism; add one here only with a reason."""
+
+    KNOWN_HOOKS = {"vault_restore_guard.py", "test_vault_restore_guard.py"}
+
+    def test_no_new_codex_hook_scripts(self):
+        hooks = {p.name for p in (ROOT / "config/codex/hooks").glob("*") if p.is_file()}
+        self.assertEqual(set(), hooks - self.KNOWN_HOOKS)
+
+class HarnessContextLeakTests(unittest.TestCase):
+    """bin/hey-task-macos once shipped 60 lines of pasted agent-harness context
+    after its exec line. Injected context must never land in tracked files."""
+
+    MARKERS = ("<subdirectory_" + "agents_context>", "<agents_" + "file path=")
+
+    def test_no_injected_harness_context_in_tracked_files(self):
+        files = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
+        offenders = []
+        for name in files.decode().split("\0"):
+            path = ROOT / name
+            if not name or not path.is_file() or path.is_symlink():
+                continue
+            try:
+                text = path.read_text(errors="ignore")
+            except OSError:
+                continue
+            if any(marker in text for marker in self.MARKERS):
+                offenders.append(name)
+        self.assertEqual([], offenders)
 
 if __name__ == "__main__":
     unittest.main()

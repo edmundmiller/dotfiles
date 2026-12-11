@@ -16,16 +16,11 @@ update_when: A canonical doc is added, moved, or changes ownership.
   packages, and deployment topology
 - [install.md](./install.md) — bootstrap notes plus upstream nix-darwin,
   Lix, and Nix command references
-- [validation.md](./validation.md) — everyday checks, comprehensive checks,
-  platform boundaries, CI parity, and failure handling
 - [mise.md](./mise.md) — project environments replacing direnv, tasks, and optional MCP access
 
 ### Agent references
 
 - Root `AGENTS.md` routes tasks; the nearest nested `AGENTS.md` adds subsystem rules.
-- [../AGENT_WORKFLOW.md](../AGENT_WORKFLOW.md) — canonical risk-gated workflow
-- [agent-guardrails.md](./agent-guardrails.md) — shared safety, documentation,
-  tooling, and landing rules
 - [adr/0010-omp-ttsr-thin-agent-harness.md](./adr/0010-omp-ttsr-thin-agent-harness.md)
   — OMP-first thin-harness placement policy and TTSR migration gates
 - [agents/unslop.md](./agents/unslop.md) — unslop pin, writing route, and
@@ -53,6 +48,5 @@ update_when: A canonical doc is added, moved, or changes ownership.
 
 ## Conventions
 
-Follow the documentation contract in [agent-guardrails.md](./agent-guardrails.md).
 Keep each doc small, linkable, and focused on one question: what exists, why
 it exists, how it should evolve, or how to recover.

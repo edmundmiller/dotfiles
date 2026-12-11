@@ -1,8 +1,6 @@
 # Flue observability
 
-This is the Node Flue application for bounded Renovate patch repair. The
-[runbook](../docs/agents/flue-observability.md) covers commands, accounting
-semantics and coverage limits; verify with `hey check .flue packages/flue-evlog`.
+This is the Node Flue application for bounded Renovate patch repair. Verify with `hey check .flue packages/flue-evlog`.
 
 - Install instrumentation once in `app.ts`, never inside an agent initializer.
 - Emit one terminal wide event per model call, tool, task, and operation.

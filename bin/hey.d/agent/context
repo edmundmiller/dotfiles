@@ -26,7 +26,7 @@ management="Unknown; inspect the host before choosing a management command. Do n
 # An Orb can run on a managed host or inherit its hostname. It is not that host.
 if [[ "${AMP_ORB:-}" == 1 ]]; then
   executor="Amp Orb"
-  guide="docs/validation.md#orb-lifecycle-checks"
+  guide=AGENTS.md
   management="Orb-only tooling via .agents/setup and .agents/resume"
 else
   # Require the observed OS as well as a known hostname. A target override is
@@ -44,7 +44,7 @@ else
       ;;
     Darwin::seqeratop | Darwin::l19w56qxr4)
       host=seqeratop
-      guide=hosts/seqeratop/AGENTS.md
+      guide=hosts/seqeratop/default.nix
       management="nix-darwin via hey re (a requested host change authorizes its rebuild)"
       ;;
     Linux:nixos:nuc)

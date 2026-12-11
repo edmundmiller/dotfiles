@@ -1394,7 +1394,7 @@
                   ''
                     cd ${./.}
                     status=0
-                    for doc in AGENT_WORKFLOW.md docs/README.md docs/agent-guardrails.md docs/validation.md docs/agents/oxlint.md; do
+                    for doc in docs/README.md; do
                       [ -f "$doc" ] || continue
                       summary="$(head -n 7 "$doc")"
                       for key in purpose applies_to entrypoint verification update_when; do
@@ -1486,7 +1486,6 @@
                     cd source
                     test "$(ast-grep --version)" = "ast-grep ${unstable.ast-grep.version}"
                     ast-grep run --lang nix --pattern 'writeShellApplication' packages/package-harness/default.nix
-                    ast-grep run --lang markdown --pattern '# Agent workflow' AGENT_WORKFLOW.md
                     ast-grep test --skip-snapshot-tests
                     ast-grep scan
                     touch $out

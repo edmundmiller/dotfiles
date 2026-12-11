@@ -13,9 +13,8 @@ links selected canonical shared copies; do not copy the full catalog there.
   **and rebuilds the host**: use it without asking again when applying a
   requested host catalog change, not for source-only edits. Child input changes
   need the matching parent sync before deployment.
-- Hosted Amp skills are separate copies, not Nix activation targets. For
-  done-bundle staging and parity, follow
-  [done delivery](../docs/agents/done-delivery.md). Publication needs authorization.
+- Hosted Amp skills are separate copies, not Nix activation targets.
+  Publication needs authorization.
 - For remote overlays, use a transform for SKILL.md-only edits, or
   `skills/overlays/<name>/` patches via `pkgs.applyPatches` for bundled resources.
   Patch failure on update must not silently discard local behavior.

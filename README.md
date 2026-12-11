@@ -84,8 +84,7 @@ See [mise setup and migration](docs/mise.md) for direnv migration, local overrid
 and optional project-scoped MCP access.
 
 Use `hey check --full` for the portable suite and `hey check --platform <suite>`
-for host/VM checks. [Validation workflow](docs/validation.md) explains selection,
-prerequisites, and CI parity.
+for host/VM checks. `hey check --help` and `hey check --plan` explain selection.
 
 On macOS, `hey re` also re-applies the Skillkit patch via Home Manager for any
 host that enables `modules.shell.skillkit`. If you manually reinstall
