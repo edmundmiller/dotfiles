@@ -30,9 +30,7 @@
     "README.md"
   ],
   "scripts": {
-    "test": "bun test",
-    "test:coverage": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov && node ./scripts/check-lcov.mjs ./coverage/lcov.info",
-    "test:pi": "bun test ./test/pi-smoke.test.ts"
+    "test": "bun test"
   },
   "peerDependencies": {
     "@mariozechner/pi-ai": "*",

@@ -7,22 +7,6 @@
       "count": 2
     }
   },
-  "config/pi/extensions/context.ts": {
-    "anti-slop/no-known-value-widening": {
-      "count": 1
-    },
-    "anti-slop/no-runtime-typeof": {
-      "count": 5
-    },
-    "anti-slop/require-safety-comment-for-type-assertion": {
-      "count": 10
-    }
-  },
-  "config/pi/extensions/diff-renderer.ts": {
-    "anti-slop/require-safety-comment-for-type-assertion": {
-      "count": 3
-    }
-  },
   "config/pi/extensions/lib/commit-config.ts": {
     "anti-slop/no-reflect-get": {
       "count": 3
@@ -57,19 +41,6 @@
   },
   "config/pi/extensions/process-info.ts": {
     "anti-slop/no-unknown-parameters": {
-      "count": 1
-    }
-  },
-  "config/pi/extensions/prompt-stash-logic.ts": {
-    "anti-slop/no-known-value-widening": {
-      "count": 1
-    },
-    "anti-slop/no-unknown-parameters": {
-      "count": 1
-    }
-  },
-  "config/pi/extensions/prompt-stash.test.ts": {
-    "anti-slop/no-known-value-widening": {
       "count": 1
     }
   },

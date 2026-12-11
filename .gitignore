@@ -23,12 +23,6 @@ mise.*.local.toml
 # Runtime-only lease protecting an in-progress NUC deployment snapshot.
 .nuc-deploy-active
 
-# Home-manager managed files (prevent symlink issues)
-config/jj/config.toml
-
-# Bugwarrior UDAs: per-host files are tracked (see config/bugwarrior/UDAS.md)
-# Regenerate: bugwarrior uda > config/taskwarrior/bugwarrior-udas-<hostname>.rc
-
 # JJ workspaces and git worktrees
 .jj-workspaces/
 .workspaces/
@@ -42,7 +36,6 @@ __pycache__/
 # Node.js dependencies (including Nix store symlinks)
 **/node_modules
 **/node_modules.bkup
-/.opencode/package-lock.json
 
 # Flue build output and private observability records
 /.flue/dist/
@@ -71,6 +64,10 @@ qmk_firmware/
 # Nightshift plan artifacts (keep out of version control)
 .nightshift-plan
 .pi/memory/
+.pi/messenger/
+
+# Wrangler account cache
+.wrangler/
 
 # Dolt database files (added by br init)
 .dolt/
