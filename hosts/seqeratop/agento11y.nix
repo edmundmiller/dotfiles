@@ -28,9 +28,12 @@
               tmp="$(mktemp "$config_dir/config.env.XXXXXX")"
               trap 'rm -f "$tmp"' EXIT
               export OP_BIOMETRIC_UNLOCK_ENABLED="''${OP_BIOMETRIC_UNLOCK_ENABLED:-true}"
+              hour="$(date +%H)"
               # A missed 1Password prompt must not abort the rest of activation,
               # including linkGeneration. Keep the previous credentials instead.
-              if ${pkgs._1password-cli}/bin/op inject --force \
+              if [ "$hour" -ge 22 ] || [ "$hour" -lt 8 ]; then
+                echo "Skipping agento11y credential refresh during 1Password quiet hours (22:00-08:00)" >&2
+              elif ${pkgs._1password-cli}/bin/op inject --force \
                 --in-file ${../../config/agento11y/config.env.tpl} --out-file "$tmp"; then
                 mv "$tmp" "$config_dir/config.env"
               elif [ -e "$config_dir/config.env" ]; then
