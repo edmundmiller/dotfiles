@@ -231,6 +231,78 @@ class TerraformFreezeTests(unittest.TestCase):
                 self.assertNotEqual(decision(command), "forbidden")
 
 
+class OnePasswordSessionProbeTests(unittest.TestCase):
+    """Agents polled `op whoami` and ran `op signin` in 20 Claude sessions
+    (2026-11-11..12-10), one loop 115 times. `op whoami` reports "account is
+    not signed in" even when app-integration reads work, and `op signin` from
+    an agent shell raises prompts Edmund is not there to approve. Real reads
+    (`op vault list`, `op read`, `op inject`, `op run`) stay allowed; see the
+    agent-credentials skill for run `.env` files."""
+
+    PROBES = (
+        "OP_ACCOUNT=seqera.1password.eu op whoami 2>&1 | head -5",
+        "op whoami --account seqera.1password.eu",
+        "eval $(op signin --account seqera.1password.eu)",
+        "op signin",
+        "for i in $(seq 1 115); do if op whoami >/dev/null; then break; fi; sleep 5; done",
+    )
+    ALLOWED = (
+        "OP_ACCOUNT=seqera.1password.eu op vault list",
+        "op read op://Employee/item/credential",
+        "op inject -i .env.tpl -o .env",
+        "op run --env-file .env -- mise run bench",
+        "op account list",
+    )
+
+    @staticmethod
+    def glob_matches(pattern, command):
+        regex = "^" + ".*".join(re.escape(p) for p in pattern.split("*")) + "$"
+        return re.match(regex, command, re.S) is not None
+
+    def claude_denies(self, command):
+        deny = json.loads((ROOT / "config/claude/settings.json").read_text())["permissions"]["deny"]
+        patterns = [rule[5:-1] for rule in deny if rule.startswith("Bash(") and rule.endswith(")")]
+        return any(self.glob_matches(p, command) for p in patterns)
+
+    def pi_denies(self, command):
+        rules = TerraformFreezeTests.pi_bash_rules()
+        return any(action == "deny" and self.glob_matches(p, command) for p, action in rules.items())
+
+    @unittest.expectedFailure  # red until the deny rules land
+    def test_claude_and_pi_deny_session_probes(self):
+        for command in self.PROBES:
+            with self.subTest(command=command):
+                self.assertTrue(self.claude_denies(command), "add a Bash(...) deny to config/claude/settings.json")
+                self.assertTrue(self.pi_denies(command), "add a bash deny to config/pi/pi-permission-system.jsonc")
+
+    def test_claude_and_pi_allow_real_reads(self):
+        for command in self.ALLOWED:
+            with self.subTest(command=command):
+                self.assertFalse(self.claude_denies(command))
+                self.assertFalse(self.pi_denies(command))
+
+    @unittest.expectedFailure  # red until the deny rules land
+    @unittest.skipUnless(shutil.which("codex"), "codex CLI required")
+    def test_codex_execpolicy_forbids_session_probes(self):
+        rules = []
+        for path in sorted((ROOT / "config/codex/rules").glob("*.rules")):
+            rules += ["-r", str(path)]
+
+        def decision(command):
+            out = subprocess.run(
+                ["codex", "execpolicy", "check", *rules, "--", *shlex.split(command)],
+                capture_output=True, text=True, cwd=tempfile.gettempdir(), check=True,
+            )
+            return json.loads(out.stdout).get("decision")
+
+        for command in ("op whoami --account seqera.1password.eu", "op signin", "op signin --account seqera.1password.eu"):
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "forbidden")
+        for command in ("op vault list", "op read op://a/b/c", "op inject -i .env.tpl -o .env"):
+            with self.subTest(command=command):
+                self.assertNotEqual(decision(command), "forbidden")
+
+
 class CodexCommandPolicyTests(unittest.TestCase):
     """Command blocks belong in config/codex/rules (execpolicy). New hook
     scripts duplicate that mechanism; add one here only with a reason."""
