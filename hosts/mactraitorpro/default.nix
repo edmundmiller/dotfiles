@@ -166,10 +166,6 @@ in
         };
         pi = {
           enable = true;
-          classifierModel = {
-            provider = "typesafe";
-            id = "jev-latest";
-          };
         };
         agentsview.enable = true;
         claude.enable = true;

@@ -147,7 +147,7 @@
           enable = true;
           classifierModel = {
             provider = "openrouter";
-            id = "~typesafe/jev-latest";
+            id = "openai/gpt-6-luna-decisions";
           };
           defaultProvider = "anthropic";
           defaultModel = "claude-opus-5-5";

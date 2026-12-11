@@ -223,8 +223,12 @@ in
           };
         }
       );
-      default = null;
-      description = "Host classifier selection included in Pi agent instructions. Credentials use Pi auth.json or provider environment variables.";
+      # Jev everywhere; a host overrides it (Seqeratop uses OpenRouter's Luna Decisions).
+      default = {
+        provider = "typesafe";
+        id = "jev-latest";
+      };
+      description = "Host classifier selection included in Pi agent instructions. Null omits them. Credentials use Pi auth.json or provider environment variables.";
     };
     computerUse.enable = mkOption {
       type = types.bool;
