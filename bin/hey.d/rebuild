@@ -51,8 +51,21 @@ fi
 
 # Activation scripts can fail to place files while the switch still exits 0.
 # Keep a transcript so that case is reported as a failure, not scrolled past.
-log=$(mktemp "${TMPDIR:-/tmp}/hey-rebuild.XXXXXX")
-trap 'rm -f "$log"' EXIT
+# The transcript outlives the run: agents waiting on a pane (or a sudo prompt)
+# read its last line, which is the verdict only once the run has finished.
+log=${HEY_REBUILD_LOG:-}
+if [[ -z $log ]]; then
+  dir=${XDG_STATE_HOME:-${HOME:-}/.local/state}/hey/rebuild
+  mkdir -p "$dir"
+  find "$dir" -name '*.log' -mtime +7 -delete 2>/dev/null || true
+  log=$dir/$(date +%Y%m%dT%H%M%S)-$$.log
+fi
+: >"$log"
+echo "hey re: log: $log (its last line is the verdict once the run ends)" >&2
+finish() {
+  printf 'hey re: exit %s; full log: %s\n' "$1" "$log" | tee -a "$log" >&2
+  exit "$1"
+}
 status=0
 if [[ -t 0 && -t 1 ]] && command -v script >/dev/null 2>&1; then
   # A pseudo-terminal keeps sudo prompts and progress output as they were.
@@ -68,7 +81,7 @@ else
     exit "${PIPESTATUS[0]}"
   } 3>&1 | tee -a "$log" || status=${PIPESTATUS[0]}
 fi
-[[ $status -eq 0 ]] || exit "$status"
+[[ $status -eq 0 ]] || finish "$status"
 
 # home-manager's own messages are distinctive, so look for them anywhere: the
 # two streams are recorded separately and their order in the log is not exact.
@@ -90,5 +103,6 @@ if [[ -n $failed ]]; then
   printf '  %s\n' "${failed//$'\n'/$'\n'  }" >&2
   echo '  Those changes are not live. Rerunning unchanged fails the same way; fix the' >&2
   echo '  named path or owner first.' >&2
-  exit 1
+  finish 1
 fi
+finish 0

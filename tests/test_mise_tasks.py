@@ -1215,13 +1215,21 @@ class RebuildSourceGuardTests(unittest.TestCase):
         return subprocess.run(
             ["bash", str(ROOT / "bin/hey.d/rebuild"), *args],
             cwd=cwd,
-            env=os.environ | {"PATH": f"{self.bin}:{os.environ['PATH']}"} | env,
+            env=os.environ
+            | {"PATH": f"{self.bin}:{os.environ['PATH']}", "XDG_STATE_HOME": str(self.tmp / "state")}
+            | env,
             capture_output=True,
             text=True,
         )
 
     def calls(self):
         return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def transcripts(self):
+        return sorted((self.tmp / "state/hey/rebuild").glob("*.log"))
+
+    def hey_lines(self, stderr):
+        return [line for line in stderr.splitlines() if not line.startswith("hey re: ")]
 
     def test_main_checkout_activates_with_arguments_intact(self):
         result = self.run_task(self.main, "--show-trace")
@@ -1271,7 +1279,7 @@ class RebuildSourceGuardTests(unittest.TestCase):
         result = self.run_task(self.main, STUB_OUTPUT="Activating checkLinkTargets\\n", STUB_ERROR=f"{line}\\n")
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout, "Activating checkLinkTargets\n")
-        self.assertTrue(result.stderr.startswith(f"{line}\n"), result.stderr)
+        self.assertEqual(self.hey_lines(result.stderr)[0], line)
         self.assertIn("could not place some files", result.stderr)
 
     def test_skipped_steps_are_summarised_without_failing(self):
@@ -1284,12 +1292,37 @@ class RebuildSourceGuardTests(unittest.TestCase):
     def test_clean_activation_and_build_log_noise_stay_quiet(self):
         noise = "builder: Permission denied while probing cache\\nActivating linkGeneration\\ndone\\n"
         result = self.run_task(self.main, STUB_OUTPUT=noise)
-        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.hey_lines(result.stderr), [])
 
     def test_rebuild_failure_status_is_kept(self):
         result = self.run_task(self.main, STUB_EXIT="7", STUB_OUTPUT="Activating x\\nwould be clobbered\\n")
         self.assertEqual(result.returncode, 7)
         self.assertNotIn("could not place", result.stderr)
+
+    def test_transcript_names_itself_first_and_ends_with_the_verdict(self):
+        # Agents waiting on a rebuild pane read this verdict instead of a stale
+        # pane capture that may still show a sudo prompt the operator answered.
+        cases = (
+            ({"STUB_OUTPUT": "Activating x\\ndone\\n"}, 0),
+            ({"STUB_OUTPUT": "Activating x\\nwould be clobbered\\n"}, 1),
+            ({"STUB_EXIT": "7"}, 7),
+        )
+        for env, status in cases:
+            with self.subTest(status=status):
+                before = set(self.transcripts())
+                result = self.run_task(self.main, **env)
+                self.assertEqual(result.returncode, status)
+                (log,) = set(self.transcripts()) - before
+                lines = result.stderr.splitlines()
+                self.assertEqual(lines[0], f"hey re: log: {log} (its last line is the verdict once the run ends)")
+                verdict = f"hey re: exit {status}; full log: {log}"
+                self.assertEqual(lines[-1], verdict)
+                self.assertEqual(log.read_text().splitlines()[-1], verdict)
+
+    def test_non_activating_actions_keep_no_transcript(self):
+        self.assertEqual(self.run_task(self.main, "build").returncode, 0)
+        self.assertEqual(self.transcripts(), [])
 
 
 class CheckLogTests(unittest.TestCase):
