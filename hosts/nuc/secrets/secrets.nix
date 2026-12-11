@@ -3,14 +3,6 @@ let
   nuc = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICBPG2vvh8XkVObXANO9/CBfczftZrmpbjg2w5onK/Tv";
 in
 {
-  "restic/repo.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "restic/password.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
   "restic/audiobooks-r2-env.age".publicKeys = [
     edmundmiller
     nuc
@@ -24,15 +16,7 @@ in
     nuc
   ];
   "emiller_password.age".publicKeys = [ nuc ];
-  "opencode-api-key.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
   "openai-api-key.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "telegram-bot-token.age".publicKeys = [
     edmundmiller
     nuc
   ];
@@ -88,15 +72,7 @@ in
     edmundmiller
     nuc
   ];
-  # Healthchecks.io keys (for automation)
-  "healthchecks-ping-key.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
-  "healthchecks-api-key.age".publicKeys = [
-    edmundmiller
-    nuc
-  ];
+  # Healthchecks.io read-only key (Gatus, Homepage)
   "healthchecks-api-key-readonly.age".publicKeys = [
     edmundmiller
     nuc

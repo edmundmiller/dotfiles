@@ -86,12 +86,7 @@ in
         secretsMountPoint = "${config.user.home}/.local/share/agenix.d";
         identityPaths = [ "${config.user.home}/.ssh/id_ed25519" ];
 
-        secrets = {
-          wakatime-api-key = {
-            file = "${sharedSecretsDir}/wakatime-api-key.age";
-          };
-        }
-        // optionalAttrs (effectiveHostName == "mactraitorpro") {
+        secrets = optionalAttrs (effectiveHostName == "mactraitorpro") {
           agent-traces-r2-write-token = {
             file = "${sharedSecretsDir}/agent-traces-r2-write-token.age";
             mode = "0600";

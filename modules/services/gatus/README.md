@@ -21,7 +21,7 @@ modules.services = {
     tailscaleService.enable = true;
     alerting.telegram = {
       enable = true;
-      botTokenFile = config.age.secrets.telegram-bot-token.path;
+      botTokenFile = config.age.secrets.<bot-token-secret>.path; # declare it in the host's secrets.nix
       chatId = "8357890648";
     };
     healthcheck = {
@@ -416,7 +416,7 @@ do not print it into a transcript or diagnostic log.
 
 ```bash
 # Verify secret is readable
-ssh nuc "sudo test -s /run/agenix/telegram-bot-token"
+ssh nuc "sudo test -s /run/agenix/<bot-token-secret>"
 
 # Check gatus logs for telegram errors
 ssh nuc "journalctl -u gatus -n 50 --no-pager" | grep -i telegram

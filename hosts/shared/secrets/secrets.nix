@@ -5,12 +5,6 @@ let
   inherit (hostKeys) nuc meshify;
 in
 {
-  "wakatime-api-key.age".publicKeys = [
-    mactraitor
-    seqeratop
-    nuc
-  ];
-
   "anthropic-api-key.age".publicKeys = [
     mactraitor
     nuc

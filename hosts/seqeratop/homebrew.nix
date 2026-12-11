@@ -17,7 +17,6 @@
     "seqeralabs/tap/wave-cli"
     "pulumi/tap/pulumi"
     "awscli"
-    "wakatime-cli"
   ];
 
   casks = [
