@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/home-assistant/core.git",
-  "ref": "2026.11.0",
+  "ref": "2026.12.2",
   "patches": [
     "patches/0001-skip-invalid-mcp-tool-schemas.patch",
     "patches/0004-cached-homekit-availability.patch"

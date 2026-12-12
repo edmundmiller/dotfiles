@@ -2,10 +2,10 @@ diff --git a/homeassistant/components/homekit_controller/diagnostics.py b/homeas
 index 6016e67..391f457 100644
 --- a/homeassistant/components/homekit_controller/diagnostics.py
 +++ b/homeassistant/components/homekit_controller/diagnostics.py
-@@ -9,9 +9,24 @@ from homeassistant.config_entries import ConfigEntry
- from homeassistant.core import HomeAssistant, callback
- from homeassistant.helpers import device_registry as dr, entity_registry as er
- from homeassistant.helpers.device_registry import AnyDeviceEntry, DeviceEntry
+@@ -13,9 +13,24 @@ from homeassistant.helpers.device_registry import (
+     ChildDeviceEntry,
+     DeviceEntry,
+ )
 +from homeassistant.helpers.entity_platform import async_get_platforms
  
  from .connection import HKDevice

@@ -1289,7 +1289,7 @@ jobs:
             printf "ha_diagnostic_token_file=%s\n" "$token_file" >&2
             exec sudo -n uv run --no-project --script - health \
               --url http://127.0.0.1:8123 --token-file "$token_file" \
-              --expected-version 2026.11.0 --entity climate.main_floor --entity climate.master_suite \
+              --expected-version 2026.12.2 --entity climate.main_floor --entity climate.master_suite \
               --entity script.goodnight --entity script.good_morning --entity script.get_ready_for_bed --failure-details '"$PURA_TARGET_ARGS"' --json
           ' < modules/services/hass/hass-health.py > "$RUNNER_TEMP/ha-health.json" || result=$?
           # Includes observed failures and unknowns; neither is silently made healthy.
