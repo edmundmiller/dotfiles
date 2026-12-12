@@ -75,6 +75,7 @@ in
         default = "nvim";
         emacs.enable = true;
         vim.enable = true;
+        vim.package = pkgs.my.neovim-ghostty;
         zed.enable = true;
         file-associations = {
           enable = true;

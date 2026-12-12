@@ -111,7 +111,7 @@ in
           glow
           (ripgrep.override { withPCRE2 = true; })
           lazygit
-          neovim
+          config.modules.editors.vim.package
           procs
           difftastic
           hyperfine
