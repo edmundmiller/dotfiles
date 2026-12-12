@@ -19,7 +19,12 @@ unstable.rustPlatform.buildRustPackage {
   # Parsers are downloaded at runtime; the Nix build must not fetch sources.
   env.TSLP_OFFLINE = "1";
 
-  nativeBuildInputs = [ unstable.makeWrapper ];
+  nativeBuildInputs = [
+    unstable.makeWrapper
+    unstable.pkg-config
+  ];
+  buildInputs = [ unstable.zstd ];
+
   postInstall = ''
     # Real binary keeps its name so terminals (Rex) show "sgrep", not ".sgrep-wrapped".
     install -Dm755 $out/bin/sgrep $out/libexec/sgrep/sgrep && rm $out/bin/sgrep
