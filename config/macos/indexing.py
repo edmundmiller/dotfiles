@@ -7,6 +7,14 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
+
+
+UTF8 = 0x08000100  # kCFStringEncodingUTF8
+
+
+class LostExclusions(RuntimeError):
+    """Stop writing if an update dropped another Privacy entry."""
 
 
 class Spotlight:
@@ -32,7 +40,12 @@ class Spotlight:
             (self.cf, "CFArrayGetCount", c.c_long, [c.c_void_p]),
             (self.cf, "CFArrayGetValueAtIndex", c.c_void_p,
              [c.c_void_p, c.c_long]),
-            (self.cf, "CFEqual", c.c_ubyte, [c.c_void_p, c.c_void_p]),
+            (self.cf, "CFGetTypeID", c.c_ulong, [c.c_void_p]),
+            (self.cf, "CFArrayGetTypeID", c.c_ulong, []),
+            (self.cf, "CFStringGetTypeID", c.c_ulong, []),
+            (self.cf, "CFStringGetLength", c.c_long, [c.c_void_p]),
+            (self.cf, "CFStringGetCString", c.c_ubyte,
+             [c.c_void_p, c.c_char_p, c.c_long, c.c_uint32]),
             (self.cf, "CFRelease", None, [c.c_void_p]),
             (self.md, "_MDCopyExclusionList", c.c_void_p, []),
             (self.md, "_MDSetExclusion", c.c_int, [c.c_void_p, c.c_ubyte]),
@@ -40,34 +53,68 @@ class Spotlight:
             function = getattr(library, name)
             function.restype = result
             function.argtypes = arguments
+        self.paths = self.exclusions()
 
-    def contains(self, path):
-        exclusions = self.md._MDCopyExclusionList()
-        if not exclusions:
+    def exclusions(self):
+        for delay in (0, 0.1, 0.2):
+            if delay:
+                time.sleep(delay)
+            exclusions = self.md._MDCopyExclusionList()
+            if exclusions:
+                break
+        else:
             raise RuntimeError("Spotlight returned no exclusion list; retry later")
         try:
-            return any(
-                self.cf.CFEqual(path, self.cf.CFArrayGetValueAtIndex(exclusions, i))
-                for i in range(self.cf.CFArrayGetCount(exclusions))
-            )
+            if self.cf.CFGetTypeID(exclusions) != self.cf.CFArrayGetTypeID():
+                raise RuntimeError("Expected a Spotlight exclusion array")
+            paths = set()
+            for i in range(self.cf.CFArrayGetCount(exclusions)):
+                entry = self.cf.CFArrayGetValueAtIndex(exclusions, i)
+                if not entry or self.cf.CFGetTypeID(entry) != self.cf.CFStringGetTypeID():
+                    raise RuntimeError("Expected a Spotlight exclusion string")
+                # At most three UTF-8 bytes per UTF-16 code unit, plus NUL.
+                buf = c.create_string_buffer(3 * self.cf.CFStringGetLength(entry) + 1)
+                if not self.cf.CFStringGetCString(entry, buf, len(buf), UTF8):
+                    raise RuntimeError("Cannot decode Spotlight exclusion")
+                paths.add(buf.value.decode())
+            return paths
         finally:
             self.cf.CFRelease(exclusions)
 
-    def reconcile(self, path, *, check=False, excluded=True):
-        value = self.cf.CFStringCreateWithCString(None, str(path).encode(), 0x08000100)
+    def reconcile(self, path, *, check=False):
+        path = str(path)
+        if path in self.paths:
+            return
+        if check:
+            raise RuntimeError(f"Spotlight exclusion missing: {path}")
+        value = self.cf.CFStringCreateWithCString(None, path.encode(), UTF8)
         if not value:
             raise RuntimeError(f"Cannot encode Spotlight path: {path}")
         try:
-            if self.contains(value) != excluded:
-                if check:
-                    raise RuntimeError(f"Spotlight exclusion missing: {path}")
-                result = self.md._MDSetExclusion(value, excluded)
-                if result != 0:
-                    raise RuntimeError(f"Spotlight rejected {path}: error {result}")
-                if self.contains(value) != excluded:
-                    raise RuntimeError(f"Spotlight did not retain exclusion: {path}")
+            result = self.md._MDSetExclusion(value, True)
+            if result != 0:
+                raise RuntimeError(f"Spotlight rejected {path}: error {result}")
         finally:
             self.cf.CFRelease(value)
+        after = self.exclusions()
+        if missing := self.paths - after:
+            raise LostExclusions(f"Spotlight entries disappeared adding {path}: {sorted(missing)}")
+        self.paths = after
+        if path not in after:
+            raise RuntimeError(f"Spotlight did not retain exclusion: {path}")
+
+
+def indexed_count(path):
+    try:
+        count = subprocess.check_output(
+            ["/usr/bin/mdfind", "-count", "-onlyin", str(path),
+             'kMDItemContentTypeTree == "public.item"'], text=True, timeout=15,
+        ).strip()
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError(f"Cannot count Spotlight results for {path}: {error}") from error
+    if not count.isdecimal():
+        raise RuntimeError(f"Invalid mdfind count for {path}: {count!r}")
+    return int(count)
 
 
 def existing_paths(paths):
@@ -84,7 +131,10 @@ def existing_paths(paths):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
-    parser.add_argument("--check", action="store_true", help="verify without changing exclusions")
+    parser.add_argument(
+        "--check", action="store_true",
+        help="verify exclusions and count Spotlight results without making changes",
+    )
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("macOS is required")
@@ -94,23 +144,26 @@ def main():
     failures = []
     try:
         spotlight = Spotlight() if spotlight_paths else None
-    except (OSError, AttributeError) as error:
+    except (OSError, AttributeError, RuntimeError) as error:
         failures.append(f"Spotlight API unavailable: {error}")
         spotlight_paths = []
     for path in spotlight_paths:
         try:
             spotlight.reconcile(path, check=args.check)
-            print(f"Spotlight excluded: {path}")
             if args.check:
-                count = subprocess.check_output(
-                    ["/usr/bin/mdfind", "-count", "-onlyin", str(path),
-                     'kMDItemFSName == "*"'], text=True,
-                ).strip()
-                if count != "0":
-                    raise RuntimeError(
-                        f"{path}: {count} Spotlight results remain; allow de-indexing to finish"
+                count = indexed_count(path)
+                print(f"Spotlight excluded: {path} (still indexed: {count})")
+                if count:
+                    failures.append(
+                        f"{path}: allow de-indexing to finish, then rerun --check; "
+                        "if results persist, inspect System Settings > Spotlight > Search Privacy"
                     )
-        except (RuntimeError, subprocess.CalledProcessError) as error:
+            else:
+                print(f"Spotlight excluded: {path}")
+        except LostExclusions as error:
+            failures.append(str(error))
+            break
+        except RuntimeError as error:
             failures.append(str(error))
     for path in backup_paths:
         try:

@@ -31,7 +31,10 @@ also used a custom activation phase that nix-darwin does not execute.
 The reconciler calls the private CoreServices `_MDSetExclusion` and
 `_MDCopyExclusionList` entry points, following
 [Screenpipe's implementation](https://github.com/screenpipe/screenpipe/blob/main/crates/screenpipe-core/src/paths.rs).
-It checks the returned status and reads back each changed entry. This avoids
+Like [mdexclude](https://github.com/mattt/mdexclude), it retries null reads,
+checks the list and entry types, and reads back the list after each write.
+If another entry disappears, it stops writing Spotlight exclusions for that run.
+This avoids
 editing the database, restarting mds, disabling SIP, or disabling volume indexing.
 These APIs are private. A missing symbol, rejected update, or failed read-back
 produces an error rather than a pretend exclusion. Activation reports a warning;
@@ -57,9 +60,17 @@ existing backups or exclude data from local APFS snapshots.
 ## Verify on each Mac before relying on it
 
 After native Darwin checks and `hey re`, run `macos-dev-exclusions --check`.
-This checks the live Privacy list, requires zero `mdfind` results in each project
-root, and checks cache backup exclusions. De-indexing may take several minutes.
-It never changes exclusions in check mode.
+This checks the live Privacy list, prints the number of `public.item` matches
+for each excluded root (including zero), and checks cache backup exclusions.
+Any matches or a failed query make the check fail. Only `--check` runs `mdfind`;
+it never changes exclusions.
+
+[Search Privacy removes previously indexed content](https://github.com/rohiitgit/nohog#how-it-stays-up-to-date).
+The count measures searchable results, not physical database records. Give
+Spotlight a few minutes and rerun the check. If a count stays positive, confirm
+the resolved path in System Settings > Spotlight > Search Privacy and inspect
+the matches with `mdfind -onlyin "$dir" 'kMDItemContentTypeTree == "public.item"'`.
+Keep the folder on the list: [removing it starts reindexing](https://support.apple.com/en-us/102321).
 
 To undo a managed Spotlight exclusion, remove it from the Nix list and from
 System Settings > Spotlight > Search Privacy. To undo a cache backup exclusion,
