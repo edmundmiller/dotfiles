@@ -448,6 +448,40 @@ journalctl --user -u omarchy-plugin-watch.service --since today
 Fullscreen Steam games inhibit the screensaver, lock, and suspend because
 game-controller input does not reset Hyprland's idle timer.
 
+## STAR WARS: Galactic Racer
+
+Launch `steam://rungameid/4078430` and choose **Play**. On first launch, let
+the shaders compile. The player must accept the [license agreement](https://wearesecretmode.com/legal/star-wars-galactic-racer-terms-of-use)
+before opening **Settings → Visuals**. Select **Custom** to expose individual
+quality settings.
+
+| Setting               | Meshify profile (RTX 2070 Super)                                                                     |
+| --------------------- | ---------------------------------------------------------------------------------------------------- |
+| Display               | 2560 × 1440 fullscreen, 60 FPS target                                                                |
+| Upscaling and latency | NVIDIA DLSS Balanced, Reflex on                                                                      |
+| High                  | Textures, view distance, landscape, foliage, anti-aliasing                                           |
+| Medium                | Shaders, visual effects                                                                              |
+| Low                   | Shadows, reflections, global illumination, post-processing                                           |
+| Off                   | Motion blur, VSync, frame generation, ray reconstruction, hardware ray tracing (`bEnableHwrt=False`) |
+
+Leave the ASUS XG32UCWMG at 3840 × 2160. With the screen awake and the game
+fullscreen, `hyprctl monitors -j` showed 119.999 Hz and VRR active on DP-3.
+The sleeping display reported 240 Hz. On December 12, 2026, Steam's FPS counter
+showed 42–49 FPS at 4K with DLSS Performance and 57–61 FPS after relaunching
+at 1440p with DLSS Balanced. These were short samples from **Arcade → Test
+Flight → Landspeeder Ace** on Jakku, not full laps.
+
+The original `Config/` and `SaveGames/` are in
+`~/.local/state/galactic-racer/backups/20261212-122417/`. To undo graphics
+changes, quit the game and restore only the relevant values from
+`Config/Windows/GameUserSettings.ini` under that backup. The live file has the
+same relative path under `~/.local/share/Steam/steamapps/compatdata/4078430/pfx/drive_c/users/steamuser/AppData/Local/StarWarsGalacticRacer/Saved/`.
+
+Proton 10 reported a `wine64-preloader` crash after **Quit Game**. It had no
+observed effect on saved settings: Steam removed the game from its running
+list and the next launch retained the profile. A crash during a race is a
+separate issue.
+
 ## Steam crash notifications
 
 On December 1, 2026, crash notifications for `steamwebhelper` were muted at
