@@ -54,7 +54,7 @@ done
 
 for dir in "$HOME"/.claude/jobs/* "$HOME"/.codex/visualizations/* \
   "$HOME"/.codex/benchmark-evidence/* "$HOME"/.codex/private-evidence/* \
-  "$HOME"/.codex/archived_sessions/* "$tmp_root"/*; do
+  "$tmp_root"/*; do
   [[ -d $dir ]] && idle "$dir" && remove_dir "$dir"
 done
 

@@ -164,6 +164,7 @@
           ];
         };
         agentsview.enable = true;
+        traces.localArchive = true;
         claude.enable = true;
         # Use the native installer (~/.local/bin/claude); llm-agents lags releases.
         claude.package.enable = false;

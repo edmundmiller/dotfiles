@@ -16,14 +16,31 @@ in
 {
   options.modules.agents.traces = {
     enable = mkBoolOpt false;
+    localArchive = mkBoolOpt false;
     hour = mkOpt types.int 3;
     minute = mkOpt types.int 30;
     catalogUri = mkOpt types.str "";
     warehouse = mkOpt types.str "";
   };
 
-  config = optionalAttrs isDarwin (
-    mkIf cfg.enable {
+  config = optionalAttrs isDarwin (mkMerge [
+    (mkIf cfg.localArchive {
+      launchd.user.agents.agent-trace-archive = {
+        command = "${pkgs.python314}/bin/python3 -I ${./archive.py}";
+        serviceConfig = {
+          StartCalendarInterval = {
+            Hour = 2;
+            Minute = 30;
+          };
+          RunAtLoad = true;
+          ProcessType = "Background";
+          LowPriorityIO = true;
+          StandardOutPath = "${config.user.home}/Library/Logs/agent-trace-archive.log";
+          StandardErrorPath = "${config.user.home}/Library/Logs/agent-trace-archive.err.log";
+        };
+      };
+    })
+    (mkIf cfg.enable {
       assertions = [
         {
           assertion = cfg.catalogUri != "" && cfg.warehouse != "";
@@ -57,6 +74,6 @@ in
           };
         };
       };
-    }
-  );
+    })
+  ]);
 }
