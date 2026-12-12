@@ -58,7 +58,6 @@ let
     in
     if resolved.success then resolved.value else "op";
   opReadTimeoutSeconds = 15;
-  sessionSearchFiles = import ./lib/_session-search-files.nix { inherit lib; };
   piRequiredSecretKeys = lib.unique (
     cfg.requiredSecretKeys ++ lib.optionals cfg.honcho.enable [ "HONCHO_API_KEY" ]
   );
@@ -349,7 +348,6 @@ in
             piPkgDeps
             piPermissionSystemConfig
             promptLinks
-            sessionSearchFiles
             ;
           piPstack = pkgs.my.pistack;
           piThimble = pkgs.my.pi-thimble;

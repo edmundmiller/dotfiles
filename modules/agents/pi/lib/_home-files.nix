@@ -8,7 +8,6 @@
   piSettingsValidated,
   piPermissionSystemConfig,
   promptLinks,
-  sessionSearchFiles,
 }:
 
 let
@@ -34,9 +33,6 @@ promptLinks
   };
   ".pi/agent/packages/pistack".source = piPstack;
   ".pi/agent/packages/pi-thimble".source = piThimble;
-}
-// sessionSearchFiles
-// {
   ".pi/agent/extensions/process-info.ts".source = "${piExtensions}/process-info.ts";
   ".pi/agent/extensions/critique.ts".source = "${piExtensions}/critique.ts";
   ".pi/agent/extensions/commit-review.ts".source = "${piExtensions}/commit-review.ts";
