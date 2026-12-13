@@ -14,6 +14,7 @@ INFOMARCHY_STATE_HOME=""
 NO_SYSTEM=0
 NO_SECRETS=0
 ASSUME_YES=0
+NOTIFY=0
 ERRORS=0
 WARNINGS=0
 BACKUP_DIR=""
@@ -29,7 +30,7 @@ trap cleanup_temp_files EXIT HUP INT TERM
 
 usage() {
   cat <<'EOF'
-Usage: manage <restore|check|snapshot|update> [options]
+Usage: manage <restore|check|snapshot|outdated|update> [options]
 
 Reproduce and verify meshify's declared Omarchy state.
 
@@ -37,6 +38,7 @@ Commands:
   restore   Install the locked desired state, then check it
   check     Report drift without changing state
   snapshot  Capture allowlisted non-secret live state
+  outdated  Compare plugin pins to upstream without changing checkouts
   update    Intentionally advance and validate plugin locks
 
 Options:
@@ -44,6 +46,7 @@ Options:
   --no-system   Do not inspect or mutate host services and packages
   --no-secrets  Do not read 1Password or restore private state
   --yes         Confirm an intentional plugin update non-interactively
+  --notify      Show a desktop notification for outdated or unreachable plugins
   -h, --help    Show this help
 EOF
 }
@@ -70,7 +73,7 @@ report_info() {
 parse_arguments() {
   while (( $# > 0 )); do
     case "$1" in
-    restore | check | snapshot | update)
+    restore | check | snapshot | outdated | update)
       [[ -z $COMMAND ]] || fail "only one command may be specified"
       COMMAND="$1"
       shift
@@ -86,6 +89,10 @@ parse_arguments() {
       ;;
     --no-secrets)
       NO_SECRETS=1
+      shift
+      ;;
+    --notify)
+      NOTIFY=1
       shift
       ;;
     --yes | -y)
@@ -217,7 +224,8 @@ validate_metadata() {
       and (.url | type == "string" and test("^(https|file)://"))
       and (.revision | type == "string" and test("^[0-9a-f]{40}$"))
       and (.enabled | type == "boolean")
-      and (.setup == "none" or .setup == "omapods" or .setup == "infomarchy")))
+      and (.setup == "none" or .setup == "omapods" or .setup == "infomarchy"
+        or (.setup == "omamail" and .id == "omamail"))))
     and (([.plugins[].id] | length) == ([.plugins[].id] | unique | length))
   ' "$LOCKFILE" >/dev/null 2>&1; then
     report_error "plugin lock schema validation failed"
@@ -285,15 +293,6 @@ validate_metadata() {
   fi
 
   (( failed == 0 ))
-}
-
-path_matches_manifest_pattern() {
-  local relative="$1" group="$2" pattern
-  while IFS= read -r pattern; do
-    # shellcheck disable=SC2053 # Manifest entries are intentionally glob patterns.
-    [[ $relative == $pattern ]] && return 0
-  done < <(jq -r --arg group "$group" '.inventory[$group][]' "$MANIFEST")
-  return 1
 }
 
 path_is_declared() {
@@ -628,6 +627,13 @@ check_system_state() {
     report_error "cannot inspect Omarchy shell plugins"
   fi
 
+  if jq -e 'any(.plugins[]; .setup == "omamail")' "$LOCKFILE" >/dev/null; then
+    [[ -x $TARGET_HOME/.local/bin/omamail-app && -f $TARGET_HOME/.local/share/applications/dev.huacnlee.omamail.desktop ]] \
+      || report_error "missing standalone Omamail installation"
+    [[ $(xdg-mime query default x-scheme-handler/mailto) == dev.huacnlee.omamail.mailto.desktop ]] \
+      || report_error "Omamail is not the default mail client"
+  fi
+
   if jq -e 'any(.plugins[]; .setup == "infomarchy")' "$LOCKFILE" >/dev/null; then
     if ! jq -e --slurpfile desired "$TARGET_HOME/.config/infomarchy/preferences.json" '
       .privacyMode == $desired[0].privacyMode and .webEnabled == $desired[0].webEnabled
@@ -650,6 +656,13 @@ run_setup_adapters() {
   while IFS=$'\t' read -r id revision setup; do
     [[ $setup != none ]] || continue
     case "$setup" in
+    omamail)
+      # The app updates itself. Only bootstrap missing installations.
+      if [[ ! -x $TARGET_HOME/.local/bin/omamail-app || ! -f $TARGET_HOME/.local/share/applications/dev.huacnlee.omamail.desktop ]]; then
+        checkout="$TARGET_HOME/.config/omarchy/plugins/$id"
+        HOME="$TARGET_HOME" sh "$checkout/install.sh" --dir "$TARGET_HOME/.local"
+      fi
+      ;;
     infomarchy)
       [[ $id == nixfred.infomarchy ]] \
         || fail "infomarchy setup adapter assigned to unexpected plugin: $id"
@@ -734,6 +747,10 @@ stop_retired_services() {
 restore_runtime_state() {
   local plugins id enabled
   (( NO_SYSTEM )) && return 0
+  if jq -e 'any(.plugins[]; .setup == "omamail")' "$LOCKFILE" >/dev/null; then
+    update-desktop-database "$TARGET_HOME/.local/share/applications"
+    HOME="$TARGET_HOME" xdg-mime default dev.huacnlee.omamail.mailto.desktop x-scheme-handler/mailto
+  fi
   omarchy-shell shell rescanPlugins >/dev/null
   plugins="$(omarchy plugin list --json)"
   while IFS=$'\t' read -r id enabled; do
@@ -746,18 +763,18 @@ restore_runtime_state() {
 }
 
 check_inventory() {
-  local root path relative
+  local root path relative pattern
+  local -a patterns
+  mapfile -t patterns < <(jq -r '.inventory | .generated[], .omarchyDefaults[], .manual[]' "$MANIFEST")
   while IFS= read -r root; do
     [[ -e $TARGET_HOME/$root ]] || continue
     while IFS= read -r -d '' path; do
       relative="${path#"$TARGET_HOME"/}"
-      if path_is_declared "$relative" \
-        || path_matches_manifest_pattern "$relative" omarchyDefaults \
-        || path_matches_manifest_pattern "$relative" generated \
-        || path_matches_manifest_pattern "$relative" manual; then
-        continue
-      fi
-      report_error "unclassified active path: $relative"
+      for pattern in "${patterns[@]}"; do
+        # shellcheck disable=SC2053 # Manifest entries are intentionally glob patterns.
+        [[ $relative == $pattern ]] && continue 2
+      done
+      path_is_declared "$relative" || report_error "unclassified active path: $relative"
     done < <(find "$TARGET_HOME/$root" -mindepth 1 \( -type f -o -type l \) -print0)
   done < <(jq -r '.inventory.roots[]' "$MANIFEST")
 }
@@ -991,6 +1008,29 @@ report_manual_recovery() {
   done < <(jq -r '.manualRecovery[] | [.id, .message] | @tsv' "$MANIFEST")
 }
 
+run_outdated() {
+  local id url revision remote
+  local -a updates=() failed=()
+  validate_metadata || return 1
+  while IFS=$'\t' read -r id url revision; do
+    if ! remote=$(GIT_TERMINAL_PROMPT=0 timeout 25s git ls-remote --exit-code "$url" HEAD </dev/null); then
+      failed+=("$id")
+      report_error "could not check upstream: $id"
+      continue
+    fi
+    remote=${remote%%[[:space:]]*}
+    if [[ $remote != "$revision" ]]; then
+      updates+=("$id")
+      printf '%s: %s -> %s\n' "$id" "${revision:0:12}" "${remote:0:12}"
+    fi
+  done < <(jq -r '.plugins[] | [.id, .url, .revision] | @tsv' "$LOCKFILE")
+  printf 'Plugins: %d changed upstream, %d unreachable\n' "${#updates[@]}" "${#failed[@]}"
+  if (( NOTIFY && (${#updates[@]} || ${#failed[@]}) )); then
+    notify-send 'Omarchy plugin check' "${#updates[@]} changed: ${updates[*]}. ${#failed[@]} unreachable: ${failed[*]}. Review with ./manage update in hosts/meshify/omarchy."
+  fi
+  (( ${#failed[@]} == 0 ))
+}
+
 confirm_plugin_update() {
   local id="$1" answer
   (( ASSUME_YES )) && return 0
@@ -1017,7 +1057,8 @@ run_update() {
   validate_metadata || true
   (( ERRORS == 0 )) || return 1
 
-  while IFS=$'\t' read -r id url old_revision enabled setup; do
+  # Keep stdin connected to the terminal for per-plugin confirmation.
+  while IFS=$'\t' read -r -u 3 id url old_revision enabled setup; do
     checkout="$TARGET_HOME/.config/omarchy/plugins/$id"
     [[ -d $checkout/.git ]] || fail "cannot update missing plugin checkout: $id"
     [[ -z $(git -C "$checkout" status --porcelain) ]] \
@@ -1027,6 +1068,9 @@ run_update() {
     [[ $(git -C "$checkout" rev-parse HEAD) == "$old_revision" ]] \
       || fail "plugin revision drift must be restored before update: $id"
 
+    if (( ! NO_SYSTEM )) && omarchy-hyprland-session-locked; then
+      fail "unlock the desktop before updating plugins"
+    fi
     git -C "$checkout" fetch --quiet origin HEAD
     new_revision="$(git -C "$checkout" rev-parse FETCH_HEAD)"
     [[ $new_revision != "$old_revision" ]] || continue
@@ -1042,6 +1086,9 @@ run_update() {
       continue
     fi
 
+    if (( ! NO_SYSTEM )) && omarchy-hyprland-session-locked; then
+      fail "unlock the desktop before applying plugin changes"
+    fi
     git -C "$checkout" checkout --quiet --detach "$new_revision"
     if [[ $(jq -r '.id // empty' "$checkout/manifest.json" 2>/dev/null) != "$id" ]]; then
       git -C "$checkout" checkout --quiet --detach "$old_revision"
@@ -1054,15 +1101,15 @@ run_update() {
     write_plugin_revision "$id" "$new_revision"
     printf 'update: advanced %s to %s\n' "$id" "${new_revision:0:12}"
     changed=$((changed + 1))
-  done < <(jq -r '.plugins[] | [.id, .url, .revision, (.enabled | tostring), .setup] | @tsv' "$LOCKFILE")
+  done 3< <(jq -r '.plugins[] | [.id, .url, .revision, (.enabled | tostring), .setup] | @tsv' "$LOCKFILE")
 
   if (( changed == 0 )); then
     printf 'update: unchanged\n'
+  elif (( ! NO_SYSTEM )); then
+    omarchy restart shell
   fi
-  run_restore
-  if [[ -f $SCRIPT_DIR/../../../tests/test_meshify_omarchy_manage.py ]]; then
-    python3 "$SCRIPT_DIR/../../../tests/test_meshify_omarchy_manage.py"
-  fi
+  check_plugins
+  (( ERRORS == 0 ))
 }
 
 run_snapshot() {
@@ -1144,7 +1191,7 @@ run_check() {
 }
 
 parse_arguments "$@"
-if [[ $COMMAND != check ]]; then
+if [[ $COMMAND != check && $COMMAND != outdated ]]; then
   acquire_mutation_lock
 fi
 
@@ -1157,6 +1204,9 @@ restore)
   ;;
 snapshot)
   run_snapshot
+  ;;
+outdated)
+  run_outdated
   ;;
 update)
   run_update

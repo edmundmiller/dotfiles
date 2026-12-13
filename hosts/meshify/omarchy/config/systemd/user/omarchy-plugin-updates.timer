@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for Omarchy plugin updates on Mondays
+
+[Timer]
+OnCalendar=Mon *-*-* 10:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

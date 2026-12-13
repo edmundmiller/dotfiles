@@ -1,0 +1,9 @@
+[Unit]
+Description=Check locked Omarchy plugins for upstream changes
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=GIT_TERMINAL_PROMPT=0
+ExecStart=%h/.config/dotfiles/hosts/meshify/omarchy/manage outdated --notify
+TimeoutStartSec=10min

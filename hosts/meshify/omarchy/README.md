@@ -35,8 +35,8 @@ Hyprland because its binary must match the compositor's ABI.
 Use Omarchy's **RC**, not edge or dev, channel. From an unlocked Meshify desktop
 session, switch with `omarchy channel set rc`. The channel switch runs the full
 updater and migrations; do not replace it with a partial `pacman -S` upgrade.
-The declared target is `4.6.0rc2-1`, with titlebars `0.7.2-2` and Hyprland
-`0.57.2` available in the RC repository when prepared. The manifest's version
+The declared target is `4.6.0rc3-1`, with titlebars `0.7.4-1` and Hyprland
+`0.57.2-12`. The manifest's version
 is a recovery compatibility target, not evidence of live deployment. Recheck
 the repository versions before updating; a newer RC needs a reviewed manifest
 update rather than silently accepting version drift.
@@ -113,13 +113,7 @@ older snapshot 21 is dated November 16. Neither is a verified exact rollback to
 the immediately preceding stable installation. Direct snapshot inspection still
 requires authentication, and no restore was attempted.
 
-The read-only `./manage check --no-secrets` still reports 31 unrelated recovery
-errors involving file, package, and contest-plugin drift. The Omarchy version
-error is gone; monitor-file drift is now also reported after the owner's update.
-No blanket restore or unrelated drift repair was performed. Titlebar activation
-and the requested visual checks are complete; source changes remain uncommitted.
-
-All 20 recovery CLI tests pass with
+Run the recovery CLI tests with
 `PATH=/usr/bin:/bin /usr/bin/python3 tests/test_meshify_omarchy_manage.py`.
 This avoids a mise shim trust error inside the temporary test homes.
 Shell syntax, manifest JSON parsing, and `git diff --check` pass. The repository
@@ -133,6 +127,7 @@ cd ~/.config/dotfiles/hosts/meshify/omarchy
 ./manage restore
 ./manage check
 ./manage snapshot
+./manage outdated
 ./manage update
 ```
 
@@ -145,9 +140,15 @@ cd ~/.config/dotfiles/hosts/meshify/omarchy
   availability, and Hyprland errors.
 - `snapshot` copies only allowlisted non-secret files from the live home into
   Git. It refuses to run while an active path is unclassified.
-- `update` fetches plugin changes, displays their commits and diff statistics,
-  requires confirmation, validates them, and advances `plugins.lock.json`.
-  Review third-party source before confirming an update.
+- `outdated` compares every pinned Git revision with the upstream default branch
+  without touching live checkouts. `omarchy-plugin-updates.timer` runs it every
+  Monday at 10:00 local time and notifies the desktop of changes or unreachable
+  sources. See `journalctl --user -u omarchy-plugin-updates.service` for details.
+- `update` shows each diff and asks before advancing a pin. Run it from an
+  unlocked terminal. It refuses dirty checkouts and non-fast-forward changes,
+  validates each plugin, and restarts the shell after accepted changes. It does
+  not restore other settings. Commit the reviewed `plugins.lock.json` afterward.
+  Package-managed plugins such as Pods and Voxtype follow system updates.
 
 Mutating commands use a host-local lock. Changed live files are backed up under
 `~/.local/state/meshify-omarchy/backups/`. Interrupted secret reads are bounded
@@ -254,7 +255,7 @@ The keybinding menu remains available through `omarchy menu keybindings`.
 ## Herdr version lock
 
 `manifest.json` pins Herdr with a `manager: archive` entry containing its exact
-package version, edge download URL, and SHA-256 checksum. Restore verifies both
+package version, RC download URL, and SHA-256 checksum. Restore verifies both
 bytes and package identity before `pacman -U`; check detects version drift.
 Neither operation changes `/etc/pacman.conf` or opts other packages into edge.
 
@@ -369,8 +370,8 @@ previous Git revision and its managed files if the old 30-second fork is needed.
 ## Plugin contest additions
 
 Seven winners are pinned in `plugins.lock.json`, with enablement and placement
-in `config/omarchy/shell.json`. These are prepared configuration changes, not a
-record of deployment or live compatibility testing.
+in `config/omarchy/shell.json`. Their installed revisions can differ from upstream
+until an update is reviewed.
 
 | Plugin               | Initial behavior                                                                                                                                                     |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -910,7 +911,9 @@ Generate the current plugin inventory instead of copying it into documentation:
 jq -r '.plugins[] | [.id, .url, .revision] | @tsv' plugins.lock.json
 ```
 
-## Omamail account recovery
+## Omamail updates and account recovery
+
+The envelope opens standalone Omamail. `Super+Shift+E` opens the inbox and `Super+Shift+Alt+E` starts a message. Restore installs WebKitGTK and uses the pinned launcher's `install.sh` only when the app is missing. The app checks for signed updates itself; use Settings → Check for Updates to check immediately. `./manage update` advances the launcher separately.
 
 `omamail-doctor` checks that Omamail's account list agrees with its system
 keyring entries without printing account names or credentials. If Gmail has a
@@ -920,8 +923,9 @@ from keyring metadata:
 ```bash
 omamail-doctor check
 omamail-doctor repair
-omarchy restart shell
 ```
+
+Quit and reopen standalone Omamail after a repair.
 
 Repair preserves configured accounts, removes blank setup rows, adds missing
 Gmail rows, and saves the previous account list under

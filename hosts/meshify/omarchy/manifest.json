@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "host": "meshify",
   "omarchy": {
-    "version": "4.6.0rc2-1"
+    "version": "4.6.0rc3-1"
   },
   "files": [
     {
@@ -198,6 +198,24 @@
       "sourceMode": "0644"
     },
     {
+      "source": "config/omarchy/hooks/theme-set.d/10-owe-sync",
+      "target": ".config/omarchy/hooks/theme-set.d/10-owe-sync",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "config/systemd/user/omarchy-plugin-updates.service",
+      "target": ".config/systemd/user/omarchy-plugin-updates.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/systemd/user/omarchy-plugin-updates.timer",
+      "target": ".config/systemd/user/omarchy-plugin-updates.timer",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/systemd/user/omarchy-plugin-watch.service",
       "target": ".config/systemd/user/omarchy-plugin-watch.service",
       "mode": "0644",
@@ -272,6 +290,12 @@
     {
       "source": "config/systemd/user/meshify-play-ssh.service",
       "target": ".config/systemd/user/meshify-play-ssh.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "local/share/applications/dev.huacnlee.omamail.mailto.desktop",
+      "target": ".local/share/applications/dev.huacnlee.omamail.mailto.desktop",
       "mode": "0644",
       "sourceMode": "0644"
     },
@@ -387,9 +411,9 @@
       "name": "herdr",
       "manager": "archive",
       "command": "herdr",
-      "version": "0.9.1-1",
-      "url": "https://pkgs.omarchy.org/edge/x86_64/herdr-0.9.1-1-x86_64.pkg.tar.zst",
-      "sha256": "390128e5562569fd9295fb62198de6c39b984dd0f0c06ee87a6bd1db0a0e0715"
+      "version": "0.9.5-1",
+      "url": "https://pkgs.omarchy.org/rc/x86_64/herdr-0.9.5-1-x86_64.pkg.tar.zst",
+      "sha256": "fb446b6396fffffb71e3b71bf392e9ff0d085dd47a04473a1badaa8c4e6a6b55"
     },
     {
       "name": "hypridle",
@@ -526,6 +550,10 @@
       "command": "syncthing"
     },
     {
+      "name": "webkitgtk-6.0",
+      "manager": "repo"
+    },
+    {
       "name": "wlsunset",
       "manager": "repo",
       "command": "wlsunset"
@@ -575,6 +603,11 @@
       "name": "amp-desktop-discover.timer",
       "setup": "none",
       "commands": ["amp", "python3", "git"]
+    },
+    {
+      "name": "omarchy-plugin-updates.timer",
+      "setup": "none",
+      "commands": ["git", "notify-send"]
     },
     {
       "name": "omarchy-plugin-watch.timer",
@@ -711,6 +744,10 @@
     ],
     "generated": [
       ".config/omarchy/plugins/*",
+      ".config/omarchy/lock-explorer.json",
+      ".config/omarchy/lock-videos/gruvbox-river.mp4",
+      ".config/omarchy/lock-videos/omarchy-eye.mp4",
+      ".config/omarchy/lock-videos/omarchy-storm.mp4",
       ".config/omarchy/defaults/dictation.lock",
       ".config/omarchy/shell.json.bak.*",
       ".config/ai-usagebar/credentials.json.lock"

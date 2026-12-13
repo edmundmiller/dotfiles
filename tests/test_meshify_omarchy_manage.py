@@ -1222,6 +1222,12 @@ assert.equal(merged.items['install.ai.amp'].label, 'Install Amp');
         )
         self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
 
+        shell = self.home / ".config/omarchy/shell.json"
+        shell.write_text('{"local":true}\n')
+        before = self.run_manage("outdated", "--home", str(self.home))
+        self.assertEqual(before.returncode, 0, before.stderr)
+        self.assertIn(f"example.plugin: {locked_revision[:12]} -> {newer_revision[:12]}", before.stdout)
+
         updated = self.run_manage(
             "update",
             "--home",
@@ -1237,6 +1243,15 @@ assert.equal(merged.items['install.ai.amp'].label, 'Install Amp');
         self.assertEqual(lock["plugins"][0]["revision"], newer_revision)
         self.assertEqual(self.git(checkout, "rev-parse", "HEAD"), newer_revision)
         self.assertIn("update: advanced example.plugin", updated.stdout)
+        self.assertEqual(shell.read_text(), '{"local":true}\n')
+        after = self.run_manage("outdated", "--home", str(self.home))
+        self.assertEqual(after.returncode, 0, after.stderr)
+        self.assertIn("0 changed upstream, 0 unreachable", after.stdout)
+
+        remote.rename(self.root / "offline.git")
+        offline = self.run_manage("outdated", "--home", str(self.home))
+        self.assertNotEqual(offline.returncode, 0)
+        self.assertIn("1 unreachable", offline.stdout)
 
     def test_check_rejects_duplicate_plugin_ids_and_unsafe_paths(self) -> None:
         self.write_minimal_module()

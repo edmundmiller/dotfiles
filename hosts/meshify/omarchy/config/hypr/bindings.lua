@@ -92,7 +92,16 @@ for _, direction in ipairs({
   o.rebind("SUPER + SHIFT + " .. key, "Move window " .. key:lower(), hl.dsp.window.move({ x = x, y = y, relative = true }))
 end
 
+-- Keep the local TaskNotes capture shortcut when Tnarchy is installed.
+local capture = os.getenv("HOME") .. "/.config/omarchy/plugins/io.github.edmundmiller.tnarchy/scripts/capture-selection.sh"
+local capture_file = io.open(capture, "r")
+if capture_file then
+  capture_file:close()
+  o.rebind("SUPER + SHIFT + A", "Add selection to Tnarchy", capture)
+end
+
 -- Keep Super+Space as the stock menu while trying omacast.
+hl.unbind("ALT + SPACE")
 o.bind("ALT + SPACE", "omacast launcher", hl.dsp.global("omacast:toggle"), { submap_universal = true })
 hl.define_submap("omacast", function()
   hl.bind("SUPER + F24", hl.dsp.no_op())
@@ -125,3 +134,10 @@ end
 -- F13's physical keycode is 191; the default XKB map names it XF86Tools.
 -- Bind the pedal by keycode so that mapping cannot swallow dictation.
 o.bind_hold("code:191", "Start dictation (F13 foot pedal)", "omarchy-dictation start", "Stop dictation (F13 foot pedal)", "omarchy-dictation stop")
+
+-- >>> omamail default mail client, do not edit by hand
+hl.unbind("SUPER + SHIFT + E")
+hl.unbind("SUPER + SHIFT + ALT + E")
+o.bind("SUPER + SHIFT + E", "Email", "gtk-launch dev.huacnlee.omamail")
+o.bind("SUPER + SHIFT + ALT + E", "New email", "xdg-open mailto:")
+-- <<< omamail default mail client

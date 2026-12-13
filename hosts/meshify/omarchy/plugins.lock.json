@@ -4,7 +4,7 @@
     {
       "id": "akitaonrails.ai-usagebar",
       "url": "https://github.com/akitaonrails/ai-usagebar.git",
-      "revision": "46a78ed69bc6964cf88012cab3fcdb64e73c1f59",
+      "revision": "3aa36a7ea18c404fdf5f76ec920d8cb22aa98d4a",
       "enabled": true,
       "setup": "none"
     },
@@ -32,7 +32,7 @@
     {
       "id": "njpatel.omabot",
       "url": "https://github.com/njpatel/omabot.git",
-      "revision": "85cee8c3eef21f2d5458e8a57c1f109b09d78556",
+      "revision": "fb17c4da82490879dc3ab67abc156845e59df39f",
       "enabled": true,
       "setup": "none"
     },
@@ -46,9 +46,9 @@
     {
       "id": "omamail",
       "url": "https://github.com/huacnlee/omamail.git",
-      "revision": "6fdf2903e7c8f3d3b289e44d5b20d1f4c109c992",
+      "revision": "a332a187e50090d3e4cb1a7e042a5eb30303d558",
       "enabled": true,
-      "setup": "none"
+      "setup": "omamail"
     },
     {
       "id": "quickshell.spotify",
@@ -67,21 +67,28 @@
     {
       "id": "io.github.ilyazar.syncthing",
       "url": "https://github.com/ilyaZar/syncshell.git",
-      "revision": "3cd6060132550f63fd4636d6519081275793cfd9",
+      "revision": "1598a9645ed270457fa21c01e5cd0205252f56e7",
       "enabled": true,
       "setup": "none"
     },
     {
       "id": "io.github.edmundmiller.obsishell",
       "url": "file:///home/edmundmiller/src/obsishell",
-      "revision": "bf6c64bd7ed4d6653c11651a6efa4ffbc225b5af",
+      "revision": "6fdc935da5f1b6fad0a233218e2d0cdee669a496",
+      "enabled": true,
+      "setup": "none"
+    },
+    {
+      "id": "nixfred.blip",
+      "url": "https://github.com/nixfred/blip.git",
+      "revision": "2ae6c353b3a541e4c8bad5ea298deb3418efe677",
       "enabled": true,
       "setup": "none"
     },
     {
       "id": "typecraft.omacast",
       "url": "https://github.com/typecraft-dev/oma-cast.git",
-      "revision": "283fee52e37e20ae9a1dc4920b441e2a873a1bfb",
+      "revision": "2c388c71e8d40ff6a4f1f9dcfb642ac2215df81a",
       "enabled": true,
       "setup": "none"
     },
@@ -95,14 +102,14 @@
     {
       "id": "nixfred.infomarchy",
       "url": "https://github.com/nixfred/infomarchy.git",
-      "revision": "6898b14b9e09ddda051c7b41ef3f63c6fb29a891",
+      "revision": "de5465e3f22ca762bfb546df170cb982b4aeb95c",
       "enabled": true,
       "setup": "infomarchy"
     },
     {
       "id": "io.github.sirjul1337.lock-explorer",
       "url": "https://github.com/SirJul1337/omarchy-lock-explorer.git",
-      "revision": "74d73c84e0ab8ee877eb8a68c10db3772588e9c7",
+      "revision": "830c1809c9ffb9d41ac5e9c8a7222bdd83b389ff",
       "enabled": true,
       "setup": "none"
     },
@@ -123,7 +130,7 @@
     {
       "id": "io.github.simonschubert.omalauncher",
       "url": "https://github.com/SimonSchubert/omalauncher-omarchy-plugin.git",
-      "revision": "17545a643ff418ded48658a1acd8335235309867",
+      "revision": "7d6b6de16ba83b0d8f047173706c23b9c54441de",
       "enabled": true,
       "setup": "none"
     },

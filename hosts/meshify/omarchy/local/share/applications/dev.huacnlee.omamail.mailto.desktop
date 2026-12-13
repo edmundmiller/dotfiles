@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Omamail
+Exec=omamail-app %u
+Icon=dev.huacnlee.omamail
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/mailto;
+Categories=Office;Network;Email;

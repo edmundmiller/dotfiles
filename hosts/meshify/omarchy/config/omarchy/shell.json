@@ -1,19 +1,45 @@
 {
   "bar": {
-    "centerAnchor": "omarchy.clock",
+    "background": "glassy",
     "layout": {
       "center": [
-        {
-          "id": "omarchy.indicators"
-        },
         {
           "format": "dddd HH:mm",
           "formatAlt": "d MMMM 'W'ww yyyy",
           "id": "omarchy.clock",
           "verticalFormat": "HH\n—\nmm"
-        },
+        }
+      ],
+      "centerBegin": [
         {
-          "id": "omarchy.keyboard-layout"
+          "id": "omarchy.indicators"
+        }
+      ],
+      "centerEnd": [
+        {
+          "cities": [
+            {
+              "name": "Chicago",
+              "zone": "America/Chicago"
+            },
+            {
+              "name": "Sao Paulo",
+              "zone": "America/Sao_Paulo"
+            },
+            {
+              "name": "London",
+              "zone": "Europe/London"
+            },
+            {
+              "name": "Dubai",
+              "zone": "Asia/Dubai"
+            },
+            {
+              "name": "Tokyo",
+              "zone": "Asia/Tokyo"
+            }
+          ],
+          "id": "omarchy.elsewhen"
         },
         {
           "id": "omarchy.weather"
@@ -70,19 +96,19 @@
           "wheelLooks": false
         },
         {
-          "id": "quickshell.spotify",
+          "audioQuality": "320 kbps",
           "deviceName": "Omarchy Spotify",
+          "id": "quickshell.spotify",
           "idleShutdownMinutes": 15,
-          "showMiniPlayer": "On",
-          "shortcutPlayer": "Full player",
-          "shortcutHints": "On",
-          "showTrackTitle": "On",
-          "showArtistName": "Off",
-          "showPausedTrack": "On",
+          "maxBarTextWidth": "240",
           "scrollBarText": "Off",
           "scrollSpeed": "1",
-          "maxBarTextWidth": "240",
-          "audioQuality": "320 kbps"
+          "shortcutHints": "On",
+          "shortcutPlayer": "Full player",
+          "showArtistName": "Off",
+          "showMiniPlayer": "On",
+          "showPausedTrack": "On",
+          "showTrackTitle": "On"
         }
       ],
       "right": [
@@ -91,6 +117,23 @@
         },
         {
           "id": "netmojo.omdrop"
+        },
+        {
+          "hideWhenDisconnected": false,
+          "id": "superwhisper.pods"
+        },
+        {
+          "id": "omarchy.keyboard-layout"
+        },
+        {
+          "id": "nixfred.blip"
+        },
+        {
+          "id": "io.github.archer-clawbot.hermes-harness"
+        },
+        {
+          "id": "io.github.edmundmiller.tnarchy",
+          "vaultPath": ""
         },
         {
           "id": "io.github.ilyazar.syncthing"
@@ -116,11 +159,8 @@
         {
           "id": "akitaonrails.ai-usagebar",
           "lastSelectedEntryId": "openai",
-          "showValue": true
-        },
-        {
-          "id": "superwhisper.pods",
-          "hideWhenDisconnected": false
+          "showValue": true,
+          "colorCodeUsage": true
         },
         {
           "id": "omarchy.tailscale"
@@ -135,6 +175,9 @@
           "id": "omarchy.network"
         },
         {
+          "id": "omarchy.mv7plus"
+        },
+        {
           "id": "omarchy.audio"
         },
         {
@@ -143,10 +186,27 @@
         {
           "id": "omarchy.power"
         }
-      ]
+      ],
+      "tray": []
     },
-    "position": "top",
-    "transparent": false
+    "position": "top"
+  },
+  "cloneSourceRestores": [
+    "edmundmiller.menu",
+    "edmundmiller.dock",
+    "io.github.sirjul1337.lock-explorer",
+    "nixfred.infomarchy"
+  ],
+  "disabledPlugins": [
+    "omarchy.menu",
+    "omarchy.dock",
+    "omarchy.lock",
+    "omarchy.background",
+    "edmundmiller.lock",
+    "io.github.thisisgm.omapods"
+  ],
+  "dock": {
+    "visibility": "hidden"
   },
   "idle": {
     "lock": 300,
@@ -175,21 +235,10 @@
     },
     {
       "id": "io.github.codesmith28.omalt-tab"
+    },
+    {
+      "id": "io.voxtype.settings"
     }
   ],
-  "version": 1,
-  "disabledPlugins": [
-    "omarchy.menu",
-    "omarchy.dock",
-    "omarchy.lock",
-    "omarchy.background",
-    "edmundmiller.lock",
-    "io.github.thisisgm.omapods"
-  ],
-  "cloneSourceRestores": [
-    "edmundmiller.menu",
-    "edmundmiller.dock",
-    "io.github.sirjul1337.lock-explorer",
-    "nixfred.infomarchy"
-  ]
+  "version": 1
 }
