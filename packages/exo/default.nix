@@ -39,6 +39,14 @@ unstable.rustPlatform.buildRustPackage {
     unstable.pkg-config
   ];
 
+  # Newer nixpkgs stdenv sets LIBGIT2_NO_VENDOR, so libgit2-sys must link a
+  # system libgit2 instead of vendoring one. zstd-sys probes the same way and
+  # needs the system library libgit2's pkg-config file requires.
+  buildInputs = [
+    unstable.libgit2
+    unstable.zstd
+  ];
+
   doInstallCheck = true;
   installCheckPhase = ''
     runHook preInstallCheck
