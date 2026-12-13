@@ -2,6 +2,12 @@ return {
   { -- Collection of various small independent plugins/modules
     'echasnovski/mini.nvim',
     config = function()
+      if vim.g.have_nerd_font then
+        local icons = require 'mini.icons'
+        icons.setup()
+        icons.mock_nvim_web_devicons()
+      end
+
       -- Better Around/Inside textobjects
       --
       -- Examples:

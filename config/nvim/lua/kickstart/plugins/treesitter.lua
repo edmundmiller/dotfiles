@@ -1,11 +1,24 @@
+-- Inspect the runtime before lazy adds plugin directories. Bundled parsers
+-- vary by distribution and version (0.13 adds diff).
+local bundled = vim.tbl_map(function(path)
+  return vim.fn.fnamemodify(path, ':t:r')
+end, vim.api.nvim_get_runtime_file('parser/*.so', true))
+
 return {
   { -- Highlight, edit, and navigate code
     'nvim-treesitter/nvim-treesitter',
     build = ':TSUpdate',
-    main = 'nvim-treesitter.configs', -- Sets main module to use for opts
+    config = function(plugin, opts)
+      -- Prefer matching runtime queries. The legacy Markdown injection
+      -- directive expects a single node, but Nvim 0.12+ passes a list.
+      vim.opt.rtp:remove(plugin.dir)
+      vim.opt.rtp:append(plugin.dir)
+      require('nvim-treesitter.configs').setup(opts)
+    end,
     -- [[ Configure Treesitter ]] See `:help nvim-treesitter`
     opts = {
       ensure_installed = { 'bash', 'c', 'diff', 'html', 'lua', 'luadoc', 'markdown', 'markdown_inline', 'query', 'vim', 'vimdoc' },
+      ignore_install = bundled,
       -- Autoinstall languages that are not installed
       auto_install = true,
       highlight = {

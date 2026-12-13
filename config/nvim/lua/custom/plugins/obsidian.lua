@@ -19,6 +19,11 @@ return {
       'Obsidian',
     },
     keys = {
+      -- Doom notes shortcuts alongside the full Obsidian menu.
+      { '<leader>nf', '<cmd>Obsidian quick_switch<cr>', desc = 'Find note' },
+      { '<leader>ns', '<cmd>Obsidian search<cr>',       desc = 'Search notes' },
+      { '<leader>nn', '<cmd>Obsidian new<cr>',          desc = 'New note' },
+
       -- Daily-note workflow
       { '<leader>od', '<cmd>Obsidian today<cr>',         desc = 'Obsidian: today' },
       { '<leader>oD', '<cmd>Obsidian dailies<cr>',       desc = 'Obsidian: browse dailies' },
@@ -52,8 +57,13 @@ return {
       -- and 2 is what render-markdown.nvim wants. Apply globally to markdown.
       vim.api.nvim_create_autocmd('FileType', {
         pattern = 'markdown',
-        callback = function()
+        callback = function(event)
           vim.opt_local.conceallevel = 2
+          require('which-key').add {
+            buffer = event.buf,
+            { '<localleader>', group = 'Markdown' },
+            { '<localleader>r', function() require('render-markdown').buf_toggle() end, desc = 'Toggle rendering' },
+          }
         end,
       })
       -- Also fire for the current buffer (init runs inside the FileType hook
@@ -113,7 +123,7 @@ return {
       },
 
       -- Checkbox cycling order — used by both `Obsidian toggle_checkbox`
-      -- and the buffer-local <leader>ch keymap below.
+      -- and the buffer-local <localleader>c keymap below.
       checkbox = {
         order = { ' ', 'x', '>', '~', '!' },
       },
@@ -144,6 +154,10 @@ return {
             'Obsidian: prev link', true)
           map('n', '<leader>oc', '<cmd>Obsidian toggle_checkbox<cr>',
             'Obsidian: cycle checkbox')
+          map('n', '<localleader>c', '<cmd>Obsidian toggle_checkbox<cr>', 'Cycle checkbox')
+          map('n', '<localleader>b', '<cmd>Obsidian backlinks<cr>', 'Backlinks')
+          map({ 'n', 'x' }, '<localleader>l', '<cmd>Obsidian link<cr>', 'Insert link')
+          map('n', '<localleader>t', '<cmd>Obsidian template<cr>', 'Insert template')
         end,
       },
 

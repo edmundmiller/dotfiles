@@ -11,7 +11,7 @@ return {
       parser_config.nextflow = {
         install_info = {
           url = 'https://github.com/nextflow-io/tree-sitter-nextflow',
-          files = { 'src/parser.c' },
+          files = { 'src/parser.c', 'src/scanner.c' },
           branch = 'main',
           generate_requires_npm = false,
         },
@@ -92,8 +92,7 @@ return {
               { source = 'nextflow lint' }
             ),
           }
-          -- Trigger lint on this buffer now
-          lint.try_lint()
+          if vim.fn.executable 'nextflow' == 1 then lint.try_lint() end
         end,
       })
     end,
@@ -120,23 +119,23 @@ return {
   -- Nextflow keybinds
   {
     'folke/which-key.nvim',
-    opts = function(_, opts)
+    init = function()
       vim.api.nvim_create_autocmd('FileType', {
         pattern = 'nextflow',
-        callback = function()
-          local wk = require 'which-key'
-          wk.add {
-            { '<leader>nr', group = 'nextflow run', buffer = true },
-            { '<leader>nrr', '<cmd>!nextflow run %<cr>', desc = 'Run script', buffer = true },
-            { '<leader>nrl', '<cmd>!nextflow run % -resume<cr>', desc = 'Run with resume', buffer = true },
-            { '<leader>nrt', '<cmd>!nf-test test %<cr>', desc = 'Run nf-test', buffer = true },
-            { '<leader>nl', group = 'nextflow log', buffer = true },
-            { '<leader>nll', '<cmd>!nextflow log<cr>', desc = 'Show log', buffer = true },
-            { '<leader>nlc', '<cmd>!nextflow clean -f<cr>', desc = 'Clean work dir', buffer = true },
+        callback = function(event)
+          require('which-key').add {
+            buffer = event.buf,
+            { '<localleader>', group = 'Nextflow' },
+            { '<localleader>r', group = 'Run' },
+            { '<localleader>rr', '<cmd>!nextflow run %<cr>', desc = 'Run script' },
+            { '<localleader>rl', '<cmd>!nextflow run % -resume<cr>', desc = 'Run with resume' },
+            { '<localleader>rt', '<cmd>!nf-test test %<cr>', desc = 'Run nf-test' },
+            { '<localleader>l', group = 'Log' },
+            { '<localleader>ll', '<cmd>!nextflow log<cr>', desc = 'Show log' },
+            { '<localleader>lc', '<cmd>!nextflow clean -f<cr>', desc = 'Clean work dir' },
           }
         end,
       })
-      return opts
     end,
   },
 }

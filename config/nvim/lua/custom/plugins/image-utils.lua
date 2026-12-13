@@ -303,18 +303,6 @@ vim.keymap.set('n', '<leader>io', function()
   end
 end, { desc = '[I]mage [o]pen in Preview (macOS)' })
 
--- ---------------------------------------------------------------------------
--- which-key group label
--- ---------------------------------------------------------------------------
-vim.defer_fn(function()
-  local ok, wk = pcall(require, 'which-key')
-  if ok then
-    wk.add {
-      { '<leader>i', group = '[I]mage utils' },
-    }
-  end
-end, 100)
-
 -- This file doesn't install a plugin — it's pure keymap/autocommand glue.
 -- Return an empty table so lazy.nvim ignores it as a plugin spec.
 return {}

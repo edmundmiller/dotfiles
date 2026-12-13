@@ -12,12 +12,12 @@ return {
     keys = {
       { '<leader>tf', '<cmd>ToggleFormatter<CR>', desc = '[T]oggle [F]ormat on save (buffer)' },
       {
-        '<leader>f',
+        '<leader>cf',
         function()
           require('conform').format { async = true, lsp_format = 'fallback' }
         end,
-        mode = '',
-        desc = '[F]ormat buffer',
+        mode = { 'n', 'x' },
+        desc = 'Format buffer or selection',
       },
     },
     opts = {

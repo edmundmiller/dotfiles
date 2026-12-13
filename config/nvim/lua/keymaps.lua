@@ -5,11 +5,31 @@
 --  See `:help hlsearch`
 vim.keymap.set('n', '<Esc>', '<cmd>nohlsearch<CR>')
 
--- Diagnostic keymaps
-vim.keymap.set('n', '<leader>q', vim.diagnostic.setloclist, { desc = 'Open diagnostic [Q]uickfix list' })
-
--- Quit
+local workspace = require 'custom.workspace'
+vim.keymap.set('n', '<leader>bl', '<C-^>', { desc = 'Last buffer' })
+vim.keymap.set('n', '<leader>bn', function() workspace.cycle(1) end, { desc = 'Next project buffer' })
+vim.keymap.set('n', '<leader>bp', function() workspace.cycle(-1) end, { desc = 'Previous project buffer' })
+vim.keymap.set('n', '<leader>bk', '<cmd>bdelete<CR>', { desc = 'Kill buffer' })
+vim.keymap.set('n', '<leader>cx', vim.diagnostic.setloclist, { desc = 'List buffer diagnostics' })
+vim.keymap.set('n', '<leader>fs', '<cmd>write<CR>', { desc = 'Save file' })
 vim.keymap.set('n', '<leader>qq', '<cmd>qa<CR>', { desc = 'Quit all' })
+vim.keymap.set('n', '<leader>w', '<C-w>', { remap = true, desc = 'Window' })
+vim.keymap.set('n', '<leader>xl', '<cmd>lopen<CR>', { desc = 'Location list' })
+vim.keymap.set('n', '<leader>xq', '<cmd>copen<CR>', { desc = 'Quickfix list' })
+
+vim.keymap.set('n', '<leader>pp', workspace.choose, { desc = 'Switch project' })
+vim.keymap.set('n', '<leader>pa', function()
+  vim.ui.input({ prompt = 'Project directory: ', completion = 'dir' }, workspace.open)
+end, { desc = 'Open project directory' })
+vim.keymap.set('n', '<leader><Tab>.', workspace.switch, { desc = 'Switch workspace' })
+vim.keymap.set('n', '<leader><Tab>n', '<cmd>tabnew<CR>', { desc = 'New workspace' })
+vim.keymap.set('n', '<leader><Tab>d', '<cmd>tabclose<CR>', { desc = 'Close workspace' })
+vim.keymap.set('n', '<leader><Tab>`', '<cmd>tabnext #<CR>', { desc = 'Last workspace' })
+vim.keymap.set('n', '<leader><Tab>]', '<cmd>tabnext<CR>', { desc = 'Next workspace' })
+vim.keymap.set('n', '<leader><Tab>[', '<cmd>tabprevious<CR>', { desc = 'Previous workspace' })
+for i = 1, 9 do
+  vim.keymap.set('n', '<leader><Tab>' .. i, '<cmd>tabnext ' .. i .. '<CR>', { desc = 'Workspace ' .. i })
+end
 
 -- Copy file references and whole selected lines for agents in any terminal.
 vim.keymap.set('n', '<leader>yf', function() require('custom.agent_context').copy_reference(false, false) end, { desc = 'Copy repository-relative file:line' })
