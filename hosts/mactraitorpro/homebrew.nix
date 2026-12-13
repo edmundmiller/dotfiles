@@ -7,6 +7,7 @@
     "jnsahaj/lumen" # Diff viewer and code-review TUI
     "keith/formulae" # reminders-cli
     "openclaw/tap" # Discrawl Discord export CLI
+    "ram-company/tap" # Pool photo-library search CLI
     "rockorager/tap" # Prise terminal multiplexer
     "steipete/tap" # Codexbar
     {
@@ -138,6 +139,7 @@
     "vlc"
     "soundsource"
     "subler"
+    "ram-company/tap/pool" # Photos library search CLI, built for agents and scripts
 
     # Productivity & Notes
     "obsidian"

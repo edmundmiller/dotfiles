@@ -5,6 +5,7 @@
   taps = [
     "seqeralabs/tap"
     "pulumi/tap"
+    "ram-company/tap" # Pool photo-library search CLI
   ];
 
   brews = [
@@ -36,6 +37,7 @@
     "elgato-stream-deck"
     "spotify"
     "soundsource"
+    "ram-company/tap/pool" # Photos library search CLI, built for agents and scripts
 
     # Fonts
     "font-jetbrains-mono"
