@@ -126,6 +126,13 @@
       "revision": "17545a643ff418ded48658a1acd8335235309867",
       "enabled": true,
       "setup": "none"
+    },
+    {
+      "id": "netmojo.omdrop",
+      "url": "https://github.com/netmojo-systems/omdrop-plugin.git",
+      "revision": "ec40cd520702d6780e4d4d9c3e2402262c0376e5",
+      "enabled": true,
+      "setup": "none"
     }
   ]
 }

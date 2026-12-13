@@ -415,6 +415,47 @@ and shake-to-find before testing the lock. Verify fullscreen Rocket League keeps
 normal input and does not show pointer effects. Native rendering and these
 interactions cannot be verified by the temporary-home recovery drill.
 
+## Omdrop AirDrop
+
+`netmojo.omdrop` v0.22.0 is pinned in `plugins.lock.json` at
+`ec40cd520702d6780e4d4d9c3e2402262c0376e5`, enabled with its widget after
+`omarchy.tray` in the bar's right section. Restore clones and pins it like the
+other third-party plugins; `shell.json` declares its placement.
+
+The plugin's own `omdrop setup` ran once and is idempotent: it linked the
+`omdrop` command into `~/.local/bin`, installed the transient
+`airdrop-receiver.service` (inactive and not enabled until `omdrop on` starts
+it), set the name Apple devices will see from `~/.config/airdrop/config.toml`,
+created the self-signed identity under `~/.omdrop/keys`, and linked its agent
+skill as `omdrop` into `~/.agents/skills`, `~/.claude/skills`,
+`~/.codex/skills`, and `~/.pi/agent/skills` (`omdrop skill remove` undoes the
+links). Those paths and the receiver's runtime state stay outside Git and
+outside the inventory roots, like Omastorm's caches.
+
+Meshify has no Wi-Fi radio: the only network controller is the Realtek RTL8111
+Ethernet chip, so no `awdl0` interface can exist and AirDrop cannot send or
+receive yet. Bluetooth is not a radio candidate: Apple devices use it only for
+the discovery advertisement, and every transfer runs over AWDL on Wi-Fi, so the
+TP-Link Bluetooth USB adapter (`2357:0604`) cannot carry AirDrop. Exclusive-mode
+Owly cards, which drop Wi-Fi while the radio is up, cost nothing here because
+meshify's connectivity is wired; a tested USB adapter (RTL8812BU `2357:0138` or
+MediaTek MT7612U) or an Intel AX200/AX210 serves purely as the AWDL radio.
+`omdrop doctor` reports the missing hardware rather than opening
+the privileged first-use terminal, and the manifest records the gap as the
+`omdrop-radio` manual recovery gate. Receiving becomes possible only after a
+Wi-Fi card from Owly's supported-hardware list is installed together with the
+`omdrop-owl` radio backend. The first working `omdrop on` then asks, in a
+terminal, for the password steps the plugin owns: `python-libarchive-c` and
+`keyutils` from the Arch repositories, and one ufw rule for TCP 8771 on
+`awdl0` from IPv6 link-local peers.
+
+The self-signed identity receives from anyone and sends to devices set to
+Everyone. Sending to Contacts Only devices additionally needs an
+Apple-issued AirDrop identity, which Omdrop does not obtain for you; keep it
+in 1Password as the plugin's README describes. `./manage update` advances the
+plugin lock after review; with a supported backend, `omdrop install-core`
+then switches commands to the Rust implementation.
+
 ## Custom plugin log watch
 
 `omarchy-plugin-watch.timer` scans new journal entries every two hours for
