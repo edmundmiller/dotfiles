@@ -90,7 +90,14 @@ return {
 
       local workspace = require 'custom.workspace'
       local function project_buffers()
-        builtin.buffers { cwd = workspace.root() }
+        local root = workspace.root()
+        local entry = require('telescope.make_entry').gen_from_buffer { cwd = root, bufnr_width = #tostring(vim.fn.bufnr '$') }
+        builtin.buffers {
+          cwd = root,
+          entry_maker = function(buf)
+            if workspace.contains(root, buf.info) then return entry(buf) end
+          end,
+        }
       end
       for _, key in ipairs { ',', 'bb', 'pb' } do
         vim.keymap.set('n', '<leader>' .. key, project_buffers, { desc = 'Project buffers' })

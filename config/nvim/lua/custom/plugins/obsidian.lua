@@ -39,7 +39,7 @@ return {
       { '<leader>on', '<cmd>Obsidian new<cr>',           desc = 'Obsidian: new note' },
       { '<leader>oN', '<cmd>Obsidian new_from_template<cr>', desc = 'Obsidian: new from template' },
       { '<leader>oi', '<cmd>Obsidian template<cr>',      desc = 'Obsidian: insert template' },
-      { '<leader>ol', '<cmd>Obsidian link<cr>',          desc = 'Obsidian: insert link', mode = { 'n', 'v' } },
+      { '<leader>ol', '<cmd>Obsidian link<cr>',          desc = 'Obsidian: insert link', mode = 'x' },
       { '<leader>oL', '<cmd>Obsidian link_new<cr>',      desc = 'Obsidian: link to new note', mode = { 'v' } },
       { '<leader>or', '<cmd>Obsidian rename<cr>',        desc = 'Obsidian: rename (link-safe)' },
       { '<leader>ob', '<cmd>Obsidian backlinks<cr>',     desc = 'Obsidian: backlinks' },
@@ -156,7 +156,7 @@ return {
             'Obsidian: cycle checkbox')
           map('n', '<localleader>c', '<cmd>Obsidian toggle_checkbox<cr>', 'Cycle checkbox')
           map('n', '<localleader>b', '<cmd>Obsidian backlinks<cr>', 'Backlinks')
-          map({ 'n', 'x' }, '<localleader>l', '<cmd>Obsidian link<cr>', 'Insert link')
+          map('x', '<localleader>l', '<cmd>Obsidian link<cr>', 'Insert link')
           map('n', '<localleader>t', '<cmd>Obsidian template<cr>', 'Insert template')
         end,
       },

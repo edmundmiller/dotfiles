@@ -28,11 +28,16 @@ function M.files()
   require('telescope.builtin').find_files { cwd = M.root(), hidden = true, file_ignore_patterns = { '^%.git/' } }
 end
 
+function M.contains(root, buf)
+  if buf.name == '' or vim.bo[buf.bufnr].buftype ~= '' or not vim.fs.relpath(root, buf.name) then return false end
+  return (root_for(buf.name) or root) == root
+end
+
 function M.cycle(step)
   local root = M.root()
   local buffers = {}
   for _, buf in ipairs(vim.fn.getbufinfo { buflisted = 1 }) do
-    if buf.name ~= '' and vim.bo[buf.bufnr].buftype == '' and vim.fs.relpath(root, buf.name) then
+    if M.contains(root, buf) then
       table.insert(buffers, buf.bufnr)
     end
   end
