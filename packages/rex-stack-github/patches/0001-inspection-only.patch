@@ -1,0 +1,192 @@
+diff --git a/internal/prs/issueview.go b/internal/prs/issueview.go
+index e257b1e..8db2401 100644
+--- a/internal/prs/issueview.go
++++ b/internal/prs/issueview.go
+@@ -52,9 +52,6 @@ func (m *model) issueKey(msg tea.KeyMsg) tea.Cmd {
+ 		v.scroll = 0
+ 	case "G", "end":
+ 		v.scroll = 1 << 30 // the view clamps it
+-	case "s":
+-		is := v.issue
+-		return m.startSend(item{issue: &is})
+ 	case "o":
+ 		url := v.issue.URL
+ 		return func() tea.Msg { return doneMsg{err: exec.Command("open", url).Run()} }
+@@ -175,6 +172,6 @@ func (m *model) issueView() string {
+ 		}
+ 	}
+ 	out = append(out, m.row("", []seg{{strings.Repeat("─", m.w), t.rule, false}}, nil))
+-	out = append(out, m.keys([][2]string{{"s", "send to an agent"}, {"o", "open on GitHub"}, {"j k", "scroll"}, {"esc", "back"}}))
++	out = append(out, m.keys([][2]string{{"o", "open on GitHub"}, {"j k", "scroll"}, {"esc", "back"}}))
+ 	return strings.Join(out, "\n")
+ }
+diff --git a/internal/prs/prs_test.go b/internal/prs/prs_test.go
+index a854160..75f254a 100644
+--- a/internal/prs/prs_test.go
++++ b/internal/prs/prs_test.go
+@@ -780,6 +780,24 @@ func TestHunkReviewPromptNamesTheWindow(t *testing.T) {
+ 	}
+ }
+ 
++func TestInspectionOnly(t *testing.T) {
++	m := &model{tab: prTab, view: RepoView{PRs: []PR{{Repo: "o/r", Number: 1}}}, leftovers: []Leftover{{}}}
++	m.build()
++	for _, key := range "smcRxp" {
++		_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{key}})
++		if cmd != nil || m.send != nil || m.cleanup != nil || m.ask != nil || m.review != nil {
++			t.Fatalf("%c triggered a workflow", key)
++		}
++	}
++	if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter}); cmd == nil {
++		t.Fatal("missing diff command")
++	}
++	m.issue = &issueScreen{}
++	if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}}); cmd != nil || m.send != nil {
++		t.Fatal("issue detail can send")
++	}
++}
++
+ func TestEnterShowsAnIssueInThePane(t *testing.T) {
+ 	is := Issue{Repo: "o/r", Number: 6, Title: "Sort stations", URL: "https://github.com/o/r/issues/6", Author: "ann", Created: time.Now()}
+ 	m := &model{tab: issueTab, w: 60, h: 20, th: theme{}, view: RepoView{Issues: []Issue{is}}}
+diff --git a/internal/prs/ui.go b/internal/prs/ui.go
+index 62f43a8..ec43855 100644
+--- a/internal/prs/ui.go
++++ b/internal/prs/ui.go
+@@ -59,7 +59,6 @@ func Run(o Options) error {
+ 		m.session = place.Session
+ 	}
+ 	m.rescope()
+-	m.loadReviews()
+ 	_, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
+ 	return err
+ }
+@@ -140,11 +139,6 @@ var helpKeys = [][2]string{
+ 	{"f F", "next or last filter"},
+ 	{"/", "search"},
+ 	{"enter d", "the pull request's diff, or the issue"},
+-	{"s", "send the pull request's feedback, or the issue, to an agent"},
+-	{"c", "go to the pane on the branch, or check it out in a new one"},
+-	{"R", "an agent reviews the pull request; R again shows what it found"},
+-	{"m", "merge the pull request, or turn auto-merge on or off"},
+-	{"x", "clean up what merged pull requests left"},
+ 	{"o", "open on GitHub"},
+ 	{"r", "read GitHub now"},
+ 	{"q", "quit"},
+@@ -373,7 +367,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 		m.reveal()
+ 	case tickMsg:
+ 		m.rescope()
+-		m.readReviews()
+ 		cmds := []tea.Cmd{tick(), m.reads()}
+ 		if !m.panesBusy && time.Since(m.panesAt) >= panesEvery {
+ 			m.panesBusy = true
+@@ -397,7 +390,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 			m.say(m.kindColor(c.Kind), c.Text)
+ 		}
+ 		m.build()
+-		return m, m.findLeftovers()
+ 	case leftoversMsg:
+ 		if msg.repo == m.repo && m.cleanup == nil {
+ 			m.leftovers = msg.list
+@@ -420,14 +412,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 		Save(msg.in)
+ 		m.build()
+ 	case panesMsg:
+-		first := m.panes == nil
+ 		m.panesBusy, m.panesAt = false, time.Now()
+ 		if msg.err == nil {
+ 			m.panes = msg.panes
+ 			m.build()
+-			if first {
+-				return m, m.findLeftovers()
+-			}
+ 		}
+ 	case issueReadMsg:
+ 		if v := m.issue; v != nil && v.issue.Key() == msg.key {
+@@ -724,31 +712,8 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
+ 		default:
+ 			return m.openIssue(*it.issue)
+ 		}
+-	case "s":
+-		if it != nil {
+-			return m.startSend(*it)
+-		}
+-	case "m":
+-		if it != nil && it.pr != nil {
+-			return m.startMerge(*it.pr)
+-		}
+-	case "c":
+-		if it != nil && it.pr != nil {
+-			return m.checkout(*it.pr, it.owner)
+-		}
+-	case "R":
+-		if it != nil && it.pr != nil {
+-			return m.startReview(*it.pr, false)
+-		}
+ 	case "?":
+ 		m.help = true
+-	case "x":
+-		if len(m.leftovers) > 0 {
+-			m.cleanup = &cleanupScreen{picked: make([]bool, len(m.leftovers))}
+-			for i, l := range m.leftovers {
+-				m.cleanup.picked[i] = l.Why == ""
+-			}
+-		}
+ 	}
+ 	return nil
+ }
+diff --git a/internal/prs/view.go b/internal/prs/view.go
+index 737eb59..d72e7b8 100644
+--- a/internal/prs/view.go
++++ b/internal/prs/view.go
+@@ -153,11 +153,7 @@ func (m *model) View() string {
+ 				chips = append(chips, seg{label, t.faint, false})
+ 			}
+ 		}
+-		var hint []seg
+-		if n := m.cleanable(); n > 0 && m.tab == prTab {
+-			hint = []seg{{"x", t.yellow, true}, {fmt.Sprintf(" cleans up %d merged ", n), t.yellow, false}}
+-		}
+-		out = append(out, m.row("", chips, hint))
++		out = append(out, m.row("", chips, nil))
+ 	}
+ 
+ 	body := m.listLines()
+@@ -178,9 +174,9 @@ func (m *model) View() string {
+ 		out = append(out, "")
+ 	}
+ 	if m.tab == issueTab {
+-		out = append(out, m.keys([][2]string{{"enter", "open"}, {"s", "send"}, {"f", "filter"}, {"/", "search"}, {"tab", "next"}, {"?", "keys"}}))
++		out = append(out, m.keys([][2]string{{"enter", "open"}, {"f", "filter"}, {"/", "search"}, {"tab", "next"}, {"?", "keys"}}))
+ 	} else {
+-		out = append(out, m.keys([][2]string{{"enter", "diff"}, {"s", "send"}, {"c", "checkout"}, {"R", "review"}, {"m", "merge"}, {"f", "filter"}, {"?", "keys"}}))
++		out = append(out, m.keys([][2]string{{"enter", "diff"}, {"f", "filter"}, {"/", "search"}, {"tab", "next"}, {"?", "keys"}}))
+ 	}
+ 	return strings.Join(out, "\n")
+ }
+diff --git a/rex/lua/rexstack/github.lua b/rex/lua/rexstack/github.lua
+index a9a98f0..5c0dfa3 100644
+--- a/rex/lua/rexstack/github.lua
++++ b/rex/lua/rexstack/github.lua
+@@ -9,13 +9,17 @@ return function(plugin)
+   rex.action{
+     name = "rexstack_github",
+     title = "GitHub: Toggle Pull Requests and Issues",
+-    description = "Show the focused pane's repository: its pull requests and issues, with the agent that works on each. Send reviews, failing checks and issues to agents, review, merge and clean up.",
++    description = "Inspect pull requests, Hunk diffs and issues for the focused pane's repository.",
+     category = "rex-stack",
+-    keywords = "github pull requests pr issues review comments checks ci actions failing inbox octo gh diff agent feedback merge worktree",
++    keywords = "github pull requests pr issues checks ci inbox gh diff hunk",
+     run = function(ctx)
++      local version = rex.json.decode(util.run{ plugin.rex, "version", "--json" })
++      if not version or type(version.api_revision) ~= "number" or version.api_revision < 24 then
++        error("GitHub pane requires Rex API 24 or newer")
++      end
+       -- The pane shows the repository of the pane the key was pressed in,
+       -- also when it is open already.
+-      rex.exec{ BIN, "github", "scope", ctx.block_id }
++      util.run{ BIN, "github", "scope", ctx.block_id }
+       return util.side_pane(BIN, ctx, "github", "after", 72, { BIN, "github" })
+     end,
+   }

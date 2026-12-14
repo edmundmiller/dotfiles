@@ -133,12 +133,26 @@ in
         builtins.replaceStrings
           [ "@rexJj@" "@rexOrchestrate@" "-- @rexUndo@" "-- @rexLeaf@" ]
           [ "${rexJj}/bin/rex-jj" "${config.dotfiles.configDir}/rex/orchestrate.lua" undoSetup leafSetup ]
-          (builtins.readFile "${config.dotfiles.configDir}/rex/init.lua");
+          (builtins.readFile "${config.dotfiles.configDir}/rex/init.lua")
+        # Load only the patched component. A second rexd install would bind
+        # the upstream send, review, merge and cleanup actions again.
+        + optionalString isDarwin ''
+          do
+            local root = "${pkgs.my.rex-stack-github}"
+            local path = package.path
+            package.path = root .. "/share/?.lua;" .. path
+            require("rexstack.github"){ dir = root, rex = "${rexCli}/bin/rex" }
+            package.path = path
+          end
+        '';
       "user.packages" = [
         rexJj
       ]
       ++ optionals isDarwin [
         pkgs.my.neorex
+        pkgs.my.rexd
+        pkgs.go
+        pkgs.gh
         rexCli
       ]
       ++ optionals cfg.leaf.enable [ pkgs.my.leaf-reader ];

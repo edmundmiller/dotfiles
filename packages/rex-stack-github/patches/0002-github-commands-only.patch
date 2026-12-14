@@ -1,0 +1,97 @@
+diff --git a/cmd/rexstack/main.go b/cmd/rexstack/main.go
+index 703d9e9..bc1f6e2 100644
+--- a/cmd/rexstack/main.go
++++ b/cmd/rexstack/main.go
+@@ -10,89 +10,31 @@ import (
+ 	"time"
+ 
+ 	"github.com/tornikegomareli/rex-stack/internal/checkpoint"
+-	"github.com/tornikegomareli/rex-stack/internal/diffview"
+-	"github.com/tornikegomareli/rex-stack/internal/ide"
+-	"github.com/tornikegomareli/rex-stack/internal/monitor"
+ 	"github.com/tornikegomareli/rex-stack/internal/prs"
+ 	"github.com/tornikegomareli/rex-stack/internal/resume"
+ 	"github.com/tornikegomareli/rex-stack/internal/rex"
+ 	"github.com/tornikegomareli/rex-stack/internal/snapshot"
+-	"github.com/tornikegomareli/rex-stack/internal/tree"
+ 	"github.com/tornikegomareli/rex-stack/internal/tui"
+ )
+ 
+ const usage = `usage:
+-  rexstack claude [--review-all] [args...]   start Claude Code with Rex as its IDE
+-  rexstack diff DIR                          show the diff that DIR/manifest.json describes
+-  rexstack checkpoint save --dir D [--agent A] [--pane P] [--note N]
+-  rexstack checkpoint list --dir D
+-  rexstack checkpoint show --dir D [--now] COMMIT
+-  rexstack checkpoint restore --dir D COMMIT
+-  rexstack snapshot --block B [--title T] [--mask REGEX]... [--out DIR] [--no-copy]
+-  rexstack tree [--dir DIR]                  show a file tree that opens files in nvim
+-  rexstack monitor [--pane BLOCK]            show what each agent in Rex uses of the machine
+   rexstack github                            show a repository's pull requests and issues, and the panes whose agents work on them
+   rexstack github scope BLOCK                make the GitHub pane show the repository of BLOCK's folder
+-  rexstack github diff [--dir D] [--remote R] REPO NUMBER
+-  rexstack pause                             keep the Rex app from moving the next pane for a second
+-  rexstack sessions setup                    add the hooks that let Claude Code sessions resume after Rex restarts
+-  rexstack sessions hook                     record a pane's session (Claude Code runs this)
+-  rexstack sessions restore                  resume the sessions that ran when Rex stopped
+-  rexstack tui setup                         add the MCP server and skill that let Claude Code open TUIs
+-  rexstack tui open SPEC                     open a json-render spec beside this pane, and print the outcome
+-  rexstack tui prompt                        print how to write a spec
+-  rexstack tui mcp                           the MCP server for this pane's TUI (Claude Code runs this)`
++  rexstack github diff [--dir D] [--remote R] REPO NUMBER`
+ 
+ func main() {
++	// Rex starts the pane and its floating diff without a login shell.
++	os.Setenv("PATH", os.ExpandEnv("/etc/profiles/per-user/$USER/bin:$HOME/.nix-profile/bin:/run/current-system/sw/bin:$PATH"))
+ 	if len(os.Args) < 2 {
+ 		exit(2, usage)
+ 	}
+ 	switch os.Args[1] {
+-	case "claude":
+-		os.Exit(ide.Run(os.Args[2:]))
+-	case "diff":
+-		if len(os.Args) != 3 {
+-			exit(2, usage)
+-		}
+-		if _, err := diffview.Run(os.Args[2]); err != nil {
+-			exit(1, "rexstack: "+err.Error())
+-		}
+-	case "checkpoint":
+-		if err := checkpointCmd(os.Args[2:]); err != nil {
+-			exit(1, "rexstack: "+err.Error())
+-		}
+-	case "snapshot":
+-		if err := snapshotCmd(os.Args[2:]); err != nil {
+-			exit(1, "rexstack: "+err.Error())
+-		}
+-	case "tree":
+-		fs := flag.NewFlagSet("tree", flag.ExitOnError)
+-		dir := fs.String("dir", ".", "the folder to show")
+-		fs.Parse(os.Args[2:])
+-		if err := tree.Run(tree.Options{Dir: *dir, Self: os.Getenv("REX_BLOCK")}); err != nil {
+-			exit(1, "rexstack: "+err.Error())
+-		}
+-	case "monitor":
+-		fs := flag.NewFlagSet("monitor", flag.ExitOnError)
+-		pane := fs.String("pane", "", "the pane whose agent starts open")
+-		fs.Parse(os.Args[2:])
+-		if err := monitor.Run(monitor.Options{Pane: *pane, Self: os.Getenv("REX_BLOCK")}); err != nil {
+-			exit(1, "rexstack: "+err.Error())
+-		}
+ 	case "github":
+ 		if err := githubCmd(os.Args[2:]); err != nil {
+ 			exit(1, "rexstack: "+err.Error())
+ 		}
+ 	case "pause":
+ 		rex.PauseMotion()()
+-	case "sessions":
+-		if err := sessionsCmd(os.Args[2:]); err != nil {
+-			exit(1, "rexstack: "+err.Error())
+-		}
+-	case "tui":
+-		if err := tuiCmd(os.Args[2:]); err != nil {
+-			exit(1, "rexstack: "+err.Error())
+-		}
+ 	case "resume":
+ 		// PauseMotion starts this to restore the settings it turned off.
+ 		rex.Resume(os.Args[2:], time.Second)

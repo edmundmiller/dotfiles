@@ -1,0 +1,12 @@
+{
+  "source": "https://github.com/tornikegomareli/rex-stack.git",
+  "ref": "b3d7dd666ee68279a9f010643e491dcaa573b728",
+  "patches": ["patches/0001-inspection-only.patch", "patches/0002-github-commands-only.patch"],
+  "checks": [
+    [
+      "sh",
+      "-ec",
+      "if [ $(uname -s) = Darwin ]; then go test ./internal/prs; else export GOOS=darwin GOARCH=arm64 CGO_ENABLED=0; go test -c ./internal/prs; fi; go build ./cmd/rexstack"
+    ]
+  ]
+}
