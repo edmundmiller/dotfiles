@@ -1,0 +1,37 @@
+name: Report NUC failure
+
+# Reporting runs separately, even when deployment fails before checkout or
+# times out. Never check out the triggering revision or execute its artifacts.
+on:
+  workflow_run:
+    workflows: [Deploy NUC, NUC rollout]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+# Serialize duplicates without coalescing failures from different revisions.
+concurrency:
+  group: nuc-failure-${{ github.event.workflow_run.workflow_id }}-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: >-
+      github.repository == 'edmundmiller/dotfiles' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Open or update the deployment incident
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python3 scripts/report_nuc_failure.py

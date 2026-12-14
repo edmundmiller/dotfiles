@@ -56,3 +56,7 @@
 - name: "area:infra"
   color: "c5def5"
   description: "CI, flake infrastructure, and build tooling"
+
+- name: "nuc-deploy-failure"
+  color: "d73a4a"
+  description: "NUC workflow failure investigation in Amp"

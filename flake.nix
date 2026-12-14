@@ -1306,6 +1306,7 @@
                       tests/test_renovate_admission.py \
                       tests/test_bench.py \
                       tests/test_nuc_shipping.py \
+                      tests/test_nuc_failure_reporting.py \
                       tests/test_amp_orb_dispatch.py \
                       tests/test_candidate_ci.py \
                       tests/test_validation.py \

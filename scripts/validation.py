@@ -49,6 +49,8 @@ CHECKS = {
         "tests/test_bench.py",
         "scripts/nuc_shipping.py",
         "tests/test_nuc_shipping.py",
+        "scripts/report_nuc_failure.py",
+        "tests/test_nuc_failure_reporting.py",
         "config/amp-orbs/*",
         "scripts/amp-orb-pilot.sh",
         "tests/test_amp_orb_dispatch.py",
