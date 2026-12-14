@@ -1,9 +1,12 @@
 # TinyType
 
 An experimental macOS autocorrect app built in this repository, not a Hex plugin.
-It uses [Rune](https://github.com/anomalyco/rune), `rune-kit`, and the OpenCode
-theme, following [Hex's](https://github.com/anomalyco/hex) split between Rust UI
-state and a native macOS host. Rune is pinned in `Cargo.toml` and `Cargo.lock`.
+The window uses Effect UI and [effect-rune](https://github.com/just-be-dev/effect-rune)
+to draw native Rune Kit controls with the OpenCode theme. The build embeds
+`ui/main.ts` as a QuickJS bundle in the Rust executable. Effect owns the draft,
+navigation and confirmation state. Rust handles commands, streams window state
+back to Effect and keeps other apps' focused text out of the UI runtime.
+Keep the Rune git revision aligned with effect-rune's workspace when updating.
 
 [TinyFix](https://github.com/cfahlgren1/tinyfix) supplies English spelling and
 context corrections in careful mode. For example, it changes "a letter form
@@ -266,6 +269,8 @@ Red spelling underlines and inline predictions are separate settings.
 From this package directory:
 
 ```sh
+npm --prefix ui ci --ignore-scripts
+npm --prefix ui run build  # repeat after editing TypeScript, before Cargo
 cargo test --locked
 npm --prefix engine test
 xcrun swiftc -O native/PassiveVoice.swift native/TestPassiveVoice.swift -o target/test-passive && target/test-passive

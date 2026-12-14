@@ -119,11 +119,8 @@ fn work(
                 previous = None;
                 pending = false;
             }
-            handle.update(move |s, tx| {
+            handle.update(move |s, _| {
                 if trusted && !s.trusted {
-                    if s.onboarding == Some(crate::onboarding::Step::Access) {
-                        tx.animated();
-                    }
                     s.status = "Accessibility allowed. Autocorrect is paused.".into();
                 }
                 s.trusted = trusted;
@@ -151,15 +148,11 @@ fn work(
                 let reply = engine.request(json!({"op":"check","text":text}))?;
                 let output = reply["text"].as_str().unwrap_or(&text).to_owned();
                 let count = reply["fixes"].as_array().map_or(0, Vec::len);
-                handle.update(move |s, tx| {
+                handle.update(move |s, _| {
                     s.busy = false;
-                    // Editing during inference invalidates the preview, not the newer draft.
-                    if s.draft.text == text {
-                        if s.onboarding == Some(crate::onboarding::Step::Practice) {
-                            tx.animated();
-                        }
-                        s.result = Some((output, count));
-                    }
+                    // Effect only displays this result while the draft still matches.
+                    s.checked = text;
+                    s.result = Some((output, count));
                 });
             }
             Ok(Request::Enabled(generation)) => {
@@ -232,7 +225,6 @@ fn work(
                         handle.update(move |s, _| {
                             s.protected_words = words;
                             s.saving_words = false;
-                            s.word_draft.replace_text("");
                             s.result = None;
                             s.word_status = "Saved on this Mac. Autocorrect remains paused.".into();
                             s.status = "Protected words updated. Autocorrect is paused.".into();

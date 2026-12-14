@@ -1,3 +1,5 @@
 /target/
 /engine/node_modules/
 /engine/.models/
+/ui/node_modules/
+/ui/dist/

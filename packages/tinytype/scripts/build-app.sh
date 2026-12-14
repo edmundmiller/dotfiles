@@ -38,6 +38,8 @@ export DEVELOPER_DIR="$(/usr/bin/xcode-select -p)"
 export SDKROOT="$(/usr/bin/xcrun --sdk macosx --show-sdk-path)"
 export CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP=none
 profile="${TINYTYPE_PROFILE:-dev}"
+npm --prefix "$root/ui" ci --ignore-scripts --no-audit --no-fund
+npm --prefix "$root/ui" run build
 cargo build --manifest-path "$root/Cargo.toml" --locked --profile "$profile"
 binary_profile="$profile"
 if [ "$profile" = dev ]; then binary_profile=debug; fi

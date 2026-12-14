@@ -5,7 +5,9 @@ mod probe;
 #[path = "../src/vocabulary.rs"]
 mod vocabulary;
 
-use probe::{live, onboarding, settings, ui};
+#[cfg(target_os = "macos")]
+use probe::onboarding;
+use probe::{live, settings, ui};
 use tear_pbt::{r#gen as gens, property};
 
 #[tear_pbt::test]

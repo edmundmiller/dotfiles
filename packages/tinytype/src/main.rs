@@ -1,6 +1,5 @@
 mod engine;
 mod host;
-mod protected_words;
 mod onboarding;
 mod settings;
 #[cfg(target_os = "macos")]
@@ -39,27 +38,31 @@ fn main() {
     let ui_enabled = enabled.clone();
     let settings = settings::load();
     rune::orderly_exit();
-    let mut app = rune::App::new(spec)
+    let app = rune::App::new(spec);
+    let window = app.handle();
+    let app = app
         .init(move || {
             let mut state = ui::Ui::new();
             state.settings = settings;
             #[cfg(target_os = "macos")]
-            if onboarding::completed() {
-                state.onboarding = None;
+            {
+                state.setup = !onboarding::completed();
             }
-            state.commands = Some(ui_commands.clone());
-            state.enabled_gate = Some(ui_enabled.clone());
+            state.commands = Some(ui_commands);
+            state.enabled_gate = Some(ui_enabled);
+            state.start(window);
             state
         })
+        .on_quit(|s, _| s.shutdown())
         .keep_running()
         .global_shortcut("cmd+alt+z", |s, _| s.send(host::Request::Undo))
         .global_shortcut("cmd+alt+period", |s, _| s.toggle_enabled());
     let handle = app.handle();
     #[cfg(target_os = "macos")]
-    {
+    let app = {
         let menu_handle = handle.clone();
-        app = app.on_ready(move |_| status_item::install(menu_handle.clone()));
-    }
+        app.on_ready(move |_| status_item::install(menu_handle.clone()))
+    };
     let worker = std::thread::spawn(move || host::run(requests, enabled, handle, settings));
     app.run();
     let _ = commands.send(host::Request::Shutdown);

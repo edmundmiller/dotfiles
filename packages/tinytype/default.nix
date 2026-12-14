@@ -21,10 +21,21 @@ let
         name: _:
         !(builtins.elem (baseNameOf name) [
           "target"
+          "dist"
           "node_modules"
           ".models"
         ]);
     };
+  ui = buildNpmPackage {
+    pname = "tinytype-ui";
+    version = "0.1.0";
+    src = clean ./ui;
+    npmDepsHash = "sha256-Wk3lvs5rZ8XACoEIyxcbS/GCevzUIDyivAUDvCIKers=";
+    npmFlags = [ "--ignore-scripts" ];
+    installPhase = ''
+      install -Dm644 dist/ui.js "$out/ui.js"
+    '';
+  };
   engine = buildNpmPackage {
     pname = "tinytype-engine";
     version = "0.1.0";
@@ -59,7 +70,7 @@ stdenvNoCC.mkDerivation {
       root = ./.;
       fileset = ./Cargo.lock;
     };
-    hash = "sha256-WdxTyewyPGcw6odeKUbmc9pL4/jD0Q3v2e/0sW1Mahk=";
+    hash = "sha256-I1LDu4JigrpiZizzkuT2sFq55Kg09MBrfmgduTbxhAU=";
   };
   nativeBuildInputs = [
     cargo
@@ -87,6 +98,7 @@ stdenvNoCC.mkDerivation {
     export SDKROOT="$(/usr/bin/xcrun --sdk macosx --show-sdk-path)"
     export HOME="$TMPDIR/tinytype-home"
     mkdir -p "$HOME"
+    ln -s ${ui} ui/dist
     cargo build --frozen --release -j "$NIX_BUILD_CORES"
     /usr/bin/xcrun swiftc -O -parse-as-library native/FocusedText.swift \
       native/AccessibilityGuide.swift native/PassiveVoice.swift -o target/focused-text
@@ -106,7 +118,7 @@ stdenvNoCC.mkDerivation {
     ln -s "$out/Applications/TinyType.app/Contents/MacOS/tinytype" "$out/bin/tinytype"
     runHook postInstall
   '';
-  passthru = { inherit engine models; };
+  passthru = { inherit engine models ui; };
   meta = {
     description = "Offline macOS autocorrect with TinyFix and Rune (host-Xcode build)";
     license = lib.licenses.mit;
