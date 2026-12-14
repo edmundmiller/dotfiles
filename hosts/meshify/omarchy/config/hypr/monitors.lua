@@ -37,8 +37,14 @@
 hl.config({ misc = { vrr = 2 } })
 
 -- Kept from your earlier monitors.lua, which is saved as monitors.lua.bak.1796162764.
--- ASUS XG32UCWMG: use the high-refresh 4K mode and keep the stray HDMI
--- connector out of the desktop layout.
+-- ASUS XG32UCWMG: pin the native 4K@240 mode and keep the stray HDMI
+-- connector out of the desktop layout. 240 needs DSC, which the monitor's
+-- OSD had off since October 2026, when disabling it fixed a black screen
+-- through the Mac's CalDigit TS5 dock (mactraitorpro) — a dock-mediated
+-- problem that does not apply to Meshify's direct DisplayPort link. DSC
+-- went back on in December 2026 and the mode list exposed 240 again, so
+-- the pin is real here. If DSC ever goes off again for the Mac, the link
+-- tops out at 4K@120 and this pin must drop to 120 at the same time.
 local omarchy_gdk_scale = 1
 
 hl.env("GDK_SCALE", tostring(omarchy_gdk_scale))
