@@ -24,6 +24,9 @@ server configurations. Linux desktop work is Omarchy-first; Meshify's
 its retired NixOS fallback. Optional desktop modules are not an
 inventory of installed tools.
 
+[Home network](docs/runbooks/home-network.md) covers the gateway, NUC wake command,
+Meshify display and stream checks, and [Steam Deck recovery](hosts/steamdeck/README.md).
+
 The [Nix implementation guide](docs/nix-implementation.md) explains why the
 NixOS hosts use upstream Nix while the Macs use Determinate, compares stable Lix,
 and records the requirements for any future runtime handover.

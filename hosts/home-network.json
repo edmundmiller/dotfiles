@@ -1,0 +1,71 @@
+{
+  "observed": "2026-12-14",
+  "subnet": "192.168.1.0/24",
+  "broadcast": "192.168.1.255",
+  "dhcp": ["192.168.1.64", "192.168.1.253"],
+  "gateway": {
+    "model": "AT&T HUMAX BGW320-500",
+    "lan": "192.168.1.254",
+    "mac": "cc:ab:2c:50:71:41"
+  },
+  "meshify": {
+    "lan": "192.168.1.88",
+    "mac": "a8:5e:45:51:a2:e0",
+    "ethernet": "enp5s0",
+    "tailscale": "100.81.11.67"
+  },
+  "nuc": {
+    "lan": "192.168.1.222",
+    "mac": "1c:69:7a:6f:ac:34",
+    "ethernet": "eno1",
+    "tailscale": "100.112.179.64"
+  },
+  "unas": {
+    "lan": "192.168.1.206",
+    "mac": "d4:5d:64:d5:a1:e0",
+    "ethernet": "enp3s0",
+    "tailscale": "100.86.143.65"
+  },
+  "steamdeck": {
+    "tailscale": null,
+    "dock": {
+      "lan": "192.168.1.60",
+      "mac": "00:e0:4c:68:01:36",
+      "ethernet": "enp4s0f3u1u4",
+      "profile": "Steam Wired Connection",
+      "metric": 50
+    },
+    "wifi": {
+      "lan": "192.168.1.241",
+      "mac": "50:5a:65:81:29:83",
+      "wifi": "wlan0",
+      "profile": "Aviato",
+      "metric": 600
+    }
+  },
+  "mactraitorpro": {
+    "tailscale": "100.98.153.7",
+    "wifi": { "lan": "192.168.1.188", "mac": "16:14:85:64:e3:39" },
+    "lastWiredLease": { "lan": "192.168.1.173", "mac": "64:4b:f0:80:2c:2d" }
+  },
+  "seqeratop": {
+    "tailscale": null,
+    "rex": "100.120.152.113",
+    "rexEndpoint": { "lan": "192.168.1.227", "mac": "70:b5:e8:0f:bc:05" },
+    "previousWifiMac": "80:a9:97:1f:2e:de",
+    "previousEthernetMac": "9c:69:d3:0f:cb:55"
+  },
+  "jodie": {
+    "lan": "192.168.1.114",
+    "mac": "be:fb:a7:40:9b:6e",
+    "wifi": "en0",
+    "tailscale": "100.107.3.32"
+  },
+  "iphone": {
+    "lan": "192.168.1.183",
+    "mac": "36:8d:c0:d5:5d:ac",
+    "wifi": "5 GHz",
+    "tailscale": "100.122.203.94"
+  },
+  "framework-laptop": { "lan": null, "mac": null, "tailscale": "100.123.254.87" }
+}

@@ -8,6 +8,16 @@ update_when: Hardware, cabling, display modes, or a confirmed failure cause chan
 
 # MacBook dock display troubleshooting
 
+## ASUS goes black or shows corruption
+
+On the M3 Pro via TS5 USB-C, changing refresh to 60 Hz and upgrading TS5 firmware
+64.1 to 71.1 didn't clear the fault. **System Setup → DSC Support → Off** on
+the ASUS restored 4K60. That also removes Meshify's 4K240 mode: [change its pin
+to 120 Hz at the same time](../../hosts/meshify/omarchy/README.md#steam-remote-play-to-the-steam-deck).
+For 240 Hz on Meshify, leave DSC on and connect the ASUS directly to the Mac,
+keeping the portrait LG on the TS5. The original test isolated the ASUS path;
+it didn't prove a permanent dual-display fix or distinguish DSC from link renegotiation.
+
 ## Known-good state
 
 Observed on November 6, 2026 at 21:16 America/Chicago, while the user reported

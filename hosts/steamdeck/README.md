@@ -1,0 +1,49 @@
+# Steam Deck · SteamOS
+
+Run [manage](manage) **from Meshify**, not on the Deck. SteamOS owns the OS;
+the repo carries [network settings](../home-network.json) and replays them
+over SSH. No flake activation or SteamOS read-only override is needed.
+
+| Connection             | LAN                      | Policy                                                                   |
+| ---------------------- | ------------------------ | ------------------------------------------------------------------------ |
+| Steam Wired Connection | `192.168.1.60/24` static | Realtek dock, metric 50, autoconnect priority 10, gateway and DNS `.254` |
+| Aviato                 | `192.168.1.241` DHCP     | Wi-Fi fallback, metric 600, autoconnect priority 0                       |
+
+## Restore after a reset
+
+1. Attach Ethernet and join Aviato. Verify both profile names with `nmcli con show` and both MACs against inventory. The saved `Wired connection 1` isn't the Steam dock profile. Confirm `.60` is still available to this dock and outside DHCP.
+2. From the repo root run `hosts/steamdeck/manage apply wifi` if wired addressing is broken, or `hosts/steamdeck/manage apply` over `.60`. Enter the **Deck user's sudo password** at the terminal prompt. SSH alone doesn't authorize NetworkManager, radio or sysctl writes.
+3. Reboot docked when ready. The helper writes saved profiles without bouncing the SSH connection. It disables IPv6 on these two profiles (ignoring Wi-Fi IPv6 left a router-advertised default) and loads `/etc/sysctl.d/40-deck-cross-interface-arp.conf` immediately.
+4. Run `hosts/steamdeck/manage path` after boot and resume. Expect both `all` and `default` ARP values at 1 and `.60` to Meshify. Undock and check `path wifi`, redock and start a new stream. Repeat after SteamOS updates.
+
+See [stream diagnosis and Meshify firewall](../../docs/runbooks/home-network.md)
+and [Advanced Client Options](../meshify/omarchy/README.md#steam-remote-play-to-the-steam-deck).
+
+## SSH access
+
+Keep the devkit pairing and `sshd` on TCP 22 enabled for future agent access.
+The Deck password change did not save and remains open. Verify it locally
+before relying on sudo. Key-based SSH and read-only checks still work.
+
+Try the existing Meshify identity first:
+
+```bash
+ssh -o IdentitiesOnly=yes -i ~/.ssh/deckfix_rsa deck@192.168.1.60
+```
+
+Use `.241` for Wi-Fi after checking the lease. On first connection to each
+address compare the SSH fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`
+in Deck Desktop Mode. The helper requires a known host key.
+
+For a new development host only (separate from Remote Play pairing):
+
+1. Enable Developer Mode in Settings → System. Under Settings → Developer → Development Kit select **Pair new host**.
+2. On Meshify use the existing public key. Only if the identity is absent, create it with `ssh-keygen -t rsa -b 4096 -f ~/.ssh/deckfix_rsa -C Meshify-Amp-RemotePlay-Fix`. Never overwrite an existing key.
+3. Substitute the verified current Deck address if needed. Send only the `.pub` file to the SteamOS devkit service:
+
+   ```bash
+   curl -fsS http://192.168.1.60:32000/properties.json
+   curl -fsS --data-binary @"$HOME/.ssh/deckfix_rsa.pub" http://192.168.1.60:32000/register
+   ```
+
+4. Approve only the expected Meshify request from `.88` on the Deck. Expect `Registered`, then verify SSH.

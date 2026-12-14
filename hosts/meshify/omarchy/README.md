@@ -535,6 +535,99 @@ observed effect on saved settings: Steam removed the game from its running
 list and the next launch retained the profile. A crash during a race is a
 separate issue.
 
+## Steam Remote Play to the Steam Deck
+
+From the repo root run `hosts/steamdeck/manage path` during playback and
+`hosts/steamdeck/manage monitor` with the ASUS awake. Start with the
+[LAN runbook](../../../docs/runbooks/home-network.md) for UFW, the NUC detour
+or wake failures. [SteamOS recovery](../../steamdeck/README.md) covers pairing
+and the dock. Omarchy restore does not install UFW rules or write Steam files.
+
+Under `~/.local/share/Steam/`, inspect `userdata/44476474/config/localconfig.vdf`
+for account settings, `config/config.vdf` for global state and
+`logs/streaming_log.txt` for the actual encoder and negotiation. Change settings
+in Steam → Settings → Remote Play → Advanced Host Options.
+
+| Host setting      | Verified state                                         | Evidence from `streaming_log.txt`                                  |
+| ----------------- | ------------------------------------------------------ | ------------------------------------------------------------------ |
+| Remote Play       | Enabled; Deck is a paired client                       | `EnableStreaming` in the account's `localconfig.vdf`               |
+| Hardware encoding | On; NVENC active                                       | `Created encoder NVENC for codec 4`, `hardware_enabled=true`       |
+| Encoder driver    | `libva-nvidia-driver` 0.0.18                           | runs with `NVD_BACKEND=direct` and `LIBVA_DRIVER_NAME=nvidia`      |
+| Codec             | H.264 only                                             | the VA-API bridge exposes no HEVC or AV1 encode                    |
+| Capture           | Games: Vulkan NV12; desktop: X11 with libyuv           | `Game Vulkan NV12 + NVENC H264`                                    |
+| Resolution        | games keep local profiles; NVENC scales to the request | `capture size 3840x2160` → `Capture resolution set to 1920x1080`   |
+| Bandwidth         | client-controlled; the host link is not the constraint | `Streaming bitrate: Automatic`, target 15,000, burst 75,000 Kbit/s |
+
+Before the LAN fixes (December 13), Path of Exile 2 (2694490) negotiated
+1080p at 59.9 FPS, Balanced, 15–19 Mbps, 60–69% link quality and 1–2 ms ping.
+The Deck used VAAPI on RADV VANGOGH. The logged peer `192.168.1.222` was the
+NUC, not the Deck's Wi-Fi address. Restart the stream after docking.
+
+Recommended Deck settings (not verified applied), Steam → Settings → Remote Play →
+**Advanced Client Options**:
+
+| Deck setting          | Change to              | Why                                                                |
+| --------------------- | ---------------------- | ------------------------------------------------------------------ |
+| Resolution Limit      | Automatic              | follows the active display: the TV when docked, 1280x800 handheld  |
+| Quality preset        | Beautiful              | raises the bitrate target above the ~15–19 Mbps that Balanced held |
+| Bandwidth Limit       | 50 Mbit/s or Unlimited | both ends are wired when docked; Automatic settles lower on Wi-Fi  |
+| HEVC Video, AV1 Video | Off                    | the host hardware-encodes H.264 only                               |
+| Hardware Decoding     | On                     | confirmed working via VAAPI in the reference session               |
+| Framerate Limit       | Automatic              | matched the TV's ~60 Hz in the reference session                   |
+
+Set the TV output on the Deck under Settings → Display. For a 4K TV, choose
+4K there and leave Resolution Limit automatic. The reference stream was 1080p.
+
+### ASUS XG32UCWMG on DP-3
+
+| System Setup → DSC Support | Meshify direct DP 1.4                         | Mac via CalDigit TS5                                             |
+| -------------------------- | --------------------------------------------- | ---------------------------------------------------------------- |
+| On (current)               | `3840x2160@240`, scale 2; measured 240.016 Hz | Previously black or corrupt; bypass dock for ASUS                |
+| Off                        | Change pin to `3840x2160@120`                 | [Restored 4K60](../../../docs/runbooks/macbook-dock-displays.md) |
+
+Change [monitors.lua](config/hypr/monitors.lua), `~/.config/hypr/monitors.lua`
+and legacy `~/.config/hypr/monitors.conf` together. With DSC off, Hyprland
+can silently fall back even though the sleeping display reports 240. Wake it,
+check `hyprctl monitors all` for the advertised mode, then verify the active
+rate. `misc.vrr = 2` means fullscreen only; fullscreen mpv verified VRR at 240.
+
+### Local game profiles
+
+Streaming leaves every game's local profile untouched, so desktop play keeps
+the profiles documented in the sections above. Rocket League renders
+3840x2160 16:9: full-frame on the TV, letterboxed only on the handheld's
+16:10 panel; its 120 FPS cap leaves the GPU headroom the encode needs.
+Galactic Racer streams closest to ideal handheld — a 1440p render at a 60
+FPS cap needs a single downscale to the 800p panel — and its 16:9 output
+suits the TV directly. Path of Exile 2 at 4K is the heaviest host load and
+still hardware-encodes comfortably; the encode engine sat near 7% while the
+host GPU ran at 83–84%. Fortnite cannot stream until it is added as a
+non-Steam game (Steam → Games → Add a Non-Steam Game); Remote Play launches
+Steam entries only, and no `shortcuts.vdf` exists yet.
+
+### Traffic priority and rollback
+
+In Advanced Host Options, keep **Prioritize network traffic** and hardware
+encoding on, NVFBC off. Steam stores `EnableTrafficPriority` as `"1"` under
+`streaming_v2` in `localconfig.vdf`. Leave the hex `ClientConfig` alone:
+it belongs to the client. The saved flag doesn't prove a QoS benefit.
+
+Backups: the Steam baseline is under
+`~/.local/state/steam-remoteplay/backups/20261213-185140/` (`config.vdf`,
+the account `localconfig.vdf`, `streaming_log.txt`). The monitor config has
+two baselines: `~/.local/state/hypr-monitors/backups/20261213-191100/`
+holds the original files whose `@240` pin was a phantom, and
+`~/.local/state/hypr-monitors/backups/20261213-192645/` holds the `@120`
+files from before the DSC-on re-pin to `@240`. Each carries the pre-change
+`hyprctl monitors -j` state; the later one also saved the DSC-on mode
+list. One host-side setting has changed since that baseline:
+`EnableTrafficPriority` was turned on at 20:27 on December 13, 2026, and the
+pre-change `localconfig.vdf` is under
+`~/.local/state/steam-remoteplay/backups/20261213-202253/` (captured with
+Steam running; its sha256 matches the live file at capture time). To revert
+just that toggle, flip it off in the settings page; restoring the file
+itself needs Steam closed.
+
 ## Steam crash notifications
 
 On December 1, 2026, crash notifications for `steamwebhelper` were muted at

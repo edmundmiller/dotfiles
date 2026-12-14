@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+inventory=$(dirname "$0")/../home-network.json
+field() { jq -er "$1" "$inventory"; }
+host=$(field .meshify.lan)
+nic=$(field .meshify.ethernet)
+dock=$(field .steamdeck.dock.lan)
+wifi=$(field .steamdeck.wifi.lan)
+
+monitor() {
+  hyprctl -j monitors | jq -e '
+    map(select(.name == "DP-3")) | .[0] |
+    {name,width,height,refreshRate,scale,vrr,dpmsStatus,
+     advertised: any(.availableModes[]?; startswith("3840x2160@240"))} |
+    ., (.dpmsStatus and .advertised and .width == 3840 and .height == 2160
+        and .scale == 2 and (.refreshRate - 240 | fabs) < 1)'
+  hyprctl -j getoption misc:vrr | jq -e '.int == 2'
+  errors=$(hyprctl configerrors)
+  if [[ -n $errors ]]; then printf '%s\n' "$errors" >&2; return 1; fi
+}
+
+firewall() {
+  [[ $(hostname -s) == meshify ]] || { echo 'Run firewall on Meshify.' >&2; return 1; }
+  for addr in "$dock" "$wifi"; do
+    for proto in udp tcp; do
+      sudo ufw allow from "$addr" to any port 27031:27036 proto "$proto" comment 'Deck streaming'
+    done
+  done
+  sudo ufw status numbered
+}
+
+# Sent to the Deck's Bash login shell. Reapply only after reboot so SSH stays up.
+configure() {
+  [[ $(< /etc/hostname) == steamdeck && $(< "/sys/class/net/$wired/address") == "$mac" ]] || {
+    echo 'Expected steamdeck with the recorded dock attached.' >&2; return 1;
+  }
+  nmcli con show "$lan_profile" >/dev/null
+  nmcli con show "$wifi_profile" >/dev/null
+  sudo -v
+  printf '%s\n' net.ipv4.conf.{all,default}.arp_ignore=1 |
+    sudo tee /etc/sysctl.d/40-deck-cross-interface-arp.conf >/dev/null
+  sudo sysctl -p /etc/sysctl.d/40-deck-cross-interface-arp.conf
+  sudo nmcli con mod "$lan_profile" connection.autoconnect yes connection.autoconnect-priority 10 \
+    ipv4.method manual ipv4.addresses "$dock/$prefix" ipv4.gateway "$gateway" ipv4.dns "$gateway" \
+    ipv4.route-metric "$low" ipv6.route-metric "$low" ipv6.method disabled
+  sudo nmcli con mod "$wifi_profile" connection.autoconnect yes connection.autoconnect-priority 0 \
+    ipv4.method auto ipv4.route-metric "$high" ipv6.route-metric "$high" ipv6.method disabled ipv6.never-default yes
+  sudo nmcli radio wifi on
+  echo 'Profiles saved. Reboot docked, then run manage path on Meshify.'
+}
+
+sample() {
+  local -A start=()
+  ip -4 route
+  ip -4 route get "$host"
+  sysctl net.ipv4.conf.{all,default}.arp_ignore
+  echo 'Steam TCP control (may predate docking):'
+  ss -nt "dst $host and dport = :27036"
+  echo 'Connected UDP peers (unconnected sockets will not appear):'
+  ss -una "dst $host and dport >= :27031 and dport <= :27036"
+  echo 'All receive traffic over 5 seconds, not Steam alone:'
+  for dev in "$wired" "$radio"; do
+    file=/sys/class/net/$dev/statistics/rx_bytes
+    if [[ -r $file ]]; then start[$dev]=$(< "$file"); fi
+  done
+  sleep 5
+  for dev in "${!start[@]}"; do
+    end=$(< "/sys/class/net/$dev/statistics/rx_bytes")
+    awk -v dev="$dev" -v bytes="$((end - start[$dev]))" 'BEGIN {printf "%s: %.2f Mbit/s\n",dev,bytes*8/5000000}'
+  done
+}
+
+case ${1:-} in
+  monitor) monitor; exit ;;
+  firewall) firewall; exit ;;
+  path|apply) ;;
+  *) echo 'Usage: manage monitor | firewall | {path|apply} [dock|wifi]' >&2; exit 2 ;;
+esac
+case ${2:-dock} in
+  dock) target=$dock ;;
+  wifi) target=$wifi ;;
+  *) exit 2 ;;
+esac
+
+wired=$(field .steamdeck.dock.ethernet)
+radio=$(field .steamdeck.wifi.wifi)
+opts=(-oBatchMode=yes -oIdentitiesOnly=yes -oStrictHostKeyChecking=yes -oConnectTimeout=5 -i "$HOME/.ssh/deckfix_rsa")
+if [[ $1 == path ]]; then
+  for addr in "$dock" "$wifi"; do
+    route=$(ip -4 route get "$addr")
+    echo "$route"
+    if [[ $route != *"dev $nic src $host "* ]]; then echo 'Unexpected LAN route; check Tailscale table 52.' >&2; fi
+    ip neigh show "$addr"
+  done
+  tailscale debug prefs | jq '{RouteAll}'
+  awk '/^### tuple ### allow/ && /2703[1-6]/ {print $5, $6, $9}' /etc/ufw/user.rules
+  remote="$(declare -p wired radio host); $(declare -f sample); sample"
+else
+  mac=$(field .steamdeck.dock.mac)
+  lan_profile=$(field .steamdeck.dock.profile)
+  wifi_profile=$(field .steamdeck.wifi.profile)
+  low=$(field .steamdeck.dock.metric)
+  high=$(field .steamdeck.wifi.metric)
+  gateway=$(field .gateway.lan)
+  prefix=$(field '.subnet | split("/")[1]')
+  opts+=(-t)
+  remote="$(declare -p wired mac lan_profile wifi_profile dock prefix gateway low high); $(declare -f configure); configure"
+fi
+# Inventory and functions live on Meshify; declare -p quotes values for remote Bash.
+# shellcheck disable=SC2029
+ssh "${opts[@]}" "deck@$target" 'set -euo pipefail;' "$remote"

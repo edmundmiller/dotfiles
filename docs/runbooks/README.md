@@ -17,6 +17,7 @@ Operational runbooks for the dotfiles infrastructure.
 | [rebuild-failure.md](rebuild-failure.md)                                     | `darwin-rebuild` or `nixos-rebuild` fails                                           |
 | [candidate-ci.md](candidate-ci.md)                                           | Publish to main after local checks; deploy only green main revisions                |
 | [deploy-nuc.md](deploy-nuc.md)                                               | Deploying to the NUC server with `hey nuc`                                          |
+| [home-network.md](home-network.md)                                           | Gateway access, LAN hairpins, waking Meshify, Steam Deck streaming or ASUS DSC      |
 | [meshify-bios-update.md](meshify-bios-update.md)                             | Updating Meshify's ASUS PRIME X570-P BIOS locally                                   |
 | [meshify-galactic-racer-quit-crash.md](meshify-galactic-racer-quit-crash.md) | Galactic Racer (Steam 4078430) crashes on quit under Proton; mute popups or revisit |
 | [macbook-dock-displays.md](macbook-dock-displays.md)                         | Comparing a failed MacBook dock/display connection with a working baseline          |
