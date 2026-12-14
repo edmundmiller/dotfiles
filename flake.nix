@@ -25,8 +25,9 @@
     # jj 0.46 needs Rust 1.97.1; upgrade it without moving the host package set.
     nixpkgs-jj.url = "github:NixOS/nixpkgs/31ecbaca1bdefa45dffc409f0250bd8039ea0010";
     nixpkgs-node.url = "nixpkgs/nixos-25.11"; # newer Node 24 LTS while nixos-unstable catches up
-    # The small channel carries HA security fixes ahead of the full channel.
-    nixpkgs-hass.url = "github:NixOS/nixpkgs/nixos-unstable-small";
+    # Temporary Sundown rollout pin: keep the running HA 2026.12.2 build.
+    # Restore nixos-unstable-small (714c2803) at the next approved HA restart.
+    nixpkgs-hass.url = "github:NixOS/nixpkgs/c794b77c26cced30be97f482ad05f232364bfd38";
     home-manager.url = "github:nix-community/home-manager/master";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
     # Branch must match nixpkgs' release (lib.version); master tracks the next one.
