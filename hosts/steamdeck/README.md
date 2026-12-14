@@ -21,8 +21,10 @@ and [Advanced Client Options](../meshify/omarchy/README.md#steam-remote-play-to-
 
 ## Change the Deck password
 
-**Resolved:** Settings → Developer didn't save the change. Running `passwd`
-over SSH worked. To look up the current password, run `op read op://Private/Steamdeck/password`
+**Resolved:** On December 14, 2026, we tried **Settings → Developer → Set user password**.
+It failed to save the change. Connecting over SSH and running `passwd` worked.
+
+To look up the current password, run `op read op://Private/Steamdeck/password`
 only in a private, unrecorded terminal on Meshify. It prints the password.
 
 Connect from Meshify:
