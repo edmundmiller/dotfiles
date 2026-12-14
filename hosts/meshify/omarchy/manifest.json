@@ -550,6 +550,11 @@
       "command": "syncthing"
     },
     {
+      "name": "tailscale",
+      "manager": "repo",
+      "command": "tailscale"
+    },
+    {
       "name": "webkitgtk-6.0",
       "manager": "repo"
     },

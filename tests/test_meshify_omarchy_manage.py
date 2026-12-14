@@ -150,6 +150,40 @@ class ManageCliTest(unittest.TestCase):
         self.assertIn("checksum mismatch", result.stderr)
         self.assertFalse(Path(env["PACKAGE_STATE"]).exists())
 
+    def test_restore_keeps_meshify_on_local_ethernet(self) -> None:
+        self.write_minimal_module()
+        env = self.locked_install_environment()
+        manifest = json.loads((self.module / "manifest.json").read_text())
+        packages = json.loads(MANAGE.with_name("manifest.json").read_text())["packages"]
+        manifest["packages"] = [p for p in packages if p["name"] == "tailscale"]
+        self.write_json("manifest.json", manifest)
+        Path(env["PACKAGE_STATE"]).write_text("tailscale 1.0-1\n")
+        (self.root / "bin" / "systemctl").symlink_to("/usr/bin/true")
+        cli = self.root / "bin" / "tailscale"
+        cli.write_text(
+            "#!/usr/bin/env bash\n"
+            'echo "$*" >> "$ACTION_LOG"\n'
+            'case "$*" in\n'
+            '  "debug prefs") cat "$HOME/prefs" ;;\n'
+            '  "set --accept-routes=false") echo \'{"RouteAll":false}\' > "$HOME/prefs" ;;\n'
+            "  *) exit 1 ;;\nesac\n"
+        )
+        cli.chmod(0o755)
+        offline = self.run_manage("restore", "--no-system", "--no-secrets", env=env)
+        self.assertEqual(offline.returncode, 0, offline.stderr)
+        self.assertFalse(Path(env["ACTION_LOG"]).exists())
+        for prefs in ('{"RouteAll":true}', "{}", ""):
+            (self.home / "prefs").write_text(prefs)
+            check = self.run_manage("check", "--no-secrets", env=env)
+            self.assertNotEqual(check.returncode, 0)
+            self.assertIn("--accept-routes=false", check.stderr)
+        for _ in range(2):
+            result = self.run_manage("restore", "--no-secrets", env=env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(
+                json.loads((self.home / "prefs").read_text()), {"RouteAll": False}
+            )
+
     def test_library_package_needs_no_command_but_must_be_installed(self) -> None:
         self.write_minimal_module()
         env = self.locked_install_environment()

@@ -163,6 +163,18 @@ Useful options:
 --yes         confirm reviewed plugin updates non-interactively
 ```
 
+## Tailscale
+
+On a fresh install, start and enable `tailscaled`, sign in to the tailnet,
+and set the local operator with `sudo tailscale set --operator="$USER"`.
+Rerun `./manage restore` after enrollment. It sets `--accept-routes=false`
+without changing other preferences. Meshify ignores all advertised subnet
+routes because the NUC advertises `192.168.1.0/24` over Meshify's own LAN.
+
+`./manage check` requires `RouteAll` to be false. Both commands skip Tailscale
+with `--no-system`. Verify `ip route get 192.168.1.60` and `ip route get
+192.168.1.241` both show `dev enp5s0`.
+
 ## Sources of truth
 
 - `manifest.json` declares file mappings and modes, packages, services, private

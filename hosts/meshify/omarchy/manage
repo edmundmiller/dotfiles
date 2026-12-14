@@ -631,6 +631,11 @@ check_system_state() {
     fi
   done < <(jq -r '.packages[] | [.name, (.command // "-"), (.version // "-")] | @tsv' "$MANIFEST")
 
+  if jq -e 'any(.packages[]; .name == "tailscale")' "$MANIFEST" >/dev/null; then
+    tailscale debug prefs | jq -es 'length == 1 and .[0].RouteAll == false' >/dev/null \
+      || report_error "cannot confirm Tailscale --accept-routes=false; check tailscaled and run manage restore"
+  fi
+
   while IFS=$'\t' read -r service enabled; do
     if [[ $enabled == false ]]; then
       if systemctl --user is-active --quiet "$service" 2>/dev/null \
@@ -782,6 +787,10 @@ stop_retired_services() {
 restore_runtime_state() {
   local plugins id enabled
   (( NO_SYSTEM )) && return 0
+  # The NUC advertises Meshify's directly connected Ethernet subnet.
+  if jq -e 'any(.packages[]; .name == "tailscale")' "$MANIFEST" >/dev/null; then
+    tailscale set --accept-routes=false || fail "start tailscaled and configure the Tailscale operator (README.md#tailscale)"
+  fi
   if jq -e 'any(.plugins[]; .setup == "omamail")' "$LOCKFILE" >/dev/null; then
     update-desktop-database "$TARGET_HOME/.local/share/applications"
     HOME="$TARGET_HOME" xdg-mime default dev.huacnlee.omamail.mailto.desktop x-scheme-handler/mailto
