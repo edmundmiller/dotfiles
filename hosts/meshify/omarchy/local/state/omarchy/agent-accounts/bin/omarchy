@@ -1,0 +1,15 @@
+#!/bin/bash
+# The packaged router resolves subcommands beside itself instead of using PATH.
+if [[ $1 == agent ]]; then
+  for arg in "${@:2}"; do
+    case $arg in
+      --) break ;;
+      -h|--help) exec /usr/bin/omarchy "$@" ;;
+    esac
+  done
+  case $2 in
+    ''|--pick|--inline|--agent|--app-id=*|--prompt) exec omarchy-agent "${@:2}" ;;
+    make) [[ $3 == game ]] && exec omarchy-agent-make "${@:3}" ;;
+  esac
+fi
+exec /usr/bin/omarchy "$@"

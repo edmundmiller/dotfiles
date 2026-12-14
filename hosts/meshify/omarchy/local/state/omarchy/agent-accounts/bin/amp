@@ -1,0 +1,5 @@
+#!/bin/bash
+if [[ -x $HOME/.amp/bin/amp ]]; then
+  exec "$HOME/.amp/bin/amp" "$@"
+fi
+exec /usr/bin/amp "$@"

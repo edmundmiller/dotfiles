@@ -1,0 +1,6 @@
+#!/bin/bash
+# An untargeted game otherwise bypasses the agent and opens Game Vibes Studio.
+if [[ $1 == game && $(omarchy-default-agent) == amp ]]; then
+  set -- --agent amp "$@"
+fi
+exec /usr/bin/omarchy-agent-make "$@"

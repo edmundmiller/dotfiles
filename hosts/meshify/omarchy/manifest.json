@@ -385,6 +385,30 @@
       "sourceMode": "0644"
     },
     {
+      "source": "local/state/omarchy/agent-accounts/bin/amp",
+      "target": ".local/state/omarchy/agent-accounts/bin/amp",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "local/state/omarchy/agent-accounts/bin/omarchy",
+      "target": ".local/state/omarchy/agent-accounts/bin/omarchy",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "local/state/omarchy/agent-accounts/bin/omarchy-agent",
+      "target": ".local/state/omarchy/agent-accounts/bin/omarchy-agent",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "local/state/omarchy/agent-accounts/bin/omarchy-agent-make",
+      "target": ".local/state/omarchy/agent-accounts/bin/omarchy-agent-make",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
       "source": "local/state/omarchy/toggles/crash-ignore/steamwebhelper",
       "target": ".local/state/omarchy/toggles/crash-ignore/steamwebhelper",
       "mode": "0644",

@@ -1,0 +1,51 @@
+#!/bin/bash
+set -eo pipefail
+
+original=("$@")
+agent=$(omarchy-default-agent)
+prompt=
+while (($#)); do
+  case $1 in
+    --agent) agent=${2:?}; shift 2 ;;
+    --prompt) prompt=${2:?}; shift 2 ;;
+    --pick|--inline|--app-id=*) shift ;;
+    *) exec /usr/bin/omarchy-agent "${original[@]}" ;;
+  esac
+done
+if [[ $agent != amp ]]; then
+  exec /usr/bin/omarchy-agent "${original[@]}"
+fi
+
+trap 'notify-send -u critical "Amp Desktop" "Could not launch or finish the task. Check the Meshify runner and Amp Desktop."' ERR
+runner=runner:meshify-amp-app
+
+open_and_focus() {
+  local attempt
+  xdg-open "amp://open?url=$(jq -nr --arg url "$1" '$url | @uri')" </dev/null
+  # Meshify places new Amp windows on workspace 2 silently.
+  for ((attempt = 0; attempt < 50; attempt++)); do
+    omarchy-hyprland-focus-app '^amp-desktop$' && return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+if [[ -z $prompt ]]; then
+  url=$(amp threads new --executor "$runner")
+  open_and_focus "$url"
+  exit 0
+fi
+
+# The runner stays alive in the tray, so check for a window instead of a process.
+open_if_closed() {
+  local id
+  read -r id || return 1
+  if hyprctl clients -j | jq -e 'any(.[]; .class == "amp-desktop" and .mapped)' >/dev/null; then
+    return 0
+  fi
+  open_and_focus "https://ampcode.com/threads/$id"
+}
+
+amp --executor "$runner" --no-archive-after-execute --stream-json --execute "$prompt" </dev/null |
+  jq --unbuffered -er 'select(.type == "system" and .subtype == "init") | .session_id | select(test("^T-[0-9a-f-]{36}$"))' |
+  open_if_closed

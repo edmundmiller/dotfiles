@@ -870,6 +870,15 @@ Enable **Open at Login** and keep **Show in Tray** on. Meshify's app-managed
 runner is `meshify-amp-app`. Its service keeps running when the app window
 closes and starts with the user session. It is unavailable while meshify sleeps.
 
+Select Amp with `omarchy default agent --select amp`. The account dispatchers
+prefer the self-updating `~/.amp/bin/amp` over the packaged CLI. Blank threads
+open in Amp Desktop. Crash reports, prompts and Make actions run in the background
+if Amp has a window on any workspace. Otherwise they open and focus the new
+thread, even when Amp is running in the tray. Explicit selections
+of another agent, provider or local model still use Omarchy's own launcher.
+Run `python3 tests/test_meshify_amp_actions.py` after Omarchy updates to check
+the installed entry points without starting a paid task.
+
 `config/hypr/autostart.lua` assigns Chrome to workspace 1, Amp Desktop to 2,
 the installed Discord web app to 4, and Rocket League to 5. New windows open
 there without switching the current workspace. Grok Bot stays on 10. These
