@@ -296,10 +296,35 @@ jobs:
           retention-days: 3
           if-no-files-found: warn
 
+  vm-hosts:
+    name: Host VM Tests (Linux)
+    needs: plan
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Allow Nix builders to use KVM
+        run: sudo chmod 0666 /dev/kvm
+      - uses: DeterminateSystems/nix-installer-action@main
+        with:
+          extra-conf: accept-flake-config = true
+      - name: Validate host regressions
+        env:
+          NIX_GITHUB_TOKEN: ${{ secrets.NIX_PRIVATE_GITHUB_TOKEN }}
+          REX_TOKEN: ${{ secrets.REX_TOKEN }}
+        run: |
+          umask 077
+          rex_netrc=$(mktemp "$RUNNER_TEMP/rex-netrc.XXXXXX")
+          trap 'rm -f "$rex_netrc"' EXIT
+          printf 'machine pkgs.superlogical.com login rex password %s\n' "$REX_TOKEN" > "$rex_netrc"
+          unset REX_TOKEN
+          export NIX_CONFIG="${NIX_CONFIG:-}"$'\n'"netrc-file = $rex_netrc"
+          python3 scripts/validation.py --platform hosts-vm
+
   # Keep stable result names for reporting, Renovate admission and deployment CI.
   required-checks:
     name: ${{ matrix.context }}
-    needs: [plan, checks, darwin, vm-services]
+    needs: [plan, checks, vm-hosts, darwin, vm-services]
     if: always()
     runs-on: ubuntu-26.04
     strategy:
@@ -310,6 +335,7 @@ jobs:
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           LINUX_RESULT: ${{ needs.checks.result }}
+          HOSTS_RESULT: ${{ needs.vm-hosts.result }}
           DARWIN_REQUIRED: ${{ github.event_name == 'workflow_dispatch' && inputs.darwin }}
           DARWIN_RESULT: ${{ needs.darwin.result }}
           SERVICES_REQUIRED: ${{ github.event_name == 'workflow_dispatch' && inputs.services_vm }}
@@ -317,6 +343,7 @@ jobs:
         run: |
           test "$PLAN_RESULT" = success
           test "$LINUX_RESULT" = success
+          test "$HOSTS_RESULT" = success
           for result in "$DARWIN_REQUIRED:$DARWIN_RESULT" "$SERVICES_REQUIRED:$SERVICES_RESULT"; do
             case "$result" in
               true:success|false:skipped) ;;

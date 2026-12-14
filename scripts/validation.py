@@ -289,6 +289,11 @@ DARWIN_CHECKS = [
     "dji-mic-mini-platform-boundaries",
 ]
 
+VM_CHECKS = {
+    "hosts-vm": ["vm-nuc-lan-routing", "vm-nuc-agent-restart-guard", "unas-late-bulk"],
+    "services-vm": ["vm-services-gatus-vm-test"],
+}
+
 PLATFORM_PATHS = {
     "darwin": [
         "hosts/mactraitorpro/*",
@@ -298,6 +303,7 @@ PLATFORM_PATHS = {
         "config/*",
     ],
     "services-vm": ["modules/services/*"],
+    "hosts-vm": ["*"],
     "nixos": ["hosts/nuc/*", "modules/*", "packages/*", "config/*"],
 }
 
@@ -543,7 +549,7 @@ def plan(root, args):
         return {
             "files": files,
             "hooks": False,
-            "checks": [],
+            "checks": VM_CHECKS.get(target, []),
             "packages": [],
             "integration": False,
             "flue": False,
@@ -770,11 +776,6 @@ def execute(root, selection, github_token=""):
             nix + ["flake", "check", "--no-write-lock-file", "--print-build-logs"],
             env=env,
         )
-    elif target and system:
-        name = {
-            "services-vm": "vm-services-gatus-vm-test",
-        }[target]
-        run(target, build + [f".#checks.{system}.{name}"], env=env)
 
     if selection["flue"]:
         adapter = root / "packages/flue-evlog"
@@ -904,7 +905,7 @@ def main(argv=None):
     )
     parser.add_argument(
         "--platform",
-        choices=["darwin", "nixos", "services-vm"],
+        choices=["darwin", "nixos", *VM_CHECKS],
         help="Explicit host evaluation or VM suite, separate from portable checks",
     )
     parser.add_argument(
@@ -950,7 +951,7 @@ def main(argv=None):
         parser.error(
             "--platform darwin requires an aarch64 Darwin builder; nothing ran"
         )
-    if args.platform in ("nixos", "services-vm") and not args.plan and (
+    if args.platform in ("nixos", *VM_CHECKS) and not args.plan and (
         platform.system() != "Linux" or platform.machine() != "x86_64"
     ):
         parser.error(

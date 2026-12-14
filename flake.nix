@@ -1950,6 +1950,10 @@
               };
             }
             // lib.optionalAttrs (system == "x86_64-linux") {
+              vm-nuc-lan-routing = import ./hosts/nuc/_tests/lan-routing.nix {
+                inherit pkgs;
+                nuc = self.nixosConfigurations.nuc.config;
+              };
               vm-nuc-agent-restart-guard = import ./hosts/nuc/_tests/agent-restart-guard.nix { inherit pkgs; };
             }
             # NixOS VM tests, auto-discovered from modules/**/_tests/*-test.nix.

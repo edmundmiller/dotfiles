@@ -260,8 +260,10 @@ archived messages.
 Two pre-existing duplicate definitions blocked NAS evaluation: NFS mount
 requirements in `nas.nix` and the identical deployment sudo rule in `users.nix`.
 The duplicates were removed without weakening mount requirements or changing
-sudo permissions. Default CI runs selected portable checks, not full NAS host
-evaluation. The `unas-late-bulk` VM test exists but is not selected by default.
+sudo permissions. Default CI runs `unas-late-bulk` against the host's mount
+definitions. It checks SSH availability without the disks, share recovery when
+they arrive, and refusal to serve a wrong mount. Run `hey check --platform
+hosts-vm` on x86_64 Linux with KVM to repeat the host suite.
 
 ## Notes
 
