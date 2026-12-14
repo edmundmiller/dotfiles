@@ -4,10 +4,10 @@ Run [manage](manage) **from Meshify**, not on the Deck. SteamOS owns the OS;
 the repo carries [network settings](../home-network.json) and replays them
 over SSH. No flake activation or SteamOS read-only override is needed.
 
-| Connection             | LAN                      | Policy                                                                   |
-| ---------------------- | ------------------------ | ------------------------------------------------------------------------ |
-| Steam Wired Connection | `192.168.1.60/24` static | Realtek dock, metric 50, autoconnect priority 10, gateway and DNS `.254` |
-| Aviato                 | `192.168.1.241` DHCP     | Wi-Fi fallback, metric 600, autoconnect priority 0                       |
+| Connection             | LAN                      | Policy                                                                                                               |
+| ---------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| Steam Wired Connection | `192.168.1.60/24` static | Realtek dock, metric 50, autoconnect priority 10, gateway and DNS `.254`                                             |
+| Aviato                 | `192.168.1.241` DHCP     | [Router reservation](../../docs/runbooks/home-network.md#deck-wi-fi-reservation), metric 600, autoconnect priority 0 |
 
 ## Restore after a reset
 

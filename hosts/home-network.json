@@ -38,6 +38,7 @@
     "wifi": {
       "lan": "192.168.1.241",
       "mac": "50:5a:65:81:29:83",
+      "allocation": "fixed",
       "wifi": "wlan0",
       "profile": "Aviato",
       "metric": 600

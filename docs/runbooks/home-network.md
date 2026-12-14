@@ -56,8 +56,8 @@ with `sudo ufw delete NUMBER`. Recheck before each deletion. No port forwarding.
 
 ## Gateway and addresses
 
-[Inventory](../../hosts/home-network.json) feeds the Deck helper. It records
-observations, not reservations. Meshify, NUC, UNAS and the dock use Ethernet;
+[Inventory](../../hosts/home-network.json) feeds the Deck helper. Treat leases
+as observations unless marked `allocation: fixed`. Meshify, NUC, UNAS and the dock use Ethernet;
 the Deck also stays on Aviato. `null` means no verified mapping. Seqeratop's
 Rex endpoint identifies a service, not a host Tailscale IP. Private Wi-Fi MACs
 can change. Match gateway entries against `ip neigh` and `tailscale status`.
@@ -74,3 +74,15 @@ from the Wi-Fi password. Keep it out of chat and files. Ask before changes.
 and `wake-meshify` (UDP broadcast `.255:9` to Meshify's Ethernet MAC). Prefer
 suspend. From an authorized NUC session, `mise --cd ~/.config/dotfiles run meshify:play`
 also starts Rocket League. Don't use that as a wake-only probe.
+
+### Deck Wi-Fi reservation
+
+**Resolved:** The owner confirmed **Fixed Allocation** for the Deck's Wi-Fi
+MAC (`steamdeck.wifi.mac` in the inventory) at `.241` under BGW320
+[Home Network → IP Allocation](http://192.168.1.254/cgi-bin/ipalloc.ha).
+Leave Aviato on automatic DHCP. The `steamdeck` dock row can show DHCP:
+SteamOS sets `.60` manually on Ethernet, outside the pool.
+
+To undo with approval, match the Wi-Fi MAC on that page, return only that
+entry to DHCP and save. Reconnect Wi-Fi, check the new lease and update the
+inventory and Meshify firewall if it changed. Remove the `allocation` marker.
