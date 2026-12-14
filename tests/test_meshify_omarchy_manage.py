@@ -113,6 +113,7 @@ class ManageCliTest(unittest.TestCase):
     def test_archive_restore_checks_drift_and_is_idempotent(self) -> None:
         self.write_minimal_module()
         env = self.locked_install_environment()
+        (self.root / "bin" / "systemctl").symlink_to("/usr/bin/true")
         payload = b"locked package fixture"
         Path(env["DOWNLOAD"]).write_bytes(payload)
         Path(env["PACKAGE_STATE"]).write_text("fixture-package 1.0-1\n")
@@ -332,6 +333,7 @@ class ManageCliTest(unittest.TestCase):
         plugin_prefixes = (
             ".config/omarchy/plugins/edmundmiller.menu/",
             ".config/omarchy/plugins/edmundmiller.dock/",
+            ".config/omarchy/plugins/edmundmiller.tinytype/",
         )
         manifest["files"] = [
             entry
@@ -339,6 +341,7 @@ class ManageCliTest(unittest.TestCase):
             if entry["target"]
             in (
                 shell_target,
+                ".config/systemd/user/tinytype.service",
                 desktop_target,
                 epic_desktop_target,
                 epic_autostart_target,
@@ -361,6 +364,12 @@ class ManageCliTest(unittest.TestCase):
             "edmundmiller.menu",
             {entry["id"] for entry in config["bar"]["layout"]["left"]},
         )
+        self.assertIn(
+            "edmundmiller.tinytype",
+            {entry["id"] for entry in config["bar"]["layout"]["right"]},
+        )
+        self.assertTrue((self.home / ".config/systemd/user/tinytype.service").is_file())
+        self.assertFalse((self.home / ".local/share/tinytype").exists())
         self.assertIn("edmundmiller.dock", {p["id"] for p in config["plugins"]})
         self.assertTrue(
             {"omarchy.menu", "omarchy.dock"}.issubset(config["disabledPlugins"])

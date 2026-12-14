@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "edmundmiller.tinytype",
+  "name": "TinyType",
+  "version": "1.0.0",
+  "author": "Edmund Miller",
+  "description": "Offline autocorrect for plain text entries",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "TinyType",
+    "description": "Click to toggle autocorrect. Right-click to undo the last correction.",
+    "category": "System",
+    "allowMultiple": false
+  }
+}

@@ -12,6 +12,29 @@ This directory is the source of truth for meshify's user-owned Omarchy state.
 Omarchy continues to own its packaged defaults under `/usr/share/omarchy/`.
 ADR 0011 defines the recovery boundary.
 
+## TinyType offline autocorrect
+
+Click **Tt** beside the keyboard layout to start or stop TinyType, then focus
+a plain single-line field. The user service starts only on demand and stops
+with the graphical session. A dim icon means paused. **T!** means the service
+failed; check `journalctl --user -u tinytype.service` and click to retry.
+
+Try typing `I did not recieve it.` in a GTK entry and pause for a second.
+Right-click **Tt** before moving the caret or changing focus to undo and
+ignore that spelling until stopped. The plugin only checks short additions
+at the end of an entry after a word boundary. It skips password roles,
+selections, multiline editors and apps without writable AT-SPI text. It skips
+fixes that would grow the field because length limits can truncate text. It
+depends on apps reporting roles correctly. AT-SPI replaces the entire entry
+after rechecking focus, text and caret; the check and write are separate calls.
+There is no keyboard capture, clipboard fallback or persistent text history.
+
+`manage restore` installs the shared `packages/tinytype/engine` worker and
+locked npm dependencies under `~/.local/share/tinytype`, downloading and
+verifying the pinned models during setup. `--no-system` skips this step.
+The runtime service allows Unix sockets only. `manage check` compares the
+engine sources and model hashes. Stop and restart TinyType after an update.
+
 ## Native floating titlebars
 
 Meshify targets Omarchy 4.6 RC using its native

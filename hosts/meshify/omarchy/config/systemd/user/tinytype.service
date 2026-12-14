@@ -1,0 +1,11 @@
+[Unit]
+Description=TinyType offline autocorrect
+PartOf=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 %h/.config/omarchy/plugins/edmundmiller.tinytype/tinytype.py
+Environment=PATH=/usr/bin
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=true
+LimitCORE=0

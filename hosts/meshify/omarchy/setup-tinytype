@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+source_dir="$(dirname "$0")/../../../packages/tinytype/engine"
+target="$2/.local/share/tinytype"
+files=(package.json package-lock.json tinyfix-worker.mjs download-models.mjs models.json)
+
+current() {
+  local file
+  for file in "${files[@]}"; do
+    cmp -s "$source_dir/$file" "$target/$file" || return 1
+  done
+  [[ -f $target/node_modules/tinyfix/package.json ]] || return 1
+  jq -r '.files | to_entries[] | "\(.value)  \(.key)"' "$source_dir/models.json" \
+    | (cd "$target/.models" && sha256sum --check --status)
+}
+
+if current; then exit 0; fi
+[[ $1 == restore ]] || exit 1
+mkdir -p "$target"
+for file in "${files[@]}"; do
+  install -m 0644 "$source_dir/$file" "$target/$file"
+done
+npm --prefix "$target" ci --ignore-scripts --no-audit --no-fund
+node "$target/download-models.mjs" "$target/.models"
+current

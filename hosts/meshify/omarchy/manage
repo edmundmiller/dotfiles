@@ -611,6 +611,10 @@ check_system_state() {
   local expected_version actual_version package command_name service errors plugins id enabled
   (( NO_SYSTEM )) && return 0
 
+  if [[ -f $SCRIPT_DIR/config/systemd/user/tinytype.service ]]; then
+    bash "$SCRIPT_DIR/setup-tinytype" check "$TARGET_HOME" || report_error "TinyType engine missing or stale"
+  fi
+
   if ! command -v omarchy >/dev/null 2>&1; then
     report_error "missing command: omarchy"
   else
@@ -1200,6 +1204,9 @@ run_restore() {
   restore_packages
   restore_plugins
   run_setup_adapters
+  if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/config/systemd/user/tinytype.service ]]; then
+    bash "$SCRIPT_DIR/setup-tinytype" restore "$TARGET_HOME"
+  fi
   run_service_setup_adapters
   restore_files
   restore_epic_preferences

@@ -80,6 +80,31 @@
       "format": "json"
     },
     {
+      "source": "config/omarchy/plugins/edmundmiller.tinytype/manifest.json",
+      "target": ".config/omarchy/plugins/edmundmiller.tinytype/manifest.json",
+      "mode": "0644",
+      "sourceMode": "0644",
+      "format": "json"
+    },
+    {
+      "source": "config/omarchy/plugins/edmundmiller.tinytype/BarWidget.qml",
+      "target": ".config/omarchy/plugins/edmundmiller.tinytype/BarWidget.qml",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/omarchy/plugins/edmundmiller.tinytype/tinytype.py",
+      "target": ".config/omarchy/plugins/edmundmiller.tinytype/tinytype.py",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/systemd/user/tinytype.service",
+      "target": ".config/systemd/user/tinytype.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/omarchy/plugins/edmundmiller.menu/manifest.json",
       "target": ".config/omarchy/plugins/edmundmiller.menu/manifest.json",
       "mode": "0644",
@@ -498,6 +523,24 @@
       "name": "pkgconf",
       "manager": "repo",
       "command": "pkgconf"
+    },
+    {
+      "name": "at-spi2-core",
+      "manager": "repo"
+    },
+    {
+      "name": "python-gobject",
+      "manager": "repo"
+    },
+    {
+      "name": "nodejs",
+      "manager": "repo",
+      "command": "node"
+    },
+    {
+      "name": "npm",
+      "manager": "repo",
+      "command": "npm"
     },
     {
       "name": "python",
