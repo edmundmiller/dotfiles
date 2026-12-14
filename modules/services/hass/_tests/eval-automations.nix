@@ -1766,18 +1766,27 @@ let
     {
       test =
         let
-          cfg = sundownScene.entities."light.essentials_a19_a60_3" or null;
+          common = (findScene "Christmas Sundown").entities;
+          lamp = brightness: {
+            inherit brightness;
+            state = "on";
+          };
         in
-        builtins.isAttrs cfg && (cfg.state or null) == "on" && (cfg.brightness or null) == 64;
-      msg = "Sundown scene must set bathroom nightstand to 25% brightness";
-    }
-    {
-      test =
-        let
-          cfg = sundownScene.entities."light.essentials_a19_a60_4" or null;
-        in
-        builtins.isAttrs cfg && (cfg.state or null) == "on" && (cfg.brightness or null) == 64;
-      msg = "Sundown scene must set window nightstand to 25% brightness";
+        common == {
+          "light.essentials_a19_a60_3" = lamp 48;
+          "light.essentials_a19_a60_4" = lamp 48;
+          "light.living_room_couch_lamp" = lamp 191;
+          "light.nanoleaf_multicolor_hd_ls" = lamp 204;
+          "cover.smartwings_window_covering" = "closed";
+        }
+        &&
+          sundownScene.entities == common
+          // {
+            "light.kitchen_trashcan" = "on";
+            "light.kitchen_dishwasher" = "on";
+            "light.essentials_a19_a60_5" = "on";
+          };
+      msg = "Sundown must dim the lamps and close the blinds, adding kitchen and wall lights only outside Christmas";
     }
     {
       test = (haConfig.homeassistant.radius or null) == 30;

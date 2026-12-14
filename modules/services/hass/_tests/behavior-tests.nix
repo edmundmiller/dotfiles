@@ -28,8 +28,14 @@ let
   );
   christmasConfig = pkgs.writeText "christmas-config.json" (
     builtins.toJSON {
-      automation = builtins.filter (automation: automation.id == "christmas_lights") haConfig.automation;
-      script = { inherit (haConfig.script) everything_off; };
+      automation = builtins.filter (
+        automation:
+        builtins.elem automation.id [
+          "christmas_lights"
+          "sundown"
+        ]
+      ) haConfig.automation;
+      script = { inherit (haConfig.script) everything_off sundown; };
     }
   );
   petsConfig = pkgs.writeText "pets-config.json" (

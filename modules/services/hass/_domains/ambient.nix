@@ -3,6 +3,27 @@
 { lib, ... }:
 let
   inherit (import ../_lib.nix) ensureEnabled;
+  # Both automations fire together, before the Christmas plugs can report on.
+  christmasSeason = "(now().month == 11 and now().day >= 15) or now().month == 12 or (now().month == 1 and now().day <= 6)";
+  sundown = {
+    "light.essentials_a19_a60_3" = {
+      state = "on";
+      brightness = 48; # Left nightstand, 19%
+    };
+    "light.essentials_a19_a60_4" = {
+      state = "on";
+      brightness = 48; # Right nightstand, 19%
+    };
+    "light.living_room_couch_lamp" = {
+      state = "on";
+      brightness = 191; # 75%
+    };
+    "light.nanoleaf_multicolor_hd_ls" = {
+      state = "on";
+      brightness = 204; # Desk, 80%
+    };
+    "cover.smartwings_window_covering" = "closed";
+  };
   christmasLights = [
     "switch.living_room_christmas_tree"
     "switch.white_icicles"
@@ -36,22 +57,16 @@ in
       {
         name = "Sundown";
         icon = "mdi:weather-sunset";
-        entities = {
+        entities = sundown // {
           "light.kitchen_trashcan" = "on";
           "light.kitchen_dishwasher" = "on";
-          "light.essentials_a19_a60_3" = {
-            state = "on";
-            brightness = 64; # 25%
-          }; # Left Night Stand
-          "light.essentials_a19_a60_4" = {
-            state = "on";
-            brightness = 64; # 25%
-          }; # Right Nightstand
           "light.essentials_a19_a60_5" = "on"; # Wall Lamp
-          "light.living_room_couch_lamp" = "on";
-          "light.nanoleaf_multicolor_hd_ls" = "on";
-          "cover.smartwings_window_covering" = "closed";
         };
+      }
+      {
+        name = "Christmas Sundown";
+        icon = "mdi:pine-tree";
+        entities = sundown;
       }
       # Welcome home
       {
@@ -106,7 +121,7 @@ in
         sequence = [
           {
             action = "scene.turn_on";
-            target.entity_id = "scene.sundown";
+            target.entity_id = "{{ 'scene.christmas_sundown' if ${christmasSeason} else 'scene.sundown' }}";
           }
         ];
       };
@@ -189,7 +204,7 @@ in
                 conditions = [
                   {
                     condition = "template";
-                    value_template = "{{ (now().month == 11 and now().day >= 15) or now().month == 12 or (now().month == 1 and now().day <= 6) }}";
+                    value_template = "{{ ${christmasSeason} }}";
                   }
                   {
                     condition = "sun";
@@ -270,12 +285,7 @@ in
           event = "sunset";
           offset = "-00:30:00";
         };
-        action = [
-          {
-            action = "scene.turn_on";
-            target.entity_id = "scene.sundown";
-          }
-        ];
+        action = [ { action = "script.sundown"; } ];
       }
       {
         alias = "Dim automated wall lamp";

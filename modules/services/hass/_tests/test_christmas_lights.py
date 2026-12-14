@@ -96,6 +96,30 @@ class ChristmasLightsTest(unittest.IsolatedAsyncioTestCase):
             await self.hass.async_block_till_done()
         self.assertEqual([self.hass.states.get(plug).state for plug in PLUGS], [expected] * 3)
 
+    async def test_sundown_selects_scene_before_plugs_turn_on(self):
+        scenes = []
+
+        async def record_scene(call):
+            scenes.extend(call.data["entity_id"])
+
+        self.hass.services.async_register("scene", "turn_on", record_scene)
+        for plug in PLUGS:
+            self.hass.states.async_set(plug, "off")
+        for date, expected in (
+            ("2026-11-14", "scene.sundown"),
+            ("2026-11-15", "scene.christmas_sundown"),
+            ("2026-12-14", "scene.christmas_sundown"),
+            ("2027-01-06", "scene.christmas_sundown"),
+            ("2027-01-07", "scene.sundown"),
+        ):
+            now = datetime.fromisoformat(date).replace(hour=17, tzinfo=CENTRAL)
+            with self.subTest(date=date), patch.object(dt_util, "now", return_value=now):
+                scenes.clear()
+                await self.hass.services.async_call(
+                    "automation", "trigger", {"entity_id": "automation.sundown"}, blocking=True
+                )
+                self.assertEqual(scenes, [expected])
+
     async def test_season_and_nightly_boundaries(self):
         for date, expected in (
             ("2026-11-14T19:00:00", "off"),
