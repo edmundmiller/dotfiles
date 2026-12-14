@@ -487,8 +487,10 @@ class ValidationTests(unittest.TestCase):
             {"orb-setup-tests", "validation-tests", "hey-native", "hey-mise-tests"},
         )
 
-    def test_unas_vm_checks_are_excluded_from_portable_plans(self):
-        vm_checks = {"unas-recovery", "unas-late-bulk"}
+    def test_host_vms_run_separately_from_portable_plans(self):
+        host_checks = {"vm-nuc-lan-routing", "vm-nuc-agent-restart-guard", "unas-late-bulk"}
+        self.assertEqual(set(self.selection("--platform", "hosts-vm")["checks"]), host_checks)
+        vm_checks = host_checks | {"unas-recovery"}
         for path in (
             "hosts/nuc/default.nix",
             "hosts/unas/nas.nix",
@@ -539,7 +541,7 @@ class ValidationTests(unittest.TestCase):
             v.package_plan(self.root, [], packages=["pi-typo"])
 
     def test_platform_rejection_happens_before_checks(self):
-        for host, target in (("Darwin", "services-vm"), ("Linux", "darwin")):
+        for host, target in (("Darwin", "services-vm"), ("Darwin", "hosts-vm"), ("Linux", "darwin")):
             with (
                 patch.object(v.platform, "system", return_value=host),
                 patch.object(
@@ -991,16 +993,17 @@ class ValidationTests(unittest.TestCase):
         required = workflow.split("  required-checks:")[1].split("\n  darwin:\n")[0]
         self.assertIn("name: ${{ matrix.context }}", required)
         self.assertIn("context: [Flake Check (Linux), Check Formatting]", required)
-        self.assertIn("needs: [plan, checks, darwin, vm-services]", required)
+        self.assertIn("needs: [plan, checks, vm-hosts, darwin, vm-services]", required)
+        self.assertIn("python3 scripts/validation.py --platform hosts-vm", workflow)
         self.assertIn("if: always()", required)
         command = textwrap.dedent(required.split("run: |\n", 1)[1])
         baseline = {
-            "PLAN_RESULT": "success", "LINUX_RESULT": "success",
+            "PLAN_RESULT": "success", "LINUX_RESULT": "success", "HOSTS_RESULT": "success",
             "DARWIN_REQUIRED": "false", "DARWIN_RESULT": "skipped",
             "SERVICES_REQUIRED": "false", "SERVICES_RESULT": "skipped",
         }
         cases = [(baseline, True)]
-        for job in ("PLAN", "LINUX"):
+        for job in ("PLAN", "LINUX", "HOSTS"):
             for result in ("failure", "cancelled", "skipped", ""):
                 cases.append((baseline | {job + "_RESULT": result}, False))
         for job in ("DARWIN", "SERVICES"):
