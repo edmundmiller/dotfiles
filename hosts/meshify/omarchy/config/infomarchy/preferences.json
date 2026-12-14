@@ -1,4 +1,26 @@
 {
   "privacyMode": true,
-  "webEnabled": false
+  "webEnabled": false,
+  "dashboardVisible": true,
+  "deskWorkspace": 999,
+  "notificationsEnabled": false,
+  "moduleStrip": "compact",
+  "sections": {
+    "needs": false,
+    "sessions": true,
+    "activity": false,
+    "github": true,
+    "recent": false,
+    "usage": true,
+    "localAi": false,
+    "machine": false,
+    "changes": false,
+    "projects": false,
+    "media": false,
+    "gitea": false,
+    "apps": false,
+    "containers": false,
+    "fleet": false,
+    "hermesHosts": false
+  }
 }

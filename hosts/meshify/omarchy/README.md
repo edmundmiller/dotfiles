@@ -391,11 +391,22 @@ leaves the default Alt+Tab bindings unchanged.
 The manifest declares the added dependencies. Restore applies
 `config/infomarchy/preferences.json` through the pinned plugin's
 `dashboard-state.ts` helper before activating the new shell configuration on
-every system restore. This enables privacy and disables Web Mode without
-replacing the rest of its private dashboard state.
-Check reports drift in those two preferences. `--no-system` skips this adapter
+every system restore. `Super+D` shows sessions, usage and GitHub. Infomarchy
+shares visibility between the overlay and wallpaper, so the wallpaper cards
+are pinned to unused workspace 999. `Super+I` hides or restores both views.
+Privacy stays on, Web Mode and alerts stay off, and private history is preserved.
+Check reports drift in managed preferences. `--no-system` skips this adapter
 and its runtime check. Snapshot copies only the safe preferences file, never
 Infomarchy's prompts, viewer credentials, or session history.
+
+`patches/infomarchy-amp.patch` adds Amp to the overlay's session cards. While
+open, the overlay runs `amp top --stream-jsonl` under your CLI account. It shows
+all working threads in that feed and the three most recently updated idle ones,
+including remote threads. Idle does not distinguish completed work from a
+question. Click a card to open its thread in Amp Desktop via `amp://open`.
+Privacy mode truncates titles to four words. The feed stays in memory and is
+excluded from the wallpaper, demo, and web views. Restore and update apply the
+patch to the pinned checkout; check accepts only the exact patch as local drift.
 
 For the current home, run restore and check from the desktop session's
 environment. Both use its `XDG_STATE_HOME`, falling back to `~/.local/state`.

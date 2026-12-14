@@ -1,0 +1,147 @@
+diff --git a/InfoModel.qml b/InfoModel.qml
+index f0fdb48..34c06b3 100644
+--- a/InfoModel.qml
++++ b/InfoModel.qml
+@@ -56,4 +56,35 @@ Item {
+   // baselines apart (see collector.ts prev-${id}.json).
+   property string instance: "bg"
++  property var ampThreads: []
++  function ampUrl(id) {
++    if (!/^T-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(String(id))) return ""
++    return "amp://open?url=" + encodeURIComponent("https://ampcode.com/threads/" + id)
++  }
++  function ampRows(line) {
++    var feed
++    try { feed = JSON.parse(line) } catch (_) { return [] }
++    if (!feed || feed.reconnecting || !Array.isArray(feed.threads)) return []
++    var working = [], idle = []
++    for (var thread of feed.threads) {
++      if (!thread || !ampUrl(thread.id) || typeof thread.working !== "boolean") continue
++      var updated = Date.parse(thread.updatedAt)
++      if (!isFinite(updated)) continue
++      var row = { provider: "Amp", session: thread.id, busy: thread.working, topicAt: updated,
++                  project: plainText(thread.project || "Amp", 100), title: plainText(thread.title || "Untitled thread", 200) }
++      if (row.busy) working.push(row)
++      else idle.push(row)
++    }
++    idle.sort(function(a, b) { return b.topicAt - a.topicAt })
++    return working.concat(idle.slice(0, 3))
++  }
++  Process {
++    command: ["amp", "top", "--stream-jsonl"]
++    running: root.instance === "overlay" && root.active && !root.demoMode
++    stdout: SplitParser {
++      splitMarker: "\n"
++      onRead: function(line) { root.ampThreads = root.ampRows(line) }
++    }
++    onExited: root.ampThreads = []
++  }
+   // Origin only, e.g. http://127.0.0.1:11435. Empty inherits OLLAMA_HOST.
+   property string ollamaHost: ""
+@@ -584,4 +615,10 @@ Item {
+   function focusSession(session) {
+     var item = session || {}
++    if (item.provider === "Amp") {
++      var url = ampUrl(item.session)
++      if (!url) return false
++      Quickshell.execDetached(["xdg-open", url])
++      return true
++    }
+     if (!(item.window && item.window.address)) {
+       // No window we can point at: Boomux can (re)open the shell's own terminal,
+diff --git a/InfoView.qml b/InfoView.qml
+index 42e8380..48a71f3 100644
+--- a/InfoView.qml
++++ b/InfoView.qml
+@@ -224,5 +224,9 @@ Item {
+   readonly property var containers: snap.containers || ({})
+   readonly property var ai: snap.ai || ({})
+-  readonly property var allSessions: ai.sessions || []
++  readonly property var allSessions: desk.demoMode || !desk.active ? (ai.sessions || []) : desk.ampThreads.concat(ai.sessions || [])
++  function ampStatus(item) {
++    var age = Math.max(0, Number(snap.ts || Date.now()) - item.topicAt)
++    return (item.busy ? "Working" : "Idle") + " · " + (age < 60000 ? "just now" : desk.dur(age / 1000) + " ago")
++  }
+   readonly property var projects: ai.projects || []
+   readonly property var sessions: !projectFilter ? allSessions : allSessions.filter(function(item) { return projectMatches(item) })
+@@ -486,5 +490,5 @@ Item {
+   function sessionReachable(item) {
+     var s = item || ({}), hosts = s.hosts || []
+-    if (s.window) return true
++    if (s.provider === "Amp" || s.window) return true
+     return hosts.some(function(h) {
+       if (!h) return false
+@@ -765,5 +769,5 @@ Item {
+       if (!fallback) fallback = sessions[i]
+     }
+-    return fallback
++    return pinnedSession.provider === "Amp" ? null : fallback
+   }
+   function toggleActivityCell(index) { activityCellFilter = activityCellFilter === index ? -1 : index }
+@@ -1525,6 +1529,6 @@ Item {
+           // filter doing the hiding so the small × chip is not the only clue.
+           hint: (view.projectFilter
+-                  ? view.sessions.length + " of " + view.allSessions.length + " running · filtered by " + view.projectFilter.replace(/^.*\//, "")
+-                  : view.sessions.length + " running")
++                  ? view.sessions.length + " of " + view.allSessions.length + " sessions · filtered by " + view.projectFilter.replace(/^.*\//, "")
++                  : view.sessions.length + " sessions")
+                 + (view.groupedSessionCount ? " · " + view.groupedSessionCount + " quiet grouped"
+                     : view.quietSessionCount ? " · " + view.quietSessionCount + " quiet" : "")
+@@ -1707,5 +1711,5 @@ Item {
+                     PlainText {
+                       readonly property bool review: sc.grouped && sc.modelData.review > 0
+-                      text: review ? sc.modelData.review + " to review" : view.desk.dur(sc.modelData.uptimeSec)
++                      text: sc.modelData.provider === "Amp" ? (sc.grouped ? "Idle" : view.ampStatus(sc.modelData)) : review ? sc.modelData.review + " to review" : view.desk.dur(sc.modelData.uptimeSec)
+                       color: review ? view.desk.yellow : view.textFaint
+                       font.family: view.mono
+@@ -1721,5 +1725,6 @@ Item {
+                     Layout.fillWidth: true
+                     Layout.minimumWidth: 0
+-                    text: topicLine.shown ? "↳ " + topicLine.shown
++                    text: sc.modelData.provider === "Amp" ? view.displayPrompt(view.displayTitle(sc.modelData.title))
++                      : topicLine.shown ? "↳ " + topicLine.shown
+                       : "↳ " + (view.displayTitle((sc.modelData.window || {}).title) || view.sessionFactLine(sc.modelData) || "no prompts recorded yet")
+                     color: topicLine.shown ? sc.tone : view.textDim
+@@ -1789,5 +1794,5 @@ Item {
+                   PlainText { Layout.fillWidth: true; Layout.minimumWidth: 0; visible: !sessionFlow.dense && (!!view.displayTopic(sc.modelData.topic) && !!(sc.modelData.window && sc.modelData.window.title)); text: view.displayTitle((sc.modelData.window || {}).title); color: view.textDim; font.family: view.mono; font.pixelSize: Style.font.caption; elide: Text.ElideRight }
+                   PlainText { Layout.fillWidth: true; Layout.minimumWidth: 0; visible: !sessionFlow.dense && (!!sc.modelData.git); text: sc.modelData.git ? ("git " + sc.modelData.git.branch + (sc.modelData.git.dirty ? " · " + sc.modelData.git.dirty + " changed" : " · clean") + (sc.modelData.git.ahead ? " · ↑" + sc.modelData.git.ahead : "") + (sc.modelData.git.behind ? " · ↓" + sc.modelData.git.behind : "") + (sc.modelData.git.conflicts ? " · " + sc.modelData.git.conflicts + " conflicts" : "")) : ""; color: sc.modelData.git && sc.modelData.git.conflicts ? view.desk.red : sc.modelData.git && sc.modelData.git.dirty ? view.desk.yellow : view.desk.green; font.family: view.mono; font.pixelSize: Style.font.caption; elide: Text.ElideRight }
+-                  PlainText { Layout.fillWidth: true; Layout.minimumWidth: 0; text: "pid " + sc.modelData.pid + (sc.modelData.name ? " · " + sc.modelData.name : "") + (sc.modelData.window ? " · ws " + sc.modelData.window.workspace : " · no window") + " · " + view.sessionResourceLine(sc.modelData.resources, false); color: view.textFaint; font.family: view.mono; font.pixelSize: Style.font.caption; elide: Text.ElideRight }
++                  PlainText { visible: sc.modelData.provider !== "Amp"; Layout.fillWidth: true; Layout.minimumWidth: 0; text: "pid " + sc.modelData.pid + (sc.modelData.name ? " · " + sc.modelData.name : "") + (sc.modelData.window ? " · ws " + sc.modelData.window.workspace : " · no window") + " · " + view.sessionResourceLine(sc.modelData.resources, false); color: view.textFaint; font.family: view.mono; font.pixelSize: Style.font.caption; elide: Text.ElideRight }
+                 }
+                 MouseArea {
+@@ -3408,4 +3413,5 @@ Item {
+     border.width: 1
+     readonly property var session: view.liveInspectedSession || ({})
++    readonly property bool amp: session.provider === "Amp"
+     readonly property color tone: view.desk.providerColor(session.provider)
+     // Disarm destructive confirmation when switching target or closing, but NOT
+@@ -3431,5 +3437,5 @@ Item {
+         PlainText { text: view.desk.providerLabel(sessionInspector.session.provider) + " SESSION"; color: sessionInspector.tone; font.family: view.mono; font.pixelSize: Style.font.subtitle; font.bold: true }
+         Item { Layout.fillWidth: true }
+-        PlainText { text: view.desk.dur(sessionInspector.session.uptimeSec) + " · pid " + (sessionInspector.session.pid || "—"); color: view.textDim; font.family: view.mono; font.pixelSize: Style.font.caption }
++        PlainText { text: sessionInspector.amp ? view.ampStatus(sessionInspector.session) : view.desk.dur(sessionInspector.session.uptimeSec) + " · pid " + (sessionInspector.session.pid || "—"); color: view.textDim; font.family: view.mono; font.pixelSize: Style.font.caption }
+         // Square-ish and glyph-led so it reads as a window control rather than
+         // another action chip: the chips along the bottom all DO something to
+@@ -3451,9 +3457,10 @@ Item {
+         }
+       }
+-      PlainText { Layout.fillWidth: true; text: view.displayPath(sessionInspector.session.cwd || "") || "unknown project"; color: view.desk.themeForeground; font.family: view.mono; font.pixelSize: Style.font.subtitle; elide: Text.ElideMiddle }
+-      PlainText { Layout.fillWidth: true; text: view.displayTitle((sessionInspector.session.window || {}).title) || "no window title"; color: view.textDim; font.family: view.mono; font.pixelSize: Style.font.bodySmall; elide: Text.ElideRight }
++      PlainText { Layout.fillWidth: true; text: sessionInspector.amp ? sessionInspector.session.project : view.displayPath(sessionInspector.session.cwd || "") || "unknown project"; color: view.desk.themeForeground; font.family: view.mono; font.pixelSize: Style.font.subtitle; elide: Text.ElideMiddle }
++      PlainText { Layout.fillWidth: true; text: sessionInspector.amp ? view.displayPrompt(view.displayTitle(sessionInspector.session.title)) : view.displayTitle((sessionInspector.session.window || {}).title) || "no window title"; color: view.textDim; font.family: view.mono; font.pixelSize: Style.font.bodySmall; elide: Text.ElideRight }
+       PlainText { Layout.fillWidth: true; visible: (sessionInspector.session.hosts || []).length > 0; text: view.sessionHostDetail(sessionInspector.session); color: sessionInspector.tone; font.family: view.mono; font.pixelSize: Style.font.bodySmall; elide: Text.ElideRight }
+-      PlainText { Layout.fillWidth: true; text: view.sessionResourceLine(sessionInspector.session.resources, true); color: view.textDim; font.family: view.mono; font.pixelSize: Style.font.bodySmall }
++      PlainText { visible: !sessionInspector.amp; Layout.fillWidth: true; text: view.sessionResourceLine(sessionInspector.session.resources, true); color: view.textDim; font.family: view.mono; font.pixelSize: Style.font.bodySmall }
+       PlainText {
++        visible: !sessionInspector.amp
+         Layout.fillWidth: true
+         text: {
+@@ -3499,6 +3506,6 @@ Item {
+         spacing: Style.spacing.md
+         Tag {
+-          visible: !!(sessionInspector.session.window && sessionInspector.session.window.address)
+-          text: "FOCUS WINDOW"
++          visible: sessionInspector.amp || !!(sessionInspector.session.window && sessionInspector.session.window.address)
++          text: sessionInspector.amp ? "OPEN IN AMP" : "FOCUS WINDOW"
+           tone: sessionInspector.tone
+           MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { view.desk.focusSession(sessionInspector.session); view.navigated() } }

@@ -1003,6 +1003,11 @@ assert.equal(merged.items['install.ai.amp'].label, 'Install Amp');
         self.write_minimal_module()
         remote, _, _ = self.create_plugin_remote("nixfred.infomarchy")
         work = self.root / "plugin-work"
+        (work / "InfoModel.qml").write_text("original\n")
+        (self.module / "patches").mkdir()
+        (self.module / "patches/infomarchy-amp.patch").write_text(
+            "--- a/InfoModel.qml\n+++ b/InfoModel.qml\n@@ -1 +1 @@\n-original\n+patched\n"
+        )
         # Fixture for the upstream stdin-patch interface, not a full state restore.
         (work / "dashboard-state.ts").write_text(
             "import json, os, sys\n"
@@ -1017,7 +1022,7 @@ assert.equal(merged.items['install.ai.amp'].label, 'Install Amp');
         self.git(work, "commit", "-m", "settings helper")
         self.git(work, "push", str(remote), "HEAD:main")
         revision = self.git(work, "rev-parse", "HEAD")
-        preferences = {"privacyMode": True, "webEnabled": False}
+        preferences = {"privacyMode": True, "webEnabled": False, "sections": {"needs": False}}
         self.write_json("config/infomarchy/preferences.json", preferences)
         manifest = json.loads((self.module / "manifest.json").read_text())
         manifest["files"].append(
@@ -1087,14 +1092,21 @@ assert.equal(merged.items['install.ai.amp'].label, 'Install Amp');
             self.assertEqual(json.loads(state_path.read_text()), history | preferences)
         self.assertFalse((self.home / ".local/state/infomarchy").exists())
 
-        for key in preferences:
+        model = self.home / ".config/omarchy/plugins/nixfred.infomarchy/InfoModel.qml"
+        self.assertEqual(model.read_text(), "patched\n")
+        model.write_text("local edit\n")
+        refused = self.run_manage("restore", "--no-secrets", env=env)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(model.read_text(), "local edit\n")
+        model.write_text("patched\n")
+
+        drift = {"privacyMode": False, "webEnabled": True, "sections": {"needs": True}}
+        for key, value in drift.items():
             with self.subTest(preference=key):
-                state_path.write_text(
-                    json.dumps(history | preferences | {key: not preferences[key]})
-                )
+                state_path.write_text(json.dumps(history | preferences | {key: value}))
                 checked = self.run_manage("check", "--no-secrets", env=env)
                 self.assertNotEqual(checked.returncode, 0)
-                self.assertIn("Infomarchy privacy or Web Mode", checked.stderr)
+                self.assertIn("Infomarchy dashboard preferences", checked.stderr)
         repaired = self.run_manage("restore", "--no-secrets", env=env)
         self.assertEqual(repaired.returncode, 0, repaired.stdout + repaired.stderr)
         self.assertEqual(json.loads(state_path.read_text()), history | preferences)

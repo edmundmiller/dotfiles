@@ -6,6 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 readonly MANIFEST="$SCRIPT_DIR/manifest.json"
 readonly LOCKFILE="$SCRIPT_DIR/plugins.lock.json"
+readonly AMP_PATCH="$SCRIPT_DIR/patches/infomarchy-amp.patch"
 readonly OP_TIMEOUT="${MESHIFY_OMARCHY_OP_TIMEOUT:-5s}"
 
 COMMAND=""
@@ -307,6 +308,43 @@ plugin_source_url() {
   jq -r --arg id "$id" '.plugins[] | select(.id == $id) | .url' "$LOCKFILE"
 }
 
+# Compare against the exact patched tree, never exempt whole files from drift checks.
+plugin_matches() (
+  local checkout="$1" index
+  [[ ${checkout##*/} == nixfred.infomarchy ]] || {
+    [[ -z $(git -C "$checkout" status --porcelain) ]]
+    return
+  }
+  git -C "$checkout" diff --cached --quiet || return 1
+  [[ -z $(git -C "$checkout" ls-files --others --exclude-standard) ]] || return 1
+  index=$(mktemp) || return 1
+  trap 'rm -f -- "$index"' EXIT
+  export GIT_INDEX_FILE="$index"
+  git -C "$checkout" read-tree HEAD &&
+    git -C "$checkout" apply --cached "$AMP_PATCH" &&
+    git -C "$checkout" diff --quiet
+)
+
+checkout_plugin() {
+  local checkout="$1" revision="$2" previous patched=0
+  previous=$(git -C "$checkout" rev-parse HEAD)
+  if [[ ${checkout##*/} == nixfred.infomarchy ]]; then
+    if [[ -n $(git -C "$checkout" status --porcelain) ]]; then
+      plugin_matches "$checkout" || fail "refusing to overwrite dirty plugin checkout: nixfred.infomarchy"
+      [[ $previous != "$revision" ]] || return 0
+      git -C "$checkout" apply -R "$AMP_PATCH"
+      patched=1
+    fi
+    if ! git -C "$checkout" checkout --quiet --detach "$revision" || ! git -C "$checkout" apply "$AMP_PATCH"; then
+      git -C "$checkout" checkout --quiet --detach "$previous"
+      if (( patched )); then git -C "$checkout" apply "$AMP_PATCH"; fi
+      fail "rebase the Infomarchy Amp patch before changing the pin"
+    fi
+  elif [[ $previous != "$revision" ]]; then
+    git -C "$checkout" checkout --quiet --detach "$revision"
+  fi
+}
+
 check_plugins() {
   local id url revision enabled setup checkout actual
   while IFS=$'\t' read -r id url revision enabled setup; do
@@ -322,7 +360,7 @@ check_plugins() {
     [[ $actual == "$revision" ]] || report_error "plugin revision drift: $id"
     git -C "$checkout" cat-file -e "$revision^{commit}" 2>/dev/null \
       || report_error "locked plugin commit is unavailable locally: $id"
-    [[ -z $(git -C "$checkout" status --porcelain 2>/dev/null) ]] \
+    plugin_matches "$checkout" \
       || report_error "plugin checkout is dirty: $id"
     [[ $(jq -r '.id // empty' "$checkout/manifest.json" 2>/dev/null) == "$id" ]] \
       || report_error "plugin manifest id mismatch: $id"
@@ -553,17 +591,14 @@ restore_plugins() {
       mv -- "$stage" "$checkout"
       printf 'restore: cloned plugin %s\n' "$id"
     fi
-    [[ -z $(git -C "$checkout" status --porcelain) ]] \
+    [[ $id == nixfred.infomarchy || -z $(git -C "$checkout" status --porcelain) ]] \
       || fail "refusing to overwrite dirty plugin checkout: $id"
     [[ $(git -C "$checkout" remote get-url origin) == "$url" ]] \
       || fail "plugin origin does not match lock: $id"
     if ! git -C "$checkout" cat-file -e "$revision^{commit}" 2>/dev/null; then
       git -C "$checkout" fetch --quiet origin "$revision"
     fi
-    if [[ $(git -C "$checkout" rev-parse HEAD 2>/dev/null || true) != "$revision" ]]; then
-      git -C "$checkout" checkout --quiet --detach "$revision"
-      printf 'restore: pinned plugin %s at %s\n' "$id" "${revision:0:12}"
-    fi
+    checkout_plugin "$checkout" "$revision"
     [[ $(jq -r '.id // empty' "$checkout/manifest.json") == "$id" ]] \
       || fail "plugin manifest id does not match lock: $id"
     if (( ! NO_SYSTEM )); then
@@ -636,9 +671,9 @@ check_system_state() {
 
   if jq -e 'any(.plugins[]; .setup == "infomarchy")' "$LOCKFILE" >/dev/null; then
     if ! jq -e --slurpfile desired "$TARGET_HOME/.config/infomarchy/preferences.json" '
-      .privacyMode == $desired[0].privacyMode and .webEnabled == $desired[0].webEnabled
+      . == (. * $desired[0])
     ' "$INFOMARCHY_STATE_HOME/infomarchy/dashboard.json" >/dev/null 2>&1; then
-      report_error "Infomarchy privacy or Web Mode preferences drifted"
+      report_error "Infomarchy dashboard preferences drifted"
     fi
   fi
 
@@ -672,7 +707,7 @@ run_setup_adapters() {
       jq -c . "$SCRIPT_DIR/config/infomarchy/preferences.json" \
         | HOME="$TARGET_HOME" XDG_STATE_HOME="$INFOMARCHY_STATE_HOME" \
           bun "$checkout/dashboard-state.ts"
-      printf 'restore: applied Infomarchy privacy and Web Mode preferences\n'
+      printf 'restore: applied Infomarchy dashboard preferences\n'
       ;;
     omapods)
       [[ $id == io.github.thisisgm.omapods ]] \
@@ -1061,7 +1096,7 @@ run_update() {
   while IFS=$'\t' read -r -u 3 id url old_revision enabled setup; do
     checkout="$TARGET_HOME/.config/omarchy/plugins/$id"
     [[ -d $checkout/.git ]] || fail "cannot update missing plugin checkout: $id"
-    [[ -z $(git -C "$checkout" status --porcelain) ]] \
+    plugin_matches "$checkout" \
       || fail "refusing to update dirty plugin checkout: $id"
     [[ $(git -C "$checkout" remote get-url origin) == "$url" ]] \
       || fail "plugin origin does not match lock: $id"
@@ -1089,13 +1124,13 @@ run_update() {
     if (( ! NO_SYSTEM )) && omarchy-hyprland-session-locked; then
       fail "unlock the desktop before applying plugin changes"
     fi
-    git -C "$checkout" checkout --quiet --detach "$new_revision"
+    checkout_plugin "$checkout" "$new_revision"
     if [[ $(jq -r '.id // empty' "$checkout/manifest.json" 2>/dev/null) != "$id" ]]; then
-      git -C "$checkout" checkout --quiet --detach "$old_revision"
+      checkout_plugin "$checkout" "$old_revision"
       fail "updated plugin manifest id mismatch: $id"
     fi
     if (( ! NO_SYSTEM )) && ! omarchy plugin validate "$checkout" >/dev/null; then
-      git -C "$checkout" checkout --quiet --detach "$old_revision"
+      checkout_plugin "$checkout" "$old_revision"
       fail "updated plugin failed Omarchy validation: $id"
     fi
     write_plugin_revision "$id" "$new_revision"
