@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{engine::JsonChild, ui::Ui, vocabulary};
+use crate::{engine::JsonChild, settings::{self, Settings}, ui::Ui, vocabulary};
 
 /// Only explicit UI actions cross into the native host.
 pub enum Request {
@@ -18,6 +18,8 @@ pub enum Request {
     Enabled(u64),
     Permission,
     KeyboardSettings,
+    FinishSetup,
+    Settings(Settings),
     Undo,
     ProtectedWords(Vec<String>),
     Shutdown,
@@ -63,8 +65,8 @@ fn start_engine(resources: &std::path::Path) -> Result<JsonChild, String> {
 }
 
 /// The host serializes inference and native edits away from Rune's UI thread.
-pub fn run(requests: Receiver<Request>, enabled: Arc<AtomicU64>, handle: rune::AppHandle<Ui>) {
-    if let Err(error) = work(requests, enabled.clone(), &handle) {
+pub fn run(requests: Receiver<Request>, enabled: Arc<AtomicU64>, handle: rune::AppHandle<Ui>, settings: Settings) {
+    if let Err(error) = work(requests, enabled.clone(), &handle, settings) {
         enabled.fetch_and(!1, Ordering::SeqCst);
         handle.update(move |s, _| {
             s.enabled = false;
@@ -81,6 +83,7 @@ fn work(
     requests: Receiver<Request>,
     enabled: Arc<AtomicU64>,
     handle: &rune::AppHandle<Ui>,
+    mut settings: Settings,
 ) -> Result<(), String> {
     let resources = resources()?;
     let word_path = vocabulary::path()?;
@@ -114,8 +117,11 @@ fn work(
                 previous = None;
                 pending = false;
             }
-            handle.update(move |s, _| {
+            handle.update(move |s, tx| {
                 if trusted && !s.trusted {
+                    if s.onboarding == Some(crate::onboarding::Step::Access) {
+                        tx.animated();
+                    }
                     s.status = "Accessibility allowed. Autocorrect is paused.".into();
                 }
                 s.trusted = trusted;
@@ -128,14 +134,28 @@ fn work(
         }
         match requests.recv_timeout(Duration::from_millis(250)) {
             Ok(Request::Shutdown) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            Ok(Request::Settings(next)) => {
+                settings = next.bounded();
+                previous = None;
+                pending = false;
+                native.request(json!({"op":"clear"}))?;
+                settings::save(settings);
+            }
+            Ok(Request::FinishSetup) => {
+                #[cfg(target_os = "macos")]
+                crate::onboarding::record_completion();
+            }
             Ok(Request::Check(text)) => {
                 let reply = engine.request(json!({"op":"check","text":text}))?;
                 let output = reply["text"].as_str().unwrap_or(&text).to_owned();
                 let count = reply["fixes"].as_array().map_or(0, Vec::len);
-                handle.update(move |s, _| {
+                handle.update(move |s, tx| {
                     s.busy = false;
                     // Editing during inference invalidates the preview, not the newer draft.
                     if s.draft.text == text {
+                        if s.onboarding == Some(crate::onboarding::Step::Practice) {
+                            tx.animated();
+                        }
                         s.result = Some((output, count));
                     }
                 });
@@ -269,22 +289,26 @@ fn work(
                     previous = Some(next);
                     continue;
                 }
-                if !pending || changed.elapsed() < Duration::from_millis(900) {
+                if !pending || changed.elapsed() < Duration::from_millis(settings.pause_ms) {
                     continue;
                 }
                 pending = false;
-                let Some(range) = recent_finished_words(&next.text, next.caret) else {
-                    continue;
-                };
-                let fixes = engine.request(json!({"op":"check","text":next.text,"range":range}))?;
-                // One word per pause keeps the native edit and undo small. A newer
-                // UI pause takes effect even while inference is running.
-                if enabled.load(Ordering::SeqCst) != generation {
-                    previous = None;
-                    continue;
-                }
-                if let Some(fix) = fixes["fixes"].as_array().and_then(|f| f.last()) {
-                    let mut request = serde_json::to_value(&next)
+                let mut current = next;
+                let mut before = current.caret;
+                for index in 0..settings.fixes_per_pause {
+                    if enabled.load(Ordering::SeqCst) != generation { break; }
+                    let Some(mut range) = recent_finished_words(&current.text, current.caret, settings.word_limit) else { break; };
+                    // Work backwards. Never revisit a word corrected in this pause.
+                    range[1] = range[1].min(before);
+                    if range[0] >= range[1] { break; }
+                    let fixes = engine.request(json!({"op":"check","text":current.text,"range":range}))?;
+                    if enabled.load(Ordering::SeqCst) != generation { break; }
+                    let Some((fix, expected)) = fixes["fixes"].as_array().and_then(|fixes| {
+                        fixes.iter().rev().find_map(|fix| {
+                            corrected_snapshot(&current, fix, settings.edit_units).map(|after| (fix, after))
+                        })
+                    }) else { break; };
+                    let mut request = serde_json::to_value(&current)
                         .map_err(|_| "TinyType snapshot encoding failed")?;
                     request["op"] = json!("replace");
                     for key in ["from", "to", "original", "replacement"] {
@@ -304,7 +328,18 @@ fn work(
                                 "Corrected one word. Option-Command-Z undoes it in the same field."
                                     .into();
                         });
+                    } else {
+                        break;
                     }
+                    if index + 1 == settings.fixes_per_pause { break; }
+                    // A fresh native snapshot must exactly match the verified edit.
+                    // New typing, focus changes or a pause stop the rest of the batch.
+                    let reply = native.request(json!({"op":"snapshot"}))?;
+                    let actual: Option<Snapshot> = serde_json::from_value(reply["snapshot"].clone())
+                        .map_err(|_| "TinyType received an invalid native snapshot")?;
+                    if actual.as_ref() != Some(&expected) { break; }
+                    before = fix["from"].as_u64().unwrap() as usize;
+                    current = expected;
                 }
                 // Never treat our own edit, an undo, or an already-open document as typing.
                 previous = None;
@@ -330,7 +365,28 @@ fn typed_at_caret(old: &Snapshot, next: &Snapshot) -> bool {
         && before[old.caret..] == after[next.caret..]
 }
 
-fn recent_finished_words(text: &str, caret: usize) -> Option<[usize; 2]> {
+fn corrected_snapshot(snapshot: &Snapshot, fix: &Value, limit: usize) -> Option<Snapshot> {
+    let from = usize::try_from(fix["from"].as_u64()?).ok()?;
+    let to = usize::try_from(fix["to"].as_u64()?).ok()?;
+    let replacement: Vec<u16> = fix["replacement"].as_str()?.encode_utf16().collect();
+    let mut units: Vec<u16> = snapshot.text.encode_utf16().collect();
+    if from >= to || to > snapshot.caret || snapshot.caret > units.len()
+        || snapshot.caret - from > limit
+        || replacement.len() + snapshot.caret - to > limit {
+        return None;
+    }
+    if String::from_utf16(units.get(from..to)?).ok()? != fix["original"].as_str()? {
+        return None;
+    }
+    units.splice(from..to, replacement.iter().copied());
+    Some(Snapshot {
+        text: String::from_utf16(&units).ok()?,
+        caret: snapshot.caret - (to - from) + replacement.len(),
+        ..snapshot.clone()
+    })
+}
+
+fn recent_finished_words(text: &str, caret: usize, word_limit: usize) -> Option<[usize; 2]> {
     // The suffix remains model context, but only completed words before the
     // caret may change. Reject offsets that split a UTF-16 surrogate pair.
     let units: Vec<u16> = text.encode_utf16().collect();
@@ -355,7 +411,7 @@ fn recent_finished_words(text: &str, caret: usize) -> Option<[usize; 2]> {
         .collect();
     let mut starts = starts;
     starts.sort_unstable();
-    let start = *starts.get(starts.len().saturating_sub(4))?;
+    let start = *starts.get(starts.len().saturating_sub(word_limit))?;
     Some([
         text[..start_byte + start].encode_utf16().count(),
         text[..start_byte + end].encode_utf16().count(),
@@ -413,17 +469,37 @@ mod tests {
     #[test]
     fn ranges_exclude_incomplete_words_and_count_utf16() {
         assert_eq!(
-            recent_finished_words("🦀 I got a letter form the ba", 29),
+            recent_finished_words("🦀 I got a letter form the ba", 29, 4),
             Some([9, 27])
         );
-        assert_eq!(recent_finished_words("unfinished", 10), None);
+        assert_eq!(recent_finished_words("unfinished", 10, 4), None);
         assert_eq!(
-            recent_finished_words("old paragraph\nI am to tired.", 28),
+            recent_finished_words("old paragraph\nI am to tired.", 28, 4),
             Some([14, 28])
         );
-        assert_eq!(recent_finished_words("Hi\u{2003}there", 8), Some([0, 3]));
-        assert_eq!(recent_finished_words("🦀 teh later wrng ", 7), Some([3, 7]));
-        assert_eq!(recent_finished_words("🦀 teh later wrng ", 1), None);
-        assert_eq!(recent_finished_words("🦀 teh later wrng ", 99), None);
+        assert_eq!(recent_finished_words("Hi\u{2003}there", 8, 4), Some([0, 3]));
+        assert_eq!(recent_finished_words("🦀 teh later wrng ", 7, 4), Some([3, 7]));
+        assert_eq!(recent_finished_words("🦀 teh later wrng ", 1, 4), None);
+        assert_eq!(recent_finished_words("🦀 teh later wrng ", 99, 4), None);
+        assert_eq!(recent_finished_words("🦀 I got a letter form the ba", 29, 2), Some([18, 27]));
+        assert_eq!(recent_finished_words("🦀 I got a letter form the ba", 29, 8), Some([3, 27]));
+    }
+
+    #[test]
+    fn configurable_edit_spans_include_the_unchanged_tail_and_both_lengths() {
+        let snapshot = Snapshot {
+            token: 1, pid: 42, bundle: "test".into(),
+            text: "🦀 wierd tail after".into(), caret: 14,
+        };
+        let fix = json!({"from":3,"to":8,"original":"wierd","replacement":"weird"});
+        let after = corrected_snapshot(&snapshot, &fix, 11).unwrap();
+        assert_eq!(after.text, "🦀 weird tail after");
+        assert_eq!(after.caret, 14);
+        assert!(corrected_snapshot(&snapshot, &fix, 10).is_none());
+        let expansion = json!({"from":3,"to":8,"original":"wierd","replacement":"longer"});
+        assert!(corrected_snapshot(&snapshot, &expansion, 11).is_none());
+        assert_eq!(corrected_snapshot(&snapshot, &expansion, 12).unwrap().caret, 15);
+        let contraction = json!({"from":3,"to":8,"original":"wierd","replacement":"a"});
+        assert!(corrected_snapshot(&snapshot, &contraction, 10).is_none());
     }
 }

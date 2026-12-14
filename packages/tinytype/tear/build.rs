@@ -33,4 +33,18 @@ fn main() {
         src = src.replace(original, replacement);
     }
     std::fs::write(std::env::var("OUT_DIR").unwrap() + "/host.rs", src).unwrap();
+
+    // Keep the real preference defaults and bounds without Rune or macOS storage.
+    let settings_path = "../src/settings.rs";
+    println!("cargo:rerun-if-changed={settings_path}");
+    let settings = std::fs::read_to_string(settings_path).unwrap();
+    let start = settings.find("#[derive(").expect("settings derives");
+    let end = settings.find("pub fn load()").expect("settings storage boundary");
+    std::fs::write(
+        std::env::var("OUT_DIR").unwrap() + "/settings.rs",
+        format!(
+            "use serde::{{Deserialize, Serialize}};\n{}\npub fn save(_: Settings) {{}}\n",
+            &settings[start..end]
+        ),
+    ).unwrap();
 }

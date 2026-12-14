@@ -1,6 +1,8 @@
 mod engine;
 mod host;
 mod protected_words;
+mod onboarding;
+mod settings;
 #[cfg(target_os = "macos")]
 mod status_item;
 mod ui;
@@ -35,10 +37,16 @@ fn main() {
     let enabled = Arc::new(AtomicU64::new(0));
     let ui_commands = commands.clone();
     let ui_enabled = enabled.clone();
+    let settings = settings::load();
     rune::orderly_exit();
     let mut app = rune::App::new(spec)
         .init(move || {
             let mut state = ui::Ui::new();
+            state.settings = settings;
+            #[cfg(target_os = "macos")]
+            if onboarding::completed() {
+                state.onboarding = None;
+            }
             state.commands = Some(ui_commands.clone());
             state.enabled_gate = Some(ui_enabled.clone());
             state
@@ -52,7 +60,7 @@ fn main() {
         let menu_handle = handle.clone();
         app = app.on_ready(move |_| status_item::install(menu_handle.clone()));
     }
-    let worker = std::thread::spawn(move || host::run(requests, enabled, handle));
+    let worker = std::thread::spawn(move || host::run(requests, enabled, handle, settings));
     app.run();
     let _ = commands.send(host::Request::Shutdown);
     let _ = worker.join();

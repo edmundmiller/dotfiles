@@ -5,7 +5,7 @@ mod probe;
 #[path = "../src/vocabulary.rs"]
 mod vocabulary;
 
-use probe::{live, ui};
+use probe::{live, onboarding, settings, ui};
 use tear_pbt::{r#gen as gens, property};
 
 #[tear_pbt::test]

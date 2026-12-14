@@ -5,6 +5,21 @@ use std::{
     time::Duration,
 };
 
+pub(crate) mod settings {
+    include!(concat!(env!("OUT_DIR"), "/settings.rs"));
+}
+
+pub(crate) mod onboarding {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub enum Step {
+        Practice,
+        Access,
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn record_completion() {}
+}
+
 pub(crate) mod ui {
     #[derive(Default)]
     pub struct Draft {
@@ -17,6 +32,7 @@ pub(crate) mod ui {
     }
     #[derive(Default)]
     pub struct Ui {
+        pub onboarding: Option<super::onboarding::Step>,
         pub enabled: bool,
         pub busy: bool,
         pub ready: bool,
@@ -33,10 +49,14 @@ pub(crate) mod ui {
     }
 }
 mod rune {
+    pub struct Tx;
+    impl Tx {
+        pub fn animated(&mut self) {}
+    }
     pub struct AppHandle<T>(pub std::cell::RefCell<T>);
     impl<T> AppHandle<T> {
-        pub fn update(&self, f: impl FnOnce(&mut T, ())) {
-            f(&mut self.0.borrow_mut(), ())
+        pub fn update(&self, f: impl FnOnce(&mut T, &mut Tx)) {
+            f(&mut self.0.borrow_mut(), &mut Tx)
         }
     }
 }
@@ -99,7 +119,7 @@ mod host {
             snapshot: Default::default(),
             edits: Default::default(),
         };
-        work(&requests, Arc::new(AtomicU64::new(1)), &handle)?;
+        work(&requests, Arc::new(AtomicU64::new(1)), &handle, Settings::default())?;
         Ok(requests.edits.into_inner())
     }
 

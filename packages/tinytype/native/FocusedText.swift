@@ -116,17 +116,48 @@ private final class CorrectionFeedbackBackground: NSView {
     }
 }
 
+// A temporary screen overlay, never an attributed-text write in the target app.
+private final class CorrectionHighlight: NSView {
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let color = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            ? NSColor.labelColor : NSColor.systemPurple
+        color.withAlphaComponent(0.12).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 2, yRadius: 2).fill()
+        color.setFill()
+        NSRect(x: 0, y: 0, width: bounds.width, height: 2).fill()
+    }
+}
+
 // Correction feedback belongs beside the verified native edit, not the settings
 // window. This panel never activates, takes keyboard focus, or intercepts clicks.
 private final class CorrectionFeedback {
     private var panel: NSPanel?
     private var dismissal: Timer?
+    private var displayed: (state: FocusedTextState, range: CFRange, bounds: NSRect?)?
 
     func hide() {
         dismissal?.invalidate()
         dismissal = nil
         panel?.orderOut(nil)
         panel = nil
+        displayed = nil
+    }
+
+    func validate(in current: FocusedTextState) {
+        guard let displayed else { return }
+        guard current.pid == displayed.state.pid,
+              CFEqual(current.element, displayed.state.element),
+              sameText(current.text, displayed.state.text),
+              sameRange(current.selection, displayed.state.selection),
+              wordBounds(current.element, range: displayed.range) == displayed.bounds else {
+            hide()
+            return
+        }
     }
 
     private func wordBounds(_ element: AXUIElement, range: CFRange) -> NSRect? {
@@ -147,11 +178,24 @@ private final class CorrectionFeedback {
 
     func show(_ state: FocusedTextState, from: Int, original: String, replacement: String, undone: Bool = false) {
         hide()
-        let bounds = wordBounds(state.element, range: CFRange(location: from, length: replacement.utf16.count))
+        let range = CFRange(location: from, length: replacement.utf16.count)
+        let word = wordBounds(state.element, range: range)
+        let bounds = word
             ?? wordBounds(state.element, range: state.selection)
         let anchor = bounds.map { NSPoint(x: $0.midX, y: $0.midY) } ?? NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(anchor) }) ?? NSScreen.main else { return }
         let visible = screen.visibleFrame.insetBy(dx: 12, dy: 12)
+
+        // AX can return a whole multiline union. Do not paint across unrelated
+        // text when the word wraps or its actual glyph bounds are unavailable.
+        var highlight: NSRect?
+        if let word, word.width > 0, range.length > 0,
+           let first = wordBounds(state.element, range: CFRange(location: from, length: 1)),
+           let last = wordBounds(state.element, range: CFRange(location: from + range.length - 1, length: 1)),
+           abs(first.minY - last.minY) < 1, abs(first.maxY - last.maxY) < 1,
+           visible.contains(word) {
+            highlight = word
+        }
 
         let label = NSTextField(labelWithString: "")
         let text = NSMutableAttributedString(string: "TinyType  ", attributes: [
@@ -179,7 +223,9 @@ private final class CorrectionFeedback {
         origin.x = max(visible.minX, min(origin.x, visible.maxX - size.width))
         origin.y = max(visible.minY, min(origin.y, visible.maxY - size.height))
 
-        let panel = NSPanel(contentRect: NSRect(origin: origin, size: size),
+        let chipFrame = NSRect(origin: origin, size: size)
+        let frame = highlight.map { chipFrame.union($0) } ?? chipFrame
+        let panel = NSPanel(contentRect: frame,
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isFloatingPanel = true
         panel.level = .floating
@@ -190,16 +236,22 @@ private final class CorrectionFeedback {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.animationBehavior = .none
-        let view = CorrectionFeedbackBackground(frame: NSRect(origin: .zero, size: size))
+        let content = NSView(frame: NSRect(origin: .zero, size: frame.size))
+        if let highlight {
+            content.addSubview(CorrectionHighlight(frame: highlight.offsetBy(dx: -frame.minX, dy: -frame.minY)))
+        }
+        let view = CorrectionFeedbackBackground(frame: chipFrame.offsetBy(dx: -frame.minX, dy: -frame.minY))
         view.wantsLayer = true
         view.layer?.cornerRadius = 10
         label.frame = NSRect(x: 14, y: (size.height - label.frame.height) / 2,
             width: size.width - 28, height: label.frame.height)
         view.addSubview(label)
-        panel.contentView = view
+        content.addSubview(view)
+        panel.contentView = content
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         panel.alphaValue = reduceMotion ? 1 : 0
         self.panel = panel
+        displayed = (state, range, word)
         panel.orderFrontRegardless()
         if !reduceMotion {
             NSAnimationContext.runAnimationGroup { context in
@@ -472,6 +524,7 @@ private final class FocusedTextHelper {
     private func snapshotReply() -> [String: Any] {
         do {
             let current = try readFocusedText()
+            feedback.validate(in: current)
             guard current.selection.length == 0 else { throw FocusedTextError("selection_not_collapsed") }
             let token: UInt64
             if let previous = snapshot, previous.state.pid == current.pid,
@@ -482,6 +535,7 @@ private final class FocusedTextHelper {
                 "pid": current.pid, "bundle": current.bundle]]
         } catch {
             snapshot = nil
+            feedback.hide()
             return ["snapshot": NSNull(), "reason": failureReason(error)]
         }
     }

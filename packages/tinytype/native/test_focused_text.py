@@ -236,6 +236,12 @@ class FocusedTextProtocolTests(unittest.TestCase):
                     }})()""")
                     time.sleep(0.3)  # AX focus notifications trail DOM focus.
                 reply = self.request('{"op":"snapshot"}')
+                # WebKit can expose DOM focus before its first AX element.
+                # Wait for observation only, never resend a native edit.
+                deadline = time.monotonic() + 2
+                while reply.get("reason") == "no_focused_element" and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                    reply = self.request('{"op":"snapshot"}')
                 snapshot = reply["snapshot"]
                 self.assertIsNotNone(snapshot, reply)
                 self.assertEqual(
@@ -285,6 +291,16 @@ class FocusedTextProtocolTests(unittest.TestCase):
                         ),
                         ["😀 goood later", 9, 2],
                     )
+                    # Feedback must not mark stale text or screen coordinates.
+                    # Each change leaves the same element focused.
+                    javascript({
+                        "area": "document.getElementById('area').value += 'x'",
+                        "single": "document.getElementById('single').setSelectionRange(0, 0)",
+                        "rich": "document.getElementById('rich').style.transform = 'translateX(40px)'",
+                    }[field])
+                    time.sleep(0.1)
+                    self.assertIsNotNone(self.request('{"op":"snapshot"}')["snapshot"])
+                    wait_for_feedback(0)
                 self.assertEqual(
                     self.request('{"op":"undo"}'),
                     {"applied": False, "reason": "no_undo"},

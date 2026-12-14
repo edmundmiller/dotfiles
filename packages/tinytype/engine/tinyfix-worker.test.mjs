@@ -50,6 +50,17 @@ test(
         text: "Please fill out the form for the bank.",
       });
       assert.deepEqual(correct.fixes, []);
+      for (const [input, output] of [
+        [
+          "I got a letter form the bank. Their is a problem, and I am to tired to recieve it.",
+          "I got a letter from the bank. There is a problem, and I am too tired to receive it.",
+        ],
+        ["Can you meat me at the cafe?", "Can you meet me at the cafe?"],
+        ["I can't wait to sea you this weekend.", "I can't wait to see you this weekend."],
+        ["Please fill out the form and return it.", "Please fill out the form and return it."],
+      ]) {
+        assert.equal((await request({ op: "check", text: input })).text, output);
+      }
       const protectedText =
         "`recieve` https://example.com/recieve person@recieve.com\n```js\nconst recieve = 1;\n```";
       assert.equal((await request({ op: "check", text: protectedText })).text, protectedText);

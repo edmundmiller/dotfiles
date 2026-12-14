@@ -7,12 +7,19 @@ use std::sync::{
 use rune::{AppSpec, Cx, El, TextEdit, TextStyle, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Switch, TextArea};
 
-use crate::host::Request;
+use crate::{
+    host::Request,
+    onboarding::{self, Step},
+    settings::{self, Settings},
+};
 
-const EXAMPLE: &str = "I got a letter form the bank and did not recieve it.";
+const EXAMPLE: &str = "I got a letter form the bank.";
 
 /// Rune owns window state; native text and inference live on the host thread.
 pub struct Ui {
+    pub onboarding: Option<Step>,
+    pub settings: Settings,
+    pub settings_open: bool,
     pub commands: Option<SyncSender<Request>>,
     pub enabled_gate: Option<Arc<AtomicU64>>,
     pub enabled: bool,
@@ -35,6 +42,9 @@ pub struct Ui {
 impl Ui {
     pub fn new() -> Self {
         Self {
+            onboarding: Some(Step::Practice),
+            settings: Settings::default(),
+            settings_open: false,
             commands: None,
             enabled_gate: None,
             enabled: false,
@@ -52,6 +62,25 @@ impl Ui {
             show_protected_words: false,
             word_draft: TextEdit::new(""),
             confirm_clear_words: false,
+        }
+    }
+
+    pub fn reset_example(&mut self) {
+        self.draft.replace_text(EXAMPLE);
+        self.result = None;
+    }
+
+    pub fn can_check(&self) -> bool {
+        self.ready
+            && !self.busy
+            && !self.draft.text.is_empty()
+            && self.draft.text.encode_utf16().count() <= 16384
+    }
+
+    pub fn check_draft(&mut self) {
+        if self.can_check() {
+            self.busy = true;
+            self.send(Request::Check(self.draft.text.clone()));
         }
     }
 
@@ -76,6 +105,23 @@ impl Ui {
             self.busy = false;
             self.status = "TinyType is busy. Try again in a moment.".into();
         }
+    }
+
+    pub fn configure(&mut self, settings: Settings) {
+        let settings = settings.bounded();
+        if settings == self.settings { return; }
+        // Invalidate inference immediately, before the host can process this request.
+        self.enabled = false;
+        if let Some(gate) = &self.enabled_gate {
+            let _ = gate.try_update(Ordering::SeqCst, Ordering::SeqCst,
+                |current| Some((current / 2 + 1) * 2));
+        }
+        if self.commands.as_ref().is_some_and(|tx| tx.try_send(Request::Settings(settings)).is_err()) {
+            self.status = "Settings were not saved. Autocorrect is paused. Try again.".into();
+            return;
+        }
+        self.settings = settings;
+        self.status = "Settings updated. Autocorrect is paused.".into();
     }
 
     pub fn toggle_enabled(&mut self) {
@@ -120,7 +166,18 @@ fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     if s.show_protected_words {
         return crate::protected_words::view(s, cx);
     }
+    if let Some(step) = s.onboarding {
+        return onboarding::view(s, cx, step);
+    }
     let k = rune_theme_opencode::kit(cx.system_dark());
+    if s.settings_open {
+        return col().key("typing-preferences-page").w_full().h_full()
+            .scroll(rune::ScrollSpec { stick_bottom: false })
+            .fill(k.c.bg_base).px(32.0).py(28.0).gap(20.0)
+            .child(settings::view(s, k))
+            .child(text(&s.status).key("status").font(k.ty.small)
+                .color(k.c.text_muted).wrap().w_full());
+    }
     let t = rune::tok::theme(cx.system_dark());
     let caption = TextStyle::new(12.0, 450.0).lh(18.0);
     let section = TextStyle::new(13.0, 600.0).lh(20.0);
@@ -136,6 +193,7 @@ fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         .key("tinytype")
         .w_full()
         .h_full()
+        .scroll(rune::ScrollSpec { stick_bottom: false })
         .fill(k.c.bg_base)
         .px(32.0)
         .py(28.0)
@@ -165,6 +223,17 @@ fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                         .on_press(|s: &mut Ui| s.show_protected_words = true)
                         .build(k)
                         .key("protected-words"),
+                )
+                .child(
+                    Button::new("Run setup again")
+                        .variant(ButtonVariant::Ghost)
+                        .on_press_tx(|s: &mut Ui, tx| {
+                            tx.animated();
+                            if s.enabled { s.toggle_enabled(); }
+                            s.onboarding = Some(Step::Practice);
+                        })
+                        .build(k)
+                        .key("setup-again"),
                 ),
         )
         .child(card(
@@ -242,6 +311,7 @@ fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                         ),
                 ),
         ))
+        .child(card(settings::view(s, k)))
         .child(card(
             row()
                 .w_full()
@@ -294,10 +364,7 @@ fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                         )
                         .child(
                             Button::new("Reset example")
-                                .on_press(|s: &mut Ui| {
-                                    s.draft.replace_text(EXAMPLE);
-                                    s.result = None;
-                                })
+                                .on_press(|s: &mut Ui| s.reset_example())
                                 .build(k)
                                 .key("reset"),
                         ),
@@ -324,16 +391,8 @@ fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                                 "Check sentence"
                             })
                             .variant(ButtonVariant::Contrast)
-                            .disabled(
-                                !s.ready
-                                    || s.busy
-                                    || s.draft.text.is_empty()
-                                    || s.draft.text.encode_utf16().count() > 16384,
-                            )
-                            .on_press(|s: &mut Ui| {
-                                s.busy = true;
-                                s.send(Request::Check(s.draft.text.clone()));
-                            })
+                            .disabled(!s.can_check())
+                            .on_press(|s: &mut Ui| s.check_draft())
                             .build(k)
                             .key("check"),
                         )
@@ -409,7 +468,7 @@ pub fn app_spec() -> AppSpec<Ui> {
     AppSpec {
         fonts: rune_theme_opencode::FONTS,
         families: rune_theme_opencode::FAMILIES,
-        min_size: Some((650.0, 800.0)),
+        min_size: Some((650.0, 700.0)),
         scenes: &[
             ("protected-words-empty", |s| {
                 s.ready = true;
@@ -433,27 +492,74 @@ pub fn app_spec() -> AppSpec<Ui> {
                 s.word_status =
                     "Enter one English word, up to 64 letters or straight apostrophes.".into();
             }),
+            ("typing-settings", |s| {
+                s.onboarding = None;
+                s.settings_open = true;
+                s.ready = true;
+                s.status = "Model ready. Autocorrect is paused.".into();
+            }),
+            ("practice", |s| {
+                s.onboarding = Some(Step::Practice);
+                s.ready = true;
+                s.status = "Model ready. Autocorrect is paused.".into();
+            }),
+            ("practice-result", |s| {
+                s.onboarding = Some(Step::Practice);
+                s.ready = true;
+                s.result = Some((
+                    "I got a letter from the bank.".into(),
+                    1,
+                ));
+                s.status = "Model ready. Autocorrect is paused.".into();
+            }),
+            ("setup-access", |s| {
+                s.onboarding = Some(Step::Access);
+                s.ready = true;
+                s.apple_autocorrect = Some(true);
+                s.status = "Model ready. Autocorrect is paused.".into();
+            }),
+            ("setup-allowed", |s| {
+                s.onboarding = Some(Step::Access);
+                s.ready = true;
+                s.trusted = true;
+                s.apple_autocorrect = Some(false);
+                s.status = "Accessibility allowed. Autocorrect is paused.".into();
+            }),
+            ("setup-ready", |s| {
+                s.onboarding = Some(Step::Ready);
+                s.ready = true;
+                s.trusted = true;
+                s.status = "Model ready. Autocorrect is paused.".into();
+            }),
+            ("setup-error", |s| {
+                s.onboarding = Some(Step::Practice);
+                s.status = "TinyType model could not load. Quit and rebuild the app.".into();
+            }),
             ("paused", |s| {
+                s.onboarding = None;
                 s.ready = true;
                 s.apple_autocorrect = Some(false);
                 s.status = "Model ready. Autocorrect is paused.".into();
             }),
             ("apple-autocorrect-on", |s| {
+                s.onboarding = None;
                 s.ready = true;
                 s.trusted = true;
                 s.apple_autocorrect = Some(true);
                 s.status = "Model ready. Autocorrect is paused.".into();
             }),
             ("corrected", |s| {
+                s.onboarding = None;
                 s.ready = true;
                 s.apple_autocorrect = Some(false);
                 s.result = Some((
-                    "I got a letter from the bank and did not receive it.".into(),
-                    2,
+                    "I got a letter from the bank.".into(),
+                    1,
                 ));
                 s.status = "Model ready. Autocorrect is paused.".into();
             }),
             ("enabled", |s| {
+                s.onboarding = None;
                 s.ready = true;
                 s.trusted = true;
                 s.enabled = true;
@@ -461,10 +567,11 @@ pub fn app_spec() -> AppSpec<Ui> {
                 s.status = "Watching new typing in accessible text fields across apps.".into();
             }),
             ("error", |s| {
+                s.onboarding = None;
                 s.status = "TinyType model could not load. Quit and rebuild the app.".into();
             }),
         ],
-        ..AppSpec::new("TinyType", (700.0, 820.0), Ui::new, view)
+        ..AppSpec::new("TinyType", (700.0, 760.0), Ui::new, view)
     }
 }
 
@@ -474,9 +581,165 @@ mod tests {
     use rune::{Env, Runtime};
 
     #[test]
+    fn changing_settings_pauses_and_invalidates_inflight_work() {
+        let mut s = Ui::new();
+        s.onboarding = None;
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let gate = Arc::new(AtomicU64::new(3));
+        s.commands = Some(tx);
+        s.enabled_gate = Some(gate.clone());
+        s.enabled = true;
+        let custom = Settings { fixes_per_pause: 2, ..s.settings };
+        let mut rt = Runtime::new(s, view, (650.0, 700.0), Env::new(false, 1.0));
+        let click = |rt: &mut Runtime<Ui>, key: &str| {
+            rt.frame(1.0);
+            let (x, y) = rt.find(key).unwrap();
+            assert!((0.0..700.0).contains(&y), "Settings must fit the minimum window");
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.1);
+        };
+        click(&mut rt, "typing-settings");
+        assert!(rt.state.settings_open);
+        click(&mut rt, "fixes-1");
+        assert!(!rt.state.enabled);
+        assert_eq!(gate.load(Ordering::SeqCst), 4);
+        assert_eq!(rt.state.settings, custom);
+        assert!(matches!(rx.try_recv(), Ok(Request::Settings(saved)) if saved == custom));
+        click(&mut rt, "typing-defaults"); // Fill the queue.
+        click(&mut rt, "pause-2");
+        assert_eq!(rt.state.settings, Settings::default());
+        assert!(!rt.state.enabled);
+        assert_eq!(gate.load(Ordering::SeqCst) % 2, 0);
+        assert!(rt.state.status.contains("not saved"));
+        click(&mut rt, "typing-settings");
+        assert!(!rt.state.settings_open);
+    }
+
+    #[test]
+    fn onboarding_starts_with_real_examples_and_keeps_motion_optional() {
+        for reduced_motion in [false, true] {
+            let mut rt = Runtime::new(Ui::new(), view, (650.0, 700.0), Env::new(false, 1.0));
+            let (tx, rx) = std::sync::mpsc::sync_channel(8);
+            rt.state.commands = Some(tx);
+            rt.state.ready = true;
+            rt.set_system_reduced_motion(reduced_motion);
+            rt.frame(0.0);
+            assert!(rt.find("draft").is_some(), "First launch must already be interactive");
+            let click = |rt: &mut Runtime<Ui>, key: &str| {
+                rt.frame(1.0);
+                let (x, y) = rt.find(key).unwrap();
+                assert!((0.0..650.0).contains(&x) && (0.0..700.0).contains(&y));
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                rt.frame(0.1);
+            };
+            for (key, input, output, count) in [
+                ("example-spelling", "I did not recieve it.", "I did not receive it.", 1),
+                ("example-context", "I got a letter form the bank.", "I got a letter from the bank.", 1),
+                ("example-correct", "Please fill out the form.", "Please fill out the form.", 0),
+            ] {
+                click(&mut rt, key);
+                assert!(matches!(rx.try_recv(), Ok(Request::Check(text)) if text == input));
+                assert!(rt.state.busy);
+                assert!(rt.state.result.is_none());
+                assert!(rt.find("continue").is_none());
+                rt.update(|s, tx| {
+                    tx.animated();
+                    s.busy = false;
+                    s.result = Some((output.into(), count));
+                });
+                rt.frame(1.0);
+                assert!(rt.find("continue").is_some());
+                assert!(rt.find("result").is_some());
+            }
+            click(&mut rt, "continue");
+            assert_eq!(rt.state.onboarding, Some(Step::Access));
+            click(&mut rt, "back");
+            assert_eq!(rt.state.result.as_ref().unwrap().1, 0);
+            rt.frame(2.0);
+            assert!(!rt.frame(1.0)); // No perpetual decorative animation.
+            assert!(!rt.state.enabled);
+        }
+    }
+
+    #[test]
+    fn onboarding_requires_permission_and_hands_off_paused() {
+        let mut rt = Runtime::new(Ui::new(), view, (650.0, 700.0), Env::new(false, 1.0));
+        let (tx, rx) = std::sync::mpsc::sync_channel(8);
+        let gate = Arc::new(AtomicU64::new(0));
+        rt.state.commands = Some(tx);
+        rt.state.enabled_gate = Some(gate.clone());
+        let click = |rt: &mut Runtime<Ui>, key: &str| {
+            rt.frame(1.0);
+            let (x, y) = rt.find(key).unwrap();
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.1);
+        };
+        click(&mut rt, "check");
+        assert!(rx.try_recv().is_err()); // Model loading must disable Check.
+        rt.update(|s, _| s.ready = true);
+        click(&mut rt, "check");
+        assert!(matches!(rx.try_recv(), Ok(Request::Check(text)) if text == EXAMPLE));
+        assert!(rt.find("continue").is_none());
+        assert_eq!(gate.load(Ordering::SeqCst), 0);
+        click(&mut rt, "skip");
+        assert!(rt.find("continue").is_none());
+        assert!(rt.find("permission").is_some()); // Skip cannot bypass permission.
+        assert!(rt.find("finish").is_none());
+        click(&mut rt, "permission");
+        assert!(matches!(rx.try_recv(), Ok(Request::Permission)));
+        click(&mut rt, "keyboard-settings");
+        assert!(matches!(rx.try_recv(), Ok(Request::KeyboardSettings)));
+        assert_eq!(gate.load(Ordering::SeqCst), 0);
+        rt.update(|s, _| s.trusted = true); // Host permission refresh, not a UI grant.
+        click(&mut rt, "continue");
+        assert!(rt.find("finish").is_some());
+        click(&mut rt, "back");
+        assert!(rt.find("permission").is_some());
+        click(&mut rt, "continue");
+        click(&mut rt, "finish");
+        assert!(matches!(rx.try_recv(), Ok(Request::FinishSetup)));
+        assert!(rt.find("autocorrect").is_some());
+        assert!(!rt.state.enabled);
+        assert_eq!(gate.load(Ordering::SeqCst), 0);
+        click(&mut rt, "protected-words");
+        assert!(rt.find("protected-word-input").is_some());
+        click(&mut rt, "words-back");
+        assert!(rt.find("autocorrect").is_some());
+        rt.update(|s, _| s.toggle_enabled());
+        assert!(matches!(rx.try_recv(), Ok(Request::Enabled(_))));
+        click(&mut rt, "setup-again");
+        assert!(!rt.state.enabled);
+        assert_eq!(gate.load(Ordering::SeqCst) % 2, 0);
+        assert!(matches!(rx.try_recv(), Ok(Request::Enabled(_))));
+    }
+
+    #[test]
+    fn playground_only_leaves_setup_without_requesting_access_or_enabling() {
+        let mut rt = Runtime::new(Ui::new(), view, (650.0, 700.0), Env::new(true, 1.0));
+        let (tx, rx) = std::sync::mpsc::sync_channel(8);
+        rt.state.commands = Some(tx);
+        rt.state.onboarding = Some(Step::Access);
+        rt.state.ready = true;
+        rt.frame(0.0);
+        let (x, y) = rt.find("playground-only").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.1);
+        assert!(rt.find("check").is_some());
+        assert!(matches!(rx.try_recv(), Ok(Request::FinishSetup)));
+        assert!(rx.try_recv().is_err());
+        assert!(!rt.state.enabled);
+        assert!(!rt.state.trusted);
+    }
+
+    #[test]
     fn checking_queues_the_draft_without_enabling_autocorrect() {
         let mut rt = Runtime::new(Ui::new(), view, (700.0, 820.0), Env::new(false, 1.0));
         let (tx, rx) = std::sync::mpsc::sync_channel(8);
+        rt.state.onboarding = None;
         rt.state.commands = Some(tx);
         rt.state.ready = true;
         rt.frame(0.0);

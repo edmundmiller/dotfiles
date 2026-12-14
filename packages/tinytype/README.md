@@ -49,12 +49,22 @@ for the approved geometry and palette. No font or wordmark is bundled.
   another app when the app exposed that prior value.
 - Once enabled, the host samples focused text every 250 ms. It only considers
   observed additions at the caret, including in the middle of a field, after a
-  900 ms typing pause. It checks up to four completed words before the caret and
-  applies at most one change per pause. Text after the caret remains context,
+  configurable typing pause. The defaults are a 500 ms minimum pause, four
+  completed words before the caret, and at most one change per pause. Sampling
+  and inference add latency beyond that minimum. Text after the caret remains context,
   not a correction target. Open documents, deletions, selections, rewrites, and
   insertions larger than 32 UTF-16 units do not trigger corrections. A small
   paste can look like typing. Very fast typing immediately after focusing can
   be missed.
+- Live typing settings offers 250/500/900 ms pauses, 2/4/8 completed words,
+  1/2/3 corrections per pause, and 10/15/20 UTF-16-unit edit spans. The default
+  span is 20 units. The native 20-unit ceiling cannot be raised. Multiple
+  corrections run backwards through the eligible words. Each correction uses
+  fresh inference and verified text, caret, and focus before another can run.
+  Changing a setting pauses correction, invalidates pending inference, and
+  clears correction feedback and undo. Resume explicitly after adjusting.
+  Preferences persist in macOS user defaults as `TinyTypeCorrectionSettings`.
+  They contain only these four numbers, never text or correction history.
 - The native helper checks permission, frontmost app, secure input, editable
   text role, available composition markers, selection, and a 16,384 UTF-16-unit
   field limit. It reads the whole eligible field as model context. This is not
@@ -79,6 +89,11 @@ for the approved geometry and palette. No font or wordmark is bundled.
   separate shortcut. TinyType does not manage the target app's Command-Z stack.
 - A confirmed correction shows a click-through chip with the old and new word
   and the undo shortcut near the changed word. Undo shows the reverse change.
+  A temporary purple underline and tint mark the verified replacement without
+  changing the document's formatting. The mark is omitted when the app exposes
+  no reliable single-line word bounds. The next 250 ms focused-text sample
+  dismisses feedback if text, caret, or word bounds changed, so it does not
+  remain over resumed typing or a scrolled or moved field.
   The chip follows macOS light/dark appearance, including changes while visible.
   It fades in over 120 ms and out over 180 ms after 4 seconds. Reduce Motion uses
   a static chip instead. It never activates TinyType or takes keyboard focus.
@@ -183,8 +198,30 @@ then switch it on. Never reset permissions for other apps as a workaround.
 
 ## Try it
 
-Open the built `TinyType.app` and use Check sentence first. Live correction
-requires explicit permission through Set up Accessibility. macOS may list
+The first launch opens a short setup inspired by Hex's native onboarding:
+
+1. Try it opens directly into an editable offline trial, without Accessibility
+   access. Spelling, Context, and Already correct examples run the actual bundled
+   model. Set up across apps appears after a real result. Skip example moves to
+   setup without granting permission.
+2. Set up explains focused-field access, opens the existing Accessibility drag
+   guide, and shows the macOS autocorrect status and Keyboard settings link.
+   Continue requires a ready model and Accessibility access. Use playground only
+   leaves setup without either granting access or enabling live correction.
+3. Ready explains pause/resume, guarded undo, and menu-bar behavior. Open TinyType
+   hands off to the existing playground with correction paused.
+
+Pages use short, staggered entrances. Practice reveals the real checker result
+before the setup action. These animations do not change live correction timing.
+Reduce Motion uses Rune's reduced page transitions. Decorative sequences stop
+after playing once.
+
+Setup saves only `TinyTypeOnboardingCompleted` in the app's macOS user defaults.
+It does not save drafts, results, or permission state. Later launches open the
+playground paused. Run setup again reopens the trial and pauses correction
+if it was enabled. An unfinished first-run setup starts again at Try it on relaunch.
+
+Live correction requires explicit permission through Set up Accessibility. macOS may list
 TinyType or its bundled `focused-text` helper, depending on TCC attribution.
 The button opens the Privacy & Security list with a floating drag guide like
 Hex's. macOS 27 calls the list Device Control and Data Access; older versions
@@ -234,7 +271,8 @@ The engine test requires `npm --prefix engine ci --ignore-scripts` and
 inference and covers contextual and spelling corrections, a correct-word
 control, code and URL exclusions, UTF-16 ranges, ignored words, invalid requests,
 and clean shutdown. Rust tests cover typing eligibility, UTF-16 word ranges,
-playground dispatch, and pause generations. Native protocol tests do not grant
+playground dispatch, onboarding examples and permission gates, paused setup
+completion and rerunning setup, and pause generations. Native protocol tests do not grant
 permission, activate other apps, or edit documents by default. Add `--gui` to
 the Python command to compile and open a disposable AppKit/WebKit fixture.
 This opt-in test requires existing Accessibility access, temporarily changes
@@ -254,9 +292,12 @@ shortcuts, or requesting permissions:
 target/debug/tinytype --snap /tmp/tinytype.png --scene corrected --theme dark
 ```
 
-Scenes are `paused`, `apple-autocorrect-on`, `corrected`, `enabled`, `error`,
-`protected-words`, `protected-words-empty`, `protected-words-clear`, and
-`protected-words-error`. The enabled scene is a
+Onboarding scenes are `practice`, `practice-result`, `setup-access`,
+`setup-allowed`, `setup-ready`, and `setup-error`. Playground scenes are `paused`,
+`apple-autocorrect-on`, `corrected`, `enabled`, `error`, and `typing-settings`.
+Protected-word scenes are `protected-words`, `protected-words-empty`,
+`protected-words-clear`, and `protected-words-error`. These scenes do not
+read or write the setup completion preference. The enabled scene is a
 visual fixture, not evidence of live edits. Live trials used existing runner
 permissions and disposable inputs, never existing documents. They verified
 replacement after an emoji, stale-text rejection, guarded undo, and rejection
