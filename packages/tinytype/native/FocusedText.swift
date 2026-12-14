@@ -59,14 +59,18 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     return value
 }
 
-private func selectedRange(_ element: AXUIElement) -> CFRange? {
-    guard let value = attribute(element, kAXSelectedTextRangeAttribute),
+private func textRange(_ element: AXUIElement, _ name: String) -> CFRange? {
+    guard let value = attribute(element, name),
           CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
     let axValue = value as! AXValue
     guard AXValueGetType(axValue) == .cfRange else { return nil }
     var range = CFRange()
     guard AXValueGetValue(axValue, .cfRange, &range) else { return nil }
     return range
+}
+
+private func selectedRange(_ element: AXUIElement) -> CFRange? {
+    textRange(element, kAXSelectedTextRangeAttribute)
 }
 
 private func setSelectedRange(_ element: AXUIElement, _ range: CFRange) -> Bool {
@@ -133,14 +137,69 @@ private final class CorrectionHighlight: NSView {
     }
 }
 
+private final class PassiveWave: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let path = NSBezierPath()
+        path.lineWidth = highContrast ? 1.5 : 1
+        path.move(to: NSPoint(x: 0, y: 2))
+        for x in stride(from: CGFloat(0), to: bounds.width, by: 8) {
+            path.curve(to: NSPoint(x: x + 8, y: 2),
+                controlPoint1: NSPoint(x: x + 3, y: 4.5), controlPoint2: NSPoint(x: x + 5, y: -0.5))
+        }
+        (highContrast ? NSColor.labelColor : NSColor.systemPurple.withAlphaComponent(0.7)).setStroke()
+        path.stroke()
+    }
+}
+
 // Correction feedback belongs beside the verified native edit, not the settings
 // window. This panel never activates, takes keyboard focus, or intercepts clicks.
 private final class CorrectionFeedback {
     private var panel: NSPanel?
     private var dismissal: Timer?
     private var displayed: (state: FocusedTextState, range: CFRange, bounds: NSRect?)?
+    private var hint: (panel: NSPanel, range: CFRange, bounds: NSRect)?
+
+    func hideHint() {
+        hint?.panel.orderOut(nil)
+        hint = nil
+    }
+
+    func checkPosition(_ element: AXUIElement) {
+        if let hint, wordBounds(element, range: hint.range) != hint.bounds { hideHint() }
+    }
+
+    func underline(_ element: AXUIElement, range: CFRange) {
+        hideHint()
+        if let visible = textRange(element, kAXVisibleCharacterRangeAttribute),
+           range.location < visible.location || range.location + range.length > visible.location + visible.length {
+            return
+        }
+        guard let bounds = wordBounds(element, range: range), bounds.width > 0,
+              let first = wordBounds(element, range: CFRange(location: range.location, length: 1)),
+              bounds.height <= first.height + 1, bounds.width > first.width,
+              NSScreen.screens.contains(where: { $0.visibleFrame.contains(bounds) }) else { return }
+        let frame = NSRect(x: bounds.minX, y: bounds.minY - 1, width: bounds.width, height: 4)
+        let wave = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: false)
+        wave.level = .floating
+        wave.collectionBehavior = [.fullScreenAuxiliary, .transient, .ignoresCycle]
+        wave.hidesOnDeactivate = false
+        wave.ignoresMouseEvents = true
+        wave.isOpaque = false
+        wave.backgroundColor = .clear
+        wave.hasShadow = false
+        wave.animationBehavior = .none
+        wave.contentView = PassiveWave(frame: NSRect(origin: .zero, size: frame.size))
+        hint = (wave, range, bounds)
+        wave.orderFrontRegardless()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self, weak wave] in
+            if self?.hint?.panel === wave { self?.hideHint() }
+        }
+    }
 
     func hide() {
+        hideHint()
         dismissal?.invalidate()
         dismissal = nil
         panel?.orderOut(nil)
@@ -275,6 +334,7 @@ private final class CorrectionFeedback {
 
 private final class FocusedTextHelper {
     private var snapshot: RetainedSnapshot?
+    private var hintGeneration = 0
     private var undo: FocusedTextUndo?
     private let feedback = CorrectionFeedback()
     private let accessibilityGuide = AccessibilityGuide()
@@ -521,6 +581,26 @@ private final class FocusedTextHelper {
         }
     }
 
+    private func checkPassive(_ request: HelperRequest) throws {
+        guard let retained = snapshot, retained.token == request.token else { throw FocusedTextError("stale_token") }
+        hintGeneration += 1
+        let generation = hintGeneration
+        let token = retained.token
+        let text = retained.state.text
+        let caret = retained.state.selection.location
+        DispatchQueue.global(qos: .utility).async {
+            guard let span = PassiveVoice.phrase(in: text, caret: caret) else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.hintGeneration == generation,
+                      let current = self.snapshot, current.token == token,
+                      sameText(current.state.text, text), current.state.selection.location == caret,
+                      let verified = try? self.validateState(current.state, text: text, selection: current.state.selection)
+                else { return }
+                self.feedback.underline(verified.element, range: CFRange(location: span.location, length: span.length))
+            }
+        }
+    }
+
     private func snapshotReply() -> [String: Any] {
         do {
             let current = try readFocusedText()
@@ -530,6 +610,13 @@ private final class FocusedTextHelper {
             if let previous = snapshot, previous.state.pid == current.pid,
                CFEqual(previous.state.element, current.element) { token = previous.token }
             else { token = nextToken; nextToken += 1 }
+            if let previous = snapshot, previous.token == token, sameText(previous.state.text, current.text),
+               sameRange(previous.state.selection, current.selection) {
+                feedback.checkPosition(current.element)
+            } else {
+                hintGeneration += 1
+                feedback.hideHint()
+            }
             snapshot = RetainedSnapshot(token: token, state: current)
             return ["snapshot": ["token": token, "text": current.text, "caret": current.selection.location,
                 "pid": current.pid, "bundle": current.bundle]]
@@ -594,6 +681,9 @@ private final class FocusedTextHelper {
                 accessibilityGuide.show()
                 return ["trusted": trusted, "list": AccessibilityGuide.listName]
             case "snapshot": return snapshotReply()
+            case "passive":
+                try checkPassive(request)
+                return [:]
             case "replace": return try replaceReply(request)
             case "undo": return try undoReply()
             case "clear": clear(); return [:]

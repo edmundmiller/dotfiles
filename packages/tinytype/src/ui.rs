@@ -606,6 +606,9 @@ mod tests {
         assert_eq!(gate.load(Ordering::SeqCst), 4);
         assert_eq!(rt.state.settings, custom);
         assert!(matches!(rx.try_recv(), Ok(Request::Settings(saved)) if saved == custom));
+        click(&mut rt, "passive-1");
+        assert!(!rt.state.enabled);
+        assert!(matches!(rx.try_recv(), Ok(Request::Settings(saved)) if saved == Settings { passive_hints: true, ..custom }));
         click(&mut rt, "typing-defaults"); // Fill the queue.
         click(&mut rt, "pause-2");
         assert_eq!(rt.state.settings, Settings::default());

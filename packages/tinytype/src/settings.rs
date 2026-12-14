@@ -12,11 +12,12 @@ pub struct Settings {
     pub word_limit: usize,
     pub fixes_per_pause: usize,
     pub edit_units: usize,
+    pub passive_hints: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { pause_ms: 500, word_limit: 4, fixes_per_pause: 1, edit_units: 20 }
+        Self { pause_ms: 500, word_limit: 4, fixes_per_pause: 1, edit_units: 20, passive_hints: false }
     }
 }
 
@@ -27,6 +28,7 @@ impl Settings {
             word_limit: self.word_limit.clamp(1, 12),
             fixes_per_pause: self.fixes_per_pause.clamp(1, 3),
             edit_units: self.edit_units.clamp(1, 20),
+            passive_hints: self.passive_hints,
         }
     }
 }
@@ -48,7 +50,7 @@ pub fn save(settings: Settings) {
     #[cfg(target_os = "macos")]
     {
         use objc2_foundation::{NSString, NSUserDefaults};
-        let value = serde_json::to_string(&settings.bounded()).expect("numeric settings serialize");
+        let value = serde_json::to_string(&settings.bounded()).expect("typing settings serialize");
         // SAFETY: The value is an NSString, a supported preferences property-list type.
         unsafe { NSUserDefaults::standardUserDefaults().setObject_forKey(
             Some(&NSString::from_str(&value)), &NSString::from_str("TinyTypeCorrectionSettings")); }
@@ -104,6 +106,10 @@ pub fn view(s: &Ui, k: &Kit) -> El {
                 ("15 units", Settings { edit_units: 15, ..current }),
                 ("20 units", Settings { edit_units: 20, ..current }),
             ]))
+            .child(options("passive", "Underline passive voice", &[
+                ("Off", Settings { passive_hints: false, ..current }),
+                ("On", Settings { passive_hints: true, ..current }),
+            ]))
             .child(text("UTF-16 units. The 20-unit native ceiling cannot be raised. Multiple fixes are checked separately; Undo restores only the last one. Changing settings pauses correction and clears its undo.")
                 .font(k.ty.small).color(k.c.text_muted).wrap().w_full())
             .child(Button::new("Restore defaults").variant(ButtonVariant::Ghost)
@@ -117,13 +123,13 @@ mod tests {
 
     #[test]
     fn saved_settings_round_trip_and_stay_bounded() {
-        let custom = Settings { pause_ms: 900, word_limit: 8, fixes_per_pause: 3, edit_units: 15 };
+        let custom = Settings { pause_ms: 900, word_limit: 8, fixes_per_pause: 3, edit_units: 15, passive_hints: true };
         let saved = serde_json::to_string(&custom).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&saved).unwrap().bounded(), custom);
         assert_eq!(serde_json::from_str::<Settings>("{}").unwrap(), Settings::default());
         let low: Settings = serde_json::from_str(r#"{"pause_ms":0,"word_limit":0,"fixes_per_pause":0,"edit_units":0}"#).unwrap();
-        assert_eq!(low.bounded(), Settings { pause_ms: 250, word_limit: 1, fixes_per_pause: 1, edit_units: 1 });
+        assert_eq!(low.bounded(), Settings { pause_ms: 250, word_limit: 1, fixes_per_pause: 1, edit_units: 1, passive_hints: false });
         let high: Settings = serde_json::from_str(r#"{"pause_ms":9999,"word_limit":99,"fixes_per_pause":99,"edit_units":99}"#).unwrap();
-        assert_eq!(high.bounded(), Settings { pause_ms: 2000, word_limit: 12, fixes_per_pause: 3, edit_units: 20 });
+        assert_eq!(high.bounded(), Settings { pause_ms: 2000, word_limit: 12, fixes_per_pause: 3, edit_units: 20, passive_hints: false });
     }
 }

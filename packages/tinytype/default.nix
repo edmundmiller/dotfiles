@@ -89,7 +89,7 @@ stdenvNoCC.mkDerivation {
     mkdir -p "$HOME"
     cargo build --frozen --release -j "$NIX_BUILD_CORES"
     /usr/bin/xcrun swiftc -O -parse-as-library native/FocusedText.swift \
-      native/AccessibilityGuide.swift -o target/focused-text
+      native/AccessibilityGuide.swift native/PassiveVoice.swift -o target/focused-text
     runHook postBuild
   '';
   doCheck = true;

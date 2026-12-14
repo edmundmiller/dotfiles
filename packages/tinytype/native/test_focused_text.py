@@ -118,6 +118,10 @@ class FocusedTextProtocolTests(unittest.TestCase):
 
     def test_replace_without_snapshot_is_rejected_including_full_uint64(self):
         for token in [1, 18446744073709551615]:
+            self.assertEqual(
+                self.request(json.dumps({"op": "passive", "token": token})),
+                {"applied": False, "reason": "stale_token"},
+            )
             request = {
                 "op": "replace",
                 "token": token,
@@ -219,6 +223,19 @@ class FocusedTextProtocolTests(unittest.TestCase):
                 time.monotonic(), deadline, "Fixture navigation did not complete"
             )
             time.sleep(0.05)
+
+        sentence = "😀 The paper was carefully reviewed by two editors."
+        caret = len(sentence.encode("utf-16-le")) // 2
+        fixture_request(op="native", text=sentence, caret=caret)
+        snap = self.request('{"op":"snapshot"}')["snapshot"]
+        self.assertEqual(snap["text"], sentence)
+        self.request(json.dumps({"op": "passive", "token": snap["token"]}))
+        wait_for_feedback(1)
+        self.assertEqual(fixture_request(op="value"), {"text": sentence, "caret": caret})
+        self.assertEqual(self.request('{"op":"undo"}')["reason"], "no_undo")
+        fixture_request(op="native", text=sentence, caret=0)
+        self.request('{"op":"snapshot"}')
+        wait_for_feedback(0)
 
         for field in ["native", "area", "single", "rich"]:
             with self.subTest(field=field):

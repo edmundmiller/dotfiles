@@ -42,7 +42,7 @@ cargo build --manifest-path "$root/Cargo.toml" --locked --profile "$profile"
 binary_profile="$profile"
 if [ "$profile" = dev ]; then binary_profile=debug; fi
 /usr/bin/xcrun swiftc -O -parse-as-library "$root/native/FocusedText.swift" \
-  "$root/native/AccessibilityGuide.swift" -o "$root/target/focused-text"
+  "$root/native/AccessibilityGuide.swift" "$root/native/PassiveVoice.swift" -o "$root/target/focused-text"
 npm --prefix "$root/engine" ci --ignore-scripts --no-audit --no-fund
 node "$root/engine/download-models.mjs" "$root/engine/.models"
 bash "$root/scripts/bundle-app.sh" "$root/target/$binary_profile/tinytype" \

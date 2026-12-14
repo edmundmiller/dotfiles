@@ -13,6 +13,19 @@ child process rather than reimplementing its candidate scoring in Rust. Node,
 ONNX Runtime's WASM files, and the model ship inside the app. No server or
 first-launch downloads are required.
 
+## Passive voice hints
+
+In **Live typing settings → Adjust**, turn on **Underline passive voice**,
+then resume autocorrect. After you finish an English sentence with `.`, `?`, `!` or a
+newline and pause, a subtle purple wave marks a likely passive phrase such
+as “was carefully reviewed”. It never rewrites the phrase or changes Undo.
+The preference persists, but TinyType still starts paused.
+
+The Mac's installed Natural Language tagger checks the latest sentence locally.
+Hints cover common _be_ passives only. TinyType skips ambiguous states, missing
+language resources and phrases without reliable single-line screen bounds.
+The wave disappears after four seconds or when the next sample detects a change.
+
 ## Approved icon
 
 The app uses the approved TinyFix Insert artwork for its Finder/Dock icon and
@@ -255,7 +268,8 @@ From this package directory:
 ```sh
 cargo test --locked
 npm --prefix engine test
-xcrun swiftc -O -parse-as-library native/FocusedText.swift native/AccessibilityGuide.swift -o target/focused-text
+xcrun swiftc -O native/PassiveVoice.swift native/TestPassiveVoice.swift -o target/test-passive && target/test-passive
+xcrun swiftc -O -parse-as-library native/FocusedText.swift native/AccessibilityGuide.swift native/PassiveVoice.swift -o target/focused-text
 python3 native/test_focused_text.py target/focused-text -v
 ```
 

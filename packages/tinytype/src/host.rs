@@ -113,7 +113,9 @@ fn work(
             let trusted = status["trusted"].as_bool().unwrap_or(false);
             let apple_autocorrect = status["apple_autocorrect"].as_bool();
             if !trusted {
-                enabled.fetch_and(!1, Ordering::SeqCst);
+                if enabled.fetch_and(!1, Ordering::SeqCst) % 2 == 1 {
+                    native.request(json!({"op":"clear"}))?;
+                }
                 previous = None;
                 pending = false;
             }
@@ -294,6 +296,7 @@ fn work(
                 }
                 pending = false;
                 let mut current = next;
+                let mut check_passive = settings.passive_hints;
                 let mut before = current.caret;
                 for index in 0..settings.fixes_per_pause {
                     if enabled.load(Ordering::SeqCst) != generation { break; }
@@ -329,6 +332,7 @@ fn work(
                                     .into();
                         });
                     } else {
+                        check_passive = false;
                         break;
                     }
                     if index + 1 == settings.fixes_per_pause { break; }
@@ -337,9 +341,16 @@ fn work(
                     let reply = native.request(json!({"op":"snapshot"}))?;
                     let actual: Option<Snapshot> = serde_json::from_value(reply["snapshot"].clone())
                         .map_err(|_| "TinyType received an invalid native snapshot")?;
-                    if actual.as_ref() != Some(&expected) { break; }
+                    if actual.as_ref() != Some(&expected) {
+                        check_passive = false;
+                        break;
+                    }
                     before = fix["from"].as_u64().unwrap() as usize;
                     current = expected;
+                }
+                // The helper retains the verified text and caret after the last edit.
+                if check_passive && enabled.load(Ordering::SeqCst) == generation {
+                    native.request(json!({"op":"passive","token":current.token}))?;
                 }
                 // Never treat our own edit, an undo, or an already-open document as typing.
                 previous = None;
