@@ -95,7 +95,7 @@ class NativeNucTaskTests(unittest.TestCase):
             "HEY_NUC_SNAPSHOT_BINARY": str(self.binaries["snapshot"]), "HEY_PRIVILEGE_EXIT": "17",
             "HEY_GUARD_SOURCE": str(self.base / "published guard source"),
         }
-        for name in ("GIT_INDEX_FILE", "NUC_PRESERVE_HA", "NUC_HA_RESTART_AUTHORITY"):
+        for name in ("GIT_INDEX_FILE", "NUC_PRESERVE_HA"):
             self.env.pop(name, None)
         (self.root / "bin").mkdir()
         for source, name in ((REVISION_WRITER, "write-nuc-deploy-revision"), (PRUNER, "prune-nuc-deploy-snapshots")):
@@ -376,7 +376,8 @@ class NativeNucTaskTests(unittest.TestCase):
         self.assertEqual(sudo[0], ["-n", "nix-private-github", "nix", "flake", "prefetch", "--json",
                                    "github:edmundmiller/dotfiles/" + self.head])
         args = self.activation()
-        self.assertEqual(args[:2], ["--nuc-deploy-preserve-home-assistant", "--nuc-deploy-expected-main=" + self.head])
+        self.assertEqual(args[0], "--nuc-deploy-expected-main=" + self.head)
+        self.assertNotIn("--nuc-deploy-preserve-home-assistant", args)
         self.assertIn("github:edmundmiller/dotfiles/" + self.head + "#nuc", args)
         self.assertIn("configurationRevision=" + self.env["HEY_EXPECTED_REVISION"], result.stdout)
         self.assertEqual(list(self.remote.iterdir()), [])
@@ -386,7 +387,8 @@ class NativeNucTaskTests(unittest.TestCase):
         result = self.run_task("nuc", "nuc", "revision", self.head, "published")
         self.assertEqual(result.returncode, 0, result.stderr)
         args = self.activation()
-        self.assertEqual(args[:2], ["--nuc-deploy-preserve-home-assistant", "--nuc-deploy-published=" + self.head])
+        self.assertEqual(args[0], "--nuc-deploy-published=" + self.head)
+        self.assertNotIn("--nuc-deploy-preserve-home-assistant", args)
         self.assertFalse(any(arg.startswith("--nuc-deploy-expected-main") for arg in args))
 
     def test_unknown_guard_is_rejected_before_any_connection(self):
@@ -394,26 +396,13 @@ class NativeNucTaskTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertEqual(self.commands("tailscale"), [])
 
-    def test_ha_restart_requires_exact_main_and_an_authority_reference(self):
+    def test_explicit_ha_preservation_reaches_the_guard(self):
         self.env["HEY_PRIVILEGE_EXIT"] = "0"
-        self.env["NUC_PRESERVE_HA"] = "false"
-        for guard, authority in (("exact", ""), ("exact", "   "), ("published", "approval-123")):
-            with self.subTest(guard=guard, authority=authority):
-                self.env["NUC_HA_RESTART_AUTHORITY"] = authority
-                result = self.run_task("nuc", "nuc", "revision", self.head, guard)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("HA restart required", result.stderr)
-                self.assertEqual(self.commands("tailscale"), [])
-        authority = (
-            f"Edmund Miller explicitly approves Home Assistant restart for {self.head}; "
-            "approval=https://example.org/message/123"
-        )
-        self.env["NUC_HA_RESTART_AUTHORITY"] = authority
+        self.env["NUC_PRESERVE_HA"] = "true"
         result = self.run_task("nuc", "nuc", "revision", self.head)
         self.assertEqual(result.returncode, 0, result.stderr)
         args = self.activation()
-        self.assertEqual(args[0], "--nuc-deploy-ha-restart-authority=" + authority)
-        self.assertNotIn("--nuc-deploy-preserve-home-assistant", args)
+        self.assertEqual(args[:2], ["--nuc-deploy-preserve-home-assistant", "--nuc-deploy-expected-main=" + self.head])
 
     def test_failed_guard_prefetch_or_build_never_activates(self):
         self.env["HEY_PRIVILEGE_EXIT"] = "0"

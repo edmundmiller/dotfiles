@@ -1,35 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# One contract for dispatch clients, workflow preflight, and host enforcement.
-# The operator records explicit restart consent and its source for this revision.
-validate_ha_restart_authority() {
-  local revision="$1" authority="$2" prefix reference
-  prefix="Edmund Miller explicitly approves Home Assistant restart for ${revision}; approval="
-  reference="${authority#"$prefix"}"
-  if [[ ! "$revision" =~ ^[0-9a-f]{40}$ || "$reference" == "$authority" ||
-    ! "$reference" =~ ^https://[^/?#[:space:]]+([/?#][^[:space:]]*)?$ ]]; then
-    echo "HA restart required: record Edmund's explicit restart approval for this revision and link its source. Expected: ${prefix}https://<approval-reference>" >&2
-    return 64
-  fi
-}
-
-# Read-only validation needs neither a host credential nor a deployment lock.
-if [[ "${1:-}" == --validate-ha-restart-authority ]]; then
-  [[ $# == 3 ]] || exit 64
-  validate_ha_restart_authority "$2" "$3"
-  exit 0
-fi
-
 token_file="${GITHUB_NIX_TOKEN_FILE:-/var/lib/opnix/secrets/githubNixToken}"
 deploy_source_head=""
 deploy_source_base=""
 deploy_expected_main=""
 deploy_published=""
 ha_domains=0
-preserve_ha=1
+ha_restart_planned=0
 preserve_ha_requested=0
-ha_restart_authority=""
 deploy_source_owner="${SUDO_USER:-${USER:-unknown}}"
 deploy_allow_stale="${NIXOS_DEPLOY_ALLOW_STALE:-0}"
 
@@ -53,19 +32,11 @@ while [[ $# -gt 0 ]]; do
       ;;
     --nuc-deploy-ha-domains)
       ha_domains=1
+      preserve_ha_requested=1
       shift
       ;;
     --nuc-deploy-preserve-home-assistant)
       preserve_ha_requested=1
-      shift
-      ;;
-    --nuc-deploy-ha-restart-authority=*)
-      ha_restart_authority="${1#*=}"
-      if [[ -z "${ha_restart_authority//[[:space:]]/}" ]]; then
-        echo "nix-private-github: HA downtime needs Edmund's approval for this deployment" >&2
-        exit 64
-      fi
-      preserve_ha=0
       shift
       ;;
     --nuc-deploy-source-head=*)
@@ -89,11 +60,6 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
-
-if [[ "$preserve_ha_requested" == 1 && -n "$ha_restart_authority" ]]; then
-  echo "nix-private-github: choose HA preservation or specific restart authority, not both" >&2
-  exit 64
-fi
 
 if [[ $# -eq 0 ]]; then
   echo "nix-private-github: missing command" >&2
@@ -145,14 +111,6 @@ if [[ "$ha_domains" == 1 && ( -z "$deploy_published" || "$deploy_action" != swit
   echo 'HA domains require a published, HA-preserving switch' >&2
   exit 64
 fi
-if [[ -n "$deploy_published" && "$preserve_ha" != 1 ]]; then
-  echo "nix-private-github: published-ancestry rollout must preserve HA; an approved restart needs a manual exact-main deployment" >&2
-  exit 64
-fi
-if [[ "$preserve_ha" != 1 ]]; then
-  # Local snapshots, mutable flakes and rollback cannot identify the approved tree.
-  validate_ha_restart_authority "$deploy_expected_main" "$ha_restart_authority"
-fi
 
 # These options bind the fetched source as well as live main. A matching approval
 # must not accidentally accompany another flake, a local tree, or rollback.
@@ -177,8 +135,8 @@ if [[ -n "$deploy_approved" ]]; then
   fi
 fi
 
-if [[ "$preserve_ha" == 1 && "$deploy_mutation" == 1 && ( -z "$deploy_approved" || " $* " != *" switch "* ) ]]; then
-  echo "nix-private-github: HA preservation requires an exact pinned switch; use the guarded NUC revision deployment. HA downtime requires Edmund's specific approval." >&2
+if [[ "$deploy_mutation" == 1 && ( -z "$deploy_approved" || "$deploy_action" != switch ) ]]; then
+  echo "nix-private-github: use the guarded, pinned NUC revision switch" >&2
   exit 64
 fi
 
@@ -356,7 +314,7 @@ fi
 
 write_deploy_owner
 
-if [[ "$preserve_ha" == 1 ]]; then
+if [[ "$deploy_action" == switch ]]; then
   # Build and compare the entire selected generation under the existing host
   # deployment lock. Never disable restarts to hide an incompatible closure.
   old_system="$(readlink -f /run/current-system)"
@@ -383,10 +341,11 @@ if [[ "$preserve_ha" == 1 ]]; then
       old="$old_system/etc/systemd/system/$directory"
       new="$target/etc/systemd/system/$directory"
       if [[ -e "$old" || -e "$new" ]] && ! diff -qr "$old" "$new" >/dev/null 2>&1; then
-        echo "nix-private-github: protected unit $service would change; refusing activation" >&2
-        if [[ "$service" == home-assistant.service ]]; then
-          echo "HA restart required: HA's systemd reload sends SIGHUP and restarts HA. Ask Edmund to approve this exact deployment's HA restart." >&2
+        if [[ "$service" == home-assistant.service && "$preserve_ha_requested" == 0 ]]; then
+          ha_restart_planned=1
+          continue
         fi
+        echo "nix-private-github: protected unit $service would change; refusing activation" >&2
         exit 65
       fi
     done
@@ -397,10 +356,16 @@ if [[ "$preserve_ha" == 1 ]]; then
       fi
     done
   done
-  if ! plan="$("$target/bin/switch-to-configuration" dry-activate 2>&1)" ||
-    grep -Eq '(home-assistant|postgresql[^ ]*|dbus|bluetooth|networking|systemd-udevd|systemd-networkd|NetworkManager|systemd-resolved)\.service' <<<"$plan"; then
-    echo "nix-private-github: activation plan may interrupt HA or its dependencies; refusing activation. HA reload is a restart; ask Edmund for specific downtime approval." >&2
+  if ! plan="$("$target/bin/switch-to-configuration" dry-activate 2>&1)"; then
+    echo "nix-private-github: dry activation failed; refusing activation" >&2
     exit 65
+  fi
+  if grep -Eq '(home-assistant|postgresql[^ ]*|dbus|bluetooth|networking|systemd-udevd|systemd-networkd|NetworkManager|systemd-resolved)\.service' <<<"$plan"; then
+    if [[ "$preserve_ha_requested" == 1 ]]; then
+      echo "nix-private-github: activation plan may interrupt HA or its dependencies; refusing activation" >&2
+      exit 65
+    fi
+    ha_restart_planned=1
   fi
   test "$(readlink -f /run/current-system)" = "$old_system"
   test "$(systemctl show home-assistant.service -p MainPID -p ActiveEnterTimestampMonotonic)" = "$ha_before"
@@ -415,19 +380,8 @@ if [[ "$preserve_ha" == 1 ]]; then
   else
     test "$main_sha" = "$remote_main"
   fi
-  printf 'ha_preservation_guard=passed target=%s\n' "$target"
-fi
+  printf 'ha_restart_planned=%s target=%s\n' "$ha_restart_planned" "$target"
 
-if [[ "$deploy_action" == switch || "$deploy_action" == test ]]; then
-  # HA-preserving switches already built and planned this exact revision.
-  if [[ "$preserve_ha" != 1 ]]; then
-    target="$(nix build --no-link --print-out-paths --accept-flake-config --max-jobs 1 \
-      "github:edmundmiller/dotfiles/${deploy_approved}#nixosConfigurations.nuc.config.system.build.toplevel")"
-    if ! plan="$("$target/bin/switch-to-configuration" dry-activate 2>&1)"; then
-      echo "nix-private-github: could not plan agent service restarts; refusing activation" >&2
-      exit 65
-    fi
-  fi
   # The dispatching wrapper carries a guard even when the target predates it.
   # Also check target/running graphs so dependency changes cannot bypass it.
   nuc-agent-restart-guard <<<"$plan"
@@ -453,9 +407,16 @@ wait "$deploy_child_pid"
 status=$?
 set -e
 deploy_child_pid=""
-if [[ "$preserve_ha" == 1 ]]; then
-  if ! systemctl is-active --quiet home-assistant.service ||
-    [[ "$(systemctl show home-assistant.service -p MainPID -p ActiveEnterTimestampMonotonic)" != "$ha_before" ]]; then
+if [[ "$ha_restart_planned" == 1 ]]; then
+  # SIGHUP can return while systemd is still bringing HA back up.
+  for ((attempt=0; attempt<60; attempt++)); do
+    systemctl is-active --quiet home-assistant.service && break
+    sleep 2
+  done
+fi
+systemctl is-active --quiet home-assistant.service
+if [[ "$ha_restart_planned" == 0 ]]; then
+  if [[ "$(systemctl show home-assistant.service -p MainPID -p ActiveEnterTimestampMonotonic)" != "$ha_before" ]]; then
     echo "nix-private-github: HA continuity verification failed; preserve the observation gap" >&2
     exit 65
   fi

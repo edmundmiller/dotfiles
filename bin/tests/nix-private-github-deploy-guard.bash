@@ -14,7 +14,6 @@ sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 newer=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 old=dddddddddddddddddddddddddddddddddddddddd
 agents=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
-authority="Edmund Miller explicitly approves Home Assistant restart for $sha; approval=https://ampcode.com/threads/T-00000000-0000-0000-0000-000000000000"
 
 # Retain host-wrapper safety coverage separately from real systemd's VM coverage.
 readlink() {
@@ -23,10 +22,19 @@ readlink() {
   else command readlink "$@"; fi
 }
 systemctl() {
-  if [[ $1 == is-active ]]; then return 0;
+  if [[ $1 == is-active ]]; then
+    if [[ -e $COMMAND_MARKER && $HA_AFTER == starting && ! -e $COMMAND_MARKER.retry ]]; then
+      touch "$COMMAND_MARKER.retry"
+      return 3
+    fi
+    [[ ! -e $COMMAND_MARKER || $HA_AFTER != inactive ]]
+  elif [[ -e $COMMAND_MARKER && $HA_AFTER == restarted ]]; then
+    printf '%s\n' MainPID=789 ActiveEnterTimestampMonotonic=999
   elif [[ $* == *NeedDaemonReload* ]]; then echo no;
   else printf '%s\n' MainPID=123 ActiveEnterTimestampMonotonic=456; fi
 }
+sleep() { if [[ $1 != 2 ]]; then command sleep "$@"; fi; }
+export -f sleep
 nix() {
   if flock -n "$NIXOS_DEPLOY_LOCK_FILE" true; then return 91; fi
   printf '%s\n' "$FIXTURE_ROOT/target"
@@ -46,6 +54,7 @@ fixture() {
   export FAKE_ACTIVE_SHA=$old FAKE_ACTIVE_REVISION="dotfiles=$old;agents-workspace=$agents"
   export FAKE_GIT_FETCH_STATUS=0 FAKE_GIT_ANCESTOR_STATUS=1 FAKE_ACTIVE_ANCESTOR_STATUS=0 FAKE_GIT_LS_REMOTE_STATUS=0
   export FAKE_ACTIVATION_PLAN=unchanged GUARD_STATUS=0 COMMAND_SLEEP=0 COMMAND_HOLD=0
+  export HA_AFTER=unchanged
   printf 'test-token\n' >"$GITHUB_NIX_TOKEN_FILE"
   for generation in active target; do
     mkdir -p "$FIXTURE_ROOT/$generation/etc/systemd/system"
@@ -88,8 +97,8 @@ sleep "$COMMAND_SLEEP"
 printf '%s\n' "$*" >>"$COMMAND_MARKER"
 EOF
   chmod +x "$FIXTURE_ROOT/git" "$FIXTURE_ROOT/nixos-rebuild" "$FIXTURE_ROOT/guard" "$FIXTURE_ROOT/target/bin/switch-to-configuration"
-  approved=("--nuc-deploy-expected-main=$sha" "--nuc-deploy-ha-restart-authority=$authority" --nuc-deploy-source-owner=test-owner "$FIXTURE_ROOT/nixos-rebuild" switch --flake "github:edmundmiller/dotfiles/$sha#nuc")
-  preserved=("--nuc-deploy-expected-main=$sha" "$FIXTURE_ROOT/nixos-rebuild" switch --flake "github:edmundmiller/dotfiles/$sha#nuc")
+  approved=("--nuc-deploy-expected-main=$sha" --nuc-deploy-source-owner=test-owner "$FIXTURE_ROOT/nixos-rebuild" switch --flake "github:edmundmiller/dotfiles/$sha#nuc")
+  preserved=(--nuc-deploy-preserve-home-assistant "--nuc-deploy-expected-main=$sha" "$FIXTURE_ROOT/nixos-rebuild" switch --flake "github:edmundmiller/dotfiles/$sha#nuc")
   published=("--nuc-deploy-published=$sha" "$FIXTURE_ROOT/nixos-rebuild" switch --flake "github:edmundmiller/dotfiles/$sha#nuc")
 }
 invoke() {
@@ -97,6 +106,10 @@ invoke() {
   shift
   rm -f "$COMMAND_MARKER"
   "$wrapper" "$@" >"$tmp/output" 2>"$tmp/error" || status=$?
+  if [[ $expected == unhealthy ]]; then
+    [[ $status != 0 && -e $COMMAND_MARKER ]] || { cat "$tmp/output" "$tmp/error" >&2; exit 1; }
+    return
+  fi
   if [[ $expected == rejected ]]; then
     [[ $status != 0 && ! -e $COMMAND_MARKER ]] || { cat "$tmp/output" "$tmp/error" >&2; exit 1; }
   else
@@ -112,9 +125,18 @@ wait_ready() {
 fixture
 invoke 0 "${preserved[@]}"
 grep -q ha_continuity=verified_same_pid_and_start "$tmp/output"
+HA_AFTER=restarted
+invoke unhealthy "${approved[@]}"
 printf '[Service]\nExecStart=/different/ha\n' >"$FIXTURE_ROOT/target/etc/systemd/system/home-assistant.service"
 invoke rejected "${preserved[@]}"
 grep -q 'protected unit home-assistant.service would change' "$tmp/error"
+invoke 0 "${approved[@]}"
+HA_AFTER=starting
+invoke 0 "${published[@]}"
+test -e "$COMMAND_MARKER.retry"
+HA_AFTER=inactive
+invoke unhealthy "${approved[@]}"
+HA_AFTER=restarted
 cp "$FIXTURE_ROOT/active/etc/systemd/system/home-assistant.service" "$FIXTURE_ROOT/target/etc/systemd/system/home-assistant.service"
 printf '[Service]\nExecStart=/new/receiver\n' >"$FIXTURE_ROOT/target/etc/systemd/system/gatus-notion.service"
 invoke rejected "${preserved[@]}"
@@ -122,10 +144,12 @@ grep -q 'protected unit gatus-notion.service would change' "$tmp/error"
 rm "$FIXTURE_ROOT/target/etc/systemd/system/gatus-notion.service"
 for FAKE_ACTIVATION_PLAN in 'would restart postgresql.service' 'reloading the following units: home-assistant.service'; do
   invoke rejected "${preserved[@]}"; grep -q 'may interrupt HA' "$tmp/error"
+  invoke 0 "${approved[@]}"
+  invoke 0 "${published[@]}"
 done
+HA_AFTER=unchanged
 FAKE_ACTIVATION_PLAN=unchanged FAKE_GIT_ANCESTOR_STATUS=0
 invoke 0 "${published[@]}"
-invoke 64 --nuc-deploy-ha-restart-authority=approval "${published[@]}"
 
 fixture
 mkdir -p "$FIXTURE_ROOT"/{active,target}/etc/home-assistant
@@ -160,20 +184,13 @@ GUARD_STATUS=75; invoke 75 "${approved[@]}"
 GUARD_STATUS=0; invoke 0 "${approved[@]}"
 
 fixture
-invoke 64 --nuc-deploy-preserve-home-assistant "${approved[@]}"
-invoke 64 "${approved[@]:0:2}" --nuc-deploy-preserve-home-assistant "${approved[@]:2}"
-invoke 64 '--nuc-deploy-ha-restart-authority= ' "$FIXTURE_ROOT/nixos-rebuild" switch
-invoke 0 "${approved[@]}"
-for invalid in ship approval "${authority//$sha/$newer}" "${authority/Edmund Miller/Another operator}" "${authority%%; approval=*}" "${authority/https:/http:}" "$authority extra text"; do
-  invoke 64 "--nuc-deploy-expected-main=$sha" "--nuc-deploy-ha-restart-authority=$invalid" "${approved[@]:2}"
-done
 for stale in no yes; do
   flags=(); if [[ $stale == yes ]]; then flags=(--nuc-deploy-allow-stale); fi
   for flake in '.#nuc' github:owner/repo#nuc github:edmundmiller/dotfiles#nuc; do
-    invoke 64 "--nuc-deploy-ha-restart-authority=$authority" "${flags[@]}" "$FIXTURE_ROOT/nixos-rebuild" switch --flake "$flake"
+    invoke 64 "${flags[@]}" "$FIXTURE_ROOT/nixos-rebuild" switch --flake "$flake"
   done
-  invoke 64 "--nuc-deploy-ha-restart-authority=$authority" "${flags[@]}" "$FIXTURE_ROOT/nixos-rebuild" switch
-  invoke 64 "--nuc-deploy-ha-restart-authority=$authority" "${flags[@]}" "$FIXTURE_ROOT/nixos-rebuild" --rollback switch
+  invoke 64 "${flags[@]}" "$FIXTURE_ROOT/nixos-rebuild" switch
+  invoke 64 "${flags[@]}" "$FIXTURE_ROOT/nixos-rebuild" --rollback switch
 done
 
 fixture

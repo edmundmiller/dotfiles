@@ -254,8 +254,8 @@ no device poll or settings change. Automatic triggering remains limited to
 Stock HA 2026.11.0 omits these fields. Until the patched package is activated and
 HA restarted, snapshots still mark this evidence **unknown** and the capture
 **partial**. Entity unavailability is never substituted for connection failure.
-Publication alone does not load the patch. Coordinate loading with an authorized
-HA restart batch; do not add a separate restart during a read-only investigation.
+Publication alone does not load the patch. A full NUC deploy restarts HA when
+needed. Do not restart it during a read-only investigation.
 
 Each capture inventories only allowlisted configured HA router/controller domains,
 active local controller/DHCP service names, and whether a default route exists.
@@ -265,8 +265,9 @@ gateway is not an authenticated client-event source. AP/DHCP events remain
 uncollected until a read-only controller source and thermostat association are
 verified; no LAN scan or active thermostat probe is used to discover one.
 
-Deploy with the `preserve_ha` workflow input or `nuc_shipping.py request
---preserve-ha`. This builds the exact target under the normal host lock, compares
+To preserve a continuous observation window, opt into the `preserve_ha` workflow
+input or `nuc_shipping.py request --preserve-ha`. The guard builds the exact
+target under the normal host lock, compares
 HA unit/drop-in and activation membership against the actual live generation,
 checks the dry activation for HA/dependency interruption, rechecks current main,
 and verifies the same HA PID/start afterward. A changed HA closure is refused,

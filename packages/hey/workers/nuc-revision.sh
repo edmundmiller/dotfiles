@@ -8,8 +8,7 @@ disabled_timer=$5
 expected_platform=$6
 privilege=$7
 guard_revision=$8
-home_assistant_flag=$9
-shift 9
+shift 8
 hostname=$(hostname -s)
 printf 'hostname=%s\n' "$hostname"
 uname -a
@@ -23,7 +22,7 @@ source_json=$("$privilege" -n nix-private-github nix flake prefetch --json "gith
 source=$(printf %s "$source_json" | jq -er .storePath)
 guard=$("$privilege" -n nix-private-github nix build --no-link --print-out-paths --accept-flake-config \
   "$source#nixosConfigurations.nuc.config.system.build.nix-private-github")
-"$privilege" -n "$guard/bin/nix-private-github" "$home_assistant_flag" "$@"
+"$privilege" -n "$guard/bin/nix-private-github" "$@"
 actual=$(nixos-version --configuration-revision)
 printf 'configurationRevision=%s\n' "$actual"
 test "$actual" = "$expected_revision"

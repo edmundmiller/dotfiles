@@ -109,19 +109,9 @@ def shipping_command(args, receipt, path):
         raise ValueError(
             "Pilot recovery requires --orb-pilot capacity and backend checks"
         )
-    if args.ha_reload and (args.ha_restart_authority.strip() or args.ha_monitor or args.orb_pilot):
-        raise ValueError("HA domain reload cannot include a restart or host setup")
-    if args.preserve_ha and args.ha_restart_authority.strip():
-        raise ValueError(
-            "Choose HA preservation or specific restart authority, not both"
-        )
-    if args.ha_restart_authority.strip():
-        subprocess.run(
-            ["bash", str(Path(__file__).resolve().parents[1] / "bin/nix-private-github"),
-             "--validate-ha-restart-authority", args.sha, args.ha_restart_authority],
-            check=True,
-        )
-    args.preserve_ha = not bool(args.ha_restart_authority.strip())
+    if args.ha_reload and (args.ha_monitor or args.orb_pilot):
+        raise ValueError("HA domain reload cannot include host setup")
+    args.preserve_ha = args.preserve_ha or args.ha_reload
     if shipping:
         if (shipping["sha"], shipping["ownerThread"]) != (args.sha, args.thread):
             raise ValueError(
@@ -142,7 +132,6 @@ def shipping_command(args, receipt, path):
         if (
             shipping.get("haReload", False) != args.ha_reload
             or shipping.get("preserveHa", False) != args.preserve_ha
-            or shipping.get("haRestartAuthority", "") != args.ha_restart_authority
         ):
             raise ValueError(
                 "NUC shipping already recorded with different HA continuity requirements"
@@ -180,7 +169,6 @@ def shipping_command(args, receipt, path):
             "haMonitor": args.ha_monitor,
             "haReload": args.ha_reload,
             "preserveHa": args.preserve_ha,
-            "haRestartAuthority": args.ha_restart_authority,
             "state": "request_pending",
             "nextAction": "Submit the authorized request after confirming GitHub access and exact main.",
         }
@@ -215,8 +203,6 @@ def shipping_command(args, receipt, path):
     if shipping.get("haMonitor", False):
         inputs["ha_monitor"] = "true"
     inputs["preserve_ha"] = "true" if shipping["preserveHa"] else "false"
-    if not shipping["preserveHa"]:
-        inputs["ha_restart_authority"] = shipping["haRestartAuthority"]
     github_api(
         f"{API_ROOT}/actions/workflows/deploy-nuc.yml/dispatches",
         {"ref": "main", "inputs": inputs},
@@ -260,12 +246,7 @@ def main():
     request.add_argument(
         "--preserve-ha",
         action="store_true",
-        help="Preserve HA, the default for every deployment.",
-    )
-    request.add_argument(
-        "--ha-restart-authority",
-        default="",
-        help="Reference Edmund's approval for this exact deployment's HA downtime; never infer it from deployment approval.",
+        help="Refuse activation if HA or its dependencies could restart.",
     )
     request.add_argument(
         "--no-deploy",

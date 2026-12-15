@@ -97,24 +97,28 @@ receipt, unchanged PID/start and HA and receiver health. A failed check never
 authorizes a fallback to a full deployment. Use the ordinary path for changes
 that also require helpers, integrations, packages or other host configuration.
 
-Every NUC deployment preserves HA by default, including continuous rollout.
-HA's systemd `ExecReload` sends SIGHUP, which stops and restarts HA. Keep that
-signal behavior unchanged. A necessary HA restart requires Edmund's explicit
-approval for that deployment's restart, separately from host-change or shipping permission. The manual
-workflow defaults `preserve_ha=true`; shipping requests
-and `hey nuc revision` do the same. The legacy `--preserve-ha` flag remains valid.
-Unpinned worktree activation refuses by default; builds remain available.
+Full NUC deployments, including continuous rollout, let NixOS restart HA when
+the selected generation requires it. Do not ask for separate restart approval.
+HA's systemd `ExecReload` sends SIGHUP, which restarts HA. Keep that behavior
+and let the switch handle the restart once. Isolate unrelated pending drift.
 
-The dispatching published source supplies the preservation guard even when the
-installed wrapper or selected green rollout target predates it. Under the existing deployment lock, the
-guard builds the selected whole-system closure, compares HA and Gatus/receiver
-units, drop-ins and activation membership with `/run/current-system`, rejects
-pending HA daemon reloads and protected-unit runtime overrides, and checks a dry
-activation for HA or dependency changes. This also refuses unrelated receiver
-activation or alert-configuration changes bundled into intervening main commits.
-It rechecks live main after building and verifies HA's unchanged PID/start after
-switch. A refusal is not deployment success and does not authorize disabling
-restarts, modifying the live generation or resetting an observation window.
+The dispatching source supplies the guard even for an older rollout target.
+Under the host lock it builds the pinned generation, compares HA and receiver
+units and checks the dry activation plan. It still rejects changed Gatus or
+receiver units, protected runtime overrides, pending HA daemon reloads and
+failed plans. It rechecks main and the running generation before switching.
+Unpinned worktree activation remains unavailable.
+
+Domain-only reloads always require continuity. For a full deployment that must
+keep HA running, use `--preserve-ha`, the workflow input `preserve_ha=true`
+or `NUC_PRESERVE_HA=true` with `hey nuc revision`. These refuse changes to
+HA's unit or plans that could interrupt HA or its dependencies.
+
+After switching, verify HA is active and check its PID and start time stayed
+unchanged unless the guard identified a possible restart. The workflow checks
+HA, its health timer and both alert receivers. A failed deployment or health
+check follows the normal GitHub issue reporting path. Inspect uncertain
+dispatches before retrying.
 
 Only automation, script and scene configuration, including labeled domain keys,
 can change without changing the HA unit. `hass-reload-config.service` validates
@@ -131,34 +135,6 @@ Inspect the local receipt and HA state before an authorized manual retry; do not
 delete the receipt merely to make deployment green. Credentials and raw API
 responses are not exported.
 
-The first activation of this reload-trigger policy changes the HA unit and is
-therefore refused by the same guard. Applying that migration requires approval for
-one HA restart through the manual path below. Until it is activated, preservation is effective
-but reloadable configuration still refuses if the old unit would reload HA.
-
-When the requested change truly needs a restart, obtain Edmund Miller's explicit
-approval for that deployment's Home Assistant restart. Approval in the task's
-conversation is sufficient; a GitHub comment is not required. General shipping
-or deployment approval does not authorize downtime. Isolate unrelated pending
-drift. Record the exact full target revision and an HTTPS reference to the
-approval. Agents must not create consent or carry it to an unrelated deployment.
-Submit the manual exact-main request with `--ha-restart-authority` in this format:
-
-```text
-Edmund Miller explicitly approves Home Assistant restart for <40-character lowercase target SHA>; approval=https://ampcode.com/threads/<approval-thread>
-```
-
-The shipping client, workflow preflight and host wrapper share one validator.
-It checks the exact revision, explicit restart attestation and HTTPS reference
-without fetching the approval. The operator is responsible for reading Edmund's
-approval and confirming its scope; the validator does not authenticate consent.
-The receipt retains the approval reference and sets `preserve_ha=false` explicitly.
-Direct guarded revision execution uses
-`NUC_PRESERVE_HA=false` with the same `NUC_HA_RESTART_AUTHORITY` format. Continuous
-rollout, local snapshots, mutable flakes and rollback cannot opt out. The target
-must be the exact pinned NUC flake and still match live main under the host lock.
-Inspect an uncertain dispatch before retrying.
-
 The system-level climate capture hook can install without a changed HA package.
 Actual HomeKit connection/characteristic internals still require HA-side
 instrumentation; see the [capture contract](../../modules/services/hass/README.md#automatic-checker-triggered-snapshots).
@@ -166,7 +142,7 @@ Do not claim those fields are captured when running HA reports them unknown.
 
 ## Agent restart deferral
 
-Before a pinned NUC switch or test activation, `nix-private-github` passes the
+Before a pinned NUC switch, `nix-private-github` passes the
 target's dry-activation plan to `nuc-agent-restart-guard` under the deployment
 lock. Nix generates the guarded units from `mill-docs-coding-agent.service`
 and its transitive `Requires`, `BindsTo` and `PartOf` service dependencies in the
@@ -179,7 +155,7 @@ the agent, even if the plan does not list the unchanged agent. Its oneshot
 remains `activating` throughout a job. Only `inactive`
 or `failed` permits activation; busy, unknown or unreadable state exits 75 with
 `NUC agent restart deferred:` and leaves the running generation unchanged.
-An explicit HA restart approval does not bypass this check.
+A planned HA restart does not bypass this check.
 
 Unrelated unit changes, service starts and reloads do not wait for the agent.
 Publication and CI are unchanged. Continuous rollout classifies this refusal as

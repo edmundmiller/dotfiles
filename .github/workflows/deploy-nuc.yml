@@ -91,12 +91,9 @@ on:
         default: false
         type: boolean
       preserve_ha:
-        description: Preserve HA process and dependencies; disabling requires Edmund's approval for this restart
-        default: true
+        description: Refuse activation if HA or its dependencies could restart
+        default: false
         type: boolean
-      ha_restart_authority:
-        description: Exact-SHA restart authority referencing Edmund's explicit approval, including chat; see runbook
-        type: string
       orb_pilot:
         description: Run NUC orb capacity preflight and live container-backend smoke tests
         default: false
@@ -261,22 +258,9 @@ jobs:
           persist-credentials: false
           # Rollout needs main's history for ancestry, trailers and coalescing.
           fetch-depth: 0
-      - name: Require preservation for isolated HA reloads
-        if: inputs.operation == 'ha-reload' && (!inputs.preserve_ha || inputs.ha_restart_authority != '' || inputs.ha_monitor || inputs.orb_pilot || inputs.recover_orb_pilot)
+      - name: Keep host setup out of isolated HA reloads
+        if: inputs.operation == 'ha-reload' && (inputs.ha_monitor || inputs.orb_pilot || inputs.recover_orb_pilot)
         run: exit 64
-      - name: Require specific approval before HA downtime
-        if: (inputs.operation == 'deploy' || inputs.operation == 'rollout') && !inputs.preserve_ha
-        env:
-          OPERATION: ${{ inputs.operation }}
-          HA_RESTART_AUTHORITY: ${{ inputs.ha_restart_authority }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "$OPERATION" != deploy ]]; then
-            echo "HA restart required: preserve-HA is the default. Ask Edmund to approve this exact deployment's HA restart, then use a manual deployment with that approval reference." >&2
-            exit 65
-          fi
-          bash bin/nix-private-github --validate-ha-restart-authority "$DEPLOY_SHA" "$HA_RESTART_AUTHORITY"
       - uses: DeterminateSystems/nix-installer-action@2cb76beab460be7e44442c7ebdcbc30b638416df
       - name: Join tailnet with short-lived GitHub identity
         uses: tailscale/github-action@d1b6cd204f8dceda5b3eaad7f1f767be390056cd # v4
@@ -405,7 +389,7 @@ jobs:
           TARGET: ${{ steps.select.outputs.target }}
           GH_TOKEN: ${{ github.token }}
           PYTHONDONTWRITEBYTECODE: "1"
-          NUC_PRESERVE_HA: "true"
+          NUC_PRESERVE_HA: ${{ inputs.preserve_ha && 'true' || 'false' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -425,7 +409,7 @@ jobs:
           set -euo pipefail
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "bash -s -- $DEPLOY_SHA" < scripts/nuc-ha-reload.sh
       - name: Inspect existing network event sources without device traffic
-        if: inputs.operation == 'deploy' && inputs.preserve_ha
+        if: inputs.operation == 'deploy'
         shell: bash
         run: |
           set -euo pipefail
@@ -441,7 +425,6 @@ jobs:
         if: inputs.operation == 'deploy'
         env:
           NUC_PRESERVE_HA: ${{ inputs.preserve_ha && 'true' || 'false' }}
-          NUC_HA_RESTART_AUTHORITY: ${{ inputs.ha_restart_authority }}
         shell: bash
         run: |
           set -euo pipefail
@@ -449,7 +432,7 @@ jobs:
           nix shell "github:NixOS/nixpkgs/$nixpkgs#mise" --command \
             env MISE_TRUSTED_CONFIG_PATHS="$PWD" mise run nuc revision "$DEPLOY_SHA"
       - name: Verify automatic climate capture from the existing checker
-        if: inputs.operation == 'deploy' && inputs.preserve_ha
+        if: inputs.operation == 'deploy'
         shell: bash
         run: |
           set -euo pipefail
@@ -495,7 +478,11 @@ jobs:
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net '
             set -eu
             test "$(hostname)" = nuc
-            systemctl is-active --quiet gatus.service gatus-email.service home-assistant.service hass-health.timer
+            for unit in gatus.service gatus-email.service home-assistant.service hass-health.timer; do
+              systemctl is-active --quiet "$unit"
+            done
+            curl -fsS --max-time 5 --retry 60 --retry-all-errors --retry-delay 2 --retry-max-time 120 \
+              http://127.0.0.1:8123/manifest.json > /dev/null
             endpoints=$(systemctl show gatus-email.service -p ExecStart --value | grep -oE "/nix/store/[a-z0-9]+-gatus-email-endpoints.json")
             jq -e '\''. == ["Smart Home: Home Assistant Runtime"]'\'' "$endpoints"
             test "$(ss -H -ltn "sport = :8126" | awk "{print \$4}")" = 127.0.0.1:8126
