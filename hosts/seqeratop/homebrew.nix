@@ -34,6 +34,7 @@
 
     # Media
     "helium"
+    "finicky" # default browser; routes Meet links to Chrome (config/finicky)
     "elgato-stream-deck"
     "spotify"
     "soundsource"

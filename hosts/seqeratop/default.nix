@@ -289,11 +289,22 @@
       my.work-calendar-busy
     ];
 
+    # Finicky (homebrew.nix) owns http(s) and routes per config/finicky/finicky.js.
+    # macOS asks once to confirm the default-browser change.
+    system.activationScripts.postActivation.text = lib.mkAfter ''
+      if ! sudo -u ${config.system.primaryUser} ${pkgs.duti}/bin/duti -s se.johnste.finicky http \
+        || ! sudo -u ${config.system.primaryUser} ${pkgs.duti}/bin/duti -s se.johnste.finicky https; then
+        echo "Warning: could not make Finicky the default browser" >&2
+      fi
+    '';
+
     home-manager.users.${config.user.name} =
       { lib, ... }:
       {
         # Seqera public key (op://Employee/Seqera Key) on disk. The matching
         # private key is ~/.ssh/id_ed25519 on this host.
+        home.file.".finicky.js".source = "${config.dotfiles.configDir}/finicky/finicky.js";
+
         home.file.".ssh/seqera.pub".text =
           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKLH5ywipRADaxVcZ/kK2Pg9kwRZyj/ABEurj+5KXHty Seqera Key\n";
 
