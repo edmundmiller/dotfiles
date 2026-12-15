@@ -485,6 +485,16 @@ in
     services.mill-docs-agents.endpoints."tcp:443" = "http://127.0.0.1:8788";
   };
 
+  # Tailscale 1.98.8 set-config infers the listener protocol from the backend.
+  # Keep HTTPS on the VIP while proxying to plain HTTP on loopback.
+  systemd.services.tailscale-serve.serviceConfig.ExecStart = lib.mkForce (
+    lib.mapAttrsToList (
+      name: service:
+      assert builtins.attrNames service.endpoints == [ "tcp:443" ] && service.advertised != false;
+      "${lib.getExe config.services.tailscale.package} serve --bg --service=svc:${name} --https=443 ${service.endpoints."tcp:443"}"
+    ) config.services.tailscale.serve.services
+  );
+
   # Amp owns its mutable, self-updating CLI binary and login state. Nix owns
   # the boot-persistent runner process and the directories it serves.
   # Preserve the existing systemd service name for operational continuity.

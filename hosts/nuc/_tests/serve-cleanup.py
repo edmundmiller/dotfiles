@@ -1,4 +1,4 @@
-"""Run the unit's real stop command against an isolated Tailscale LocalAPI."""
+"""Run the unit's real start and stop commands against an isolated Tailscale LocalAPI."""
 
 import copy
 import http.server
@@ -31,7 +31,7 @@ class LocalAPIHandler(http.server.BaseHTTPRequestHandler):
         if self.path.startswith("/localapi/v0/status"):
             value = {
                 "BackendState": "Running",
-                "Self": {"DNSName": "nuc.example.ts.net."},
+                "Self": {"DNSName": "nuc.example.ts.net.", "Tags": ["tag:server"], "CapMap": {"https": []}},
                 "CurrentTailnet": {"MagicDNSSuffix": "example.ts.net"},
             }
         elif self.path == "/localapi/v0/serve-config":
@@ -80,15 +80,27 @@ class LocalAPIHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-command = shlex.split(sys.argv[1])
-assert command, "The shared Serve unit has no stop-time cleanup"
+def run(command):
+    cli, *args = shlex.split(command)
+    subprocess.run([cli, f"--socket={socket_path}", *args], check=True, timeout=15)
+
+
+stop, routes, *starts = sys.argv[1:]
 with tempfile.TemporaryDirectory() as directory:
     socket_path = str(Path(directory) / "tailscaled.sock")
     with socketserver.UnixStreamServer(socket_path, LocalAPIHandler) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            subprocess.run([command[0], f"--socket={socket_path}", *command[1:]], check=True, timeout=15)
+            for command in starts:
+                run(command)
+            for name, target in json.loads(routes).items():
+                service = state["Services"][f"svc:{name}"]
+                assert service["TCP"]["443"].get("HTTPS"), name
+                web = service["Web"][f"{name}.example.ts.net:443"]
+                assert web["Handlers"]["/"]["Proxy"] == target, name
+                assert f"svc:{name}" in prefs["AdvertiseServices"]
+            run(stop)
         finally:
             server.shutdown()
             thread.join()

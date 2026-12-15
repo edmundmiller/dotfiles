@@ -1,6 +1,10 @@
 { nixosConfig, pkgs }:
 let
   cfg = nixosConfig.config;
+  serveUnit = cfg.systemd.services.tailscale-serve.serviceConfig;
+  targets = builtins.mapAttrs (
+    _: service: service.endpoints."tcp:443"
+  ) cfg.services.tailscale.serve.services;
   flags = cfg.services.tailscale.extraSetFlags;
   count = flag: builtins.length (builtins.filter (candidate: candidate == flag) flags);
   assertions = [
@@ -73,7 +77,13 @@ pkgs.runCommand "nuc-tailscale-ssh" { } ''
   fi
 
   ${pkgs.python3.interpreter} ${./serve-cleanup.py} ${
-    pkgs.lib.escapeShellArg (cfg.systemd.services.tailscale-serve.serviceConfig.ExecStop or "")
+    pkgs.lib.escapeShellArgs (
+      [
+        serveUnit.ExecStop
+        (builtins.toJSON targets)
+      ]
+      ++ serveUnit.ExecStart
+    )
   }
 
   touch "$out"
