@@ -33,10 +33,10 @@ cat "$work_dir/target.txt" >>"$work_dir/scan.txt"
 inventory_status=0
 : >"$work_dir/usage.txt"
 : >"$work_dir/usage-errors.txt"
-printf '\n=== Inventory coverage, per-root budget 90 seconds ===\n' >>"$work_dir/scan.txt"
+printf '\n=== Inventory coverage, per-root budget 600 seconds ===\n' >>"$work_dir/scan.txt"
 for root in /Library /Applications /private /opt /nix /Users/Shared "$HOME"; do
   root_status=0
-  timeout --kill-after=10s 90s du -x -k -d 2 "$root" \
+  timeout --kill-after=30s 600s du -x -k -d 2 "$root" \
     >>"$work_dir/usage.txt" 2>>"$work_dir/usage-errors.txt" || root_status=$?
   printf '%s: exit %s\n' "$root" "$root_status" >>"$work_dir/scan.txt"
   if [[ "$root_status" != 0 ]]; then
