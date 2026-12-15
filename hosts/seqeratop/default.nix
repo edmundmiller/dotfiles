@@ -188,6 +188,10 @@
 
       desktop = {
         apps.audioPriorityBar.enable = true;
+        apps.lookawayBusylight = {
+          enable = true;
+          meetingEndStatus = "offline";
+        };
         apps.hex = {
           enable = true;
           vocabularySecrets = [

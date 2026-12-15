@@ -6,7 +6,7 @@ This repo supports two paths for driving the plugged-in Luxafor/Busylight from L
 
 LookAway's documented Automations only run at **break start** and **break end**. They do not currently expose a documented trigger for **meeting detected** or **meeting ended**.
 
-For meeting detection, `hosts/mactraitorpro/default.nix` defines a user launchd agent:
+For meeting detection, `modules/desktop/apps/lookaway-busylight.nix` (enabled with `modules.desktop.apps.lookawayBusylight.enable` on mactraitorpro and seqeratop) defines a user launchd agent:
 
 - label: `org.nixos.lookaway-busylight`
 - source attribute: `launchd.user.agents.lookaway-busylight`
@@ -20,14 +20,16 @@ For meeting detection, `hosts/mactraitorpro/default.nix` defines a user launchd 
 ~/Library/Application Support/LookAway/Logs/LookAway-DebugLogs.txt
 ```
 
-It watches for LookAway's meeting log transitions:
+It watches for LookAway's meeting log transitions (substring match; LookAway 2.5 prefixes them with `Pause:`, older builds with `HE Activity:`):
 
 - start:
-  - `HE Activity: Request received to pause with reason: meeting`
+  - `Request received to pause with reason: meeting`
   - `Meeting detected on `
 - end:
-  - `HE Activity: Resuming pause with reason: meeting`
+  - `Resuming pause with reason: meeting`
   - `Meeting not detected`
+
+The pause lines only appear while LookAway's meeting smart-pause is on (Settings → Meeting detection).
 
 On start it launches:
 
@@ -35,13 +37,9 @@ On start it launches:
 busylight-status.py meeting
 ```
 
-On end it terminates the meeting keep-alive process and runs the configured post-meeting status. By default this is:
+On end it terminates the meeting keep-alive process and runs the post-meeting status from `modules.desktop.apps.lookawayBusylight.meetingEndStatus` (`BUSYLIGHT_MEETING_END_STATUS`). It defaults to `available` (green between meetings); seqeratop sets `offline`, so its Luxafor Flag is lit only during meetings.
 
-```sh
-busylight-status.py available
-```
-
-Set `BUSYLIGHT_MEETING_END_STATUS=offline` in the launchd agent environment if the desired post-meeting behavior is to turn the light off instead.
+The module pins Python 3.13: Nix's Python 3.14 aborts on `import ctypes` (libffi trampoline assertion) on macOS 27, and `busylight_core` imports it through pyserial.
 
 The actual light control lives in `bin/busylight-status.py`. It prefers the current `JnyJny/busylight` Python API (`busylight_core`), with fallbacks for the older Python API and the `busylight` CLI.
 

@@ -27,12 +27,13 @@ START_STATUS = os.environ.get("BUSYLIGHT_MEETING_START_STATUS", "meeting")
 END_STATUS = os.environ.get("BUSYLIGHT_MEETING_END_STATUS", "available")
 POLL_INTERVAL = float(os.environ.get("LOOKAWAY_BUSY_LIGHT_POLL_INTERVAL", "1"))
 
+# Substrings match LookAway 2.5 ("Pause: ...") and older ("HE Activity: ...") logs.
 MEETING_START_MARKERS = (
-    "HE Activity: Request received to pause with reason: meeting",
+    "Request received to pause with reason: meeting",
     "Meeting detected on ",
 )
 MEETING_END_MARKERS = (
-    "HE Activity: Resuming pause with reason: meeting",
+    "Resuming pause with reason: meeting",
     "Meeting not detected",
 )
 
