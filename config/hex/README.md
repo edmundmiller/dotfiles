@@ -43,7 +43,10 @@ No private key needs to leave its host.
   itself; program it with `footswitch-f13` ([docs/footswitch.md](../../docs/footswitch.md)).
   The ErgoDox Dictate keys, on the bottom row below V and below M, send the
   same F13 (`config/ergodox/README.md`).
-  Nothing else may bind bare F13: a Raycast hotkey on F13 swallows the pedal.
+  Nothing else may bind bare F13: a Raycast hotkey on F13 swallows the pedal, and
+  BetterDisplay's passive media-key remapping turns Volume Down into F13, so the
+  pedal then lowers the volume to mute. Check `hidutil property --get UserKeyMapping`
+  for a destination of `30064771176` (0x700000068, F13).
 - Hyper+M, from either side's modifiers (`config/ergodox/README.md`).
 
 Hyper is Control+Option+Command without Shift, the chord Spaceman uses. Never
