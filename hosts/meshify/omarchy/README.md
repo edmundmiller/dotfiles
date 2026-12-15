@@ -886,11 +886,15 @@ of another agent, provider or local model still use Omarchy's own launcher.
 Run `python3 tests/test_meshify_amp_actions.py` after Omarchy updates to check
 the installed entry points without starting a paid task.
 
+**Super+5** opens the game workspace. Games Omarchy recognizes, including
+Rocket League, Path of Exile 2 and native Steam games, open there without
+switching your current workspace. The Steam client stays separate.
+
 `config/hypr/autostart.lua` assigns Chrome to workspace 1, Amp Desktop to 2,
-the installed Discord web app to 4, and Rocket League to 5. New windows open
-there without switching the current workspace. Grok Bot opens on 9 (Super+9)
-and Hypr Computer views on 10 (Super+0). These
-are initial placement rules, so windows can still be moved manually.
+and the installed Discord web app to 4. Grok Bot opens on 9 (Super+9)
+and Hypr Computer views on 10 (Super+0). BakkesMod's Proton windows open
+silently on `special:bakkesmod`. Press Super+B to show or hide them.
+These are initial placement rules, so windows can still be moved manually.
 Amp's existing app-owned login entry starts it in the tray; the workspace rule
 places its window when opened and does not add a second startup entry.
 
