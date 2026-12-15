@@ -410,6 +410,7 @@ class ManageCliTest(unittest.TestCase):
         ]
         self.assertTrue(manifest["services"])
         (self.module / "setup-hypr-computer").write_text('touch "$2/adapter-ran"\n')
+        env = dict(os.environ, OMARCHY_PATH=str(self.root / "no-shell"))
         for entry in manifest["files"]:
             source = self.module / entry["source"]
             source.parent.mkdir(parents=True, exist_ok=True)
@@ -417,12 +418,17 @@ class ManageCliTest(unittest.TestCase):
         self.write_json("manifest.json", manifest)
         arguments = ("--home", str(self.home), "--no-system", "--no-secrets")
         for _ in range(2):
-            result = self.run_manage("restore", *arguments)
+            result = self.run_manage("restore", *arguments, env=env)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("restore: unchanged", result.stdout)
 
         config = json.loads((self.home / shell_target).read_text())
         self.assertFalse((self.home / "adapter-ran").exists())
+        self.assertTrue(
+            {"omarchy.agents", "omarchy.tailscale"}.issubset(
+                entry["id"] for entry in config["bar"]["layout"]["right"]
+            )
+        )
         self.assertIn(
             "edmundmiller.menu",
             {entry["id"] for entry in config["bar"]["layout"]["left"]},
@@ -460,11 +466,11 @@ class ManageCliTest(unittest.TestCase):
         previous = {"minimizeToTray": True, "language": "fr", "other": {"keep": 7}}
         settings.write_text(json.dumps(previous))
         settings.chmod(0o600)
-        drift = self.run_manage("check", *arguments)
+        drift = self.run_manage("check", *arguments, env=env)
         self.assertNotEqual(drift.returncode, 0)
         self.assertIn("Epic minimize-to-tray preference drifted", drift.stderr)
         for _ in range(2):
-            restored = self.run_manage("restore", *arguments)
+            restored = self.run_manage("restore", *arguments, env=env)
             self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
         self.assertEqual(
             json.loads(settings.read_text()), previous | {"minimizeToTray": False}

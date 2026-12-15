@@ -20,9 +20,13 @@ ERRORS=0
 WARNINGS=0
 BACKUP_DIR=""
 TEMP_FILES=()
+PANEL_DIR=""
+SHELL_CONFIG="$SCRIPT_DIR/config/omarchy/shell.json"
+PANEL_IDS=()
 
 cleanup_temp_files() {
   local temp
+  if [[ -n $PANEL_DIR ]]; then rm -rf -- "$PANEL_DIR"; fi
   for temp in "${TEMP_FILES[@]}"; do
     [[ -n $temp ]] && rm -f -- "$temp"
   done
@@ -607,6 +611,11 @@ restore_plugins() {
   done < <(jq -r '.plugins[] | [.id, .url, .revision, (.enabled | tostring), .setup] | @tsv' "$LOCKFILE")
 }
 
+enabled_plugins() {
+  jq -r '.plugins[] | select(.enabled) | .id' "$LOCKFILE"
+  if (( ${#PANEL_IDS[@]} )); then printf '%s\n' "${PANEL_IDS[@]}"; fi
+}
+
 check_system_state() {
   local expected_version actual_version package command_name service errors plugins id enabled
   (( NO_SYSTEM )) && return 0
@@ -674,11 +683,11 @@ check_system_state() {
     report_error "Omarchy shell is not responding"
   fi
   if plugins="$(omarchy plugin list --json 2>/dev/null)" && jq -e 'type == "array"' <<<"$plugins" >/dev/null 2>&1; then
-    while IFS=$'\t' read -r id enabled; do
-      if [[ $enabled == true ]] && ! jq -e --arg id "$id" 'any(.[]; .id == $id and .enabled)' <<<"$plugins" >/dev/null; then
+    while IFS= read -r id; do
+      if ! jq -e --arg id "$id" 'any(.[]; .id == $id and .enabled)' <<<"$plugins" >/dev/null; then
         report_error "plugin is not enabled: $id"
       fi
-    done < <(jq -r '.plugins[] | [.id, (.enabled | tostring)] | @tsv' "$LOCKFILE")
+    done < <(enabled_plugins)
   else
     report_error "cannot inspect Omarchy shell plugins"
   fi
@@ -804,7 +813,7 @@ stop_retired_services() {
 }
 
 restore_runtime_state() {
-  local plugins id enabled
+  local plugins id
   (( NO_SYSTEM )) && return 0
   # The NUC advertises Meshify's directly connected Ethernet subnet.
   if jq -e 'any(.packages[]; .name == "tailscale")' "$MANIFEST" >/dev/null; then
@@ -816,12 +825,11 @@ restore_runtime_state() {
   fi
   omarchy-shell shell rescanPlugins >/dev/null
   plugins="$(omarchy plugin list --json)"
-  while IFS=$'\t' read -r id enabled; do
-    [[ $enabled == true ]] || continue
+  while IFS= read -r id; do
     if ! jq -e --arg id "$id" 'any(.[]; .id == $id and .enabled)' <<<"$plugins" >/dev/null; then
       omarchy plugin enable "$id" >/dev/null
     fi
-  done < <(jq -r '.plugins[] | [.id, (.enabled | tostring)] | @tsv' "$LOCKFILE")
+  done < <(enabled_plugins)
   hyprctl reload >/dev/null
 }
 
@@ -849,7 +857,9 @@ check_files() {
       report_error "missing declared file: $target"
       continue
     fi
-    if ! cmp -s -- "$SCRIPT_DIR/$source" "$TARGET_HOME/$target"; then
+    source="$SCRIPT_DIR/$source"
+    if [[ $target == .config/omarchy/shell.json ]]; then source="$SHELL_CONFIG"; fi
+    if ! cmp -s -- "$source" "$TARGET_HOME/$target"; then
       report_error "declared file drift: $target"
     fi
     actual_mode="$(stat -c '%a' "$TARGET_HOME/$target")"
@@ -952,17 +962,19 @@ restore_files() {
   local source target target_path expected_mode actual_mode changed=0
   while IFS=$'\t' read -r source target expected_mode; do
     target_path="$TARGET_HOME/$target"
+    source="$SCRIPT_DIR/$source"
+    if [[ $target == .config/omarchy/shell.json ]]; then source="$SHELL_CONFIG"; fi
     actual_mode=""
     [[ -e $target_path && ! -L $target_path ]] && actual_mode="$(stat -c '%a' "$target_path")"
     if [[ -f $target_path && ! -L $target_path ]] \
-      && cmp -s -- "$SCRIPT_DIR/$source" "$target_path" \
+      && cmp -s -- "$source" "$target_path" \
       && [[ $actual_mode == "${expected_mode#0}" ]]; then
       continue
     fi
     [[ ! -L $target_path ]] || fail "refusing to replace symlinked declared file: $target"
     backup_live_file "$target"
     mkdir -p -- "$(dirname "$target_path")"
-    install -m "$expected_mode" -- "$SCRIPT_DIR/$source" "$target_path"
+    install -m "$expected_mode" -- "$source" "$target_path"
     printf 'restore: installed %s\n' "$target"
     changed=$((changed + 1))
   done < <(jq -r '.files | sort_by(.target == ".config/omarchy/shell.json")[] | [.source, .target, .mode] | @tsv' "$MANIFEST")
@@ -1209,6 +1221,53 @@ run_snapshot() {
   fi
 }
 
+# Both check and restore use the exact tree produced from the installed shell.
+stage_panel() {
+  local source="$1" name="$2" patch_file="$3" id="edmundmiller.${1##*/}"
+  jq -e --arg id "$id" 'any(.bar.layout[]?[]?; .id == $id)' "$SHELL_CONFIG" >/dev/null || return 0
+  local stock="${OMARCHY_PATH:-/usr/share/omarchy}/shell/plugins/$source" stage="$PANEL_DIR/$id"
+  if (( NO_SYSTEM )) && [[ ! -d $stock ]]; then
+    jq --arg id "$id" --arg stock "omarchy.${source##*/}" \
+      '(.bar.layout[][] | select(.id == $id).id) = $stock' "$SHELL_CONFIG" > "$stage.json"
+    SHELL_CONFIG="$stage.json"
+    report_warning "missing $stock; using the stock widget instead of $id"
+    return 0
+  fi
+  cp -a "$stock/." "$stage"
+  jq --arg id "$id" --arg name "$name" '.omarchy.clonedFrom = .id | .id = $id | .name = $name | .barWidget.displayName = .name' \
+    "$stage/manifest.json" > "$stage/manifest.tmp"
+  mv "$stage/manifest.tmp" "$stage/manifest.json"
+  patch --quiet --batch --fuzz=0 -d "$stage" -p1 < "$SCRIPT_DIR/patches/$patch_file"
+  if (( ! NO_SYSTEM )); then omarchy plugin validate "$stage"; fi
+  PANEL_IDS+=("$id")
+}
+
+prepare_panels() {
+  path_is_declared '.config/omarchy/shell.json' || return 0
+  PANEL_DIR=$(mktemp -d)
+  stage_panel agents 'My Agents' agents-remaining.patch
+}
+
+sync_panels() {
+  local action="$1" id target backup replacement
+  for id in "${PANEL_IDS[@]}"; do
+    target="$TARGET_HOME/.config/omarchy/plugins/$id"
+    if [[ -d $target && ! -L $target ]] && diff -qr --no-dereference "$target" "$PANEL_DIR/$id" >/dev/null; then continue; fi
+    if [[ $action == check ]]; then
+      report_error "generated panel drift: $id"
+      continue
+    fi
+    replacement=$(mktemp -d "${target%/*}/.$id.XXXXXX")
+    cp -a "$PANEL_DIR/$id/." "$replacement/"
+    if [[ -e $target || -L $target ]]; then
+      backup="$TARGET_HOME/.local/state/meshify-omarchy/backups/$(date -u +%Y%m%dT%H%M%SZ)-$$"
+      mkdir -p "$backup"
+      mv "$target" "$backup/"
+    fi
+    mv "$replacement" "$target"
+  done
+}
+
 run_restore() {
   ERRORS=0
   WARNINGS=0
@@ -1218,6 +1277,8 @@ run_restore() {
   stop_retired_services
   restore_packages
   restore_plugins
+  prepare_panels
+  sync_panels restore
   run_setup_adapters
   if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/config/systemd/user/tinytype.service ]]; then
     bash "$SCRIPT_DIR/setup-tinytype" restore "$TARGET_HOME"
@@ -1239,6 +1300,8 @@ run_check() {
   fi
   validate_metadata || true
   if (( ERRORS == 0 )); then
+    if [[ ${1:-reset} != preserve ]]; then prepare_panels; fi
+    sync_panels check
     check_files
     check_epic_preferences
     check_plugins

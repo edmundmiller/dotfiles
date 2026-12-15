@@ -225,6 +225,13 @@ clones under `config/omarchy/plugins/` are declared source files, not external
 repositories. AirPods hardware pairing is a documented human recovery gate
 rather than exported secret material.
 
+`manage restore` builds the Agents and Tailscale panels from the installed
+Omarchy shell and the patches in this directory. `manage check` compares both
+trees, including bundled icons, and checks that the shell enables them.
+`--no-system` still builds and compares the files without shell IPC. If the
+stock sources are missing, it uses the built-in widget IDs in the restored
+layout and warns. Restore again on Meshify to get the custom panels.
+
 ## Launcher removal safeguards
 
 The `edmundmiller.menu` and `edmundmiller.dock` plugins are user-owned clones

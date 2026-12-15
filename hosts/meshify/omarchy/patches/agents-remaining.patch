@@ -1,0 +1,228 @@
+--- a/Panel.qml
++++ b/Panel.qml
+@@ -6,11 +6,16 @@
+ import qs.Commons
+ import qs.Commons as Commons
+ import qs.Ui
+-import "../panels/elsewhen/Model.js" as Reorder
+-import "../panels/tailscale" as Tailscale
++import "file:///usr/share/omarchy/shell/plugins/panels/elsewhen/Model.js" as Reorder
++import "file:///usr/share/omarchy/shell/plugins/panels/tailscale" as Tailscale
+ 
+ Panel {
+   id: root
++  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
++
++  function remaining(percent) {
++    return Commons.I18n.formatNumber(Math.round(100 * root.clamp(1 - percent, 0, 1))) + "%"
++  }
+   moduleName: "omarchy.agents"
+   ipcTarget: "omarchy.agents"
+   manageIpc: false
+@@ -394,7 +399,7 @@
+       if (providers[i].account && providers[i].account.active !== true) continue
+       var window = bindingWindow(providers[i])
+       if (window && window.percent >= 0.9) return true
+-      if (balanceAlarming(providers[i].balance)) return true
++      if (balanceAlarming(displayBalance(providers[i]))) return true
+       if (spendAlarming(providers[i].spend)) return true
+     }
+     return false
+@@ -1695,12 +1700,7 @@
+   }
+ 
+   function scopedAllowanceText(scoped, windowTitle) {
+-    var percent = Commons.I18n.formatNumber(Math.round(scoped.percent * 100))
+-    var value = String(windowTitle || "")
+-    if (value === "Session") return Commons.I18n.t("agents.scopedSession").arg(scoped.title).arg(percent)
+-    if (value === "Weekly") return Commons.I18n.t("agents.scopedWeekly").arg(scoped.title).arg(percent)
+-    if (value === "Monthly") return Commons.I18n.t("agents.scopedMonthly").arg(scoped.title).arg(percent)
+-    return Commons.I18n.t("agents.scopedOther").arg(scoped.title).arg(percent).arg(windowDisplayTitle(value))
++    return strings.t("remaining").arg(windowDisplayTitle(scoped.title + " " + windowTitle)).arg(remaining(scoped.percent))
+   }
+ 
+   // The collectors write a fixed English status; the ones that reach the
+@@ -1750,6 +1750,26 @@
+   // Prepaid agents report a credit ledger instead of rate-limit windows: the
+   // record's balance object carries remaining, funded, and spent amounts.
+ 
++  // /credits only covers purchases. A dashboard total belongs to its observation date.
++  Agent {
++    id: grantFile
++    path: usage.usageDir + "/../openrouter-grant.json"
++  }
++  readonly property string today: Qt.formatDate(new Date(nowMs), "yyyy-MM-dd")
++  readonly property var grant: {
++    var g = grantFile.record
++    if (!g || !(g.granted > 0 && g.remaining >= 0 && g.remaining <= g.granted && g.purchased >= 0)
++        || !(g.observedOn <= today && today < g.expiresOn)) return null
++    return g
++  }
++
++  function displayBalance(provider) {
++    var b = provider && provider.balance
++    if (!b || provider.providerId !== "openrouter" || !grant || provider.limitsStale
++        || Date.parse(today) - Date.parse(grant.observedOn) >= 7 * 86400000) return b
++    return { remaining: grant.purchased + grant.remaining, funded: b.funded + grant.granted, currency: b.currency, includesGrant: true }
++  }
++
+   // A prepaid account runs low the way a subscription window fills up: the
+   // last 10% of the funded credits lights the same alarm.
+   function balanceAlarming(b) {
+@@ -1923,6 +1943,8 @@
+   function iconCandidatesForProvider(p, surfaceColor) {
+     if (!p) return []
+     var id = p.iconId || p.providerId
++    if (id === "amp") return ["file://" + Quickshell.env("HOME") + "/.local/share/icons/hicolor/scalable/apps/omarchy-agent-amp-logo.svg"]
++    if (id === "amp-claude") id = "claude"
+     var candidates = []
+     if (Util.luminance(surfaceColor || Commons.Color.background) >= 0.5)
+       candidates.push(Qt.resolvedUrl("assets/" + id + "-light.svg"))
+@@ -3095,7 +3117,8 @@
+     // A note on numbers that aren't current sits where the first limit's time
+     // left would, when that limit has none to show; else beside the name.
+     readonly property bool noteInRow: windows.length > 0 && root.resetMsFor(windows[0]) <= 0
+-    readonly property var balance: provider ? (provider.balance || null) : null
++    readonly property var balance: root.displayBalance(provider)
++    readonly property bool openRouter: !!provider && provider.providerId === "openrouter"
+     readonly property var spend: provider ? (provider.spend || null) : null
+     spacing: Style.space(16)
+     readonly property bool dragged: root.dragIndex === providerIndex
+@@ -3588,8 +3611,6 @@
+       }
+     }
+ 
+-    // The meter fills with what has been spent, the way a limit window fills
+-    // toward its cap.
+     Item {
+       visible: !!section.balance
+       width: parent.width
+@@ -3600,7 +3621,8 @@
+         textFormat: Text.PlainText
+         width: parent.width * root.labelColumnRatio
+         anchors.verticalCenter: parent.verticalCenter
+-        text: Commons.I18n.t("agents.balance")
++        text: !section.openRouter ? Commons.I18n.t("agents.balance")
++              : section.balance && section.balance.includesGrant ? strings.t("observed").arg(root.grant.observedOn.slice(5)) : strings.t("purchased")
+         color: root.foreground
+         font.family: root.fontFamily
+         font.pixelSize: Style.font.bodySmall
+@@ -3613,7 +3635,7 @@
+         anchors.right: balanceValue.left
+         anchors.rightMargin: Style.space(20)
+         anchors.verticalCenter: parent.verticalCenter
+-        value: visible ? 1 - section.balance.remaining / section.balance.funded : -1
++        value: visible ? section.balance.remaining / section.balance.funded : -1
+         alarming: root.balanceAlarming(section.balance)
+       }
+ 
+@@ -3631,6 +3653,20 @@
+       }
+     }
+ 
++    Text {
++      visible: section.openRouter && !!root.grant
++      width: parent.width
++      textFormat: Text.PlainText
++      wrapMode: Text.Wrap
++      text: !visible ? "" : section.balance && section.balance.includesGrant
++            ? strings.t("breakdown").arg(root.formatMoney(root.grant.remaining, "USD")).arg(root.formatMoney(section.provider.balance.remaining, "USD"))
++            : strings.t("lastGrant").arg(root.formatMoney(root.grant.remaining, "USD")).arg(root.grant.observedOn)
++      color: root.dim
++      font.family: root.fontFamily
++      font.pixelSize: Style.font.caption
++      TapHandler { onTapped: Qt.openUrlExternally("https://openrouter.ai/settings/credits") }
++    }
++
+     // Against a real monthly cap the spend is this month's meter; without
+     // one, a bar for each of the last 30 days, scaled to the busiest, shows
+     // where it went. A section with a balance shows that alone.
+@@ -3657,7 +3693,7 @@
+         anchors.right: spendValue.left
+         anchors.rightMargin: Style.space(20)
+         anchors.verticalCenter: parent.verticalCenter
+-        value: visible ? section.spend.amount / section.spend.cap : -1
++        value: visible ? 1 - section.spend.amount / section.spend.cap : -1
+         alarming: root.spendAlarming(section.spend)
+       }
+ 
+@@ -3950,10 +3986,10 @@
+         var lines = []
+         if (compact.window) {
+           var windowName = root.windowDisplayTitle(compact.window.title)
+-          var used = Commons.I18n.formatNumber(Math.round(compact.window.percent * 100))
++          var left = root.remaining(compact.window.percent)
+           lines.push(compact.resetMs > 0
+-            ? Commons.I18n.t("agents.windowUsedResets").arg(windowName).arg(used).arg(root.formatDuration(compact.resetMs))
+-            : Commons.I18n.t("agents.windowUsed").arg(windowName).arg(used))
++            ? strings.t("remainingResets").arg(windowName).arg(left).arg(root.formatDuration(compact.resetMs))
++            : strings.t("remaining").arg(windowName).arg(left))
+         }
+         if (compact.stale)
+           lines.push(compact.fetchedAt > 0 && root.nowMs - compact.fetchedAt > 60000
+@@ -3982,7 +4018,7 @@
+       anchors.right: compactValue.left
+       anchors.rightMargin: Style.space(20)
+       anchors.verticalCenter: parent.verticalCenter
+-      value: compact.window ? compact.window.percent : -1
++      value: compact.window ? 1 - compact.window.percent : -1
+       alarming: compact.alarming
+       markers: compact.scoped
+     }
+@@ -3996,8 +4032,7 @@
+       text: "00h 00m"
+     }
+ 
+-    // How long until the window resets. The meter says how full it is; the
+-    // exact percentage is in the row's tooltip.
++    // Keep the reset countdown when present and leave room for stale notes.
+     Text {
+       id: compactValue
+       width: Math.ceil(compactValueMetrics.advanceWidth)
+@@ -4005,13 +4040,15 @@
+       anchors.verticalCenter: parent.verticalCenter
+       textFormat: Text.PlainText
+       horizontalAlignment: Text.AlignRight
+-      text: compact.resetMs > 0 ? root.formatDuration(compact.resetMs) : ""
+-      color: root.dim
++      text: compact.resetMs > 0 ? root.formatDuration(compact.resetMs)
++            : compact.window && !rowNote.visible ? root.remaining(compact.window.percent) : ""
++      color: compact.alarming ? root.urgent : root.dim
+       font.family: root.fontFamily
+       font.pixelSize: Style.font.bodySmall
+     }
+ 
+     UsageNote {
++      id: rowNote
+       anchors.right: parent.right
+       anchors.verticalCenter: parent.verticalCenter
+       visible: !!compact.note && compact.resetMs <= 0 && message !== ""
+@@ -4019,7 +4056,7 @@
+     }
+   }
+ 
+-  // Rounded track showing the percentage of the allowance used.
++  // Allowance rows supply remaining fractions. Downloads supply progress.
+   component Meter: Item {
+     id: meter
+     property real value: -1
+@@ -4062,7 +4099,7 @@
+         anchors.verticalCenter: meterTrack.verticalCenter
+         // Explicit x doesn't mirror, so the tick measures from the end the
+         // fill grows from.
+-        readonly property real along: root.clamp(meterTrack.width * root.clamp(Number(modelData.percent), 0, 1) - width / 2, 0, meterTrack.width - width)
++        readonly property real along: root.clamp(meterTrack.width * root.clamp(1 - Number(modelData.percent), 0, 1) - width / 2, 0, meterTrack.width - width)
+         x: LayoutMirroring.enabled ? meterTrack.width - width - along : along
+         color: meter.alarming ? root.urgent : root.foreground
+       }
+--- /dev/null
++++ b/i18n/en.json
+@@ -0,0 +1,8 @@
++{
++  "observed": "Total %1",
++  "purchased": "Purchased",
++  "breakdown": "%1 grant then · %2 purchased now ↗",
++  "lastGrant": "Grant: %1 on %2 · Check balance ↗",
++  "remaining": "%1: %2 remaining",
++  "remainingResets": "%1: %2 remaining · resets in %3"
++}

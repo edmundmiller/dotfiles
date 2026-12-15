@@ -5,7 +5,7 @@
       "id": "akitaonrails.ai-usagebar",
       "url": "https://github.com/akitaonrails/ai-usagebar.git",
       "revision": "3aa36a7ea18c404fdf5f76ec920d8cb22aa98d4a",
-      "enabled": true,
+      "enabled": false,
       "setup": "none"
     },
     {

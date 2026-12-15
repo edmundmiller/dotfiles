@@ -160,16 +160,10 @@
           "id": "hass"
         },
         {
-          "id": "akitaonrails.ai-usagebar",
-          "lastSelectedEntryId": "openai",
-          "showValue": true,
-          "colorCodeUsage": true
-        },
-        {
           "id": "omarchy.tailscale"
         },
         {
-          "id": "omarchy.agents"
+          "id": "edmundmiller.agents"
         },
         {
           "id": "omarchy.bluetooth"
