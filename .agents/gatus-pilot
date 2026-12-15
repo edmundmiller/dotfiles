@@ -75,7 +75,7 @@ EOF
       trap 'rm -f "$token_file"' EXIT
       amp orb id-token --audience "$TAILSCALE_AUDIENCE" --subject-scope project > "$token_file"
       sudo tailscale up \
-        --client-id="${TAILSCALE_CLIENT_ID}?ephemeral=true" \
+        --client-id="${TAILSCALE_CLIENT_ID}?ephemeral=true&preauthorized=true" \
         --id-token="file:$token_file" \
         --advertise-tags=tag:amp-orb-gatus \
         --hostname="amp-gatus-${AMP_THREAD_ID: -12}" \

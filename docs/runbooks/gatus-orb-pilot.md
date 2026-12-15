@@ -51,8 +51,9 @@ Create a separate Tailscale federated trust through the tailnet owner, using:
 
 These IDs were read from this Orb and the live, personally owned dotfiles Amp
 project. Recheck them if project ownership changes. Match the provider's exact
-audience; an audience alone does not restrict identity. Retain manual device
-approval when required by the tailnet. The helper does not request preapproval.
+audience; an audience alone does not restrict identity. Resume requests a
+preauthorized ephemeral key through this project trust. Otherwise each fresh
+Orb would need device approval. Tailnet-wide device approval stays enabled.
 
 After separate approval, set **project**, not workspace, environment variables
 `TAILSCALE_CLIENT_ID`, `TAILSCALE_AUDIENCE` and `DOTFILES_ORB_GATUS=1`.
@@ -90,8 +91,8 @@ approved environment rather than rerunning unrelated setup work.
 After the access change and device enrollment are approved, run
 `DOTFILES_ORB_GATUS=1 bash .agents/gatus-pilot read`. Inspect the returned JSON
 for current endpoint results, not merely a successful TLS connection. Repeat
-after Orb pause/resume and confirm the node keeps only the pilot tag. If manual
-approval is pending, approve only that identified pilot node.
+after Orb pause/resume and confirm the node keeps only the pilot tag. If a new
+node needs manual approval, check the client ID options and federation scope.
 
 Verify the policy's denied destinations with the same identity. Any live
 negative probes must be separately scoped and approved; do not attempt a

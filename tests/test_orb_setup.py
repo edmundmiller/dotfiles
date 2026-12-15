@@ -126,7 +126,8 @@ printf '%s\\n' "$@" > "$FIXTURE/enrollment"
                 self.assertEqual(list(tokens.iterdir()), [])
             flags = (root / "enrollment").read_text().splitlines()
             for flag in (
-                "--client-id=fixture-client?ephemeral=true", "--advertise-tags=tag:amp-orb-gatus",
+                "--client-id=fixture-client?ephemeral=true&preauthorized=true",
+                "--advertise-tags=tag:amp-orb-gatus",
                 "--accept-routes=false", "--exit-node=", "--ssh=false", "--shields-up=true",
             ):
                 self.assertIn(flag, flags)
