@@ -25,6 +25,43 @@ class ManageCliTest(unittest.TestCase):
         self.home.mkdir()
         shutil.copy2(MANAGE, self.module / "manage")
 
+    def test_hypr_computer_preserves_personal_rules_and_other_servers(self) -> None:
+        codex = self.home / ".codex/AGENTS.md"
+        codex.parent.mkdir()
+        codex.write_text("My rules\n")
+        pi = self.home / ".pi/agent/mcp.json"
+        pi.parent.mkdir(parents=True)
+        pi.write_text('{"mcpServers":{"other":{"command":"keep"}}}')
+
+        def run(action):
+            return subprocess.run(
+                [
+                    sys.executable,
+                    MANAGE.parent / "hypr-computer-agents.py",
+                    action,
+                    "/shim",
+                ],
+                env={**os.environ, "HOME": str(self.home)},
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+        for action in ("restore", "restore", "check"):
+            result = run(action)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(codex.read_text().startswith("My rules\n"))
+        self.assertEqual(codex.read_text().count("## GUI tasks on Meshify"), 1)
+        self.assertTrue(
+            (self.home / ".config/AGENTS.md").samefile(self.home / ".agents/AGENTS.md")
+        )
+        servers = json.loads(pi.read_text())["mcpServers"]
+        self.assertEqual(servers["other"]["command"], "keep")
+        self.assertEqual(servers["hypr-computer"]["command"], "/shim")
+        codex.write_text("New rules\n")
+        self.assertNotEqual(run("check").returncode, 0)
+        self.assertEqual(codex.read_text(), "New rules\n")
+
     def write_json(self, relative_path: str, value: object) -> None:
         path = self.module / relative_path
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -350,6 +387,11 @@ class ManageCliTest(unittest.TestCase):
             )
             or entry["target"].startswith(plugin_prefixes)
         ]
+        manifest["services"] = [
+            entry for entry in declared["services"] if entry["setup"] == "hypr-computer"
+        ]
+        self.assertTrue(manifest["services"])
+        (self.module / "setup-hypr-computer").write_text('touch "$2/adapter-ran"\n')
         for entry in manifest["files"]:
             source = self.module / entry["source"]
             source.parent.mkdir(parents=True, exist_ok=True)
@@ -362,6 +404,7 @@ class ManageCliTest(unittest.TestCase):
         self.assertIn("restore: unchanged", result.stdout)
 
         config = json.loads((self.home / shell_target).read_text())
+        self.assertFalse((self.home / "adapter-ran").exists())
         self.assertIn(
             "edmundmiller.menu",
             {entry["id"] for entry in config["bar"]["layout"]["left"]},

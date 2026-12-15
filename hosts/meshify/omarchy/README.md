@@ -899,8 +899,12 @@ Amp's existing app-owned login entry starts it in the tray; the workspace rule
 places its window when opened and does not add a second startup entry.
 
 `manage restore` installs the checksum-pinned x86-64 Hypr Computer release,
-registers its local MCP server with Amp, Codex and OpenCode, and enables the
-user socket. `--no-system` copies the units without installing or registering
+registers its local MCP server with Amp, Codex, OpenCode, Pi and Antigravity,
+and enables the user socket. Edit `hypr-computer-agents.md` for Meshify's
+GUI guidance. Restore links missing global instructions to `~/.agents/AGENTS.md`
+and updates only the marked section in existing instruction files. `manage check`
+detects missing guidance and registrations. Reload existing clients after restore.
+`--no-system` copies the units without installing or registering
 anything. To upgrade, change the release and digest in `setup-hypr-computer`
 and compare the two user units with upstream. Click a view to take over and
 press Escape twice to give it back.

@@ -7,7 +7,6 @@ digest=5bf59a5e28db5be3e4b4cd7b331898c46007eeeecc9c3c32e69ee2140610b78f
 lib="$HOME/.local/lib/hypr-computer"
 cli="$HOME/.local/bin/hypr-computer"
 shim="$lib/hypr-computer-shim"
-settings="$XDG_CONFIG_HOME/amp/settings.json"
 
 installed() {
   [[ -x $shim && -x $lib/hypr-computer-daemon && -x $lib/hypr-computer-screen &&
@@ -31,10 +30,6 @@ except (FileNotFoundError, KeyError):
 PY
 }
 
-amp_registered() {
-  [[ -f $settings ]] && jq -e --arg shim "$shim" '."amp.mcpServers"."hypr-computer".command == $shim' "$settings" >/dev/null
-}
-
 install_release() (
   tmp=$(mktemp -d)
   trap 'rm -rf -- "$tmp"' EXIT
@@ -52,15 +47,7 @@ if [[ $1 == restore ]]; then
   if ! registered; then
     "$cli" register codex opencode
   fi
-  if ! amp_registered; then
-    mkdir -p "${settings%/*}"
-    pending=$(mktemp "$settings.XXXXXX")
-    trap 'rm -f -- "$pending"' EXIT
-    if [[ -f $settings ]]; then cat "$settings"; else echo '{}'; fi \
-      | jq -e --arg shim "$shim" '."amp.mcpServers"."hypr-computer" = {command: $shim}' > "$pending"
-    mv "$pending" "$settings"
-  fi
 fi
 installed
 registered
-amp_registered
+python3 "$(dirname "$0")/hypr-computer-agents.py" "$1" "$shim"
