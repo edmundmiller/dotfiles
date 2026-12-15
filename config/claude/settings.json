@@ -219,7 +219,10 @@
       "Bash(mise trust * --all*)",
       "Bash(mise trust * -a*)",
       "Bash(*op whoami*)",
-      "Bash(*op signin*)"
+      "Bash(*op signin*)",
+      "Bash(*rex kill *)",
+      "Bash(*rex session kill *)",
+      "Bash(*rex -S * kill *)"
     ]
   },
   "alwaysThinkingEnabled": true

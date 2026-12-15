@@ -96,6 +96,10 @@
       // 1Password: whoami false-negatives and signin prompts nobody approves; use real reads.
       "*op whoami*": "deny",
       "*op signin*": "deny",
+      // rex kill on a block ID kills the whole session; close panes with rex block close.
+      "*rex kill *": "deny",
+      "*rex session kill *": "deny",
+      "*rex -S * kill *": "deny",
       // Seqera Terraform freeze (2026-12-09): no provider/module upgrades.
       "*terraform*init*-upgrade*": "deny",
       "*tofu*init*-upgrade*": "deny",

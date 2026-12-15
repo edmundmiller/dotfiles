@@ -1,0 +1,11 @@
+# rex kill on a block ID kills the whole session holding it (2026-12-15 incident).
+prefix_rule(
+    pattern=["rex", "kill"],
+    decision="forbidden",
+    justification="Close a pane with rex block close BLOCK or a tab with rex window close WINDOW; ask the user to kill sessions.",
+)
+prefix_rule(
+    pattern=["rex", "session", "kill"],
+    decision="forbidden",
+    justification="Close a pane with rex block close BLOCK or a tab with rex window close WINDOW; ask the user to kill sessions.",
+)

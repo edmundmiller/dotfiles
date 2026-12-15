@@ -301,6 +301,61 @@ class OnePasswordSessionProbeTests(unittest.TestCase):
                 self.assertNotEqual(decision(command), "forbidden")
 
 
+class RexSessionKillTests(unittest.TestCase):
+    """2026-12-15: an agent ran `rex kill <block-id>` to close its side panes.
+    Rex resolves a block ID to the session that holds it, so this killed the
+    whole session and every agent in it. Panes close with `rex block close`."""
+
+    KILLS = (
+        "rex kill 'block:01a27af5-a173-70a3-ac70-088815fc9e5a' 2>/dev/null || rex block call x close",
+        "rex kill meet-pwa-links",
+        "rex session kill work",
+        "rex -S devbox kill work",
+        "cd /tmp && rex kill block:abc",
+    )
+    ALLOWED = (
+        "rex block close block:01a27af5-a173-70a3-ac70-088815fc9e5a",
+        "rex window close window:abc",
+        "rex send-key -b block:abc ctrl+c",
+        "rex capture -b block:abc --trim",
+        "rex session rename fix-login",
+    )
+
+    def test_claude_and_pi_deny_rex_kill(self):
+        probe = OnePasswordSessionProbeTests()
+        for command in self.KILLS:
+            with self.subTest(command=command):
+                self.assertTrue(probe.claude_denies(command), "add a Bash(...) deny to config/claude/settings.json")
+                self.assertTrue(probe.pi_denies(command), "add a bash deny to config/pi/pi-permission-system.jsonc")
+
+    def test_claude_and_pi_allow_pane_commands(self):
+        probe = OnePasswordSessionProbeTests()
+        for command in self.ALLOWED:
+            with self.subTest(command=command):
+                self.assertFalse(probe.claude_denies(command))
+                self.assertFalse(probe.pi_denies(command))
+
+    @unittest.skipUnless(shutil.which("codex"), "codex CLI required")
+    def test_codex_execpolicy_forbids_rex_kill(self):
+        rules = []
+        for path in sorted((ROOT / "config/codex/rules").glob("*.rules")):
+            rules += ["-r", str(path)]
+
+        def decision(command):
+            out = subprocess.run(
+                ["codex", "execpolicy", "check", *rules, "--", *shlex.split(command)],
+                capture_output=True, text=True, cwd=tempfile.gettempdir(), check=True,
+            )
+            return json.loads(out.stdout).get("decision")
+
+        for command in ("rex kill block:abc", "rex session kill work"):
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "forbidden")
+        for command in ("rex block close block:abc", "rex window close window:abc"):
+            with self.subTest(command=command):
+                self.assertNotEqual(decision(command), "forbidden")
+
+
 class CodexCommandPolicyTests(unittest.TestCase):
     """Command blocks belong in config/codex/rules (execpolicy). New hook
     scripts duplicate that mechanism; add one here only with a reason."""
