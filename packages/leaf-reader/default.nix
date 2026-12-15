@@ -11,15 +11,14 @@
   cmake,
   sqlite,
   zlib,
-  swiftPackages,
-  apple-sdk_26,
   gitMinimal,
   jujutsu,
   luajit,
 }:
 let
-  # Wasmtime 50 requires Rust >= 1.97; keep the host package set unchanged.
-  rustPlatform = inputs.nixpkgs-jj.legacyPackages.${stdenv.hostPlatform.system}.rustPlatform;
+  # Wasmtime needs Rust >= 1.97 and SDK 26.5 needs newer Swift than the host's 5.10.
+  toolchain = inputs.nixpkgs-jj.legacyPackages.${stdenv.hostPlatform.system};
+  inherit (toolchain) rustPlatform;
 in
 rustPlatform.buildRustPackage {
   pname = "leaf-reader";
@@ -46,7 +45,7 @@ rustPlatform.buildRustPackage {
     pkg-config
     rustPlatform.bindgenHook
   ]
-  ++ lib.optionals stdenv.hostPlatform.isDarwin [ swiftPackages.swift ];
+  ++ lib.optionals stdenv.hostPlatform.isDarwin [ toolchain.swift ];
   dontUseCmakeConfigure = true;
   buildInputs = [
     fontconfig
@@ -56,7 +55,7 @@ rustPlatform.buildRustPackage {
     alsa-lib
     zlib
   ]
-  ++ lib.optionals stdenv.hostPlatform.isDarwin [ apple-sdk_26 ];
+  ++ lib.optionals stdenv.hostPlatform.isDarwin [ toolchain.apple-sdk_26 ];
   nativeCheckInputs = [
     gitMinimal
     jujutsu
