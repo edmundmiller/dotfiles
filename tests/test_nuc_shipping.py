@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import socket
 import subprocess
@@ -881,6 +882,10 @@ gh() {
                 self.assertEqual(json.loads(result.stdout), report)
                 self.assertIn("backup_repair", (self.root / "summary").read_text())
                 command = (self.root / "remote-command").read_text()
+                self.assertEqual(
+                    re.findall(r"--expected-warning\s+(\S+)", command),
+                    ["backup/automatic_backup_failed@2026-04-17T04:28:36.370422+00:00"],
+                )
                 self.assertEqual("--pura-area living_room" in command, bool(pura_args))
 
     def test_read_only_diagnostics_follow_materialized_token_rename(self):
