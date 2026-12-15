@@ -1,9 +1,9 @@
 ---
 purpose: Recover the home LAN path between Meshify and the Steam Deck.
-applies_to: AT&T gateway, Tailscale subnet routing, NUC wake, SteamOS and Omarchy.
+applies_to: AT&T gateway, Tailscale subnet routing and DNS, NUC wake, SteamOS and Omarchy.
 entrypoint: Run hosts/steamdeck/manage path on Meshify during playback.
 verification: Check both routes, Steam peers and receive rates before and during a fresh stream.
-update_when: Addresses, adapters, subnet advertisements, firewall policy or display modes change.
+update_when: Addresses, adapters, subnet advertisements, firewall policy, display modes or DNS resolver policy change.
 ---
 
 # Home network
@@ -86,3 +86,37 @@ SteamOS sets `.60` manually on Ethernet, outside the pool.
 To undo with approval, match the Wi-Fi MAC on that page, return only that
 entry to DHCP and save. Reconnect Wi-Fi, check the new lease and update the
 inventory and Meshify firewall if it changed. Remove the `allocation` marker.
+
+## Tailnet DNS
+
+**[family-ops](https://github.com/edmundmiller/family-ops) owns tailnet-wide DNS.**
+Its guarded `TailnetDns/prod` stack (`infra/tailnet`) deploys only through the
+owner-admitted `stock-operations` dispatches (`tailscale-dns-adopt`,
+`tailscale-dns-manage`). Do not edit DNS in the Tailscale admin console; the
+stack would orphan the change on its next plan.
+
+Since December 15, 2026 the tailnet DNS override is **on**: every tailnet
+device resolves through Tailscale MagicDNS (`100.100.100.100`) with NextDNS
+upstream (DoH, profile `fp009d17f152c462c0`), not through the gateway
+`192.168.1.254`. `resolvectl status` shows `tailscale0` carrying the `~.`
+catch-all domain. LAN names the gateway used to resolve (for example
+`attlocal.net` hosts) no longer resolve on tailnet devices; use
+`*.cinnamon-rooster.ts.net` MagicDNS names or IP literals. The gateway UI at
+http://192.168.1.254 still opens by IP.
+
+| Check            | Command                        | Healthy result                                      |
+| ---------------- | ------------------------------ | --------------------------------------------------- |
+| Meshify/NUC path | `resolvectl query example.com` | Answers with `-- link: tailscale0`                  |
+| MagicDNS         | `getent hosts nuc`             | `100.112.179.64`                                    |
+| Upstream         | NextDNS test endpoint          | `status ok`, `protocol DOH`, `clientName tailscale` |
+
+**Jodie (Moni's Mac) is opted out** with `tailscale set --accept-dns=false`
+(`tailscale debug prefs` shows `CorpDNS: false`); it keeps its own resolver.
+Undo with `tailscale set --accept-dns=true`, which returns it to the tailnet
+override. The same `--accept-dns=false` is the per-device emergency opt-out
+on any box; it survives restarts and touches nothing else.
+
+To change or roll back the tailnet-wide policy, dispatch the family-ops
+operation from a green-CI main head (`tailscale-dns-manage` performs exactly
+one reviewed POST). Turning the override off is that same dispatch with the
+override stage reverted, not a console edit.
