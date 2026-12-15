@@ -1,0 +1,233 @@
+--- a/Panel.qml
++++ b/Panel.qml
+@@ -7,10 +7,24 @@
+
+ Panel {
+   id: root
+-  moduleName: "omarchy.tailscale"
++  moduleName: "edmundmiller.tailscale"
+   ipcTarget: "omarchy.tailscale"
+   manageIpc: false
+
++  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
++  property bool showingServices: false
++  readonly property var entries: showingServices ? tailscale.services : tailscale.peers
++  readonly property bool entriesLoaded: showingServices ? tailscale.servicesLoaded : tailscale.peersLoaded
++
++  onShowingServicesChanged: {
++    if (peerSearch) peerSearch.text = ""
++    peerIndex = 0
++    if (peerList) {
++      peerList.rememberedY = 0
++      peerList.positionViewAtBeginning()
++    }
++  }
++
+   // Items inside the panel's lazily built content, null until it first
+   // opens. Code inside the content reaches its own ids directly.
+   readonly property Item panelFlick: panel.loadedContent ? panel.loadedContent.panelFlick : null
+@@ -84,10 +98,10 @@
+   property string peerQuery: ""
+   readonly property var filteredPeers: {
+     var query = peerQuery.trim().toLowerCase()
+-    if (query === "") return tailscale.peers
++    if (query === "") return entries
+     var result = []
+-    for (var i = 0; i < tailscale.peers.length; i++) {
+-      var p = tailscale.peers[i]
++    for (var i = 0; i < entries.length; i++) {
++      var p = entries[i]
+       var ip = p.TailscaleIPs && p.TailscaleIPs.length > 0 ? String(p.TailscaleIPs[0]) : ""
+       var hay = (String(p.DisplayName || "") + " " + String(p.DNSName || "") + " " + ip).toLowerCase()
+       if (hay.indexOf(query) !== -1) result.push(p)
+@@ -584,6 +598,7 @@
+       onTabRequested: function(direction) { root.switchPanel(direction) }
+       onTextKey: function(t) {
+         if (t === "t" || t === "T") tailscale.toggleTailscale()
++        else if (t === "v" || t === "V") root.showingServices = !root.showingServices
+         else if (t === "c" || t === "C") tailscale.copyPeerIp(root.selectedPeer())
+         else if (t === "n" || t === "N") tailscale.copyPeerName(root.selectedPeer())
+         else if (t === "d" || t === "D") tailscale.copyPeerDnsName(root.selectedPeer())
+@@ -841,23 +856,31 @@
+             width: parent.width
+             spacing: Style.space(10)
+
+-            PanelSectionHeader {
+-              text: {
+-                if (tailscale.peers.length === 0) return Commons.I18n.t("tailscale.machines")
+-                var total = Commons.I18n.formatNumber(tailscale.peers.length)
+-                if (root.peerQuery.trim() === "") return Commons.I18n.t("tailscale.machinesCount").arg(total)
+-                return Commons.I18n.t("tailscale.machinesFiltered").arg(Commons.I18n.formatNumber(root.filteredPeers.length)).arg(total)
++            ButtonGroup {
++              focusable: false
++              value: root.showingServices ? "services" : "machines"
++              function countFor(services) {
++                if (services && tailscale.servicesFailed) return "!"
++                if (!(services ? tailscale.servicesLoaded : tailscale.peersLoaded)) return "…"
++                var total = Commons.I18n.formatNumber(services ? tailscale.services.length : tailscale.peers.length)
++                if (services !== root.showingServices || !root.peerQuery.trim()) return total
++                return Commons.I18n.formatNumber(root.filteredPeers.length) + "/" + total
+               }
++              options: [
++                { value: "machines", label: Commons.I18n.t("tailscale.machinesCount").arg(countFor(false)) },
++                { value: "services", label: strings.t("services").arg(countFor(true)) }
++              ]
++              onChanged: function(value) { root.showingServices = value === "services" }
+               foreground: root.foreground
+               fontFamily: root.fontFamily
+             }
+
+             TextField {
+               id: peerSearch
+-              visible: tailscale.peers.length > 8
++              visible: root.entries.length > (root.showingServices ? 0 : 8)
+               width: parent.width
+               foreground: root.foreground
+-              placeholderText: Commons.I18n.t("tailscale.searchMachines")
++              placeholderText: root.showingServices ? strings.t("search") : Commons.I18n.t("tailscale.searchMachines")
+               // The field can disappear (account switch to a small tailnet)
+               // while a query is typed; a filter with no visible box and no
+               // `/` shortcut to clear it would look like missing machines.
+@@ -897,9 +920,9 @@
+             Text {
+               // Only claim an empty tailnet once a full peer fetch has
+               // answered; before that the panel is simply still loading.
+-              visible: tailscale.installed && tailscale.active && tailscale.peersLoaded && tailscale.peers.length === 0
++              visible: root.entriesLoaded && root.entries.length === 0
+               width: parent.width
+-              text: Commons.I18n.t("tailscale.noMachines")
++              text: root.showingServices ? strings.t(tailscale.servicesFailed ? "failed" : "empty") : Commons.I18n.t("tailscale.noMachines")
+               textFormat: Text.PlainText
+               color: root.dim
+               font.family: root.fontFamily
+@@ -908,9 +931,9 @@
+             }
+
+             Text {
+-              visible: tailscale.installed && tailscale.active && !tailscale.peersLoaded && tailscale.peers.length === 0
++              visible: !root.entriesLoaded && root.entries.length === 0
+               width: parent.width
+-              text: Commons.I18n.t("tailscale.loadingMachines")
++              text: root.showingServices ? strings.t("loading") : Commons.I18n.t("tailscale.loadingMachines")
+               textFormat: Text.PlainText
+               color: root.dim
+               font.family: root.fontFamily
+@@ -919,9 +942,9 @@
+             }
+
+             Text {
+-              visible: tailscale.peers.length > 0 && root.filteredPeers.length === 0
++              visible: root.entries.length > 0 && root.filteredPeers.length === 0
+               width: parent.width
+-              text: Commons.I18n.t("tailscale.noMatchingMachines")
++              text: root.showingServices ? strings.t("noMatch") : Commons.I18n.t("tailscale.noMatchingMachines")
+               textFormat: Text.PlainText
+               color: root.dim
+               font.family: root.fontFamily
+@@ -1313,7 +1336,7 @@
+
+       Text {
+         textFormat: Text.PlainText
+-        text: tailscale.osIcon(peer ? peer.OS : "")
++        text: root.showingServices ? "󰒋" : tailscale.osIcon(peer ? peer.OS : "")
+         color: root.foreground
+         font.family: root.fontFamily
+         font.pixelSize: Style.font.icon
+@@ -1339,10 +1362,11 @@
+           textFormat: Text.PlainText
+           Layout.fillWidth: true
+           text: {
+-            var parts = []
+-            if (peerRow.peerIp !== "") parts.push(peerRow.peerIp)
+-            if (peerRow.peerDns !== "") parts.push(peerRow.peerDns)
+-            return parts.join(" · ")
++            if (!root.showingServices) return [peerRow.peerIp, peerRow.peerDns].filter(Boolean).join(" · ")
++            var ip = peerRow.peerIp || (peerRow.peerIpv6 ? "[" + peerRow.peerIpv6 + "]" : "")
++            var ports = peerRow.peer ? peerRow.peer.ports : ""
++            if (ip && /^tcp:\d+$/.test(ports)) return ip + ":" + ports.slice(4)
++            return [ip, ports].filter(Boolean).join(" · ")
+           }
+           color: root.dim
+           font.family: root.fontFamily
+--- a/Service.qml
++++ b/Service.qml
+@@ -29,6 +29,49 @@
+   property bool fileSharing: false
+   property string authUrl: ""
+   property var peers: []
++  property var services: []
++  property bool servicesLoaded: false
++  property bool servicesFailed: false
++
++  function clearServices() {
++    serviceList.discard = true
++    services = []
++    servicesLoaded = false
++    servicesFailed = false
++  }
++
++  onRunningChanged: if (!running) clearServices()
++
++  Process {
++    id: serviceList
++    property bool discard: false
++    command: ["tailscale", "service", "list", "--json"]
++    stdout: StdioCollector { id: serviceOutput; waitForEnd: true }
++    onExited: function(code) {
++      if (!root.running || discard) return
++      var rows = []
++      try {
++        var text = serviceOutput.text
++        if (code !== 0 || text.length > 4194304) throw new Error()
++        var items = JSON.parse(text) || []
++        if (!Array.isArray(items)) throw new Error()
++        for (var item of items) {
++          if (!item || !/^svc:[a-z0-9-]{1,63}$/i.test(item.Name) || !Array.isArray(item.Addrs)) continue
++          var row = Model.peerFromStatus(item.Name, {
++            HostName: item.Name.slice(4), DNSName: item.Hostname, TailscaleIPs: item.Addrs
++          })
++          row.ports = (item.Ports || []).join(", ")
++          rows.push(row)
++        }
++        root.servicesFailed = false
++      } catch (error) {
++        rows = []
++        root.servicesFailed = true
++      }
++      if (JSON.stringify(rows) !== JSON.stringify(root.services)) root.services = rows
++      root.servicesLoaded = true
++    }
++  }
+   property var exitNodes: []
+   property var tailnetExitNodes: []
+   property var mullvadExitNodes: []
+@@ -309,6 +352,10 @@
+     // while running, and only clear it when tailscale actually went down.
+     if (_statusFullPeers) {
+       publishPeers(parsed.running ? parsed.peers : [])
++      if (parsed.running && !serviceList.running) {
++        serviceList.discard = false
++        serviceList.running = true
++      }
+       publishTailnetExitNodes(parsed.running ? parsed.exitNodes : [])
+       // A stopped tailnet publishes no peers, so a later light poll finding it
+       // running again must not read as "fetched, and this tailnet is empty".
+@@ -689,6 +736,7 @@
+         root._lastAccountsRefreshMs = 0
+         // Optimistic so a rename requested right after a switch takes the
+         // in-place path; the next accounts poll confirms it.
++        root.clearServices()
+         root.selectedAccountId = root.switchingAccountId
+       }
+       root.switchingAccountId = ""
+--- a/i18n/en.json
++++ b/i18n/en.json
+@@ -0,0 +1,8 @@
++{
++  "services": "SERVICES · %1",
++  "search": "Search services  ( / )",
++  "loading": "Loading services…",
++  "empty": "No services available",
++  "failed": "Could not load Tailscale services",
++  "noMatch": "No matching services"
++}

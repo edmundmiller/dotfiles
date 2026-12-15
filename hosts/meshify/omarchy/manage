@@ -1246,6 +1246,7 @@ prepare_panels() {
   path_is_declared '.config/omarchy/shell.json' || return 0
   PANEL_DIR=$(mktemp -d)
   stage_panel agents 'My Agents' agents-remaining.patch
+  stage_panel panels/tailscale 'My Tailscale' tailscale-services.patch
 }
 
 sync_panels() {
