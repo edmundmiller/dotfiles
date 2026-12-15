@@ -48,7 +48,8 @@ No private key needs to leave its host.
   same F13 (`config/ergodox/README.md`).
   Nothing else may bind bare F13: a Raycast hotkey on F13 swallows the pedal, and
   BetterDisplay's passive media-key remapping turns Volume Down into F13, so the
-  pedal then lowers the volume to mute. Check `hidutil property --get UserKeyMapping`
+  pedal then lowers the volume to mute. `hex.nix` turns that off
+  (`audioMediaKeyDisabled`); restart BetterDisplay after a fresh install. Check `hidutil property --get UserKeyMapping`
   for a destination of `30064771176` (0x700000068, F13).
 - Hyper+M, from either side's modifiers (`config/ergodox/README.md`).
 

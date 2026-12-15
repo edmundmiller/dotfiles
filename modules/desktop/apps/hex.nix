@@ -80,6 +80,12 @@ in
       ];
       home.configFile."hex/managed-settings.json".source = settingsFile;
 
+      # BetterDisplay's volume-key control remaps Volume Down to F13, then eats
+      # F13 (the pedal) as volume down. Keep it off; brightness keys still work.
+      # BetterDisplay reads this at launch.
+      system.defaults.CustomUserPreferences."pro.betterdisplay.BetterDisplay".audioMediaKeyDisabled =
+        true;
+
       home-manager.users.${config.user.name} =
         { lib, ... }:
         {
