@@ -643,6 +643,15 @@ check_system_state() {
       || report_error "cannot confirm Tailscale --accept-routes=false; check tailscaled and run manage restore"
   fi
 
+  if jq -e 'any(.plugins[]; .id == "netmojo.omdrop" and .enabled)' "$LOCKFILE" >/dev/null; then
+    if ! pacman -Q owly omdrop-owl >/dev/null 2>&1 || [[ ! -x /usr/lib/omdrop/radio/probe ]]; then
+      report_error "Omdrop needs the owly and omdrop-owl radio packages and hooks (README.md#omdrop-airdrop)"
+    fi
+    python3 -c 'import sys, tomllib; sys.exit(tomllib.load(sys.stdin.buffer).get("channels") != [149])' \
+      2>/dev/null </etc/owly/radio.toml \
+      || report_error "pin channels = [149] in /etc/owly/radio.toml before using Omdrop"
+  fi
+
   while IFS=$'\t' read -r service enabled; do
     if [[ $enabled == false ]]; then
       if systemctl --user is-active --quiet "$service" 2>/dev/null \

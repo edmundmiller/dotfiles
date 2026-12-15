@@ -486,22 +486,22 @@ skill as `omdrop` into `~/.agents/skills`, `~/.claude/skills`,
 links). Those paths and the receiver's runtime state stay outside Git and
 outside the inventory roots, like Omastorm's caches.
 
-Meshify has no Wi-Fi radio: the only network controller is the Realtek RTL8111
-Ethernet chip, so no `awdl0` interface can exist and AirDrop cannot send or
-receive yet. Bluetooth is not a radio candidate: Apple devices use it only for
-the discovery advertisement, and every transfer runs over AWDL on Wi-Fi, so the
-TP-Link Bluetooth USB adapter (`2357:0604`) cannot carry AirDrop. Exclusive-mode
-Owly cards, which drop Wi-Fi while the radio is up, cost nothing here because
-meshify's connectivity is wired; a tested USB adapter (RTL8812BU `2357:0138` or
-MediaTek MT7612U) or an Intel AX200/AX210 serves purely as the AWDL radio.
-`omdrop doctor` reports the missing hardware rather than opening
-the privileged first-use terminal, and the manifest records the gap as the
-`omdrop-radio` manual recovery gate. Receiving becomes possible only after a
-Wi-Fi card from Owly's supported-hardware list is installed together with the
-`omdrop-owl` radio backend. The first working `omdrop on` then asks, in a
-terminal, for the password steps the plugin owns: `python-libarchive-c` and
-`keyutils` from the Arch repositories, and one ufw rule for TCP 8771 on
-`awdl0` from IPv6 link-local peers.
+The AWDL radio is the TP-Link Archer T3U (Realtek RTL8812BU, USB
+`2357:012d`) on `rtw88_8822bu`, plugged into a USB 3 port — a USB 2 port
+fails with protocol errors (`-71`) — and owlyd reports the card as tested.
+Owly 0.5.0-1 and omdrop-owl 0.5.0-1, built from the upstream v0.5.0 release
+PKGBUILDs, provide the radio backend; its hooks live in `/usr/lib/omdrop`,
+and one ufw rule lets IPv6 link-local peers reach TCP 8771 on `awdl0`
+(`omdrop firewall install` adds it). The adapter serves purely as the AWDL
+radio; meshify's connectivity stays wired. Owly's exclusive mode parks the
+card on a single channel, and its default order (44, 149, 6) collides with
+Aviato's 5 GHz, which lives on channel 44 and kept kicking the laptop's
+Wi-Fi off. `/etc/owly/radio.toml` pins `channels = [149]`, the clear
+channel in meshify's scan, so the radio never touches Aviato's air.
+`manage check` verifies both radio packages and the channel pin. Restore
+reports missing prerequisites without changing the system radio configuration.
+Receiving from an iPhone is proven end to end; sending additionally needs
+the phone unlocked with its AirDrop sheet open while `omdrop send` runs.
 
 The self-signed identity receives from anyone and sends to devices set to
 Everyone. Sending to Contacts Only devices additionally needs an

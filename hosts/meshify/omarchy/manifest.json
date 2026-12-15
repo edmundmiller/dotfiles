@@ -829,10 +829,6 @@
     {
       "id": "syncthing-pairing",
       "message": "After replacing meshify's Syncthing identity, update its device ID in modules/services/syncthing.nix and redeploy the NUC."
-    },
-    {
-      "id": "omdrop-radio",
-      "message": "Omdrop cannot send or receive until a Wi-Fi card from Owly's supported-hardware list is installed together with the omdrop-owl radio backend; meshify has no Wi-Fi hardware (Realtek RTL8111 Ethernet only). See README.md#omdrop-airdrop."
     }
   ],
   "inventory": {
