@@ -40,7 +40,30 @@
        var ip = p.TailscaleIPs && p.TailscaleIPs.length > 0 ? String(p.TailscaleIPs[0]) : ""
        var hay = (String(p.DisplayName || "") + " " + String(p.DNSName || "") + " " + ip).toLowerCase()
        if (hay.indexOf(query) !== -1) result.push(p)
-@@ -584,6 +598,7 @@
+@@ -349,7 +363,9 @@
+       var account = selectedAccount()
+       if (account) tailscale.switchAccount(account.id)
+     } else if (focusSection === "peers") {
+-      openSelectedPeerCopyMenu()
++      var peer = selectedPeer()
++      if (peer && peer.url) openService(peer)
++      else openSelectedPeerCopyMenu()
+     } else if (focusSection === "exitNodes") {
+       chooseExitNode(selectedExitNode())
+     }
+@@ -409,6 +425,11 @@
+     close()
+   }
+
++  function openService(peer) {
++    Util.execArgv(["omarchy-launch-browser", peer.url])
++    close()
++  }
++
+   function openSelectedPeerCopyMenu() {
+     if (filteredPeers.length === 0 || !peerList) return
+     ensureCursor()
+@@ -584,6 +605,7 @@
        onTabRequested: function(direction) { root.switchPanel(direction) }
        onTextKey: function(t) {
          if (t === "t" || t === "T") tailscale.toggleTailscale()
@@ -48,7 +71,7 @@
          else if (t === "c" || t === "C") tailscale.copyPeerIp(root.selectedPeer())
          else if (t === "n" || t === "N") tailscale.copyPeerName(root.selectedPeer())
          else if (t === "d" || t === "D") tailscale.copyPeerDnsName(root.selectedPeer())
-@@ -841,23 +856,31 @@
+@@ -841,23 +863,31 @@
              width: parent.width
              spacing: Style.space(10)
 
@@ -88,7 +111,7 @@
                // The field can disappear (account switch to a small tailnet)
                // while a query is typed; a filter with no visible box and no
                // `/` shortcut to clear it would look like missing machines.
-@@ -897,9 +920,9 @@
+@@ -897,9 +927,9 @@
              Text {
                // Only claim an empty tailnet once a full peer fetch has
                // answered; before that the panel is simply still loading.
@@ -100,7 +123,7 @@
                textFormat: Text.PlainText
                color: root.dim
                font.family: root.fontFamily
-@@ -908,9 +931,9 @@
+@@ -908,9 +938,9 @@
              }
 
              Text {
@@ -112,7 +135,7 @@
                textFormat: Text.PlainText
                color: root.dim
                font.family: root.fontFamily
-@@ -919,9 +942,9 @@
+@@ -919,9 +949,9 @@
              }
 
              Text {
@@ -124,7 +147,17 @@
                textFormat: Text.PlainText
                color: root.dim
                font.family: root.fontFamily
-@@ -1313,7 +1336,7 @@
+@@ -1299,7 +1329,8 @@
+       onContainsMouseChanged: if (containsMouse) root.setPeerCursor(peerRow.rowIndex)
+       onClicked: {
+         root.setPeerCursor(peerRow.rowIndex)
+-        peerRow.openCopyMenu()
++        if (peerRow.peer.url) root.openService(peerRow.peer)
++        else peerRow.openCopyMenu()
+       }
+     }
+
+@@ -1313,7 +1344,7 @@
 
        Text {
          textFormat: Text.PlainText
@@ -133,7 +166,7 @@
          color: root.foreground
          font.family: root.fontFamily
          font.pixelSize: Style.font.icon
-@@ -1339,10 +1362,11 @@
+@@ -1339,10 +1370,11 @@
            textFormat: Text.PlainText
            Layout.fillWidth: true
            text: {
@@ -151,7 +184,7 @@
            font.family: root.fontFamily
 --- a/Service.qml
 +++ b/Service.qml
-@@ -29,6 +29,49 @@
+@@ -29,6 +29,51 @@
    property bool fileSharing: false
    property string authUrl: ""
    property var peers: []
@@ -187,6 +220,8 @@
 +            HostName: item.Name.slice(4), DNSName: item.Hostname, TailscaleIPs: item.Addrs
 +          })
 +          row.ports = (item.Ports || []).join(", ")
++          if (/^[a-z0-9-]{1,63}\.[a-z0-9-]{1,63}\.ts\.net$/i.test(row.DNSName) && (item.Ports || []).includes("tcp:443"))
++            row.url = "https://" + row.DNSName + "/"
 +          rows.push(row)
 +        }
 +        root.servicesFailed = false
@@ -201,7 +236,7 @@
    property var exitNodes: []
    property var tailnetExitNodes: []
    property var mullvadExitNodes: []
-@@ -309,6 +352,10 @@
+@@ -309,6 +354,10 @@
      // while running, and only clear it when tailscale actually went down.
      if (_statusFullPeers) {
        publishPeers(parsed.running ? parsed.peers : [])
@@ -212,7 +247,7 @@
        publishTailnetExitNodes(parsed.running ? parsed.exitNodes : [])
        // A stopped tailnet publishes no peers, so a later light poll finding it
        // running again must not read as "fetched, and this tailnet is empty".
-@@ -689,6 +736,7 @@
+@@ -689,6 +738,7 @@
          root._lastAccountsRefreshMs = 0
          // Optimistic so a rename requested right after a switch takes the
          // in-place path; the next accounts poll confirms it.
