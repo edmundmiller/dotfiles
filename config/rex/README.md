@@ -560,6 +560,12 @@ a no-op outside Rex. Activation (`rexAgentStatusHooks`) merges the hooks into
 `~/.claude/settings.json` and `~/.codex/hooks.json`, keeping existing hooks.
 Claude Code keeps its own terminal title, a short summary of its task, so each
 Claude tab in a session gets a distinct name instead of "Claude Code ~/path".
+Claude prefixes that title with a spinning `◐`/`◑` or `✳`, and Rex mobile lists
+unlabelled tabs by their title. So on `Stop` the hook also renames a tab whose
+label is still a default `Window …` (or a title it set before) to Claude's
+`/rename` or AI title, read from the transcript. Labels you or an agent chose stay.
+Setting `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` is not an alternative: it also stops
+Claude from writing the AI title.
 Restart agent sessions after activation. Check with `rex api call --session "$REX_SESSION"
 com.superlogical.terminal.program_status`.
 
