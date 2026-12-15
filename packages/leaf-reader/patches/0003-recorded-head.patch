@@ -246,17 +246,17 @@ index 730035c..c7f4538 100644
  }
 
 diff --git a/src/main.rs b/src/main.rs
-index 95ff579..84586e9 100644
 --- a/src/main.rs
 +++ b/src/main.rs
-@@ -577,6 +577,7 @@ fn board_command(path: &Path) -> ExitCode {
- }
-
- fn main() -> ExitCode {
+@@ -588,6 +588,8 @@ fn main() -> ExitCode {
+         unsafe { std::env::set_var("HOME", profile) };
+     }
+     memory::without_large_cache();
++    // macOS may exec Leaf again above, discarding any earlier head snapshot.
 +    agent::bind_head();
-     // leaf keeps its config and data under HOME. Windows sets USERPROFILE
-     // instead, and a shell such as PowerShell leaves HOME unset, which would
-     // put them in whatever folder leaf started in.
+     let args: Vec<String> = std::env::args().skip(1).collect();
+     if let [mode, draft, browser_pane] = args.as_slice()
+         && mode == "--browser-question"
 diff --git a/src/upgrade.rs b/src/upgrade.rs
 index c0fd2ac..5ef0701 100644
 --- a/src/upgrade.rs
@@ -272,10 +272,9 @@ index c0fd2ac..5ef0701 100644
 
 diff --git a/tests/space_head.rs b/tests/space_head.rs
 new file mode 100644
-index 0000000..b01926b
 --- /dev/null
 +++ b/tests/space_head.rs
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,84 @@
 +#![cfg(unix)]
 +use std::{
 +    fs,
@@ -323,6 +322,7 @@ index 0000000..b01926b
 +        }
 +        let mut child = Command::new(env!("CARGO_BIN_EXE_leaf"))
 +            .current_dir(root)
++            .env_remove("MallocLargeCache")
 +            .env("HOME", root)
 +            .env("XDG_DATA_HOME", root)
 +            .env("LEAF_REX", &rex)
