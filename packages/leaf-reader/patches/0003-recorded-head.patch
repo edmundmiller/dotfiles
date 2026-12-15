@@ -1,0 +1,361 @@
+diff --git a/src/agent.rs b/src/agent.rs
+index 730035c..c7f4538 100644
+--- a/src/agent.rs
++++ b/src/agent.rs
+@@ -145,6 +145,10 @@ impl Agents<'_> {
+
+ #[derive(Debug, thiserror::Error)]
+ pub enum AgentFailed {
++    #[error(
++        "Cannot verify the original Rex space head. Reopen Leaf in the space. No feedback submitted."
++    )]
++    MissingHead,
+     #[error(
+         "leaf isn't running inside Rex, tmux or Herdr, so there's no agent pane to send to. The text was copied to the clipboard instead."
+     )]
+@@ -258,17 +262,96 @@ pub fn default_agent() -> Option<String> {
+     Agents(&config.agents).picked()
+ }
+
+-/// The agent a question from this Rex pane would go to now: the one picked
+-/// with Leaf: Choose Agent…, else the one already open in a pane here.
++/// Snapshot the coordinator's target before the reader can collect feedback.
++#[derive(Debug, PartialEq, Eq, serde::Serialize)]
++struct Head {
++    space: PathBuf,
++    endpoint: String,
++    session: String,
++    pane: String,
++    pid: u64,
++}
++
++static HEAD: std::sync::OnceLock<Option<Head>> = std::sync::OnceLock::new();
++
++pub fn bind_head() {
++    HEAD.get_or_init(recorded_head);
++}
++
++fn recorded_head() -> Option<Head> {
++    let reader = rex_block()?;
++    let who: serde_json::Value =
++        serde_json::from_str(&rex_output(&["whoami".into(), "--json".into()]).ok()?).ok()?;
++    let endpoint = who["endpoint"].as_str()?;
++    let session = who["session_id"].as_str()?;
++    if who["block_id"] != reader
++        || !endpoint.starts_with("unix:")
++        || !session.starts_with("session:")
++    {
++        return None;
++    }
++    let data = rex_var("XDG_DATA_HOME")
++        .map(PathBuf::from)
++        .or_else(|| Some(PathBuf::from(rex_var("HOME")?).join(".local/share")))?;
++    let mut found = None;
++    for entry in std::fs::read_dir(data.join("rex/spaces")).ok()? {
++        let space = entry.ok()?.path();
++        let path = space.join("space.json");
++        if !path.try_exists().ok()? {
++            continue;
++        }
++        let state: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
++        if state["endpoint"] != endpoint || state["session_id"] != session {
++            continue;
++        }
++        let pane = state["head_block"].as_str()?;
++        if found.is_some()
++            || state["head_launch"] != "started"
++            || !pane.starts_with("block:")
++            || pane == reader
++        {
++            return None;
++        }
++        let process: serde_json::Value = serde_json::from_str(
++            &rex_output(&[
++                "-S".into(),
++                endpoint.into(),
++                "block".into(),
++                "call".into(),
++                "-s".into(),
++                session.into(),
++                "-b".into(),
++                pane.into(),
++                "process".into(),
++            ])
++            .ok()?,
++        )
++        .ok()?;
++        let pid = process["child"]["pid"].as_u64()?;
++        if pid == 0 || process["foreground"]["pid"] != pid {
++            return None;
++        }
++        found = Some(Head {
++            space,
++            endpoint: endpoint.into(),
++            session: session.into(),
++            pane: pane.into(),
++            pid,
++        });
++    }
++    found
++}
++
++pub fn head_id() -> Option<String> {
++    use sha2::{Digest, Sha256};
++    let head = HEAD.get()?.as_ref()?;
++    Some(crate::upgrade::hex(&Sha256::digest(
++        serde_json::to_vec(head).ok()?,
++    )))
++}
++
+ pub fn current() -> Option<String> {
+-    let config = config::load().ok()?;
+-    let agents = Agents(&config.agents);
+-    agents.picked().or_else(|| {
+-        let session = rex_session()?;
+-        find_rex(&session, None, &agents)
+-            .ok()
+-            .map(|agent| agent.command)
+-    })
++    HEAD.get()?.as_ref().map(|_| "Pi head".to_owned())
+ }
+
+ /// An agent pane the comment can go to.
+@@ -284,46 +367,14 @@ impl Agent {
+     }
+ }
+
+-/// Sends `text` to the agent: a bracketed paste, then Enter outside it. In
+-/// Rex the agent is found as before; in tmux or Herdr, `LEAF_AGENT_PANE`
+-/// names it, or else the first other pane with an agent in it.
+ pub fn deliver(text: &str) -> Result<Agent, AgentFailed> {
+-    let host = match crate::host::Host::detect() {
+-        None | Some(crate::host::Host::Rex) => return deliver_rex(text, None),
+-        Some(host) => host,
+-    };
+-    let (pane, command) = match named_pane() {
+-        Some(pane) if host.is_open(&pane) => (pane, "agent".to_owned()),
+-        Some(pane) => return Err(AgentFailed::BadPane { pane }),
+-        None => host
+-            .find_agent(&Agents(&config::load()?.agents))
+-            .ok_or(AgentFailed::NoAgent)?,
+-    };
+-    host.type_into(&pane, text)
+-        .map_err(|cause| AgentFailed::Tmux {
+-            pane: pane.clone(),
+-            cause,
+-        })?;
+-    Ok(Agent { pane, command })
++    deliver_rex(text, None)
+ }
+
+ /// Sends `text` to the agent in pane `pane` of whichever multiplexer leaf
+ /// runs in: the pane that asked for a review.
+ pub fn deliver_to_pane(pane: &str, text: &str) -> Result<Agent, AgentFailed> {
+-    match crate::host::Host::for_pane(pane) {
+-        None => Err(AgentFailed::NoTmux),
+-        Some(crate::host::Host::Rex) => deliver_to(pane, text),
+-        Some(host) => host
+-            .type_into(pane, text)
+-            .map(|()| Agent {
+-                pane: pane.to_owned(),
+-                command: "agent".to_owned(),
+-            })
+-            .map_err(|cause| AgentFailed::Tmux {
+-                pane: pane.to_owned(),
+-                cause,
+-            }),
+-    }
++    deliver_to(pane, text)
+ }
+
+ fn stderr(output: &std::process::Output) -> String {
+@@ -1058,40 +1109,26 @@ fn rex_focus(session: &str) -> (String, String) {
+     (window, focused)
+ }
+
+-/// Pastes `text` into the agent pane already open, so the conversation there
+-/// goes on. With an agent picked in `leaf agents`, only a pane running it
+-/// counts, and with none open, leaf starts it in a new pane, already asked.
+-pub(crate) fn deliver_rex(text: &str, beside: Option<&str>) -> Result<Agent, AgentFailed> {
+-    let session = rex_session().ok_or(AgentFailed::NoTmux)?;
+-    let config = match config::load() {
+-        Ok(config) => config,
+-        Err(_) if named_pane().is_some() => config::Config::default(),
+-        Err(error) => return Err(error.into()),
+-    };
+-    let agents = Agents(&config.agents);
+-    let picked = agents.picked();
+-    let agent = match (
+-        find_rex(&session, picked.as_deref(), &agents),
+-        picked.as_deref(),
+-    ) {
+-        (Err(AgentFailed::NoAgent), Some(agent)) => {
+-            return start_rex(&session, agent, text, &agents, beside);
+-        }
+-        (found, _) => found?,
+-    };
+-    write_agent(&session, &agent.pane, text)?;
+-    Ok(agent)
++pub(crate) fn deliver_rex(text: &str, _beside: Option<&str>) -> Result<Agent, AgentFailed> {
++    let head = HEAD
++        .get()
++        .and_then(Option::as_ref)
++        .ok_or(AgentFailed::MissingHead)?;
++    deliver_to(&head.pane, text)
+ }
+
+ /// Pastes `text` into the agent pane `pane` and submits it.
+-fn write_agent(session: &str, pane: &str, text: &str) -> Result<(), AgentFailed> {
++fn write_agent(head: &Head, text: &str) -> Result<(), AgentFailed> {
++    let pane = head.pane.as_str();
+     let payload = serde_json::json!({ "data": submission(text) }).to_string();
+     let output = rex_cmd(
+         &[
++            "-S".into(),
++            head.endpoint.clone(),
+             "block".into(),
+             "call".into(),
+             "-s".into(),
+-            session.into(),
++            head.session.clone(),
+             "-b".into(),
+             pane.into(),
+             "write".into(),
+@@ -1116,14 +1153,17 @@ fn write_agent(session: &str, pane: &str, text: &str) -> Result<(), AgentFailed>
+ /// Sends `text` to the agent in the Rex pane `pane`, the one that asked for a
+ /// review, rather than whichever agent pane the lookup would find.
+ pub fn deliver_to(pane: &str, text: &str) -> Result<Agent, AgentFailed> {
+-    let session = rex_session().ok_or(AgentFailed::NoTmux)?;
+-    write_agent(&session, pane, text)?;
+-    let config = config::load().unwrap_or_default();
+-    let command = agent_from_rex_process(&session, pane, &Agents(&config.agents))
+-        .unwrap_or_else(|| "agent".into());
++    let head = HEAD
++        .get()
++        .and_then(Option::as_ref)
++        .ok_or(AgentFailed::MissingHead)?;
++    if pane != head.pane || recorded_head().as_ref() != Some(head) {
++        return Err(AgentFailed::MissingHead);
++    }
++    write_agent(head, text)?;
+     Ok(Agent {
+         pane: pane.into(),
+-        command,
++        command: "Pi head".into(),
+     })
+ }
+
+diff --git a/src/main.rs b/src/main.rs
+index 95ff579..84586e9 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -577,6 +577,7 @@ fn board_command(path: &Path) -> ExitCode {
+ }
+
+ fn main() -> ExitCode {
++    agent::bind_head();
+     // leaf keeps its config and data under HOME. Windows sets USERPROFILE
+     // instead, and a shell such as PowerShell leaves HOME unset, which would
+     // put them in whatever folder leaf started in.
+diff --git a/src/upgrade.rs b/src/upgrade.rs
+index c0fd2ac..5ef0701 100644
+--- a/src/upgrade.rs
++++ b/src/upgrade.rs
+@@ -311,7 +311,7 @@ fn checksum_of(text: &str) -> Option<String> {
+     (digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())).then_some(digest)
+ }
+
+-fn hex(bytes: &[u8]) -> String {
++pub(crate) fn hex(bytes: &[u8]) -> String {
+     bytes.iter().map(|b| format!("{b:02x}")).collect()
+ }
+
+diff --git a/tests/space_head.rs b/tests/space_head.rs
+new file mode 100644
+index 0000000..b01926b
+--- /dev/null
++++ b/tests/space_head.rs
+@@ -0,0 +1,83 @@
++#![cfg(unix)]
++use std::{
++    fs,
++    io::Write,
++    os::unix::fs::PermissionsExt,
++    process::{Command, Stdio},
++};
++
++#[test]
++fn ask_only_writes_to_the_original_live_space_head() {
++    let dir = tempfile::tempdir().unwrap();
++    let root = dir.path();
++    let space = root.join("rex/spaces/demo");
++    fs::create_dir_all(&space).unwrap();
++    let state = r#"{"endpoint":"unix:///test","session_id":"session:s","head_launch":"started","head_block":"block:h"}"#;
++    let rex = root.join("rex-cli");
++    fs::write(&rex, r#"#!/bin/sh
++echo "$*" >> calls
++case "$*" in
++  'whoami --json') echo '{"endpoint":"unix:///test","session_id":"session:s","block_id":"block:r"}' ;;
++  '-S unix:///test block call -s session:s -b block:h process')
++    pid=42
++    if test -f seen; then
++      case "$SCENARIO" in
++        gone) exit 1 ;;
++        replaced) pid=43 ;;
++      esac
++    fi
++    : > seen
++    echo "{\"child\":{\"pid\":$pid},\"foreground\":{\"pid\":$pid}}" ;;
++  '-S unix:///test block call -s session:s -b block:h write -') cat > submitted ;;
++  *) echo "$*" >> unexpected; exit 1 ;;
++esac
++"#).unwrap();
++    fs::set_permissions(&rex, fs::Permissions::from_mode(0o755)).unwrap();
++    for scenario in ["live", "gone", "replaced", "missing", "ambiguous"] {
++        fs::write(space.join("space.json"), state).unwrap();
++        if scenario == "missing" {
++            fs::remove_file(space.join("space.json")).unwrap();
++        }
++        if scenario == "ambiguous" {
++            let other = root.join("rex/spaces/other");
++            fs::create_dir(&other).unwrap();
++            fs::write(other.join("space.json"), state).unwrap();
++        }
++        let mut child = Command::new(env!("CARGO_BIN_EXE_leaf"))
++            .current_dir(root)
++            .env("HOME", root)
++            .env("XDG_DATA_HOME", root)
++            .env("LEAF_REX", &rex)
++            .env("REX_BLOCK", "block:r")
++            .env("LEAF_AGENT_PANE", "block:worker")
++            .env("SCENARIO", scenario)
++            .args(["ask", "--question", "why?"])
++            .stdin(Stdio::piped())
++            .spawn()
++            .unwrap();
++        child
++            .stdin
++            .take()
++            .unwrap()
++            .write_all(b"unique selection")
++            .unwrap();
++        assert_eq!(
++            child.wait().unwrap().success(),
++            scenario == "live",
++            "{scenario}"
++        );
++        assert!(!root.join("unexpected").exists());
++        let submitted = root.join("submitted");
++        if scenario == "live" {
++            assert!(
++                fs::read_to_string(&submitted)
++                    .unwrap()
++                    .contains("unique selection")
++            );
++            fs::remove_file(submitted).unwrap();
++        } else {
++            assert!(!submitted.exists());
++        }
++        let _ = fs::remove_file(root.join("seen"));
++    }
++}

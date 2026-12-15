@@ -111,7 +111,10 @@ in
         cliamp.enable = true;
         # Rex owns panes and sessions on this Mac; Herdr stays a server-side hc CLI.
         herdr.enable = false;
-        rex.enable = true;
+        rex = {
+          enable = true;
+          leaf.enable = true;
+        };
         herald.enable = true;
         displayctl.enable = true;
         zsh = {

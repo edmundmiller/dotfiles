@@ -1,0 +1,206 @@
+diff --git a/src/design/canvas.html b/src/design/canvas.html
+index e11926a..cdf3863 100644
+--- a/src/design/canvas.html
++++ b/src/design/canvas.html
+@@ -294,6 +294,8 @@ window.addEventListener("error", (e) => {
+   function loaded(doc) {
+     const first = state.stamp === null;
+     state.stamp = doc.stamp;
++    state.revision = doc.revision;
++    state.head = doc.head;
+     state.path = doc.path || state.path;
+     if (doc.agent !== undefined) state.agent = doc.agent;
+     if (Array.isArray(doc.comments)) state.comments = doc.comments;
+@@ -951,7 +953,7 @@ window.addEventListener("error", (e) => {
+     if (!s) { toast("Click a layer first, then press c"); return; }
+     const b = boardById(s.board);
+     // By path, not element: the file can reload while the comment is written.
+-    state.editing = { new: { board: s.board, path: s.el ? pathOf(s.el) : "" } };
++    state.editing = { new: { board: s.board, path: s.el ? pathOf(s.el) : "", revision: state.revision } };
+     noteEl.value = "";
+     $("note-del").hidden = true;
+     $("on-what").innerHTML = `On <b>${esc(s.el ? nameOf(s.el) : b.name)}</b>${s.el ? " · " + esc(b.name) : ""}`;
+@@ -1009,6 +1011,10 @@ window.addEventListener("error", (e) => {
+       if (comment && !text) return removeComment(editing.id);
+       if (comment && comment.note !== text) { comment.note = text; comment.sent = false; }
+     } else if (text) {
++      if (editing.new.revision !== state.revision) {
++        toast("Design changed. Copy your note and reselect the layer.", true);
++        return;
++      }
+       const b = boardById(editing.new.board);
+       const el = b && editing.new.path ? safeQuery(b.root, editing.new.path) : null;
+       if (!b || (editing.new.path && !el)) {
+@@ -1017,6 +1023,7 @@ window.addEventListener("error", (e) => {
+       }
+       const snap = snapshotOf(el);
+       state.comments.push({
++        revision: state.revision, head: state.head,
+         id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+         artboard: b.id, artboard_name: b.name,
+         path: editing.new.path, layer: el ? nameOf(el) : b.name,
+diff --git a/src/designnotes.rs b/src/designnotes.rs
+index 1b0f631..3e8c7b3 100644
+--- a/src/designnotes.rs
++++ b/src/designnotes.rs
+@@ -26,6 +26,10 @@ const DATA_END: &str = "----- end of layer data -----";
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+ pub struct Comment {
+     pub id: String,
++    #[serde(default)]
++    pub revision: String,
++    #[serde(default)]
++    pub head: String,
+     /// The artboard's id.
+     pub artboard: String,
+     /// The artboard's name, as shown on the canvas.
+@@ -255,7 +259,9 @@ pub fn mark_delivered(comments: Vec<Comment>, delivered: &[Comment]) -> Vec<Comm
+     comments
+         .into_iter()
+         .map(|mut c| {
+-            if delivered.iter().any(|d| d.id == c.id && d.note == c.note) {
++            if delivered.iter().any(|d| {
++                d.id == c.id && d.note == c.note && d.revision == c.revision && d.head == c.head
++            }) {
+                 c.sent = true;
+             }
+             c
+@@ -293,6 +299,8 @@ mod tests {
+     fn comment(id: &str, note: &str) -> Comment {
+         Comment {
+             id: id.into(),
++            revision: String::new(),
++            head: String::new(),
+             artboard: "hero-a".into(),
+             artboard_name: "Hero, centered".into(),
+             path: "div.page > section.hero > h1".into(),
+diff --git a/src/designview.rs b/src/designview.rs
+index 5b216c1..4c16997 100644
+--- a/src/designview.rs
++++ b/src/designview.rs
+@@ -688,6 +688,11 @@ struct Session {
+     applied: Mutex<Applied>,
+ }
+
++fn revision(bytes: &[u8]) -> String {
++    use sha2::{Digest, Sha256};
++    crate::upgrade::hex(&Sha256::digest(bytes))
++}
++
+ impl Session {
+     fn answer(&self, line: &str) -> Option<Value> {
+         let request = match serde_json::from_str::<Request>(line) {
+@@ -749,6 +754,8 @@ impl Session {
+         };
+         let mut doc = json!({
+             "stamp": stamp,
++            "revision": revision(source.as_bytes()),
++            "head": crate::agent::head_id().unwrap_or_default(),
+             "path": self.path.display().to_string(),
+             "source": source,
+             "problem": problem,
+@@ -777,18 +784,11 @@ impl Session {
+             doc["comments"] = json!(comments);
+             doc["page"] = json!(page);
+             doc["seq"] = json!(0);
+-            doc["agent"] = json!(self.agent_name());
++            doc["agent"] = json!(crate::agent::current());
+         }
+         json!({"design": {"doc": doc}})
+     }
+
+-    fn agent_name(&self) -> Option<String> {
+-        match &self.reply_to {
+-            Some(_) => crate::agent::current().or_else(|| Some("your agent".into())),
+-            None => crate::agent::current(),
+-        }
+-    }
+-
+     /// Keeps `comments` unless newer ones were kept already.
+     ///
+     /// A comment already stored as sent stays sent while its note is the
+@@ -843,16 +843,21 @@ impl Session {
+             }}});
+         };
+         let count = comments.len();
+-        // The agent that opened the canvas gets them while its pane is open.
+-        // Otherwise they go where the diff view's would: the open agent, or
+-        // a new one started beside this pane.
++        let digest = std::fs::read(&self.path).map(|bytes| revision(&bytes));
++        if comments
++            .iter()
++            .any(|c| digest.as_ref().ok() != Some(&c.revision))
++        {
++            return json!({"design": {"failed": {"message": "Design changed or unavailable. Drafts kept. Recheck the layers and rewrite stale notes."}}});
++        }
++        let head = crate::agent::head_id();
++        if comments.iter().any(|c| head.as_ref() != Some(&c.head)) {
++            return json!({"design": {"failed": {"message": "Original Rex head unavailable or changed. Drafts kept."}}});
++        }
++        let message = format!("Design SHA-256: {}\n{message}", comments[0].revision);
+         let delivered = match &self.reply_to {
+-            Some(pane)
+-                if crate::host::Host::for_pane(pane).is_some_and(|host| host.is_open(pane)) =>
+-            {
+-                crate::agent::deliver_to_pane(pane, &message)
+-            }
+-            _ => crate::agent::deliver(&message),
++            Some(pane) => crate::agent::deliver_to_pane(pane, &message),
++            None => crate::agent::deliver(&message),
+         };
+         let delivered_comments: Vec<Comment> = comments
+             .into_iter()
+@@ -999,6 +1004,8 @@ mod tests {
+         let session = session(&dir);
+         let comment = |note: &str| Comment {
+             id: "1".into(),
++            revision: String::new(),
++            head: String::new(),
+             artboard: "hero-a".into(),
+             artboard_name: String::new(),
+             path: String::new(),
+@@ -1020,6 +1027,8 @@ mod tests {
+     fn note(id: &str, text: &str) -> Comment {
+         Comment {
+             id: id.into(),
++            revision: String::new(),
++            head: String::new(),
+             artboard: "hero-a".into(),
+             artboard_name: String::new(),
+             path: String::new(),
+@@ -1032,6 +1041,35 @@ mod tests {
+         }
+     }
+
++    #[test]
++    fn stale_design_or_unknown_head_keeps_the_whole_batch_as_drafts() {
++        let dir = temp("stale");
++        let session = session(&dir);
++        let mut a = note("a", "Bigger");
++        a.revision = revision(&std::fs::read(&session.path).unwrap());
++        let failure = session.send(0, 1, vec![a.clone()]);
++        assert!(
++            failure["design"]["failed"]["message"]
++                .as_str()
++                .unwrap()
++                .contains("head")
++        );
++        std::fs::write(&session.path, "other").unwrap();
++        let mut b = note("b", "Bluer");
++        b.revision = revision(b"other");
++        let failure = session.send(0, 2, vec![a, b]);
++        assert!(
++            failure["design"]["failed"]["message"]
++                .as_str()
++                .unwrap()
++                .contains("Design changed")
++        );
++        let drafts = session.notes.load().unwrap();
++        assert_eq!(drafts.len(), 2);
++        assert!(drafts.iter().all(|c| !c.sent));
++        std::fs::remove_dir_all(dir).unwrap();
++    }
++
+     #[test]
+     fn a_comment_saved_while_sending_stays_unsent_and_the_sent_one_is_marked() {
+         let dir = temp("race");

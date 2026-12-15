@@ -1,0 +1,203 @@
+diff --git a/src/prview.rs b/src/prview.rs
+index 2f0e542..5db83e5 100644
+--- a/src/prview.rs
++++ b/src/prview.rs
+@@ -1470,10 +1470,11 @@ impl App {
+                         }
+                     }
+                     Err(e) => {
++                        self.details.remove(&pr);
+                         if let Some(page) = self.page.as_mut().filter(|p| p.pr == pr) {
+                             // A failed refresh keeps what was shown.
+                             if matches!(page.detail, Load::Ready(_)) {
+-                                page.toast = Some(e);
++                                page.toast = Some(format!("Unverified: {e}"));
+                             } else {
+                                 page.detail = Load::Failed(e);
+                             }
+@@ -1613,17 +1614,41 @@ impl App {
+         }
+     }
+
+-    /// Tells Rex about the open pull request shown: its checks and whether it
+-    /// can be merged. The record goes when the list or anything else is shown.
++    fn advisory(&self) -> Option<(String, prstatus::Report, bool)> {
++        let page = self.page.as_ref()?;
++        let Load::Ready(detail) = &page.detail else {
++            return None;
++        };
++        let mut report = prstatus::Report::of(detail)?;
++        let sha = &detail.head_sha;
++        let fresh = sha.len() == 40
++            && sha.bytes().all(|b| b.is_ascii_hexdigit())
++            && page.pr == detail.pr
++            && page.pending.is_none()
++            && self.details.get(&page.pr).is_some_and(|(latest, at)| {
++                latest.pr == page.pr && latest.head_sha == *sha && at.elapsed() < FRESH
++            });
++        if fresh {
++            report.msg = format!(
++                "Forge snapshot (<{}s): {} · {sha}",
++                FRESH.as_secs(),
++                report.msg
++            );
++        } else {
++            report.phase = prstatus::Phase::Idle;
++            report.progress = None;
++            report.msg = format!("Unverified forge snapshot · {sha}");
++        }
++        Some((page.pr.label(), report, fresh))
++    }
++
+     fn report_status(&mut self) {
+         if !crate::agent::inside_rex() {
+             return;
+         }
+-        let shown = match self.page.as_ref().map(|p| &p.detail) {
+-            Some(Load::Ready(detail)) => prstatus::Report::of(detail)
+-                .map(|report| report.sequence(&format!("#{} {}", detail.pr.number, detail.title))),
+-            _ => None,
+-        };
++        let shown = self
++            .advisory()
++            .map(|(title, report, _)| report.sequence(&title));
+         if shown == self.status {
+             return;
+         }
+@@ -2364,6 +2389,7 @@ impl App {
+
+     fn draw(&mut self, f: &mut Frame) {
+         let now = self.now;
++        let advisory = self.advisory();
+         if let Some(page) = &mut self.page {
+             let refreshing = self.inflight.contains(&page.pr);
+             draw_page(
+@@ -2373,6 +2399,7 @@ impl App {
+                 &self.logs,
+                 now,
+                 refreshing,
++                advisory.map(|(_, _, fresh)| fresh),
+                 &self.look,
+                 &self.keys.pr,
+             );
+@@ -3153,6 +3180,7 @@ fn draw_page(
+     logs: &Logs,
+     now: i64,
+     refreshing: bool,
++    fresh: Option<bool>,
+     look: &Look,
+     keys: &Keymap<PrAction>,
+ ) {
+@@ -3210,7 +3238,16 @@ fn draw_page(
+     };
+
+     // The header: the title, one quiet line about it, then the tabs.
+-    let mut header = vec![Line::default()];
++    let snapshot = match fresh {
++        Some(true) => format!(
++            "Forge snapshot (<{}s) · {}",
++            FRESH.as_secs(),
++            detail.head_sha
++        ),
++        Some(false) => format!("Unverified forge snapshot · {}", detail.head_sha),
++        None => String::new(),
++    };
++    let mut header = vec![Line::styled(snapshot, dim)];
+     for line in wrap(&detail.title, w).into_iter().take(2) {
+         header.push(Line::from(Span::styled(line, bold)));
+     }
+@@ -3358,6 +3395,7 @@ fn draw_page(
+         page.jump = true;
+     }
+     let stamp = match page.tab {
++        Tab::Summary => u64::from(fresh == Some(false)),
+         Tab::Checks => {
+             let mut hasher = DefaultHasher::new();
+             (page.check, page.log, page.pick, logs.generation).hash(&mut hasher);
+@@ -3387,7 +3425,7 @@ fn draw_page(
+     if page.cache.as_ref().is_none_or(|(k, _)| *k != key) {
+         page.check = page.check.min(detail.checks.len().saturating_sub(1));
+         let body = match page.tab {
+-            Tab::Summary => summary(detail, w, gallery, heading_color),
++            Tab::Summary => summary(detail, w, gallery, heading_color, fresh != Some(false)),
+             Tab::Timeline => {
+                 let listed = timeline(
+                     detail,
+@@ -3921,7 +3959,13 @@ fn field(label: &str, value: Vec<Span<'static>>) -> Line<'static> {
+
+ /// Status, then only what has something to say: reviewers, labels, checks
+ /// that need you, then the description with its pictures.
+-fn summary(detail: &Detail, width: usize, gallery: &mut Gallery, heading_color: Color) -> Body {
++fn summary(
++    detail: &Detail,
++    width: usize,
++    gallery: &mut Gallery,
++    heading_color: Color,
++    verified: bool,
++) -> Body {
+     let dim = Style::default().fg(DIM);
+     let mut lines = Vec::new();
+
+@@ -3953,6 +3997,7 @@ fn summary(detail: &Detail, width: usize, gallery: &mut Gallery, heading_color:
+     }
+
+     let (status, color) = match (detail.state, detail.mergeability) {
++        _ if !verified => ("Unverified".to_owned(), YELLOW),
+         (State::Merged, _) => ("Merged".to_owned(), PURPLE),
+         (State::Closed | State::Completed | State::NotPlanned, _) => {
+             ("Closed without merging".to_owned(), RED)
+@@ -5343,6 +5388,36 @@ mod tests {
+         }
+     }
+
++    #[test]
++    fn status_requires_a_recent_read_of_the_displayed_head() {
++        let mut d = detail(State::Open);
++        d.head_sha = "a".repeat(40);
++        d.checks.clear();
++        d.mergeability = Mergeability::Ready;
++        let mut app = app_with_page(d.clone());
++        let (title, report, fresh) = app.advisory().unwrap();
++        assert!(fresh);
++        assert_eq!(title, "o/r#7");
++        assert!(report.msg.contains(&d.head_sha));
++        assert_eq!(report.phase, prstatus::Phase::Done);
++        app.details.get_mut(&d.pr).unwrap().1 -= FRESH;
++        assert_eq!(app.advisory().unwrap().1.phase, prstatus::Phase::Idle);
++        let body = summary(
++            &d,
++            80,
++            &mut Gallery::plain(),
++            TEST_HEADING_COLOR,
++            app.advisory().unwrap().2,
++        );
++        let text = texts(&body.lines).join("\n");
++        assert!(text.contains("Unverified") && !text.contains("Ready to merge"));
++        d.head_sha = "b".repeat(40);
++        app.details.insert(d.pr.clone(), (d, Instant::now()));
++        assert!(app.advisory().unwrap().1.msg.contains("Unverified"));
++        app.details.clear();
++        assert!(app.advisory().unwrap().1.msg.contains("Unverified"));
++    }
++
+     #[test]
+     fn a_disabled_forgejo_action_does_not_consume_an_available_binding() {
+         let mut detail = detail(State::Open);
+@@ -5981,6 +6056,7 @@ mod tests {
+             80,
+             &mut Gallery::plain(),
+             TEST_HEADING_COLOR,
++            true,
+         );
+         let text = texts(&body.lines).join("\n");
+         assert!(text.contains("Status     Ready to merge"), "{text}");
+@@ -6003,7 +6079,8 @@ mod tests {
+         bare.reviewers.clear();
+         bare.labels.clear();
+         let text =
+-            texts(&summary(&bare, 80, &mut Gallery::plain(), TEST_HEADING_COLOR).lines).join("\n");
++            texts(&summary(&bare, 80, &mut Gallery::plain(), TEST_HEADING_COLOR, true).lines)
++                .join("\n");
+         assert!(
+             !text.contains("Reviewers") && !text.contains("Labels"),
+             "{text}"

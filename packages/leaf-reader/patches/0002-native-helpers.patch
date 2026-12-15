@@ -1,0 +1,26 @@
+diff --git a/build.rs b/build.rs
+index 7096949..dad0848 100644
+--- a/build.rs
++++ b/build.rs
+@@ -185,8 +185,8 @@ fn compile_duo_hinge(arch: &str, output: &Path) -> bool {
+ /// Compiles one helper; false (after a warning) when it couldn't be built.
+ fn compile(triple: &str, helper: &Helper, output: &Path) -> bool {
+     let what = helper.what;
+-    let mut command = Command::new("xcrun");
+-    command.args(["swiftc", "-O", "-swift-version", "5", "-target", triple]);
++    let mut command = Command::new("swiftc");
++    command.args(["-O", "-swift-version", "5", "-target", triple]);
+     if helper.library {
+         command.arg("-parse-as-library");
+     }
+@@ -201,7 +201,9 @@ fn compile(triple: &str, helper: &Helper, output: &Path) -> bool {
+         Err(_) => true,
+     };
+     // A release must never ship without its helpers.
+-    if failed && env::var_os("CI").is_some() {
++    if failed
++        && (env::var_os("CI").is_some() || matches!(helper.name, "leaf-webkit-host" | "leaf-links"))
++    {
+         panic!(
+             "could not compile {} for {triple}: {result:?}",
+             helper.sources.join(" ")

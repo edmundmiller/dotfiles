@@ -1,8 +1,17 @@
 diff --git a/lua/leaf/init.lua b/lua/leaf/init.lua
-index 33fd6ed..a5eec74 100644
+index 6516088..4acdf74 100644
 --- a/lua/leaf/init.lua
 +++ b/lua/leaf/init.lua
-@@ -30,22 +30,12 @@ local DEFAULT_PATH = table.concat({
+@@ -8,7 +8,7 @@
+ --
+ -- Rex runs these actions on this machine even for a session on a remote
+ -- host; their pane and block calls go to the host. So a pane opened there
+--- runs leaf there, installing it with cargo first when the host has none,
++-- runs the host's installed leaf,
+ -- and commands reach a reader by being typed into its pane: F12, one line,
+ -- enter. Nothing here touches the files of the machine a document is on.
+
+@@ -37,22 +37,12 @@ local DEFAULT_PATH = table.concat({
    "/bin",
  }, ":")
 
@@ -29,7 +38,67 @@ index 33fd6ed..a5eec74 100644
  fi
  exec "$leaf" "$@"
  ]]
-@@ -293,20 +283,10 @@ function M.setup(opts)
+@@ -456,7 +446,6 @@ exit "$status"
+   -- Offered on every client: in a session on a remote host it runs there,
+   -- whether or not this client has the simulator set up (a client that isn't
+   -- a Mac never does, and has no 3D models to install).
+-  local set_up = on_mac() and simulator_enabled()
+   do
+     rex.action{
+       name = "leaf_simulator",
+@@ -475,7 +464,7 @@ exit "$status"
+         if not on_mac() then
+           error("leaf: simulators run on a Mac. Open this in a session on a Mac host.", 0)
+         end
+-        if not set_up then
++        if not simulator_enabled() then
+           error("leaf: no simulator is set up on this Mac yet. Run Leaf: Install Simulator… first,"
+             .. " or open this in a session on a Mac host that has one.", 0)
+         end
+@@ -484,7 +473,7 @@ exit "$status"
+       end,
+     }
+   end
+-  if on_mac() and not set_up then
++  if on_mac() then
+     rex.action{
+       name = "leaf_simulator_install",
+       title = "Leaf: Install Simulator…",
+@@ -633,33 +622,6 @@ exit "$status"
+     end,
+   }
+
+-  rex.action{
+-    name = "leaf_agent",
+-    title = "Leaf: Choose Agent…",
+-    description = "Pick which installed agent CLI gets questions about a selection in a Leaf"
+-      .. " document or diff. If the agent can start with a question, Leaf can open it in a new split.",
+-    category = "Leaf",
+-    keywords = "leaf agent claude codex opencode gemini agy antigravity grok pi cursor default send ask picker",
+-    run = function(ctx)
+-      if ctx.server == nil then
+-        local picked, reason = ask_from("agents", {
+-          title = "Send questions to",
+-          placeholder = "Search installed agents",
+-        })
+-        if picked ~= nil then
+-          local result = rex.exec(argv("agents", "--set", picked), { env = env, timeout = 5 })
+-          if result == nil or not result.ok then
+-            error("leaf: couldn't save the agent (" .. tostring(result and result.stderr)
+-              .. "). Questions still go to the agent picked before.", 0)
+-          end
+-          return
+-        end
+-        if reason ~= "fallback" then return end
+-      end
+-      popover(ctx, "Agent", pane_command(ctx, "agents"), cwd(ctx))
+-    end,
+-  }
+-
+   rex.action{
+     name = "leaf_reader_font",
+     title = "Leaf: Reader Font…",
+@@ -687,33 +649,12 @@ exit "$status"
 
    -- While a document or a diff is open --------------------------------------------
    --
@@ -47,19 +116,63 @@ index 33fd6ed..a5eec74 100644
 -  end
 -
 -  local open = open_kinds()
-+  -- Nix owns the read-only config. Keep actions registered without a managed
-+  -- installer block, config rewrites, or a Leaf subprocess during config load.
-+  -- Reader actions already check for a live reader when invoked.
+-
+-  -- Rex's palette has no checkbox, so the title says whether the page is
+-  -- drawn edge to edge. `leaf browser bar toggle` saves the choice, every
+-  -- open WebKit pane picks it up, and leaf reloads this config so the
+-  -- title follows. Off unless leaf says it's on.
+-  local minimal_bar = open.minimal == true
++  -- Nix owns the config. Resolve the live reader only when invoked.
 +  local open = { document = true, diff = true }
-
+   rex.action{
+     name = "leaf_browser_bar",
+-    title = minimal_bar and "Leaf: Minimal Address Bar ✓" or "Leaf: Minimal Address Bar (Off)",
+-    description = minimal_bar
+-      and "Leaf's WebKit address bar stays hidden until the pointer is at the top of the page, or you press cmd+l."
+-        .. " Run to show it all the time."
+-      or "Leaf's WebKit address bar is always visible. Run to hide it until the pointer is at the top of the page.",
++    title = "Leaf: Toggle Minimal Address Bar",
++    description = "Switch between an always visible and an auto-hiding address bar.",
+     category = "Leaf",
+     keywords = "leaf browser address bar url chrome toolbar hide hover minimal compact omnibox",
+     run = function()
+@@ -729,7 +670,7 @@ exit "$status"
    if open.document or open.diff then
      rex.action{
+       name = "leaf_ask",
+-      title = "Leaf: Ask Agent About Selection",
++      title = "Leaf: Ask Space Head About Selection",
+       description = "Ask the agent pane about the selection in a Leaf document or diff, sent with"
+         .. " the file, the page or side, the line numbers and the lines around it."
+         .. " Without question, leaf asks you to type one. In leaf itself: @ or ctrl+enter.",
+@@ -810,19 +751,10 @@ exit "$status"
+
+   -- The look ------------------------------------------------------------------
+   --
+-  -- Rex's palette has no checkbox, so the title says whether the dither UI
+-  -- is on. `leaf ui toggle` saves the choice, every open leaf picks it up,
+-  -- and leaf reloads this config so the title follows.
+-
+-  -- Off unless leaf says it's on: the classic look is the default.
+-  local dither = open.dither == true
+   rex.action{
+     name = "leaf_ui",
+-    title = dither and "Leaf: Dither UI ✓" or "Leaf: Dither UI (Off)",
+-    description = dither
+-      and "The dithered look is on: tinted bars, dithered margins and panels in your theme's colors."
+-        .. " Run to switch to the classic look."
+-      or "The classic look is on. Run to turn on the dithered look.",
++    title = "Leaf: Toggle Dither UI",
++    description = "Switch between the classic and dithered look.",
+     category = "Leaf",
+     keywords = "leaf dither ui look style classic old toggle appearance theme on off",
+     run = function()
 diff --git a/tests/rex.lua b/tests/rex.lua
 new file mode 100644
-index 0000000..ca0862c
+index 0000000..be45b32
 --- /dev/null
 +++ b/tests/rex.lua
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,55 @@
 +-- Exercise the public palette callbacks without a running Rex or agent.
 +local actions, bindings, calls = {}, {}, {}
 +local reader = false
@@ -86,9 +199,7 @@ index 0000000..ca0862c
 +}
 +rex.exec.start = function(argv, opts) calls[#calls + 1] = { argv = argv, opts = opts } end
 +dofile("lua/leaf/init.lua").setup { bin = { "/pinned/bin/leaf" } }
-+local count = 0
-+for _ in pairs(actions) do count = count + 1 end
-+assert(count == 14, "all actions must be available without a config rewrite")
++assert(actions.leaf_pr and actions.leaf_diff and actions.leaf_play and actions.leaf_ui)
 +assert(bindings["shift+cmd+a"] == "leaf_ask")
 +assert(#calls == 0, "setup must not launch programs")
 +
