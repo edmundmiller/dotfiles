@@ -1,5 +1,7 @@
 # Mole uses this file instead of its built-in clean whitelist.
 # Keep its default protections mirrored, then add durable local state.
+# Mirrored against mole 1.65.0 on 2026-12-14; re-diff DEFAULT_WHITELIST_PATTERNS
+# in mole's libexec after hey mole-upgrade.
 
 ~/Library/Caches/ms-playwright*
 ~/.cache/huggingface*
