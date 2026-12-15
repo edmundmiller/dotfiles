@@ -26,6 +26,7 @@ except Exception:
 manager = None
 keep_alive_thread = None
 light = None
+lights = []
 running = True
 
 STATUS_COLORS = {
@@ -68,9 +69,9 @@ def signal_handler(signum, _frame):
     if keep_alive_thread and keep_alive_thread.is_alive():
         keep_alive_thread.join(timeout=1)
 
-    if light:
+    for each in lights or ([light] if light else []):
         try:
-            light.off()
+            each.off()
             print("Light turned off")
         except Exception:
             pass
@@ -141,25 +142,28 @@ def run_keep_alive(status, set_light):
 
 
 def run_with_core(status, color):
-    global light
+    # Drive every connected light: the office desk has more than one.
+    global lights
     lights = CoreLight.all_lights(reset=True, exclusive=True)
     if not lights:
         print("No busylight devices found!")
         sys.exit(1)
 
-    light = lights[0]
-    print(f"Found busylight: {light.name}")
+    names = ", ".join(each.name for each in lights)
+    print(f"Found busylight: {names}")
 
     if status == "offline":
-        light.off()
+        for each in lights:
+            each.off()
         print("Busylight turned off (Offline)")
         return
 
     def set_light():
-        light.on(color)
+        for each in lights:
+            each.on(color)
 
     set_light()
-    print(f"Busylight set to {STATUS_NAMES[status]}: {light.name}")
+    print(f"Busylight set to {STATUS_NAMES[status]}: {names}")
     run_keep_alive(status, set_light)
 
 
@@ -237,12 +241,14 @@ def main():
         print(f"Error: {e}")
         sys.exit(1)
     finally:
-        if light and status in KEEP_ALIVE_STATUSES:
-            try:
-                light.off()
-            except Exception:
-                pass
+        if status in KEEP_ALIVE_STATUSES:
+            for each in lights or ([light] if light else []):
+                try:
+                    each.off()
+                except Exception:
+                    pass
         light = None
+        lights.clear()
         manager = None
 
 
