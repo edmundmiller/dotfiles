@@ -514,7 +514,21 @@ class NucShippingTests(unittest.TestCase):
                 self.workflow_shell("Wait for exact-main CI in GitHub").returncode, 0
             )
 
-    def test_workflow_timeout_main_move_and_post_wait_rerun_fail_closed(self):
+    def test_superseded_deploy_skips_host_without_failing_the_run(self):
+        output = self.root / "github-output"
+        self.env.update(OPERATION="deploy", GITHUB_OUTPUT=str(output))
+        self.github["main"] = "b" * 40
+        self.save_github()
+        result = self.workflow_shell("Wait for exact-main CI in GitHub")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("main moved", result.stdout)
+        self.assertEqual(output.read_text(), "superseded=true\n")
+        self.assertFalse((self.root / "ci_reads").exists())
+        self.github["main"] = "null"
+        self.save_github()
+        self.assertNotEqual(self.workflow_shell("Wait for exact-main CI in GitHub").returncode, 0)
+
+    def test_workflow_timeout_and_post_wait_rerun_fail_closed(self):
         # Avoid starting Python twice per iteration while exercising the real
         # workflow loop and jq expression against a perpetually pending run.
         setup = r'''
@@ -537,11 +551,6 @@ gh() {
         self.assertEqual((self.root / "ci_reads").read_text(), "x" * 180)
         self.assertEqual((self.root / "sleeps").read_text(), "x" * 179)
         (self.root / "ci_reads").unlink()
-        self.github["main"] = "b" * 40
-        self.save_github()
-        result = self.workflow_shell("Wait for exact-main CI in GitHub")
-        self.assertIn("main moved", result.stderr)
-        self.assertNotEqual(result.returncode, 0)
         # The deploy job's original final check must reject a rerun starting
         # after the waiting job passed, and accept the positive control.
         self.github["main"] = SHA
@@ -592,6 +601,8 @@ gh() {
             self.assertNotIn(privileged, waiting)
             self.assertIn(privileged, deployment)
         self.assertIn("needs: wait-for-ci", deployment)
+        self.assertIn("superseded: ${{ steps.wait.outputs.superseded }}", waiting)
+        self.assertIn("&& needs.wait-for-ci.outputs.superseded != 'true'", deployment.split("    steps:\n", 1)[0])
         # A failed wait must skip the job; only rollout readback/report steps run after failure.
         self.assertNotIn("always()", deployment.split("    steps:\n", 1)[0])
         self.assertIn(

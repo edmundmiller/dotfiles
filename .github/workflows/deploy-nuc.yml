@@ -127,6 +127,8 @@ jobs:
     if: github.repository == 'edmundmiller/dotfiles' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 95
+    outputs:
+      superseded: ${{ steps.wait.outputs.superseded }}
     permissions:
       contents: read
       actions: read
@@ -162,6 +164,7 @@ jobs:
             exit 1
           fi
       - name: Wait for exact-main CI in GitHub
+        id: wait
         if: inputs.operation != 'rollout'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -172,7 +175,13 @@ jobs:
           # No checkout, Nix, environment secrets or OIDC while waiting.
           for ((attempt=1; attempt<=180; attempt++)); do
             main=$(gh api repos/edmundmiller/dotfiles/git/ref/heads/main --jq .object.sha)
+            [[ "$main" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid main revision' >&2; exit 1; }
             if [[ "${OPERATION:-deploy}" != ha-reload && "$main" != "$DEPLOY_SHA" ]]; then
+              if [[ "${OPERATION:-deploy}" == deploy ]]; then
+                echo "::notice::NUC deployment skipped: main moved beyond the authorized revision $DEPLOY_SHA to $main"
+                echo 'superseded=true' >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
               echo "NUC deployment stopped: main moved beyond the authorized revision" >&2
               exit 1
             fi
@@ -201,7 +210,7 @@ jobs:
 
   deploy:
     needs: wait-for-ci
-    if: github.repository == 'edmundmiller/dotfiles' && github.ref == 'refs/heads/main'
+    if: github.repository == 'edmundmiller/dotfiles' && github.ref == 'refs/heads/main' && needs.wait-for-ci.outputs.superseded != 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     environment: nuc
