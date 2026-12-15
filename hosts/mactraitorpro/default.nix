@@ -124,6 +124,9 @@ in
         };
         mo.enable = true;
         mo.diskReport.enable = true;
+        # Weekly Sunday prunes before the 9:00 report so it measures what is left.
+        mo.agentPrune.enable = true;
+        mo.cachePrune.enable = true;
         # Scan roots for `mo purge` (rebuildable project artifacts). This list
         # replaces Mole's defaults. Missing future roots are harmless no-ops.
         # Keep cloud-synced directories omitted so purges stay local.
