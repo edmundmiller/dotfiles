@@ -1250,6 +1250,22 @@ private state and reports warnings. A fresh host remains partially recovered
 until the item is available. Initial 1Password login and AirPods pairing stay
 human steps.
 
+## OpenRouter grants
+
+OpenRouter's API reports only purchased credits. Click the grant line in Agents
+to check the [credits dashboard](https://openrouter.ai/settings/credits).
+For one unrestricted grant on the same account, record both balances together:
+
+```sh
+openrouter-grant 15.50 20 2028-01-01 --purchased 3.25 --grant 'Example'
+```
+
+Use remaining grant dollars, original grant dollars and expiry, in that order.
+Use `--observed YYYY-MM-DD` for an older reading. Never enter a redemption code.
+The private snapshot at `~/.local/state/omarchy/agents/openrouter-grant.json`
+also matches the Family Ops collector's `OPENROUTER_DASHBOARD_JSON` input.
+The snapshot does not sync automatically. Refresh it after changing accounts.
+
 ## Fresh-host restore
 
 1. Install the Omarchy version declared by `.omarchy.version` in

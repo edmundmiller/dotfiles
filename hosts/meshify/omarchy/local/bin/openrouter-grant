@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Record an unrestricted grant from https://openrouter.ai/settings/credits."""
+
+import argparse
+import json
+import os
+from datetime import date, datetime
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+today = datetime.now().astimezone().date()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument(
+    "remaining", type=float, help="remaining grant dollars, excluding purchased credits"
+)
+parser.add_argument("granted", type=float, help="original grant dollars")
+parser.add_argument("expiresOn", type=date.fromisoformat, help="expiry date YYYY-MM-DD")
+parser.add_argument(
+    "--observed", dest="observedOn", type=date.fromisoformat, default=today
+)
+parser.add_argument("--purchased", required=True, type=float)
+parser.add_argument(
+    "--grant", required=True, help="grant name, never the redemption code"
+)
+args = parser.parse_args()
+if not 0 <= args.purchased < float("inf") or not args.grant.strip():
+    parser.error("provide a nonnegative purchased balance and a grant name")
+if not 0 <= args.remaining <= args.granted < float("inf") or args.granted == 0:
+    parser.error("remaining must be between zero and the positive grant amount")
+if args.observedOn > today or args.expiresOn <= today:
+    parser.error("use an observation through today and a future expiry")
+
+state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+target = state / "omarchy/agents/openrouter-grant.json"
+target.parent.mkdir(parents=True, exist_ok=True)
+with NamedTemporaryFile(mode="w", dir=target.parent, delete=False) as temp:
+    json.dump(vars(args), temp, default=str)
+Path(temp.name).replace(target)
