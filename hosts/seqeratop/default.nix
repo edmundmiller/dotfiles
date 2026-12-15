@@ -200,6 +200,7 @@
           ];
           settings = lib.importJSON ../../config/hex/managed-settings.json;
         };
+        apps.pedalMeet.enable = true;
         apps.raycast.enable = true;
         apps.spaceman.enable = true;
         apps.tinybar.enable = true;

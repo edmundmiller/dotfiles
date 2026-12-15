@@ -39,7 +39,10 @@ No private key needs to leave its host.
 
 - The MacBook's microphone key, F5 without fn (hold, double-tap to lock;
   `labs.microphone_key`).
-- F13, which the PCsensor foot pedal sends while held. The pedal stores the key
+- F13, which the PCsensor foot pedal sends while held. On Seqeratop, `pedal-meet`
+  (`modules.desktop.apps.pedalMeet`) owns F13 instead: in a Google Meet call in
+  Helium each press toggles Meet's mute (Command-D), otherwise holding dictates
+  through `hex dictation start/stop`. Hex's own F13 binding is unset there. The pedal stores the key
   itself; program it with `footswitch-f13` ([docs/footswitch.md](../../docs/footswitch.md)).
   The ErgoDox Dictate keys, on the bottom row below V and below M, send the
   same F13 (`config/ergodox/README.md`).

@@ -1,0 +1,163 @@
+import AppKit
+import CoreGraphics
+import Foundation
+
+// F13 (the foot pedal) owner on macOS. In a Google Meet call in Helium, each
+// press toggles Meet's own mute with Command-D. Otherwise pressing starts Hex
+// dictation and releasing stops it, as Hex's own F13 hold binding did.
+
+let f13: Int64 = 105
+let dKey: CGKeyCode = 2
+let heliumID = "net.imput.helium"
+let hexPath = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "/run/current-system/sw/bin/hex"
+
+// Meeting rooms only, not the landing page: meet.google.com/abc-defg-hij.
+func isMeetCall(_ url: String) -> Bool {
+    url.range(of: #"^https://meet\.google\.com/[a-z]{3}-[a-z]{4}-[a-z]{3}([/?#].*)?$"#, options: .regularExpression) != nil
+}
+
+func log(_ message: String) {
+    FileHandle.standardError.write(Data("\(Date()) pedal-meet: \(message)\n".utf8))
+}
+
+@discardableResult
+func appleScript(_ source: String) -> NSAppleEventDescriptor? {
+    var error: NSDictionary?
+    let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
+    if let error { log("AppleScript failed: \(error)") }
+    return result
+}
+
+/// (window index, tab index) of the first Meet call tab in Helium, 1-based.
+func findMeetTab() -> (Int, Int)? {
+    guard NSRunningApplication.runningApplications(withBundleIdentifier: heliumID).first != nil,
+          let windows = appleScript("tell application id \"\(heliumID)\" to get URL of tabs of windows")
+    else { return nil }
+    for w in 0..<windows.numberOfItems {
+        guard let tabs = windows.atIndex(w + 1) else { continue }
+        for t in 0..<tabs.numberOfItems where isMeetCall(tabs.atIndex(t + 1)?.stringValue ?? "") {
+            return (w + 1, t + 1)
+        }
+    }
+    return nil
+}
+
+func postCommandD() {
+    let source = CGEventSource(stateID: .hidSystemState)
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: source, virtualKey: dKey, keyDown: down)
+        event?.flags = .maskCommand
+        event?.post(tap: .cghidEventTap)
+    }
+}
+
+func waitFrontmost(_ bundleID: String, timeout: TimeInterval = 1) -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleID { return true }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+    }
+    return false
+}
+
+/// Focus the Meet tab, send Command-D, then put the previous tab and app back.
+func toggleMeetMute(window: Int, tab: Int) {
+    let previousApp = NSWorkspace.shared.frontmostApplication
+    let previousTab = appleScript("""
+        tell application id "\(heliumID)"
+            set previousTab to active tab index of window \(window)
+            set active tab index of window \(window) to \(tab)
+            set index of window \(window) to 1
+            activate
+            return previousTab
+        end tell
+        """)?.int32Value ?? Int32(tab)
+    // Never send Command-D anywhere but Helium: elsewhere it bookmarks or duplicates.
+    guard waitFrontmost(heliumID) else { return log("Helium did not come forward; not sending Command-D") }
+    RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+    postCommandD()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+    if previousTab != Int32(tab) {
+        appleScript("tell application id \"\(heliumID)\" to set active tab index of front window to \(previousTab)")
+    }
+    if let previousApp, previousApp.bundleIdentifier != heliumID { previousApp.activate() }
+    log("toggled Meet mute")
+}
+
+func hex(_ action: String) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: hexPath)
+    process.arguments = ["dictation", action]
+    do { try process.run() } catch { log("hex dictation \(action) failed: \(error)") }
+}
+
+var dictating = false
+
+func pedalDown() {
+    if let (window, tab) = findMeetTab() {
+        toggleMeetMute(window: window, tab: tab)
+    } else {
+        hex("start")
+        dictating = true
+    }
+}
+
+func pedalUp() {
+    guard dictating else { return }
+    dictating = false
+    hex("stop")
+}
+
+@main
+enum PedalMeet {
+    static var tap: CFMachPort?
+
+    static func main() {
+        if CommandLine.arguments.contains("--self-test") { return selfTest() }
+        // Listening needs Input Monitoring; posting Command-D needs Accessibility.
+        if !CGPreflightListenEventAccess() { _ = CGRequestListenEventAccess() }
+        let axOptions = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        if !AXIsProcessTrustedWithOptions(axOptions) { log("Accessibility not granted yet; Meet toggles will fail") }
+
+        let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+            eventsOfInterest: CGEventMask(mask),
+            callback: { _, type, event, _ in
+                if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                    if let tap = PedalMeet.tap { CGEvent.tapEnable(tap: tap, enable: true) }
+                    log("event tap re-enabled after \(type.rawValue)")
+                } else if event.getIntegerValueField(.keyboardEventKeycode) == f13,
+                          event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                    // Work leaves the tap callback so the tap never times out.
+                    DispatchQueue.main.async { type == .keyDown ? pedalDown() : pedalUp() }
+                }
+                return Unmanaged.passUnretained(event)
+            },
+            userInfo: nil
+        ) else {
+            log("cannot create the F13 event tap: grant Input Monitoring to this binary, then restart the agent")
+            exit(1)
+        }
+        PedalMeet.tap = tap
+        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        log("listening for F13; hex at \(hexPath)")
+        CFRunLoopRun()
+    }
+
+    static func selfTest() {
+        let cases: [(String, Bool)] = [
+            ("https://meet.google.com/abc-defg-hij", true),
+            ("https://meet.google.com/abc-defg-hij?authuser=1", true),
+            ("https://meet.google.com/", false),
+            ("https://meet.google.com/landing", false),
+            ("https://meet.google.com.evil.example/abc-defg-hij", false),
+            ("https://example.com/?u=https://meet.google.com/abc-defg-hij", false),
+        ]
+        for (url, expected) in cases where isMeetCall(url) != expected {
+            print("FAIL \(url): expected \(expected)"); exit(1)
+        }
+        print("ok")
+    }
+}

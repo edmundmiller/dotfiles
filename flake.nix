@@ -339,6 +339,7 @@
             "ergodox-firmware"
             "lgtm"
             "neorex"
+            "pedal-meet"
             "quill"
             "work-calendar-busy"
           ]
