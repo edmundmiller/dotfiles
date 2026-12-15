@@ -153,11 +153,6 @@ def set_state(machine, entity_id, state, attributes=None):
     _api(machine, "POST", f"states/{entity_id}", data)
 
 
-def fire_event(machine, event_type, event_data=None):
-    """Fire a HA event."""
-    _api(machine, "POST", f"events/{event_type}", event_data or {})
-
-
 def call_service(machine, domain, service, data=None):
     """Call a HA service."""
     _api(machine, "POST", f"services/{domain}/{service}", data or {})
