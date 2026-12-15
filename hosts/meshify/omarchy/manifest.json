@@ -883,6 +883,8 @@
       ".config/omarchy/lock-videos/omarchy-storm.mp4",
       ".config/omarchy/defaults/dictation.lock",
       ".config/omarchy/shell.json.bak.*",
+      ".config/ai-usagebar/config.toml.lock",
+      ".config/ai-usagebar/config.toml.bak.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]",
       ".config/ai-usagebar/credentials.json.lock"
     ],
     "manual": [".config/AirPodsTrayApp/*"]
