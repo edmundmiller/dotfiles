@@ -25,7 +25,24 @@
     ],
     "executionMode": "branch"
   },
+  "customDatasources": {
+    "opencode-dev": {
+      "defaultRegistryUrlTemplate": "https://opencode.ai/update/api/dev/desktop/opencode",
+      "transformTemplates": [
+        "{\"releases\": [$[active and channel = 'dev' and $exists(metadata.files.`opencode-desktop-mac-arm64.zip`)].{\"version\": version}]}"
+      ]
+    }
+  },
   "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Track OpenCode Dev desktop builds; the Nix post-upgrade task refreshes the ZIP hash.",
+      "managerFilePatterns": ["/^packages/opencode-dev/default\\.nix$/"],
+      "matchStrings": ["version = \"(?<currentValue>0\\.0\\.0-dev-\\d+)\";"],
+      "depNameTemplate": "opencode-dev",
+      "datasourceTemplate": "custom.opencode-dev",
+      "versioningTemplate": "regex:^(?<major>0)\\.(?<minor>0)\\.0-dev-(?<patch>\\d+)$"
+    },
     {
       "customType": "regex",
       "description": "Update repo-local Nix packages in packages/ that fetch version-tagged GitHub sources via fetchFromGitHub.",

@@ -26,6 +26,11 @@ in
       pkgs.llm-agents.opencode
     ];
 
+    # Keep the desktop bundle read-only in Nix Apps so Renovate owns updates.
+    environment.systemPackages = lib.optional (
+      isDarwin && pkgs.stdenv.hostPlatform.isAarch64
+    ) pkgs.my.opencode-dev;
+
     home-manager.users.${config.user.name} =
       { config, lib, ... }:
       let
@@ -41,7 +46,7 @@ in
           };
         };
 
-        # OpenCode (Rune) desktop plugin: PR and default-branch status pills per session.
+        # OpenCode Dev still reads desktop plugins from Rune's data directory.
         # The app asks once before running it, and again whenever its files change.
         home.file = lib.optionalAttrs isDarwin {
           "Library/Application Support/rune-opencode/plugins/pr-status" = {
