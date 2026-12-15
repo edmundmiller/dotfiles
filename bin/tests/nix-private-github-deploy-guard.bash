@@ -18,7 +18,8 @@ authority="Edmund Miller explicitly approves Home Assistant restart for $sha; ap
 
 # Retain host-wrapper safety coverage separately from real systemd's VM coverage.
 readlink() {
-  if [[ $* == '-f /run/current-system' ]]; then printf '%s\n' "$FIXTURE_ROOT/active";
+  if [[ $* == '-f /run/current-system' ]]; then
+    if [[ -e $COMMAND_MARKER ]]; then echo "$FIXTURE_ROOT/target"; else echo "$FIXTURE_ROOT/active"; fi
   else command readlink "$@"; fi
 }
 systemctl() {
@@ -125,6 +126,24 @@ done
 FAKE_ACTIVATION_PLAN=unchanged FAKE_GIT_ANCESTOR_STATUS=0
 invoke 0 "${published[@]}"
 invoke 64 --nuc-deploy-ha-restart-authority=approval "${published[@]}"
+
+fixture
+mkdir -p "$FIXTURE_ROOT"/{active,target}/etc/home-assistant
+echo "$sha" >"$FIXTURE_ROOT/target/etc/home-assistant/domain-revision"
+echo old >"$FIXTURE_ROOT/active/etc/home-assistant/configuration.yaml"
+echo new >"$FIXTURE_ROOT/target/etc/home-assistant/configuration.yaml"
+invoke 64 --nuc-deploy-ha-domains "${approved[@]}"
+invoke 64 --nuc-deploy-ha-domains "${preserved[@]}"
+FAKE_GIT_REMOTE_MAIN=$newer FAKE_GIT_ANCESTOR_STATUS=0
+invoke 0 --nuc-deploy-ha-domains "${published[@]}"
+grep -Fx "switch --store-path $FIXTURE_ROOT/target" "$COMMAND_MARKER"
+echo different >>"$FIXTURE_ROOT/target/etc/systemd/system/home-assistant.service"
+invoke rejected --nuc-deploy-ha-domains "${published[@]}"
+grep -q 'protected unit home-assistant.service would change' "$tmp/error"
+echo "$newer" >"$FIXTURE_ROOT/active/etc/home-assistant/domain-revision"
+FAKE_GIT_REMOTE_MAIN=$sha FAKE_GIT_ANCESTOR_STATUS=1
+invoke rejected --nuc-deploy-ha-domains "${published[@]}"
+grep -q 'descend from the active generation' "$tmp/error"
 
 fixture
 for mode in approved published; do

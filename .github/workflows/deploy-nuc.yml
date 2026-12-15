@@ -15,6 +15,7 @@ on:
         options:
           - deploy
           - rollout
+          - ha-reload
           - ha-diagnostics
           - ha-homekit-retry
           - ha-homebridge-recovery
@@ -141,9 +142,12 @@ jobs:
           set -euo pipefail
           # Rollout records the main it was dispatched for; it selects its target later.
           if [[ ! "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ||
-                ( "${OPERATION:-deploy}" != rollout && "$EXPECTED_SHA" != "$DEPLOY_SHA" ) ]]; then
+                ( "${OPERATION:-deploy}" != rollout && "${OPERATION:-deploy}" != ha-reload && "$EXPECTED_SHA" != "$DEPLOY_SHA" ) ]]; then
             echo "NUC deployment revision mismatch: expected_sha must be the exact captured main commit" >&2
             exit 1
+          fi
+          if [[ "${OPERATION:-deploy}" == ha-reload ]]; then
+            printf 'DEPLOY_SHA=%s\n' "$EXPECTED_SHA" >> "$GITHUB_ENV"
           fi
       - name: Require standing rollout authority
         if: inputs.operation == 'rollout'
@@ -161,13 +165,14 @@ jobs:
         if: inputs.operation != 'rollout'
         env:
           GH_TOKEN: ${{ github.token }}
+          OPERATION: ${{ inputs.operation }}
         shell: bash
         run: |
           set -euo pipefail
           # No checkout, Nix, environment secrets or OIDC while waiting.
           for ((attempt=1; attempt<=180; attempt++)); do
             main=$(gh api repos/edmundmiller/dotfiles/git/ref/heads/main --jq .object.sha)
-            if [[ "$main" != "$DEPLOY_SHA" ]]; then
+            if [[ "${OPERATION:-deploy}" != ha-reload && "$main" != "$DEPLOY_SHA" ]]; then
               echo "NUC deployment stopped: main moved beyond the authorized revision" >&2
               exit 1
             fi
@@ -216,19 +221,24 @@ jobs:
           set -euo pipefail
           # Rollout never deploys expected_sha itself; it selects from live main below.
           if [[ ! "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ||
-                ( "${OPERATION:-deploy}" != rollout && "$EXPECTED_SHA" != "$DEPLOY_SHA" ) ]]; then
+                ( "${OPERATION:-deploy}" != rollout && "${OPERATION:-deploy}" != ha-reload && "$EXPECTED_SHA" != "$DEPLOY_SHA" ) ]]; then
             echo "NUC deployment revision mismatch: expected_sha must be the exact captured main commit" >&2
             exit 1
+          fi
+          if [[ "${OPERATION:-deploy}" == ha-reload ]]; then
+            printf 'DEPLOY_SHA=%s\n' "$EXPECTED_SHA" >> "$GITHUB_ENV"
           fi
       - name: Require successful main CI for this exact commit
         if: inputs.operation != 'rollout'
         env:
           GH_TOKEN: ${{ github.token }}
+          OPERATION: ${{ inputs.operation }}
         shell: bash
         run: |
           set -euo pipefail
           main=$(gh api repos/edmundmiller/dotfiles/git/ref/heads/main --jq .object.sha)
-          test "$main" = "$DEPLOY_SHA"
+          # The host checks published ancestry under lock for domain-only reloads.
+          [[ "${OPERATION:-deploy}" == ha-reload || "$main" == "$DEPLOY_SHA" ]]
           # Do not filter for success: a failed/in-progress rerun must block deployment.
           gh api "repos/edmundmiller/dotfiles/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$DEPLOY_SHA&per_page=1" |
             jq -e --arg sha "$DEPLOY_SHA" '
@@ -238,10 +248,13 @@ jobs:
             '
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.DEPLOY_SHA }}
           persist-credentials: false
           # Rollout needs main's history for ancestry, trailers and coalescing.
           fetch-depth: 0
+      - name: Require preservation for isolated HA reloads
+        if: inputs.operation == 'ha-reload' && (!inputs.preserve_ha || inputs.ha_restart_authority != '' || inputs.ha_monitor || inputs.orb_pilot || inputs.recover_orb_pilot)
+        run: exit 64
       - name: Require specific approval before HA downtime
         if: (inputs.operation == 'deploy' || inputs.operation == 'rollout') && !inputs.preserve_ha
         env:
@@ -396,6 +409,12 @@ jobs:
           nix shell "github:NixOS/nixpkgs/$nixpkgs#mise" --command \
             env MISE_TRUSTED_CONFIG_PATHS="$PWD" mise run nuc revision "$TARGET" published 2>&1 |
             tee "$RUNNER_TEMP/activate.log"
+      - name: Apply only HA domains on the running host base
+        if: inputs.operation == 'ha-reload'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "bash -s -- $DEPLOY_SHA" < scripts/nuc-ha-reload.sh
       - name: Inspect existing network event sources without device traffic
         if: inputs.operation == 'deploy' && inputs.preserve_ha
         shell: bash
@@ -457,7 +476,7 @@ jobs:
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'bash -s -- verify' < scripts/amp-orb-pilot.sh
       - name: Verify HA-runtime email receiver after activation
         id: health
-        if: inputs.operation == 'deploy' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
+        if: inputs.operation == 'deploy' || inputs.operation == 'ha-reload' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
         shell: bash
         run: |
           set -euo pipefail
@@ -481,7 +500,7 @@ jobs:
           '
       - name: Verify HA-runtime Notion receiver after activation
         id: notion-health
-        if: inputs.operation == 'deploy' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
+        if: inputs.operation == 'deploy' || inputs.operation == 'ha-reload' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
         shell: bash
         run: |
           set -euo pipefail

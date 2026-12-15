@@ -109,6 +109,8 @@ def shipping_command(args, receipt, path):
         raise ValueError(
             "Pilot recovery requires --orb-pilot capacity and backend checks"
         )
+    if args.ha_reload and (args.ha_restart_authority.strip() or args.ha_monitor or args.orb_pilot):
+        raise ValueError("HA domain reload cannot include a restart or host setup")
     if args.preserve_ha and args.ha_restart_authority.strip():
         raise ValueError(
             "Choose HA preservation or specific restart authority, not both"
@@ -138,7 +140,8 @@ def shipping_command(args, receipt, path):
                 "NUC shipping already recorded with different HA monitor setup"
             )
         if (
-            shipping.get("preserveHa", False) != args.preserve_ha
+            shipping.get("haReload", False) != args.ha_reload
+            or shipping.get("preserveHa", False) != args.preserve_ha
             or shipping.get("haRestartAuthority", "") != args.ha_restart_authority
         ):
             raise ValueError(
@@ -175,6 +178,7 @@ def shipping_command(args, receipt, path):
             "orbPilot": args.orb_pilot,
             "recoverOrbPilot": args.recover_orb_pilot,
             "haMonitor": args.ha_monitor,
+            "haReload": args.ha_reload,
             "preserveHa": args.preserve_ha,
             "haRestartAuthority": args.ha_restart_authority,
             "state": "request_pending",
@@ -190,7 +194,7 @@ def shipping_command(args, receipt, path):
     actor = github_api("user")["login"]
     if shipping.get("actor", actor) != actor:
         raise ValueError("NUC shipping blocked: authenticated GitHub actor changed")
-    if github_api(f"{API_ROOT}/git/ref/heads/main")["object"]["sha"] != shipping["sha"]:
+    if not args.ha_reload and github_api(f"{API_ROOT}/git/ref/heads/main")["object"]["sha"] != shipping["sha"]:
         raise ValueError(
             "NUC shipping blocked: main moved; unrelated changes need new authorization"
         )
@@ -202,6 +206,8 @@ def shipping_command(args, receipt, path):
     )
     save_shipping_receipt(path, receipt)
     inputs = {"expected_sha": shipping["sha"]}
+    if args.ha_reload:
+        inputs["operation"] = "ha-reload"
     if shipping.get("orbPilot", False):
         inputs["orb_pilot"] = "true"
     if shipping.get("recoverOrbPilot", False):
@@ -245,6 +251,11 @@ def main():
         "--ha-monitor",
         action="store_true",
         help="Arm the approved HA runtime monitor for Gatus and verify live timer runs",
+    )
+    request.add_argument(
+        "--ha-reload",
+        action="store_true",
+        help="Apply only automations, scripts and scenes on the active host base",
     )
     request.add_argument(
         "--preserve-ha",

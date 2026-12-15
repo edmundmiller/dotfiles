@@ -81,6 +81,22 @@ Both commands require the matched five-stage aggregate set, volume70 readback an
 
 ## HA preservation and configuration reloads
 
+For automation, script and scene changes alone, add `--ha-reload` to the shipping
+request (`operation=ha-reload`). Use the exact published task SHA even if main
+advances. GitHub checks that SHA's main-push CI. Under the deployment lock the
+NUC checks that it descends from both the running host and the last deployed
+domain revision and remains on main. No new approval or package pin is needed.
+
+This builds a NixOS generation from the running host revision with just those
+three domains replaced from the requested SHA. The usual protected-unit and
+dry-activation guards still apply. Identical YAML skips activation. Otherwise
+`nixos-version --configuration-revision` retains the host base and
+`/etc/home-assistant/domain-revision` records the domain source until a full
+deploy catches up. Verify the accepted changes against the private reload
+receipt, unchanged PID/start and HA and receiver health. A failed check never
+authorizes a fallback to a full deployment. Use the ordinary path for changes
+that also require helpers, integrations, packages or other host configuration.
+
 Every NUC deployment preserves HA by default, including continuous rollout.
 HA's systemd `ExecReload` sends SIGHUP, which stops and restarts HA. Keep that
 signal behavior unchanged. A necessary HA restart requires Edmund's explicit

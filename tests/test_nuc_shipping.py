@@ -67,6 +67,8 @@ elif path.endswith("ci.yml/runs"):
 elif path.endswith("deploy-nuc.yml/dispatches"):
     payload = json.load(sys.stdin)
     inputs = {"expected_sha": "a" * 40, "preserve_ha": "true"}
+    if state.get("ha_reload"):
+        inputs["operation"] = "ha-reload"
     if state.get("ha_restart_authority"):
         inputs.update(preserve_ha="false", ha_restart_authority=state["ha_restart_authority"])
     if state.get("orb_pilot"):
@@ -141,6 +143,76 @@ class NucShippingTests(unittest.TestCase):
             "explicit deployment authorization",
             *args,
         )
+
+    def test_domain_reload_keeps_original_green_sha_when_main_moves(self):
+        self.github.update(main="b" * 40, ha_reload=True, ci_responses=[{"workflow_runs": [CI_SUCCESS]}])
+        self.save_github()
+        for option in (["--ha-restart-authority", "approval"], ["--orb-pilot"], ["--ha-monitor"]):
+            self.assertNotEqual(self.request("--ha-reload", *option).returncode, 0)
+        result = self.request("--ha-reload")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotEqual(self.request().returncode, 0)
+        env_file = self.root / "github-env"
+        self.env.update(OPERATION="ha-reload", EXPECTED_SHA=SHA, GITHUB_ENV=str(env_file))
+        gate = self.workflow_shell(
+            "Require requested deployment revision", setup=f"DEPLOY_SHA={self.github['main']}\n"
+        )
+        self.assertEqual(gate.returncode, 0, gate.stderr)
+        self.assertEqual(env_file.read_text(), f"DEPLOY_SHA={SHA}\n")
+        for step in ("Wait for exact-main CI in GitHub", "Require successful main CI for this exact commit"):
+            result = self.workflow_shell(step)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.github["ci_responses"] = [{"workflow_runs": [CI_SUCCESS | {"conclusion": "failure"}]}]
+        self.save_github()
+        self.assertNotEqual(self.workflow_shell("Require successful main CI for this exact commit").returncode, 0)
+
+    def test_reload_verifies_live_receipt_and_process(self):
+        setup = r'''
+            hostname() { echo nuc; }
+            grep() { echo "$GITHUB_FIXTURE/manifest"; }
+            systemctl() {
+                case "$*" in
+                    is-active*) return 0 ;;
+                    *ExecStart*) echo "$GITHUB_FIXTURE/manifest" ;;
+                    *Result*) echo success ;;
+                    *MainPID*) cat "$GITHUB_FIXTURE/runtime" ;;
+                    *) return 1 ;;
+                esac
+            }
+            sudo() {
+                shift
+                case "$1" in
+                    jq) jq "${@:2:$#-2}" "$GITHUB_FIXTURE/receipt" ;;
+                    nix-private-github) echo /guard ;;
+                    /guard/bin/nix-private-github)
+                        echo '{"domains":{"scene":"new"}}' > "$GITHUB_FIXTURE/manifest"
+                        cp "$GITHUB_FIXTURE/after" "$GITHUB_FIXTURE/receipt"
+                        echo "$START" > "$GITHUB_FIXTURE/runtime" ;;
+                    *) return 1 ;;
+                esac
+            }
+            curl() { return "$HEALTH"; }
+            source scripts/nuc-ha-reload.sh "$DEPLOY_SHA"
+        '''
+        accepted = {"applied": {"scene": "new"}}
+        for receipt, start, health, success in (
+            (accepted, "123", "0", True),
+            (accepted | {"pending": "scene"}, "123", "0", False),
+            ({"applied": {"scene": "old"}}, "123", "0", False),
+            (accepted, "456", "0", False),
+            (accepted, "123", "1", False),
+        ):
+            (self.root / "manifest").write_text('{"domains":{"scene":"old"}}')
+            (self.root / "receipt").write_text('{"applied":{"scene":"old"}}')
+            (self.root / "after").write_text(json.dumps(receipt))
+            (self.root / "runtime").write_text("123")
+            result = subprocess.run(
+                ["bash", "-c", setup], cwd=ROOT, capture_output=True, text=True,
+                env=self.env | {"DEPLOY_SHA": SHA, "START": start, "HEALTH": health},
+            )
+            self.assertEqual(result.returncode == 0, success, result.stderr)
+            if success:
+                self.assertIn("ha_config_reload=scene accepted", result.stdout)
 
     def test_request_before_ci_and_concurrent_replay_submit_once(self):
         with ThreadPoolExecutor(max_workers=2) as pool:

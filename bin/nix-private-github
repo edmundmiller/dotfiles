@@ -26,6 +26,7 @@ deploy_source_head=""
 deploy_source_base=""
 deploy_expected_main=""
 deploy_published=""
+ha_domains=0
 preserve_ha=1
 preserve_ha_requested=0
 ha_restart_authority=""
@@ -48,6 +49,10 @@ while [[ $# -gt 0 ]]; do
         echo "nix-private-github: published revision must be an exact commit SHA" >&2
         exit 64
       fi
+      shift
+      ;;
+    --nuc-deploy-ha-domains)
+      ha_domains=1
       shift
       ;;
     --nuc-deploy-preserve-home-assistant)
@@ -136,6 +141,10 @@ if [[ -n "$deploy_expected_main" && -n "$deploy_published" ]]; then
   exit 64
 fi
 deploy_approved="${deploy_expected_main:-$deploy_published}"
+if [[ "$ha_domains" == 1 && ( -z "$deploy_published" || "$deploy_action" != switch ) ]]; then
+  echo 'HA domains require a published, HA-preserving switch' >&2
+  exit 64
+fi
 if [[ -n "$deploy_published" && "$preserve_ha" != 1 ]]; then
   echo "nix-private-github: published-ancestry rollout must preserve HA; an approved restart needs a manual exact-main deployment" >&2
   exit 64
@@ -189,8 +198,10 @@ if ! flock -n "$deploy_lock_fd"; then
   exit 75
 fi
 
+ancestry_dir=""
 # shellcheck disable=SC2329 # Invoked by EXIT trap.
 cleanup_deploy_lock() {
+  if [[ -n "$ancestry_dir" ]]; then rm -rf "$ancestry_dir"; fi
   rm -f "$owner_file"
 }
 write_deploy_owner() {
@@ -276,6 +287,12 @@ if [[ -n "$deploy_published" ]]; then
     exit 65
   fi
   active_sha="${BASH_REMATCH[1]}"
+  domain_revision="$(readlink -f /run/current-system)/etc/home-assistant/domain-revision"
+  previous_domains="$active_sha"
+  if [[ -f "$domain_revision" ]]; then
+    previous_domains=$(<"$domain_revision")
+    [[ "$previous_domains" =~ ^[0-9a-f]{40}$ ]] || exit 65
+  fi
   ancestry_dir="$(mktemp -d)"
   if ! {
     "$deploy_git" -C "$ancestry_dir" init --quiet --bare &&
@@ -283,13 +300,12 @@ if [[ -n "$deploy_published" ]]; then
         https://github.com/edmundmiller/dotfiles.git "$remote_main" &&
       { [[ "$deploy_published" == "$remote_main" ]] ||
         "$deploy_git" -C "$ancestry_dir" merge-base --is-ancestor "$deploy_published" "$remote_main"; } &&
-      "$deploy_git" -C "$ancestry_dir" merge-base --is-ancestor "$active_sha" "$deploy_published"
+      "$deploy_git" -C "$ancestry_dir" merge-base --is-ancestor "$active_sha" "$deploy_published" &&
+      "$deploy_git" -C "$ancestry_dir" merge-base --is-ancestor "$previous_domains" "$deploy_published"
   }; then
-    rm -rf "$ancestry_dir"
     echo "nix-private-github: target must be published on main and descend from the active generation" >&2
     exit 65
   fi
-  rm -rf "$ancestry_dir"
 fi
 
 if [[ "$dotfiles_remote_flake" -eq 1 ]]; then
@@ -349,8 +365,18 @@ if [[ "$preserve_ha" == 1 ]]; then
   systemctl is-active --quiet home-assistant.service
   test "$(systemctl show home-assistant.service -p NeedDaemonReload --value)" = no
   ha_before="$(systemctl show home-assistant.service -p MainPID -p ActiveEnterTimestampMonotonic)"
-  target="$(nix build --no-link --print-out-paths --accept-flake-config --max-jobs 1 \
-    "github:edmundmiller/dotfiles/${deploy_approved}#nixosConfigurations.nuc.config.system.build.toplevel")"
+  if [[ "$ha_domains" == 1 ]]; then
+    target="$(nix build --no-link --print-out-paths --accept-flake-config --max-jobs 1 --expr "
+      let source = builtins.getFlake \"github:edmundmiller/dotfiles/$deploy_published\";
+          base = builtins.getFlake \"github:edmundmiller/dotfiles/$active_sha\";
+      in import (source.outPath + \"/scripts/ha-domains.nix\") { inherit source base; }")"
+    test "$(cat "$target/etc/home-assistant/domain-revision")" = "$deploy_published"
+    # Never pass the original whole-host flake to activation in this mode.
+    set -- "$1" switch --store-path "$target"
+  else
+    target="$(nix build --no-link --print-out-paths --accept-flake-config --max-jobs 1 \
+      "github:edmundmiller/dotfiles/${deploy_approved}#nixosConfigurations.nuc.config.system.build.toplevel")"
+  fi
   test -f "$old_system/etc/systemd/system/home-assistant.service"
   for service in home-assistant.service gatus.service gatus-email.service gatus-notion.service; do
     for directory in "$service" "$service.d" "multi-user.target.wants/$service"; do
@@ -380,7 +406,15 @@ if [[ "$preserve_ha" == 1 ]]; then
   test "$(systemctl show home-assistant.service -p MainPID -p ActiveEnterTimestampMonotonic)" = "$ha_before"
   main_now="$("$deploy_git" ls-remote https://github.com/edmundmiller/dotfiles.git refs/heads/main)"
   read -r main_sha _ <<<"$main_now"
-  test "$main_sha" = "$remote_main"
+  if [[ "$ha_domains" == 1 && "$main_sha" != "$remote_main" ]]; then
+    # A fast-forward during the build cannot change the pinned domain source.
+    [[ "$main_sha" =~ ^[0-9a-f]{40}$ ]] || exit 65
+    "$deploy_git" -C "$ancestry_dir" fetch --quiet --no-tags --filter=tree:0 \
+      https://github.com/edmundmiller/dotfiles.git "$main_sha"
+    "$deploy_git" -C "$ancestry_dir" merge-base --is-ancestor "$remote_main" "$main_sha"
+  else
+    test "$main_sha" = "$remote_main"
+  fi
   printf 'ha_preservation_guard=passed target=%s\n' "$target"
 fi
 
@@ -405,6 +439,13 @@ if [[ "$deploy_action" == switch || "$deploy_action" == test ]]; then
   fi
 fi
 
+if [[ "$ha_domains" == 1 ]]; then
+  printf 'ha_domains=%s host_base=%s\n' "$deploy_published" "$active_sha"
+  if cmp -s "$old_system/etc/home-assistant/configuration.yaml" "$target/etc/home-assistant/configuration.yaml"; then
+    echo 'ha_domains=unchanged skipping switch'
+    exit 0
+  fi
+fi
 "$@" &
 deploy_child_pid=$!
 set +e
@@ -419,5 +460,9 @@ if [[ "$preserve_ha" == 1 ]]; then
     exit 65
   fi
   echo "ha_continuity=verified_same_pid_and_start"
+fi
+if [[ "$ha_domains" == 1 ]]; then
+  test "$(readlink -f /run/current-system)" = "$target"
+  test "$(nixos-version --configuration-revision)" = "$active_revision"
 fi
 exit "$status"
