@@ -18,9 +18,9 @@ Use a new `tag:amp-orb-gatus`. Do not reuse `tag:amp-agents-workspace`,
 `tag:server` or `tag:github-nuc-deploy`. The tailnet repository currently gives
 the first two broad access, and the deployment tag has privileged NUC SSH access.
 
-After Edmund approves the access change, the owner of
-`edmundmiller/tailnet` should add the tag owner and this grant to the existing
-policy through its Alchemy `TailnetAccess/prod` workflow:
+After Edmund approves the access change, use `infra/tailnet` in
+`edmundmiller/family-ops` (Amp project `the-millers/family-ops`) to add the tag
+owner and this grant through its Alchemy `TailnetAccess/prod` workflow:
 
 ```json
 { "src": ["tag:amp-orb-gatus"], "dst": ["svc:gatus"], "ip": ["tcp:443"] }

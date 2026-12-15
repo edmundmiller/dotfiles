@@ -45,7 +45,16 @@ class OrbSetupTests(unittest.TestCase):
                 path.write_text(f"#!{bash}\nset -eu\n{body}\n")
                 path.chmod(0o755)
 
-            tool("sudo", 'exec "$@"')
+            # Keep an installed host tailscale out of the cold-install fixture.
+            for name in "cat chmod cp env install mktemp stat tee test".split():
+                (tools / name).symlink_to(shutil.which(name))
+            tool("sudo", 'export AS_ROOT=1; exec "$@"')
+            tool("rm", f'''
+if [[ -f "$FIXTURE/usr/sbin/policy-rc.d" && -z "${{AS_ROOT:-}}" && "$2" == "$TMPDIR/"* ]]; then
+  exit 1
+fi
+exec {shutil.which('rm')} "$@"
+''')
             tool("systemd-detect-virt", 'exit "${CONTAINER:-1}"')
             tool("systemctl", 'printf "%s\\n" "$*" > "$FIXTURE/unit"')
             tool("apt-get", 'exit "${INSTALL_STATUS:-0}"')
@@ -56,7 +65,7 @@ printf fixture-token
 exit "${TOKEN_STATUS:-0}"
 ''')
             env = {
-                **os.environ, "PATH": f"{tools}:{os.environ['PATH']}",
+                **os.environ, "PATH": str(tools),
                 "DOTFILES_ORB_GATUS": "1", "AMP_ORB": "1",
                 "AMP_PROJECT_ID": "fixture-project", "AMP_THREAD_ID": "fixture-thread",
                 "TAILSCALE_CLIENT_ID": "fixture-client", "TAILSCALE_AUDIENCE": "fixture-audience",

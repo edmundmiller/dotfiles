@@ -42,7 +42,8 @@ case "$1" in
           else
             sudo rm -f /usr/sbin/policy-rc.d
           fi
-          rm -f "$backup"
+          # cp -p can leave the backup owned by root in sticky /tmp.
+          sudo rm -f "$backup"
         }
         trap restore_policy EXIT
         printf '#!/bin/sh\nexit 101\n' | sudo tee /usr/sbin/policy-rc.d >/dev/null
