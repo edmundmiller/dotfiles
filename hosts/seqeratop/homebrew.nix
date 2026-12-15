@@ -35,7 +35,6 @@
     # Media
     "helium"
     "finicky" # default browser; routes Meet links to Chrome (config/finicky)
-    "elgato-stream-deck"
     "spotify"
     "soundsource"
     "ram-company/tap/pool" # Photos library search CLI, built for agents and scripts

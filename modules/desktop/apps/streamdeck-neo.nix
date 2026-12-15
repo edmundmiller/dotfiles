@@ -28,8 +28,8 @@ in
 
   config = optionalAttrs isDarwin (
     mkIf cfg.enable {
-      # Drives the deck without Elgato's app. Opening it succeeded with Stream Deck.app
-      # running, but both may draw to it; quit that app (and its login item) for a clean deck.
+      # Drives the deck without Elgato's app; don't install elgato-stream-deck beside it,
+      # since it grabs the deck. KeepAlive restarts neo.py after a failed open.
       launchd.user.agents.streamdeck-neo.serviceConfig = {
         ProgramArguments = [
           "${python}/bin/python3"

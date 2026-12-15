@@ -295,17 +295,15 @@ def main():
     from StreamDeck.DeviceManager import DeviceManager
 
     panel = Panel(Agents())
-    warned = False
     while True:
-        try:
-            decks = [d for d in DeviceManager().enumerate() if d.deck_type() == "Stream Deck Neo"]
-            if decks:
-                warned = False
+        decks = [d for d in DeviceManager().enumerate() if d.deck_type() == "Stream Deck Neo"]
+        if decks:
+            try:
                 panel.drive(decks[0])
-        except Exception as e:  # unplugged, or another app (Elgato) holds the device
-            if not warned:
-                print(f"streamdeck-neo: {e}", file=sys.stderr, flush=True)
-                warned = True
+            except Exception as e:
+                # A failed open (Elgato held the deck, or it was unplugged) keeps failing
+                # in this process even after the deck frees up; exit so launchd restarts us.
+                sys.exit(f"streamdeck-neo: {e}")
         time.sleep(5)
 
 
