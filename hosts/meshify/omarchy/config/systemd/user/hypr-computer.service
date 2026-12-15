@@ -1,0 +1,8 @@
+[Unit]
+Description=hypr-computer daemon
+Documentation=https://github.com/malik-na/hypr-computer
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/lib/hypr-computer/hypr-computer-daemon
+Restart=on-failure

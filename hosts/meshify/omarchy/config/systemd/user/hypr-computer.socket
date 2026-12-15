@@ -1,0 +1,13 @@
+[Unit]
+Description=hypr-computer daemon socket
+Documentation=https://github.com/malik-na/hypr-computer
+
+[Socket]
+ListenStream=%t/hypr-computer/daemon.sock
+SocketMode=0600
+DirectoryMode=0700
+# Without it, a stale daemon.sock stays after the socket stops.
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

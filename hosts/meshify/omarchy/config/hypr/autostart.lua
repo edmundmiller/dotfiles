@@ -25,8 +25,9 @@ o.window({ class = "^steam_proton$", title = "^BakkesModInjectorCpp$", xwayland 
   center = true,
 })
 
--- Keep Grok Bot on its dedicated workspace without changing the active workspace.
-o.window("^grok-bot$", { workspace = "10 silent" })
+-- Super+9 for Grok Bot, Super+0 for the live agent screens.
+o.window("^grok-bot$", { workspace = "9 silent" })
+o.window("^hypr-computer-view$", { workspace = "10 silent" })
 
 -- Open the main apps on their home workspaces without switching the current one.
 o.window("^google-chrome$", { workspace = "1 silent" })

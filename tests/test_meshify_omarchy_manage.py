@@ -342,6 +342,8 @@ class ManageCliTest(unittest.TestCase):
             in (
                 shell_target,
                 ".config/systemd/user/tinytype.service",
+                ".config/systemd/user/hypr-computer.service",
+                ".config/systemd/user/hypr-computer.socket",
                 desktop_target,
                 epic_desktop_target,
                 epic_autostart_target,
@@ -370,6 +372,10 @@ class ManageCliTest(unittest.TestCase):
         )
         self.assertTrue((self.home / ".config/systemd/user/tinytype.service").is_file())
         self.assertFalse((self.home / ".local/share/tinytype").exists())
+        for unit in ("hypr-computer.service", "hypr-computer.socket"):
+            self.assertTrue((self.home / ".config/systemd/user" / unit).is_file())
+        self.assertFalse((self.home / ".local/lib/hypr-computer").exists())
+        self.assertFalse((self.home / ".config/amp/settings.json").exists())
         self.assertIn("edmundmiller.dock", {p["id"] for p in config["plugins"]})
         self.assertTrue(
             {"omarchy.menu", "omarchy.dock"}.issubset(config["disabledPlugins"])

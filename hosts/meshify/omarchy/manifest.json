@@ -105,6 +105,18 @@
       "sourceMode": "0644"
     },
     {
+      "source": "config/systemd/user/hypr-computer.service",
+      "target": ".config/systemd/user/hypr-computer.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/systemd/user/hypr-computer.socket",
+      "target": ".config/systemd/user/hypr-computer.socket",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/systemd/user/tinytype.service",
       "target": ".config/systemd/user/tinytype.service",
       "mode": "0644",
@@ -438,6 +450,11 @@
       "command": "bun"
     },
     {
+      "name": "chromium",
+      "manager": "repo",
+      "command": "chromium"
+    },
+    {
       "name": "cmake",
       "manager": "repo",
       "command": "cmake"
@@ -684,6 +701,11 @@
       "name": "amp-runner.service",
       "setup": "none",
       "enabled": false
+    },
+    {
+      "name": "hypr-computer.socket",
+      "setup": "hypr-computer",
+      "commands": ["hypr-computer"]
     },
     {
       "name": "amp-desktop-discover.timer",

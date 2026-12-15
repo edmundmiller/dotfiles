@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export HOME="$2" XDG_CONFIG_HOME="$2/.config" CODEX_HOME="$2/.codex"
+version=1.4.0
+digest=5bf59a5e28db5be3e4b4cd7b331898c46007eeeecc9c3c32e69ee2140610b78f
+lib="$HOME/.local/lib/hypr-computer"
+cli="$HOME/.local/bin/hypr-computer"
+shim="$lib/hypr-computer-shim"
+settings="$XDG_CONFIG_HOME/amp/settings.json"
+
+installed() {
+  [[ -x $shim && -x $lib/hypr-computer-daemon && -x $lib/hypr-computer-screen &&
+    -x $cli && $cli -ef $lib/hypr-computer && $("$cli" version) == "$version" ]]
+}
+
+registered() {
+  python3 - "$shim" <<'PY'
+import json, sys, tomllib
+from pathlib import Path
+
+home = Path.home()
+try:
+    codex = tomllib.loads((home / '.codex/config.toml').read_text())['mcp_servers']['hypr-computer']
+    opencode = json.loads((home / '.config/opencode/opencode.json').read_text())['mcp']['servers']['hypr-computer']
+    sys.exit(not (codex['command'] == sys.argv[1] and
+                  opencode['command'] == [sys.argv[1]] and codex.get('enabled', True) and
+                  opencode.get('enabled', True)))
+except (FileNotFoundError, KeyError):
+    sys.exit(1)
+PY
+}
+
+amp_registered() {
+  [[ -f $settings ]] && jq -e --arg shim "$shim" '."amp.mcpServers"."hypr-computer".command == $shim' "$settings" >/dev/null
+}
+
+install_release() (
+  tmp=$(mktemp -d)
+  trap 'rm -rf -- "$tmp"' EXIT
+  curl -fsSL "https://github.com/malik-na/hypr-computer/releases/download/v$version/hypr-computer-linux-x86_64.tar.gz" -o "$tmp/release"
+  echo "$digest  $tmp/release" | sha256sum -c -
+  tar -xzf "$tmp/release" -C "$tmp"
+  install -d "$lib" "$HOME/.local/bin"
+  install -m755 "$tmp"/hypr-computer* "$lib/"
+  install -m644 "$tmp/install.sh" "$lib/"
+  ln -sfn "$lib/hypr-computer" "$cli"
+)
+
+if [[ $1 == restore ]]; then
+  if ! installed; then install_release; fi
+  if ! registered; then
+    "$cli" register codex opencode
+  fi
+  if ! amp_registered; then
+    mkdir -p "${settings%/*}"
+    pending=$(mktemp "$settings.XXXXXX")
+    trap 'rm -f -- "$pending"' EXIT
+    if [[ -f $settings ]]; then cat "$settings"; else echo '{}'; fi \
+      | jq -e --arg shim "$shim" '."amp.mcpServers"."hypr-computer" = {command: $shim}' > "$pending"
+    mv "$pending" "$settings"
+  fi
+fi
+installed
+registered
+amp_registered

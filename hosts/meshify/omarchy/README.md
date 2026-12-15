@@ -888,10 +888,18 @@ the installed entry points without starting a paid task.
 
 `config/hypr/autostart.lua` assigns Chrome to workspace 1, Amp Desktop to 2,
 the installed Discord web app to 4, and Rocket League to 5. New windows open
-there without switching the current workspace. Grok Bot stays on 10. These
+there without switching the current workspace. Grok Bot opens on 9 (Super+9)
+and Hypr Computer views on 10 (Super+0). These
 are initial placement rules, so windows can still be moved manually.
 Amp's existing app-owned login entry starts it in the tray; the workspace rule
 places its window when opened and does not add a second startup entry.
+
+`manage restore` installs the checksum-pinned x86-64 Hypr Computer release,
+registers its local MCP server with Amp, Codex and OpenCode, and enables the
+user socket. `--no-system` copies the units without installing or registering
+anything. To upgrade, change the release and digest in `setup-hypr-computer`
+and compare the two user units with upstream. Click a view to take over and
+press Escape twice to give it back.
 
 The old standalone `meshify` runner is retired. Restore stops and disables
 `amp-runner.service` if an old installation still has it. Its repository entries
