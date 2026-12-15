@@ -20,8 +20,15 @@ with the graphical session. A dim icon means paused. **T!** means the service
 failed; check `journalctl --user -u tinytype.service` and click to retry.
 
 Try typing `I did not recieve it.` in a GTK entry and pause for a second.
+TinyType marks the corrected word with the current Omarchy accent and shows
+the change in a dark, click-through chip. It reads `colors.toml` on each edit
+and uses the darker of the theme's background and foreground for the chip.
+The two words stay in memory, outside shell IPC.
 Right-click **Tt** before moving the caret or changing focus to undo and
-ignore that spelling until stopped. The plugin only checks short additions
+ignore that spelling until stopped. The mark follows the restored word.
+Typing, moving the caret or moving the word dismisses the overlay, which
+otherwise fades after four seconds. Without reliable word coordinates,
+only the chip appears. The plugin only checks short additions
 at the end of an entry after a word boundary. It skips password roles,
 selections, multiline editors and apps without writable AT-SPI text. It skips
 fixes that would grow the field because length limits can truncate text. It

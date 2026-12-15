@@ -99,6 +99,12 @@
       "sourceMode": "0644"
     },
     {
+      "source": "config/omarchy/plugins/edmundmiller.tinytype/feedback.py",
+      "target": ".config/omarchy/plugins/edmundmiller.tinytype/feedback.py",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/systemd/user/tinytype.service",
       "target": ".config/systemd/user/tinytype.service",
       "mode": "0644",
@@ -554,6 +560,14 @@
     },
     {
       "name": "python-gobject",
+      "manager": "repo"
+    },
+    {
+      "name": "gtk-layer-shell",
+      "manager": "repo"
+    },
+    {
+      "name": "python-cairo",
       "manager": "repo"
     },
     {

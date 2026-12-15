@@ -4,7 +4,7 @@ PartOf=graphical-session.target
 
 [Service]
 Type=exec
-ExecStart=/usr/bin/python3 %h/.config/omarchy/plugins/edmundmiller.tinytype/tinytype.py
+ExecStart=/usr/bin/python3 -B %h/.config/omarchy/plugins/edmundmiller.tinytype/tinytype.py
 Environment=PATH=/usr/bin
 RestrictAddressFamilies=AF_UNIX
 NoNewPrivileges=true

@@ -34,9 +34,7 @@ BarWidget {
     bar: root.bar
     text: root.stateName === "failed" ? "T!" : "Tt"
     dimmed: root.stateName !== "active" && root.stateName !== "failed"
-    tooltipText: root.stateName === "active" ? "TinyType: click to pause, right-click to undo"
-      : root.stateName === "failed" ? "TinyType failed to start. Click to retry."
-      : "TinyType: click to enable offline autocorrect"
+    tooltipText: "TinyType"
     onPressed: function(mouseButton) {
       if (action.running || !root.stateName) return
       const active = root.stateName === "active"

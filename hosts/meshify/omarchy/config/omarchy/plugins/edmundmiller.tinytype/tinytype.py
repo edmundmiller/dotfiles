@@ -11,6 +11,8 @@ import gi
 gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, GLib
 
+from feedback import Feedback
+
 
 def snapshot(field):
     field.clear_cache()
@@ -51,6 +53,7 @@ def units(text):
 class Typing:
     def __init__(self, worker):
         self.worker = worker
+        self.feedback = Feedback()
         self.field = self.previous = self.undo = None
         self.pending = 0
 
@@ -62,6 +65,7 @@ class Typing:
     def focus(self, event):
         if not event.detail1 and event.source != self.field:
             return
+        self.feedback.hide()
         if self.pending:
             GLib.source_remove(self.pending)
             self.pending = 0
@@ -79,7 +83,9 @@ class Typing:
             self.field = text = None
         old, self.previous = self.previous, text
         if old == text:
+            self.feedback.check_position()
             return True
+        self.feedback.hide()
         self.undo = None
         if self.pending:
             GLib.source_remove(self.pending)
@@ -109,19 +115,21 @@ class Typing:
                 try:
                     if replace(field, text, after):
                         self.previous = after
-                        self.undo = (after, text, word.group())
+                        self.undo = (after, text, word.start(), word.group(), fix["replacement"])
+                        self.feedback.show(field, word.start(), word.group(), fix["replacement"])
                 except GLib.Error:
                     self.undo = None
                 return
 
     def revert(self):
         if self.undo:
-            after, before, word = self.undo
+            after, before, start, word, replacement = self.undo
             self.undo = None
             try:
                 if replace(self.field, after, before):
                     self.previous = before
                     self.request(op="ignore", word=word)
+                    self.feedback.show(self.field, start, replacement, word, undone=True)
             except GLib.Error:
                 pass  # The app closed or withdrew the editable interface.
         return True
