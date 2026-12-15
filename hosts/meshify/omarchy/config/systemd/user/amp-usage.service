@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh Amp usage in Omarchy Agents
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/amp-usage
+Environment=PATH=%h/.amp/bin:/usr/local/bin:/usr/bin
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true

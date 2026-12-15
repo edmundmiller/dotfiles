@@ -241,6 +241,18 @@
       "sourceMode": "0644"
     },
     {
+      "source": "config/systemd/user/amp-usage.service",
+      "target": ".config/systemd/user/amp-usage.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/systemd/user/amp-usage.timer",
+      "target": ".config/systemd/user/amp-usage.timer",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/omarchy/hooks/theme-set.d/10-owe-sync",
       "target": ".config/omarchy/hooks/theme-set.d/10-owe-sync",
       "mode": "0755",
@@ -363,6 +375,12 @@
     {
       "source": "local/bin/amp-desktop-discover",
       "target": ".local/bin/amp-desktop-discover",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "local/bin/amp-usage",
+      "target": ".local/bin/amp-usage",
       "mode": "0755",
       "sourceMode": "0755"
     },
@@ -711,6 +729,11 @@
       "name": "amp-desktop-discover.timer",
       "setup": "none",
       "commands": ["amp", "python3", "git"]
+    },
+    {
+      "name": "amp-usage.timer",
+      "setup": "none",
+      "commands": ["amp", "python3"]
     },
     {
       "name": "omarchy-plugin-updates.timer",

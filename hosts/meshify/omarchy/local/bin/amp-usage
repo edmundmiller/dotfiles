@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Publish Amp CLI usage without touching Omarchy's own provider records."""
+
+import json
+import os
+import re
+import subprocess
+import time
+from pathlib import Path
+
+state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+usage = state / "omarchy/agents/usage"
+
+
+def publish(provider, name, **fields):
+    path = usage / f"{provider}.json"
+    if fields:
+        record = dict(
+            schemaVersion=1,
+            id=provider,
+            name=name,
+            ready=True,
+            limitsFetchedAt=int(time.time() * 1000),
+            **fields,
+        )
+    elif path.exists():
+        record = json.loads(path.read_text())
+        record.update(limitsStale=True, usageStatusText="Amp usage unavailable")
+    else:
+        return
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(record))
+    tmp.replace(path)
+
+
+usage.mkdir(parents=True, exist_ok=True)
+try:
+    report = subprocess.check_output(["amp", "usage"], text=True, timeout=45)
+except (OSError, subprocess.SubprocessError):
+    report = ""
+
+amp = {}
+credits = re.search(r"Individual credits:\*\* \$([\d,.]+) remaining", report)
+if credits:
+    amp["balance"] = {"remaining": float(credits[1].replace(",", ""))}
+plan = re.search(r"Amp (.+?) Tier:\*\* (.+)", report)
+limits = []
+if plan:
+    amp["tierLabel"] = plan[1]
+    for label, left in re.findall(r"(agent|orb) usage [^(]+\((\d+)%\)", plan[2]):
+        limits.append({"label": label.title(), "percent": (100 - int(left)) / 100})
+free = re.search(r"Amp Free:\*\* (\d+)% remaining", report)
+if free:
+    limits.append({"label": "Free", "percent": (100 - int(free[1])) / 100})
+if limits:
+    amp["limits"] = limits
+publish("amp", "Amp", **amp)
+
+# Amp's linked subscription can be hours old. Keep the observation age visible.
+line = next(
+    (s for s in report.splitlines() if s.startswith("**Claude Subscription:")), ""
+)
+limits = [
+    {
+        "label": label,
+        "title": "Fable Weekly" if label == "Fable weekly" else "",
+        "percent": (100 - int(left)) / 100,
+        "resetsAt": reset,
+    }
+    for label, left, reset in re.findall(
+        r"(5-hour|Fable weekly|weekly) limit (\d+)% remaining, resets [^(;]+\(([^)]+)\)",
+        line,
+    )
+]
+claude = {}
+if limits:
+    age = re.search(r"last seen (.+?) while Amp", line)
+    claude = {"limits": limits, "tierLabel": "Amp" + (f" · {age[1]}" if age else "")}
+publish("amp-claude", "Claude", **claude)
+if not amp:
+    raise SystemExit("No Amp usage returned")

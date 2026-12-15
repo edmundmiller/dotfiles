@@ -359,6 +359,24 @@ class ManageCliTest(unittest.TestCase):
         self.assertEqual(target.stat().st_mtime_ns, first_mtime)
         self.assertIn("restore: unchanged", second.stdout)
 
+    def test_missing_amp_marks_both_saved_readings_stale(self) -> None:
+        usage = self.home / "omarchy/agents/usage"
+        usage.mkdir(parents=True)
+        records = [usage / name for name in ("amp.json", "amp-claude.json")]
+        for record in records:
+            record.write_text('{"limitsFetchedAt": 123}')
+        result = subprocess.run(
+            [sys.executable, MANAGE.parent / "local/bin/amp-usage"],
+            env={"PATH": str(self.root), "XDG_STATE_HOME": str(self.home)},
+            check=False,
+            capture_output=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        for record in records:
+            reading = json.loads(record.read_text())
+            self.assertTrue(reading.get("limitsStale"))
+            self.assertEqual(reading["limitsFetchedAt"], 123)
+
     def test_restore_preserves_launcher_safeguards(self) -> None:
         self.write_minimal_module()
         declared = json.loads((MANAGE.parent / "manifest.json").read_text())
