@@ -28,15 +28,17 @@ func appleScript(_ source: String) -> NSAppleEventDescriptor? {
     return result
 }
 
-/// (window index, tab index) of the first Meet call tab in Helium, 1-based.
+/// (window id, tab index) of the first Meet call tab in Helium. Window indexes
+/// shift as windows (such as Meet's picture-in-picture) come and go; ids don't.
 func findMeetTab() -> (Int, Int)? {
     guard NSRunningApplication.runningApplications(withBundleIdentifier: heliumID).first != nil,
-          let windows = appleScript("tell application id \"\(heliumID)\" to get URL of tabs of windows")
+          let result = appleScript("tell application id \"\(heliumID)\" to get {id of windows, URL of tabs of windows}"),
+          let ids = result.atIndex(1), let windows = result.atIndex(2)
     else { return nil }
     for w in 0..<windows.numberOfItems {
-        guard let tabs = windows.atIndex(w + 1) else { continue }
+        guard let tabs = windows.atIndex(w + 1), let id = ids.atIndex(w + 1)?.int32Value else { continue }
         for t in 0..<tabs.numberOfItems where isMeetCall(tabs.atIndex(t + 1)?.stringValue ?? "") {
-            return (w + 1, t + 1)
+            return (Int(id), t + 1)
         }
     }
     return nil
@@ -65,9 +67,10 @@ func toggleMeetMute(window: Int, tab: Int) {
     let previousApp = NSWorkspace.shared.frontmostApplication
     let previousTab = appleScript("""
         tell application id "\(heliumID)"
-            set previousTab to active tab index of window \(window)
-            set active tab index of window \(window) to \(tab)
-            set index of window \(window) to 1
+            set meetWindow to window id \(window)
+            set previousTab to active tab index of meetWindow
+            set active tab index of meetWindow to \(tab)
+            set index of meetWindow to 1
             activate
             return previousTab
         end tell
