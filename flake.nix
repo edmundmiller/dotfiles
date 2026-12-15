@@ -1127,6 +1127,17 @@
                     touch $out
                   '';
 
+              streamdeck-neo =
+                pkgs.runCommand "streamdeck-neo"
+                  {
+                    nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.pillow ])) ];
+                  }
+                  ''
+                    cd ${./.}
+                    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v tests.test_streamdeck_neo
+                    touch $out
+                  '';
+
               package-policy-tests =
                 pkgs.runCommand "package-policy-tests"
                   {

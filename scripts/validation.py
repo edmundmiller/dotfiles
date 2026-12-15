@@ -125,6 +125,11 @@ CHECKS = {
         "hosts/meshify/omarchy/config/systemd/user/hex.service.d/*",
         "tests/test_hex_words.py",
     ],
+    "streamdeck-neo": [
+        "config/streamdeck/*",
+        "modules/desktop/apps/streamdeck-neo.nix",
+        "tests/test_streamdeck_neo.py",
+    ],
     "package-harness-tests": [
         "packages/package-harness/*",
         "packages/*/default.nix",
