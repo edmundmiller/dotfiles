@@ -226,7 +226,7 @@ index 002c6f1..b7a6bf4 100644
 +    const account = m.accountId || app.accountId();
 +    const current = ++generation;
 +    jev.set("");
-+    if (!account || !m.id || m.isDraft || m.isSent || m.inTrash || m.inSpam ||
++    if (listStore.isPreview() || !account || !m.id || m.isDraft || m.isSent || m.inTrash || m.inSpam ||
 +        app.mailbox() !== "inbox" || app.query() !== "") return;
 +    void call<{ label: string }>("jev.label", {
 +      account, id: m.sourceId || m.id, from: m.from?.email || m.from?.name || "",
@@ -249,3 +249,14 @@ index 002c6f1..b7a6bf4 100644
            <If when={app.unified() && !!row().sourceLabel}>
              <View
                testID={"message-row-" + props.index() + "-source"}
+diff --git a/src/features/list/store.ts b/src/features/list/store.ts
+--- a/src/features/list/store.ts
++++ b/src/features/list/store.ts
+@@ -962,6 +962,7 @@
+   settings: () => settingsSignal(),
+   /** Asks the system to let new-mail notifications show (settings calls it when turned on). */
+   requestNotifications: ensureNotificationPermission,
++  isPreview: () => previewRows !== null,
+   /** Fixture only: shows these rows per account and never asks the backend. */
+   preview(rows: Record<string, Summary[]>) {
+     previewRows = rows;

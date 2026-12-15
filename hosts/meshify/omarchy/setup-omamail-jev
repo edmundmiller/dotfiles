@@ -38,11 +38,18 @@ if [[ ! -x $cache/nsh/bin/nsh ]]; then
 fi
 export PATH="$cache/nsh/bin:$PATH"
 export CARGO_TARGET_DIR="$cache/target"
+export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-3}
 nsh check
 node scripts/check-keys.ts
 node scripts/check-native-members.ts
 nsh build
-nsh test
+# Native mail-client tests expect new desktop and bindings files to be 0644.
+# Keep the diagnostic fallback test from launching a real desktop agent.
+(
+  umask 022
+  bwrap --bind / / --dev /dev --ro-bind /dev/null /usr/bin/omarchy-agent \
+    --setenv PATH "$cache/nsh/bin:/usr/bin" -- nsh test
+)
 cargo test --manifest-path core/Cargo.toml --locked --lib backend::jev
 nsh package --target linux
 test -x .nsh/out/Omamail/Omamail
