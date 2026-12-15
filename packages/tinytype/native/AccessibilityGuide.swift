@@ -27,9 +27,6 @@ private final class AccessibilityAppTile: NSView, NSDraggingSource {
         ("TinyType" as NSString).draw(at: NSPoint(x: 54, y: 16), withAttributes: [
             .font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: NSColor.labelColor,
         ])
-        ("Drag to System Settings ↑" as NSString).draw(at: NSPoint(x: 230, y: 17), withAttributes: [
-            .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor,
-        ])
     }
 
     override func mouseDown(with event: NSEvent) { pressedAt = event.locationInWindow }
@@ -87,7 +84,7 @@ final class AccessibilityGuide: NSObject {
         let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility")!
         NSWorkspace.shared.open(url)
         guard !AXIsProcessTrusted(), let appURL else { return }
-        let size = NSSize(width: 500, height: 190)
+        let size = NSSize(width: 500, height: 128)
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "TinyType Accessibility setup"
@@ -106,27 +103,17 @@ final class AccessibilityGuide: NSObject {
 
         let instruction = NSTextField(wrappingLabelWithString: "Drag TinyType into \(Self.listName), then switch it on.")
         instruction.font = .systemFont(ofSize: 14, weight: .medium)
-        instruction.frame = NSRect(x: 18, y: 134, width: 436, height: 38)
+        instruction.frame = NSRect(x: 18, y: 72, width: 436, height: 38)
         content.addSubview(instruction)
-        content.addSubview(AccessibilityAppTile(frame: NSRect(x: 18, y: 76, width: 464, height: 48), bundleURL: appURL))
-        let recovery = NSTextField(labelWithString: "Already listed but stuck? Remove the old TinyType row first.")
-        recovery.font = .systemFont(ofSize: 12)
-        recovery.textColor = .secondaryLabelColor
-        recovery.frame = NSRect(x: 18, y: 46, width: 464, height: 18)
-        content.addSubview(recovery)
-        let note = NSTextField(labelWithString: "Closes automatically when allowed.")
-        note.font = .systemFont(ofSize: 11)
-        note.textColor = .secondaryLabelColor
-        note.frame = NSRect(x: 18, y: 17, width: 270, height: 17)
-        content.addSubview(note)
+        content.addSubview(AccessibilityAppTile(frame: NSRect(x: 18, y: 18, width: 310, height: 48), bundleURL: appURL))
         let reveal = NSButton(title: "Show in Finder", target: self, action: #selector(revealApp))
         reveal.bezelStyle = .rounded
-        reveal.frame = NSRect(x: 345, y: 9, width: 140, height: 30)
+        reveal.frame = NSRect(x: 345, y: 27, width: 140, height: 30)
         content.addSubview(reveal)
         let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close setup guide")!,
             target: self, action: #selector(hide))
         close.isBordered = false
-        close.frame = NSRect(x: 466, y: 155, width: 18, height: 18)
+        close.frame = NSRect(x: 466, y: 93, width: 18, height: 18)
         content.addSubview(close)
         self.panel = panel
         panel.center()

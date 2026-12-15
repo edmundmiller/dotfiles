@@ -123,7 +123,8 @@ const TinyType = component({ name: "TinyType", model: Model, message: Msg }).mak
         confirm: false,
         step: action._tag === "Setup" && action.open ? "practice" : $.model.step,
         draft: action._tag === "Check" ? action.text : $.model.draft,
-        preview: action._tag === "Check" || $.model.preview,
+        preview:
+          action._tag === "Check" || ($.model.preview && !(action._tag === "Setup" && action.open)),
       }).run(send.make({ action })),
     Draft: ({ model }, { text }) => ({ ...model, draft: text, preview: false }),
     Word: ({ model }, { text }) => ({ ...model, word: text }),
@@ -146,34 +147,42 @@ const TinyType = component({ name: "TinyType", model: Model, message: Msg }).mak
         .prop("disabled", disabled)
         .prop("variant", primary ? "contrast" : "neutral")
         .on("press", message);
-    const caption = (text: string) => h.text.style({ size: 13, color: "muted" }).children(text);
     const title = (text: string) => h.text.style({ size: 26, weight: "semibold" }).children(text);
     const row = () => h.row.style({ w: "full", gap: 12, align: "center" });
     const card = () =>
       h.col.style({ w: "full", gap: 12, pad: 16, radius: "lg", fill: "card", border: 1 });
     const page = h.col.style({ w: "full", h: "full", px: 32, py: 28, gap: 16, fill: "bg" });
     const request = (action: typeof Action.Type) => Msg.Send({ action });
+    // The host sends errors and routine updates through the same string channel.
+    const problem =
+      m.error ||
+      (!s.ready ||
+      /^(TinyType is busy|Settings were not saved|Nothing undone|Open System Settings)/.test(
+        s.status
+      )
+        ? s.status
+        : "");
+    const status = problem ? [h.text.key("status").children(problem)] : [];
     if (m.words) {
       const protect = request(Action.Protect({ word: m.word.trim() }));
+      const wordError =
+        problem ||
+        (s.saving_words || s.word_status.startsWith("Saved on this Mac") ? "" : s.word_status);
       return page.key("words").children(
         row()
           .style({ justify: "between" })
           .children(
             title("Protected words"),
-            button("words-back", "Back to TinyType", Msg.Words({ open: false }))
+            button("words-back", "Back", Msg.Words({ open: false }))
           ),
-        caption(
-          "Never change these words, in any letter case. Saved only on this Mac and kept when you quit."
-        ),
         row()
           .style({ align: "end" })
           .children(
             h.kit.textField
               .key("protected-word-input")
               .style({ grow: 1, minW: 0 })
-              .prop("label", "Word to protect")
+              .prop("placeholder", "Word")
               .prop("value", m.word)
-              .prop("placeholder", "e.g. Zotero")
               .prop("disabled", locked)
               .on("change", (text) => Msg.Word({ text }))
               .on("submit", protect),
@@ -185,12 +194,7 @@ const TinyType = component({ name: "TinyType", model: Model, message: Msg }).mak
               true
             )
           ),
-        caption("One English word, up to 64 letters. Straight apostrophes are allowed."),
-        h.text.key("word-status").children(m.error || (s.ready ? s.word_status : s.status)),
-        caption(
-          "Protected words are skipped in typing and sentence checks. Protecting an ordinary word such as form also skips useful contextual fixes."
-        ),
-        caption(`${s.protected_words.length} of 1,000 words`),
+        ...(wordError ? [h.text.key("word-status").children(wordError)] : []),
         h.col.style({ scroll: "y", grow: 1, minH: 0, gap: 8, w: "full" }).children(
           ...(s.protected_words.length
             ? s.protected_words.map((word, i) =>
@@ -207,41 +211,31 @@ const TinyType = component({ name: "TinyType", model: Model, message: Msg }).mak
                     ).style({ label: `Remove ${word}` })
                   )
               )
-            : [
-                h.text.children("No protected words yet"),
-                caption("Add names, jargon, or words you intentionally spell differently."),
-              ])
+            : [h.text.children("No protected words yet")])
         ),
-        m.confirm
-          ? h.col
-              .style({ gap: 10 })
-              .children(
-                caption("Remove every saved word? Undo's temporary ignores last until quit."),
-                row().children(
-                  button(
-                    "confirm-clear-words",
-                    "Remove all saved words",
-                    request(Action.Clear()),
-                    locked
-                  ),
-                  button("cancel-clear-words", "Cancel", Msg.Confirm({ open: false }))
-                )
-              )
-          : button(
-              "clear-words",
-              "Clear saved list...",
-              Msg.Confirm({ open: true }),
-              locked || !s.protected_words.length
-            ),
-        caption("Undo is separate. It never adds words to this saved list.")
+        ...(s.protected_words.length
+          ? [
+              m.confirm
+                ? row().children(
+                    button("cancel-clear-words", "Cancel", Msg.Confirm({ open: false })),
+                    button(
+                      "confirm-clear-words",
+                      "Remove all saved words",
+                      request(Action.Clear()),
+                      locked
+                    )
+                  )
+                : button("clear-words", "Clear saved list...", Msg.Confirm({ open: true }), locked),
+            ]
+          : [])
       );
     }
     const result = m.preview && s.checked === m.draft ? s.result : null;
     const draft = h.kit.textArea
       .key("draft")
-      .prop("label", s.setup ? "Sentence to check" : "Try a sentence")
+      .prop("placeholder", "Sentence")
       .prop("value", m.draft)
-      .prop("rows", 3)
+      .prop("rows", s.setup ? 3 : 7)
       .on("change", (text) => Msg.Draft({ text }));
     const check = button(
       "check",
@@ -250,23 +244,60 @@ const TinyType = component({ name: "TinyType", model: Model, message: Msg }).mak
       locked || s.busy || !m.draft.trim() || m.draft.length > 16384,
       true
     );
-    const status = h.text.key("status").children(m.error || s.status);
-    const count = !result
-      ? "Corrected text"
-      : result[1] === 0
-        ? "No changes suggested"
-        : `${result[1]} suggested correction${result[1] === 1 ? "" : "s"}`;
-    const keyboard = button(
-      "keyboard-settings",
-      "Keyboard settings",
-      request(Action.KeyboardSettings()),
-      !s.ready
+    const arrival = { enter: "fade slide-up:8 spring:0.34", exit: "none" } as const;
+    const output = result
+      ? card()
+          .key("checked-result")
+          .style(s.setup ? arrival : {})
+          .children(
+            result[1] === 0
+              ? h.text.children("No changes suggested")
+              : h.col
+                  .style({ scroll: "y", maxH: s.setup ? 110 : 180, w: "full" })
+                  .children(
+                    h.text.key("result").selectable().style({ size: 16 }).children(result[0])
+                  ),
+            ...(!s.setup
+              ? [
+                  button(
+                    "copy",
+                    result[1] ? "Copy corrected text" : "Copy text",
+                    request(Action.Copy({ text: result[0] }))
+                  ),
+                ]
+              : [])
+          )
+      : null;
+    const keyboard = row()
+      .style({ justify: "between" })
+      .children(
+        h.text
+          .key("apple-autocorrect")
+          .children(
+            s.apple_autocorrect === null
+              ? "macOS autocorrect unknown"
+              : s.apple_autocorrect
+                ? "macOS autocorrect may conflict"
+                : "macOS autocorrect is off"
+          ),
+        button(
+          "keyboard-settings",
+          "Keyboard settings",
+          request(Action.KeyboardSettings()),
+          !s.ready
+        )
+      );
+    const permission = button(
+      "permission",
+      s.trusted ? "Review access" : "Allow Accessibility",
+      request(Action.Permission()),
+      !s.ready,
+      !s.trusted
     );
     if (s.setup) {
       const practice = m.step === "practice";
       const access = m.step === "access";
       const finish = request(Action.Setup({ open: false }));
-      const arrival = { enter: "fade slide-up:8 spring:0.34", exit: "none" } as const;
       const sample = (key: string, label: string, text: string) =>
         button(
           `example-${key}`,
@@ -279,50 +310,46 @@ const TinyType = component({ name: "TinyType", model: Model, message: Msg }).mak
         .key("onboarding")
         .style({ scroll: "y" })
         .children(
-          row()
-            .style({ justify: "between" })
-            .children(
-              practice
-                ? caption("TinyType")
-                : button("back", "Back", Msg.Navigate({ step: access ? "practice" : "access" })),
-              caption(
-                practice ? "1 of 3  ·  Try it" : access ? "2 of 3  ·  Set up" : "3 of 3  ·  Ready"
-              ),
-              practice
-                ? button("skip", "Skip example", Msg.Navigate({ step: "access" }))
-                : caption("TinyType")
-            ),
           h.col
             .key(m.step)
             .style({ w: "full", grow: 1, justify: "center", gap: 18, px: 36, ...arrival })
             .children(
+              row()
+                .style({ justify: "between" })
+                .children(
+                  title(
+                    practice
+                      ? "Try TinyType"
+                      : access
+                        ? "Use TinyType in other apps"
+                        : s.ready && s.trusted
+                          ? "Autocorrect is paused"
+                          : "Live correction isn't ready yet"
+                  ),
+                  ...(!practice
+                    ? [
+                        button(
+                          "back",
+                          "Back",
+                          Msg.Navigate({ step: access ? "practice" : "access" })
+                        ),
+                      ]
+                    : [])
+                ),
               ...(practice
                 ? [
-                    title("Fix typos. Keep your words."),
-                    caption("Correct English spelling and wrong-word mix-ups. Try it here first."),
                     card().children(
-                      caption("Choose an example to check it"),
                       row().children(
                         sample("spelling", "Spelling", "I did not recieve it."),
                         sample("context", "Context", example),
                         sample("correct", "Already correct", "Please fill out the form.")
                       ),
                       draft,
-                      row()
-                        .style({ justify: "between" })
-                        .children(caption("Or edit the sentence and check it."), check)
+                      check
                     ),
-                    ...(result
+                    ...(output
                       ? [
-                          card()
-                            .key("checked-result")
-                            .style(arrival)
-                            .children(
-                              caption(count),
-                              h.col
-                                .style({ scroll: "y", maxH: 110, w: "full" })
-                                .children(h.text.key("result").selectable().children(result[0]))
-                            ),
+                          output,
                           button(
                             "continue",
                             "Set up across apps",
@@ -331,45 +358,23 @@ const TinyType = component({ name: "TinyType", model: Model, message: Msg }).mak
                             true
                           ).style(arrival),
                         ]
-                      : []),
-                    caption("Only this sentence is checked. No permissions needed."),
+                      : [button("skip", "Skip example", Msg.Navigate({ step: "access" }))]),
                   ]
                 : access
                   ? [
-                      title("Use TinyType in other apps"),
-                      caption(
-                        "Allow Accessibility to correct new typing in supported Mac inputs. Autocorrect stays off until you turn it on."
-                      ),
                       card().children(
-                        h.text
-                          .key("access-label")
-                          .children(s.trusted ? "Accessibility allowed" : "Allow Accessibility"),
-                        caption(
-                          "When enabled, TinyType reads the focused text field as context and can replace words. Secure and unsupported fields are skipped."
-                        ),
-                        ...(!s.trusted
+                        ...(s.trusted
                           ? [
-                              caption(
-                                "Open settings, drag the TinyType tile into the list, and switch it on. Then return here."
-                              ),
+                              row()
+                                .style({ justify: "between" })
+                                .children(h.text.children("Accessibility allowed"), permission),
                             ]
-                          : []),
-                        button(
-                          "permission",
-                          s.trusted ? "Review access" : "Open Accessibility settings",
-                          request(Action.Permission()),
-                          !s.ready,
-                          !s.trusted
-                        )
-                      ),
-                      card().children(
-                        caption(
-                          s.apple_autocorrect === null
-                            ? "Check macOS autocorrect to avoid two engines changing the same text."
-                            : s.apple_autocorrect
-                              ? "macOS autocorrect is on. Turn off Correct spelling automatically in Keyboard > Text Input > Edit to avoid conflicting corrections."
-                              : "macOS autocorrect is off. Individual apps can override this setting."
-                        ),
+                          : [
+                              h.text.children(
+                                "When autocorrect is on, TinyType reads the focused text field and can replace words."
+                              ),
+                              permission,
+                            ]),
                         keyboard
                       ),
                       ...(s.trusted
@@ -386,36 +391,26 @@ const TinyType = component({ name: "TinyType", model: Model, message: Msg }).mak
                       button("playground-only", "Use playground only", finish),
                     ]
                   : [
-                      title(
-                        s.ready && s.trusted
-                          ? "You're set. TinyType is paused."
-                          : "Live correction isn't ready yet"
-                      ),
-                      caption(
-                        s.ready && s.trusted
-                          ? "Turn on Autocorrect while typing in TinyType when you're ready. Every launch starts paused."
-                          : "You can still use the playground. Return to setup to check Accessibility and the model."
-                      ),
                       card().children(
-                        h.text.children("⌥⌘.   Pause or resume"),
-                        h.text.children("⌥⌘Z   Undo the last correction"),
-                        caption(
-                          "Undo works only in the same field before further typing. The undone word is ignored until you quit."
-                        ),
-                        caption("Closing the window keeps TinyType in the menu bar.")
+                        row()
+                          .style({ justify: "between" })
+                          .children(h.text.children("Pause or resume"), h.text.children("⌥⌘.")),
+                        row()
+                          .style({ justify: "between" })
+                          .children(h.text.children("Undo last correction"), h.text.children("⌥⌘Z"))
                       ),
                       button("finish", "Open TinyType", finish, false, true),
                     ])
             ),
-          status,
-          caption("Sentences stay on this Mac. No account needed.")
+          ...status
         );
     }
     const current = s.settings;
-    const summary = caption(
-      `${current.pause_ms} ms pause · Last ${current.word_limit} words · ${current.fixes_per_pause} fix${current.fixes_per_pause === 1 ? "" : "es"} per pause`
+    const adjust = button(
+      "typing-settings",
+      m.adjusting ? "Back" : "Live typing settings",
+      Msg.Adjust()
     );
-    const adjust = button("typing-settings", m.adjusting ? "Back" : "Adjust", Msg.Adjust());
     if (m.adjusting) {
       const choices = <K extends keyof typeof current>(
         key: string,
@@ -444,30 +439,38 @@ const TinyType = component({ name: "TinyType", model: Model, message: Msg }).mak
         .style({ scroll: "y" })
         .children(
           row().style({ justify: "between" }).children(title("Live typing settings"), adjust),
-          summary,
-          choices("pause", "Typing pause", "pause_ms", [250, 500, 900], (v) => `${v} ms`),
-          choices(
-            "words",
-            "Completed words to check",
-            "word_limit",
-            [2, 4, 8],
-            (v) => `${v} words`
-          ),
-          choices("fixes", "Corrections per pause", "fixes_per_pause", [1, 2, 3], (v) =>
-            v === 1 ? "1 fix" : `${v} fixes`
-          ),
-          choices(
-            "units",
-            "Maximum edit span, including the tail to the caret",
-            "edit_units",
-            [10, 15, 20],
-            (v) => `${v} units`
-          ),
-          choices("passive", "Underline passive voice", "passive_hints", [false, true], (v) =>
-            v ? "On" : "Off"
-          ),
-          caption(
-            "UTF-16 units. The 20-unit native ceiling cannot be raised. Multiple fixes are checked separately; Undo restores only the last one. Changing settings pauses correction and clears its undo."
+          card().children(
+            choices("pause", "Typing pause", "pause_ms", [250, 500, 900], (v) => `${v} ms`),
+            choices(
+              "words",
+              "Completed words to check",
+              "word_limit",
+              [2, 4, 8],
+              (v) => `${v} words`
+            ),
+            choices("fixes", "Corrections per pause", "fixes_per_pause", [1, 2, 3], (v) =>
+              v === 1 ? "1 fix" : `${v} fixes`
+            ),
+            choices(
+              "units",
+              "Maximum edit span to caret (UTF-16)",
+              "edit_units",
+              [10, 15, 20],
+              (v) => `${v} units`
+            ),
+            row()
+              .style({ justify: "between" })
+              .children(
+                h.text.children("Underline passive voice"),
+                h.kit.toggle
+                  .key("passive")
+                  .style({ label: "Underline passive voice" })
+                  .prop("checked", current.passive_hints)
+                  .prop("disabled", locked)
+                  .on("change", (passive_hints) =>
+                    request(Action.Configure({ settings: { ...current, passive_hints } }))
+                  )
+              )
           ),
           button(
             "typing-defaults",
@@ -475,105 +478,43 @@ const TinyType = component({ name: "TinyType", model: Model, message: Msg }).mak
             request(Action.Configure({ settings: tinytype.defaults })),
             locked
           ),
-          status
+          ...status
         );
     }
-    const description = (label: string, detail: string) =>
-      h.col
-        .style({ grow: 1, minW: 0, gap: 4 })
-        .children(h.text.style({ weight: "semibold" }).children(label), caption(detail));
     return page
       .key("tinytype")
       .style({ scroll: "y", gap: 12, py: 16 })
       .children(
         row().children(
-          h.col
-            .style({ grow: 1, gap: 4 })
-            .children(title("TinyType"), caption("A second look at the word you meant.")),
+          h.col.style({ grow: 1 }).children(title("TinyType")),
           button("setup-again", "Run setup again", request(Action.Setup({ open: true }))),
           button("protected-words", "Protected words", Msg.Words({ open: true }))
         ),
         card().children(
-          row().children(
-            description("Autocorrect while typing", "Across accessible Mac inputs. Starts paused."),
-            h.kit.toggle
-              .key("autocorrect")
-              .style({ label: "Autocorrect while typing" })
-              .prop("checked", s.enabled)
-              .prop("disabled", locked || (!s.trusted && !s.enabled))
-              .on("change", (on) => request(Action.Enable({ on })))
-          ),
-          row().children(
-            description(
-              s.trusted ? "Accessibility allowed" : "Accessibility permission needed",
-              s.trusted
-                ? "TinyType can correct text in other apps."
-                : "Drag the app into System Settings with the setup guide."
-            ),
-            button(
-              "permission",
-              s.trusted ? "Open settings" : "Set up Accessibility",
-              request(Action.Permission()),
-              !s.ready
-            )
-          ),
-          row().children(
-            description(
-              s.apple_autocorrect === null
-                ? "macOS autocorrect not checked"
-                : s.apple_autocorrect
-                  ? "Warning: macOS autocorrect is on"
-                  : "macOS autocorrect is off",
-              s.apple_autocorrect
-                ? "Two autocorrect engines can conflict. Turn off Correct spelling automatically."
-                : "Apps can override the global setting. Spelling underlines are separate."
-            ).key("apple-autocorrect"),
-            keyboard
-          ),
           row()
             .style({ justify: "between" })
             .children(
-              h.col.style({ gap: 4 }).children(h.text.children("Live typing settings"), summary),
-              adjust
-            )
+              h.text.children("Autocorrect while typing"),
+              s.trusted || s.enabled
+                ? h.kit.toggle
+                    .key("autocorrect")
+                    .style({ label: "Autocorrect while typing" })
+                    .prop("checked", s.enabled)
+                    .prop("disabled", locked)
+                    .on("change", (on) => request(Action.Enable({ on })))
+                : permission
+            ),
+          keyboard,
+          row().children(adjust, ...(s.trusted ? [permission] : []))
         ),
         card().children(
           draft,
           row()
             .style({ justify: "between" })
-            .children(
-              check,
-              caption("English only · Careful mode"),
-              button("reset", "Reset example", Msg.Draft({ text: example }))
-            )
+            .children(check, button("reset", "Reset example", Msg.Draft({ text: example })))
         ),
-        card()
-          .style({ grow: 1, minH: 138 })
-          .children(
-            caption(count),
-            h.col.style({ scroll: "y", grow: 1, minH: 0, w: "full" }).children(
-              h.text
-                .key("result")
-                .selectable()
-                .style({ size: 16 })
-                .children(result?.[0] ?? "Check a sentence to see what TinyFix would change.")
-            ),
-            button(
-              "copy",
-              "Copy corrected text",
-              request(Action.Copy({ text: result?.[0] ?? "" })),
-              !result
-            )
-          ),
-        h.col
-          .style({ gap: 5 })
-          .children(
-            status,
-            caption("⌥⌘. pause / resume     ⌥⌘Z undo in the unchanged field"),
-            caption(
-              "Writing is never saved or sent. Preferences and protected words stay on this Mac."
-            )
-          )
+        ...(output ? [output] : []),
+        ...status
       );
   },
 });

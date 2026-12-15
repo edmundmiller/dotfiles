@@ -18,7 +18,7 @@ first-launch downloads are required.
 
 ## Passive voice hints
 
-In **Live typing settings → Adjust**, turn on **Underline passive voice**,
+In **Live typing settings**, turn on **Underline passive voice**,
 then resume autocorrect. After you finish an English sentence with `.`, `?`, `!` or a
 newline and pause, a subtle purple wave marks a likely passive phrase such
 as “was carefully reviewed”. It never rewrites the phrase or changes Undo.
@@ -216,7 +216,7 @@ then switch it on. Never reset permissions for other apps as a workaround.
 
 The first launch opens a short setup inspired by Hex's native onboarding:
 
-1. Try it opens directly into an editable offline trial, without Accessibility
+1. Try TinyType opens directly into an editable offline trial, without Accessibility
    access. Spelling, Context, and Already correct examples run the actual bundled
    model. Set up across apps appears after a real result. Skip example moves to
    setup without granting permission.
@@ -224,7 +224,7 @@ The first launch opens a short setup inspired by Hex's native onboarding:
    guide, and shows the macOS autocorrect status and Keyboard settings link.
    Continue requires a ready model and Accessibility access. Use playground only
    leaves setup without either granting access or enabling live correction.
-3. Ready explains pause/resume, guarded undo, and menu-bar behavior. Open TinyType
+3. The last screen shows the pause/resume and undo shortcuts. Open TinyType
    hands off to the existing playground with correction paused.
 
 Pages use short, staggered entrances. Practice reveals the real checker result
@@ -235,9 +235,9 @@ after playing once.
 Setup saves only `TinyTypeOnboardingCompleted` in the app's macOS user defaults.
 It does not save drafts, results, or permission state. Later launches open the
 playground paused. Run setup again reopens the trial and pauses correction
-if it was enabled. An unfinished first-run setup starts again at Try it on relaunch.
+if it was enabled. An unfinished first-run setup starts again at Try TinyType on relaunch.
 
-Live correction requires explicit permission through Set up Accessibility. macOS may list
+Live correction requires explicit permission through Allow Accessibility. macOS may list
 TinyType or its bundled `focused-text` helper, depending on TCC attribution.
 The button opens the Privacy & Security list with a floating drag guide like
 Hex's. macOS 27 calls the list Device Control and Data Access; older versions

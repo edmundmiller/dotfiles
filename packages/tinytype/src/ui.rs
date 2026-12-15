@@ -429,7 +429,9 @@ mod tests {
             s.ready = true;
             s.status = "Ready".into();
         });
-        h.until("worker ready", |h| h.has_text("Ready"));
+        h.until("worker ready", |h| {
+            h.element("check").is_some_and(|button| button.focusable)
+        });
         (h, rx, requests)
     }
 
@@ -518,16 +520,22 @@ mod tests {
         h.rt.state.enabled = true;
         h.press("typing-settings");
         h.until("preferences", |h| h.has_text("Underline passive voice"));
-        click(&mut h, &rx, "passive-1");
+        click(&mut h, &rx, "passive");
         assert!(matches!(requests.try_recv(), Ok(Request::Settings(s)) if s.passive_hints));
         assert_eq!(gate.load(Ordering::SeqCst), 8);
         assert!(!h.rt.state.enabled);
-        h.until("saved", |h| h.shows("Settings updated"));
+        h.until("passive hints on", |h| {
+            h.rt.accessibility_tree().nodes.iter().any(|(_, node)| {
+                node.label() == Some("Underline passive voice") && node.toggled() == Some(true.into())
+            })
+        });
         click(&mut h, &rx, "pause-2");
         assert!(
             matches!(requests.try_recv(), Ok(Request::Settings(s)) if s.pause_ms==900 && s.passive_hints)
         );
-        h.until("longer pause", |h| h.shows("900 ms pause"));
+        h.until("longer pause", |h| {
+            h.element("pause-2").and_then(|e| e.label).as_deref() == Some("Typing pause: 900 ms, selected")
+        });
         click(&mut h, &rx, "typing-defaults");
         assert!(
             matches!(requests.try_recv(), Ok(Request::Settings(s)) if s == Settings::default())
@@ -587,7 +595,7 @@ mod tests {
             s.saving_words = false;
             s.protected_words.remove(0);
         });
-        h.until("removed", |h| h.shows("1 of 1,000"));
+        h.until("removed", |h| !h.has_text("form") && h.has_text("Zotero"));
         h.press("clear-words");
         h.until("confirmation", |h| h.has_text("Cancel"));
         h.press("cancel-clear-words");

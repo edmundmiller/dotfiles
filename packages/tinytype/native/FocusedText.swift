@@ -257,14 +257,10 @@ private final class CorrectionFeedback {
         }
 
         let label = NSTextField(labelWithString: "")
-        let text = NSMutableAttributedString(string: "TinyType  ", attributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
-            .foregroundColor: NSColor.secondaryLabelColor,
-        ])
-        text.append(NSAttributedString(string: "\(original) → ", attributes: [
+        let text = NSMutableAttributedString(string: "\(original) → ", attributes: [
             .font: NSFont.systemFont(ofSize: 13),
             .foregroundColor: NSColor.secondaryLabelColor,
-        ]))
+        ])
         text.append(NSAttributedString(string: replacement, attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
             .foregroundColor: NSColor.labelColor,
