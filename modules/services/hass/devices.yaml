@@ -20,6 +20,8 @@ areas:
     - "Kitchen"
     - "Trashcan"
     - "Dishwasher"
+    # TRMNL reports the Note 4C as a custom BYOD display.
+    - "Note 4C (Kitchen Fridge)"
   living_room:
     - "Living Room"
     - "Living Room (2)"
@@ -34,6 +36,8 @@ areas:
     - "Balcony"
   office:
     - "Edmund Desk"
+    - "TRMNL OG (Office Desk)"
+    - "TRMNL X (Office Door)"
 
 icons:
   bathroom: mdi:shower

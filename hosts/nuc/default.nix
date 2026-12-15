@@ -683,6 +683,10 @@ in
           # Config-flow integrations: bundle dependencies here; keep credentials in HA.
           "elgato" # Elgato Light, not Stream Deck
           "brother" # Brother Printer over local SNMP
+          "busybar"
+          "gatus"
+          "jellyfin"
+          "syncthing"
           "laundrify"
           "letpot" # Wi-Fi hydroponic gardens
           "meater"
