@@ -34,7 +34,7 @@ let
     ${bundleId} public.perl-script all
     ${bundleId} public.json all
     ${bundleId} public.xml all
-    ${bundleId} public.html all
+    # public.html/.html/.htm are skipped: claiming them also hijacks http/https from the browser
     ${bundleId} com.netscape.javascript-source all
     ${bundleId} net.daringfireball.markdown all
 
@@ -79,8 +79,6 @@ let
     ${bundleId} .editorconfig all
     ${bundleId} .dockerfile all
     ${bundleId} .makefile all
-    ${bundleId} .html all
-    ${bundleId} .htm all
     ${bundleId} .css all
     ${bundleId} .scss all
     ${bundleId} .sass all
