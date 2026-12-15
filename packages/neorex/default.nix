@@ -4,15 +4,15 @@
   fetchFromGitHub,
   inputs,
 }:
-stdenv.mkDerivation {
+stdenv.mkDerivation (finalAttrs: {
   pname = "neorex";
-  version = "0.0.0-unstable-2026-10-31";
+  version = "0.3.2";
 
   src = fetchFromGitHub {
     owner = "alexrlocke";
     repo = "neorex";
-    rev = "e3062d2cd731315dba99faea21672b13e476ab63";
-    hash = "sha256-PIzF80Gpq/5uKPQNxdycYfuiKVnQ3LxuByE1YbXSFtA=";
+    tag = "v${finalAttrs.version}";
+    hash = "sha256-SrK1uQNRFs18xO1xQXpMa0EtBgIhh/MHjVbkNW1bVks=";
   };
 
   # Host nixpkgs stops at Zig 0.15. nixpkgs-jj already carries Zig 0.17.
@@ -28,4 +28,4 @@ stdenv.mkDerivation {
     mainProgram = "neorex";
     platforms = lib.platforms.darwin;
   };
-}
+})
