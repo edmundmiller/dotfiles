@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+here=$(dirname "$(realpath "$0")")
+app=$HOME/.local/share/omamail/Omamail
+backup=$app.before-jev
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/omamail-jev-build
+revision=df9b7275914f9058b15dc6e3edd165bead9d2e60
+
+case ${1:-} in
+  key)
+    : "${TYPESAFE_API_KEY:?Run with the personal Amp secret available}"
+    key=$TYPESAFE_API_KEY
+    unset TYPESAFE_API_KEY
+    printf %s "$key" | secret-tool store --label='Omamail Jev' application omamail service typesafe-jev
+    exit ;;
+  rollback)
+    test -x "$backup/Omamail"
+    mv "$app" "$app.jev-$(date +%s)"
+    mv "$backup" "$app"
+    exit ;;
+  build|install) ;;
+  *) echo 'Usage: setup-omamail-jev key|build|install|rollback' >&2; exit 2 ;;
+esac
+unset TYPESAFE_API_KEY
+mkdir -p "$cache"
+work=$(mktemp -d "$cache/build.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+git clone --quiet --depth 1 --branch v0.15.2 https://github.com/huacnlee/omamail.git "$work/src"
+cd "$work/src"
+test "$(git rev-parse HEAD)" = "$revision"
+git apply "$here/patches/omamail-jev.patch"
+if [[ ! -x $cache/nsh/bin/nsh ]]; then
+  curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.9.0/nsh-linux-x86_64.tar.gz -o "$work/nsh.tar.gz"
+  echo "d6fd87bed647299bafbe81da9b1f5d65a035e4c8af420a237c285cbd632cd200  $work/nsh.tar.gz" | sha256sum -c -
+  tar -xzf "$work/nsh.tar.gz" -C "$cache"
+fi
+export PATH="$cache/nsh/bin:$PATH"
+export CARGO_TARGET_DIR="$cache/target"
+nsh check
+node scripts/check-keys.ts
+node scripts/check-native-members.ts
+nsh build
+nsh test
+cargo test --manifest-path core/Cargo.toml --locked --lib backend::jev
+nsh package --target linux
+test -x .nsh/out/Omamail/Omamail
+test -s .nsh/out/Omamail/nsh/bundle.nshc
+if [[ $1 == build ]]; then
+  cp .nsh/out/Omamail-*.tar.gz "$cache/"
+  exit
+fi
+test -x "$app/Omamail"
+secret-tool lookup application omamail service typesafe-jev >/dev/null
+if [[ -e $backup ]]; then backup=$app.previous-$(date +%s); fi
+stage=$(mktemp -d "$(dirname "$app")/.jev.XXXXXXXX")
+cp -a .nsh/out/Omamail "$stage/Omamail"
+mv "$app" "$backup"
+if ! mv "$stage/Omamail" "$app"; then mv "$backup" "$app"; exit 1; fi
+rmdir "$stage"
+echo 'Installed. Quit and reopen Omamail to use Jev.'

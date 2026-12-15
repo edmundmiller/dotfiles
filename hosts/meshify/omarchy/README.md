@@ -1093,6 +1093,19 @@ jq -r '.plugins[] | [.id, .url, .revision] | @tsv' plugins.lock.json
 
 The envelope opens standalone Omamail. `Super+Shift+E` opens the inbox and `Super+Shift+Alt+E` starts a message. Restore installs WebKitGTK and uses the pinned launcher's `install.sh` only when the app is missing. The app checks for signed updates itself; use Settings → Check for Updates to check immediately. `./manage update` advances the launcher separately.
 
+The optional Meshify fork pins Omamail 0.15.2 and NSH 0.9.0. Run
+`./setup-omamail-jev key` with the Amp personal secret `TYPESAFE_API_KEY`
+available to put it in the desktop keyring, then `./setup-omamail-jev install`
+with Rust, Node 24+, libsecret and GTK/WebKitGTK development libraries.
+Restart Omamail. `./setup-omamail-jev rollback` restores the original app.
+An upstream update replaces the patch. Reapply it with `install`.
+
+When inbox rows appear, the app sends up to 512 characters each of sender,
+subject and snippet directly to TypeSafe. Local labels do not change provider
+folders or flags. A spam score of at least 85% shows Spam. Only the decision
+is cached under `$XDG_STATE_HOME/omamail/jev` (normally `~/.local/state`).
+Uncached mail stays unlabeled if the keyring or service is unavailable.
+
 `omamail-doctor` checks that Omamail's account list agrees with its system
 keyring entries without printing account names or credentials. If Gmail has a
 token but its account row was replaced by blank setup rows, repair the list
