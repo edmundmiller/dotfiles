@@ -1,16 +1,20 @@
 --- a/Panel.qml
 +++ b/Panel.qml
-@@ -7,10 +7,24 @@
-
+@@ -7,10 +7,28 @@
+ 
  Panel {
    id: root
 -  moduleName: "omarchy.tailscale"
 +  moduleName: "edmundmiller.tailscale"
    ipcTarget: "omarchy.tailscale"
    manageIpc: false
-
+ 
 +  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 +  property bool showingServices: false
++  readonly property var dashboardIcons: [
++    "audiobookshelf", "dagster", "gatus", "hermes", "homeassistant", "homebox",
++    "homebridge", "homepage", "jellyfin", "music-assistant", "openclaw", "opencode", "sparkyfitness"
++  ]
 +  readonly property var entries: showingServices ? tailscale.services : tailscale.peers
 +  readonly property bool entriesLoaded: showingServices ? tailscale.servicesLoaded : tailscale.peersLoaded
 +
@@ -26,7 +30,7 @@
    // Items inside the panel's lazily built content, null until it first
    // opens. Code inside the content reaches its own ids directly.
    readonly property Item panelFlick: panel.loadedContent ? panel.loadedContent.panelFlick : null
-@@ -84,10 +98,10 @@
+@@ -84,10 +102,10 @@
    property string peerQuery: ""
    readonly property var filteredPeers: {
      var query = peerQuery.trim().toLowerCase()
@@ -40,7 +44,7 @@
        var ip = p.TailscaleIPs && p.TailscaleIPs.length > 0 ? String(p.TailscaleIPs[0]) : ""
        var hay = (String(p.DisplayName || "") + " " + String(p.DNSName || "") + " " + ip).toLowerCase()
        if (hay.indexOf(query) !== -1) result.push(p)
-@@ -349,7 +363,9 @@
+@@ -349,7 +367,9 @@
        var account = selectedAccount()
        if (account) tailscale.switchAccount(account.id)
      } else if (focusSection === "peers") {
@@ -51,7 +55,7 @@
      } else if (focusSection === "exitNodes") {
        chooseExitNode(selectedExitNode())
      }
-@@ -409,6 +425,11 @@
+@@ -409,6 +429,11 @@
      close()
    }
 
@@ -63,7 +67,15 @@
    function openSelectedPeerCopyMenu() {
      if (filteredPeers.length === 0 || !peerList) return
      ensureCursor()
-@@ -584,6 +605,7 @@
+@@ -481,6 +506,7 @@
+     id: tailscale
+     settings: root.settings
+     peersWanted: root.opened
++    iconsWanted: root.opened && root.showingServices
+   }
+
+   Connections {
+@@ -584,6 +610,7 @@
        onTabRequested: function(direction) { root.switchPanel(direction) }
        onTextKey: function(t) {
          if (t === "t" || t === "T") tailscale.toggleTailscale()
@@ -71,10 +83,10 @@
          else if (t === "c" || t === "C") tailscale.copyPeerIp(root.selectedPeer())
          else if (t === "n" || t === "N") tailscale.copyPeerName(root.selectedPeer())
          else if (t === "d" || t === "D") tailscale.copyPeerDnsName(root.selectedPeer())
-@@ -841,23 +863,31 @@
+@@ -841,23 +868,31 @@
              width: parent.width
              spacing: Style.space(10)
-
+ 
 -            PanelSectionHeader {
 -              text: {
 -                if (tailscale.peers.length === 0) return Commons.I18n.t("tailscale.machines")
@@ -99,7 +111,7 @@
                foreground: root.foreground
                fontFamily: root.fontFamily
              }
-
+ 
              TextField {
                id: peerSearch
 -              visible: tailscale.peers.length > 8
@@ -111,7 +123,7 @@
                // The field can disappear (account switch to a small tailnet)
                // while a query is typed; a filter with no visible box and no
                // `/` shortcut to clear it would look like missing machines.
-@@ -897,9 +927,9 @@
+@@ -897,9 +932,9 @@
              Text {
                // Only claim an empty tailnet once a full peer fetch has
                // answered; before that the panel is simply still loading.
@@ -123,9 +135,9 @@
                textFormat: Text.PlainText
                color: root.dim
                font.family: root.fontFamily
-@@ -908,9 +938,9 @@
+@@ -908,9 +943,9 @@
              }
-
+ 
              Text {
 -              visible: tailscale.installed && tailscale.active && !tailscale.peersLoaded && tailscale.peers.length === 0
 +              visible: !root.entriesLoaded && root.entries.length === 0
@@ -135,9 +147,9 @@
                textFormat: Text.PlainText
                color: root.dim
                font.family: root.fontFamily
-@@ -919,9 +949,9 @@
+@@ -919,9 +954,9 @@
              }
-
+ 
              Text {
 -              visible: tailscale.peers.length > 0 && root.filteredPeers.length === 0
 +              visible: root.entries.length > 0 && root.filteredPeers.length === 0
@@ -147,7 +159,7 @@
                textFormat: Text.PlainText
                color: root.dim
                font.family: root.fontFamily
-@@ -1299,7 +1329,8 @@
+@@ -1299,7 +1334,8 @@
        onContainsMouseChanged: if (containsMouse) root.setPeerCursor(peerRow.rowIndex)
        onClicked: {
          root.setPeerCursor(peerRow.rowIndex)
@@ -156,17 +168,51 @@
 +        else peerRow.openCopyMenu()
        }
      }
+ 
+@@ -1311,13 +1347,36 @@
+       anchors.rightMargin: Style.space(8)
+       spacing: Style.space(8)
 
-@@ -1313,7 +1344,7 @@
-
-       Text {
-         textFormat: Text.PlainText
+-      Text {
+-        textFormat: Text.PlainText
 -        text: tailscale.osIcon(peer ? peer.OS : "")
-+        text: root.showingServices ? "󰒋" : tailscale.osIcon(peer ? peer.OS : "")
-         color: root.foreground
-         font.family: root.fontFamily
-         font.pixelSize: Style.font.icon
-@@ -1339,10 +1370,11 @@
+-        color: root.foreground
+-        font.family: root.fontFamily
+-        font.pixelSize: Style.font.icon
++      Item {
++        implicitWidth: Style.space(18)
++        implicitHeight: implicitWidth
+         Layout.alignment: Qt.AlignVCenter
++
++        Image {
++          visible: root.showingServices && favicon.status !== Image.Ready
++          anchors.fill: parent
++          source: visible ? Qt.resolvedUrl("icons/" + (root.dashboardIcons.includes(peerRow.peerName) ? peerRow.peerName : "tailscale") + ".png") : ""
++          fillMode: Image.PreserveAspectFit
++        }
++
++        Image {
++          id: favicon
++          anchors.fill: parent
++          source: root.showingServices ? tailscale.icons[peerRow.peerDns] || "" : ""
++          sourceSize: Qt.size(48, 48)
++          fillMode: Image.PreserveAspectFit
++          asynchronous: true
++        }
++
++        Text {
++          anchors.centerIn: parent
++          visible: !root.showingServices
++          textFormat: Text.PlainText
++          text: tailscale.osIcon(peer ? peer.OS : "")
++          color: root.foreground
++          font.family: root.fontFamily
++          font.pixelSize: Style.font.icon
++        }
+       }
+
+       ColumnLayout {
+@@ -1339,10 +1398,11 @@
            textFormat: Text.PlainText
            Layout.fillWidth: true
            text: {
@@ -184,13 +230,40 @@
            font.family: root.fontFamily
 --- a/Service.qml
 +++ b/Service.qml
-@@ -29,6 +29,51 @@
+@@ -29,6 +29,78 @@
    property bool fileSharing: false
    property string authUrl: ""
    property var peers: []
 +  property var services: []
 +  property bool servicesLoaded: false
 +  property bool servicesFailed: false
++  property bool iconsWanted: false
++  property var icons: ({})
++
++  onIconsWantedChanged: if (iconsWanted) loadIcons()
++  onServicesChanged: if (iconsWanted) loadIcons()
++
++  function loadIcons() {
++    if (iconLoader.running) return
++    var hosts = services.filter(s => s.url && !icons[s.DNSName]).map(s => s.DNSName).slice(0, 100)
++    if (!hosts.length) return
++    var script = decodeURIComponent(Qt.resolvedUrl("favicons.py").toString().replace(/^file:\/\//, ""))
++    iconLoader.command = ["/usr/bin/python3", script].concat(hosts)
++    iconLoader.running = true
++  }
++
++  Process {
++    id: iconLoader
++    stdout: SplitParser {
++      onRead: data => {
++        var [host, icon] = JSON.parse(data)
++        if (icon) {
++          root.icons[host] = icon
++          root.iconsChanged()
++        }
++      }
++    }
++  }
 +
 +  function clearServices() {
 +    serviceList.discard = true
@@ -236,7 +309,7 @@
    property var exitNodes: []
    property var tailnetExitNodes: []
    property var mullvadExitNodes: []
-@@ -309,6 +354,10 @@
+@@ -309,6 +381,10 @@
      // while running, and only clear it when tailscale actually went down.
      if (_statusFullPeers) {
        publishPeers(parsed.running ? parsed.peers : [])
@@ -247,7 +320,7 @@
        publishTailnetExitNodes(parsed.running ? parsed.exitNodes : [])
        // A stopped tailnet publishes no peers, so a later light poll finding it
        // running again must not read as "fetched, and this tailnet is empty".
-@@ -689,6 +738,7 @@
+@@ -689,6 +765,7 @@
          root._lastAccountsRefreshMs = 0
          // Optimistic so a rename requested right after a switch takes the
          // in-place path; the next accounts poll confirms it.
@@ -266,3 +339,95 @@
 +  "failed": "Could not load Tailscale services",
 +  "noMatch": "No matching services"
 +}
+--- a/favicons.py
++++ b/favicons.py
+@@ -0,0 +1,89 @@
++"""Discover icons without sending private service names to an icon provider."""
++
++import base64
++import json
++import sys
++from concurrent.futures import ThreadPoolExecutor, as_completed
++from html.parser import HTMLParser
++from http.client import HTTPException, HTTPSConnection
++from urllib.parse import urljoin, urlsplit
++
++
++class Icons(HTMLParser):
++    def __init__(self):
++        super().__init__()
++        self.links = []
++
++    def handle_starttag(self, tag, attrs):
++        if tag == "link":
++            link = dict(attrs)
++            rel = (link.get("rel") or "").lower().split()
++            if link.get("href") and ("icon" in rel or "apple-touch-icon" in rel):
++                self.links.append(link["href"])
++
++
++def fetch(host, url):
++    for _ in range(3):
++        target = urlsplit(url)
++        if target.scheme != "https" or target.netloc != host:
++            return None
++        conn = HTTPSConnection(host, timeout=3)
++        try:
++            conn.request(
++                "GET",
++                target._replace(scheme="", netloc="", fragment="").geturl() or "/",
++            )
++            response = conn.getresponse()
++            if response.status == 200:
++                return url, response.headers.get_content_type(), response.read(262145)
++            if response.status not in (
++                301,
++                302,
++                303,
++                307,
++                308,
++            ) or not response.getheader("Location"):
++                return None
++            url = urljoin(url, response.getheader("Location"))
++        finally:
++            conn.close()
++
++
++def discover(host):
++    base = f"https://{host}/"
++    icons = Icons()
++    try:
++        page = fetch(host, base)
++        if page and page[1] == "text/html":
++            base = page[0]
++            icons.feed(page[2].decode(errors="replace"))
++        for path in icons.links[:3] + ["/favicon.ico"]:
++            try:
++                result = fetch(host, urljoin(base, path))
++            except (OSError, HTTPException, ValueError):
++                continue
++            if not result:
++                continue
++            _, mime, data = result
++            if (
++                mime
++                in (
++                    "image/png",
++                    "image/svg+xml",
++                    "image/x-icon",
++                    "image/vnd.microsoft.icon",
++                    "image/webp",
++                    "image/jpeg",
++                )
++                and 0 < len(data) <= 262144
++            ):
++                return f"data:{mime};base64," + base64.b64encode(data).decode()
++    except (OSError, HTTPException, ValueError):
++        return None
++
++
++if __name__ == "__main__":
++    with ThreadPoolExecutor(max_workers=6) as pool:
++        pending = {pool.submit(discover, host): host for host in sys.argv[1:]}
++        for task in as_completed(pending):
++            print(json.dumps([pending[task], task.result()]), flush=True)

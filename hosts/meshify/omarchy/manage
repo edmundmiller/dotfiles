@@ -1238,6 +1238,9 @@ stage_panel() {
     "$stage/manifest.json" > "$stage/manifest.tmp"
   mv "$stage/manifest.tmp" "$stage/manifest.json"
   patch --quiet --batch --fuzz=0 -d "$stage" -p1 < "$SCRIPT_DIR/patches/$patch_file"
+  if [[ $source == panels/tailscale ]]; then
+    cp -a "$SCRIPT_DIR/patches/tailscale-icons" "$stage/icons"
+  fi
   if (( ! NO_SYSTEM )); then omarchy plugin validate "$stage"; fi
   PANEL_IDS+=("$id")
 }

@@ -377,6 +377,57 @@ class ManageCliTest(unittest.TestCase):
             self.assertTrue(reading.get("limitsStale"))
             self.assertEqual(reading["limitsFetchedAt"], 123)
 
+    def test_generated_panel_restore_and_drift(self) -> None:
+        self.write_minimal_module()
+        env = self.locked_install_environment()
+        env["OMARCHY_PATH"] = str(self.root / "omarchy")
+        stock = Path(env["OMARCHY_PATH"]) / "shell/plugins"
+        patches = self.module / "patches"
+        icons = patches / "tailscale-icons"
+        icons.mkdir(parents=True)
+        (icons / "fallback.png").write_bytes(b"icon")
+        ids = ["edmundmiller.agents", "edmundmiller.tailscale"]
+        self.write_json(
+            "config/omarchy/shell.json",
+            {"bar": {"layout": {"right": [{"id": name} for name in ids]}}},
+        )
+        manifest = json.loads((self.module / "manifest.json").read_text())
+        manifest["inventory"]["generated"] = [".config/omarchy/plugins/*"]
+        self.write_json("manifest.json", manifest)
+        for source, patch in (
+            ("agents", "agents-remaining"),
+            ("panels/tailscale", "tailscale-services"),
+        ):
+            plugin = stock / source
+            plugin.mkdir(parents=True)
+            (plugin / "manifest.json").write_text(
+                json.dumps({"id": f"omarchy.{plugin.name}"})
+            )
+            (plugin / "Panel.qml").write_text("stock\n")
+            (patches / f"{patch}.patch").write_text(
+                "--- a/Panel.qml\n+++ b/Panel.qml\n@@ -1 +1 @@\n-stock\n+patched\n"
+            )
+        args = ("--home", str(self.home), "--no-secrets")
+        plugins = self.home / ".config/omarchy/plugins"
+        for _ in range(2):
+            result = self.run_manage("restore", *args, "--no-system", env=env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for name in ids:
+                self.assertTrue((plugins / name / "Panel.qml").is_file())
+                self.assertEqual(
+                    (plugins / name / "Panel.qml").read_text(), "patched\n"
+                )
+        disabled = self.run_manage("check", *args, env=env)
+        for name in ids:
+            self.assertIn(f"plugin is not enabled: {name}", disabled.stderr)
+        (plugins / ids[0] / "Panel.qml").write_text("edited\n")
+        (plugins / ids[1] / "icons/fallback.png").unlink()
+        drift = self.run_manage("check", *args, "--no-system", env=env)
+        self.assertNotEqual(drift.returncode, 0)
+        for name in ids:
+            self.assertIn(f"generated panel drift: {name}", drift.stderr)
+        self.assertEqual((plugins / ids[0] / "Panel.qml").read_text(), "edited\n")
+
     def test_restore_preserves_launcher_safeguards(self) -> None:
         self.write_minimal_module()
         declared = json.loads((MANAGE.parent / "manifest.json").read_text())
