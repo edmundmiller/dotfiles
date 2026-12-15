@@ -134,3 +134,8 @@ mkdir -p "$HOME/.local/state"
 "$nix_bin" build --print-build-logs --impure --file "$repo_root/.agents/orb-tools.nix" \
   --arg withHey "$with_hey" \
   --out-link "$HOME/.local/state/dotfiles-orb-tools"
+
+if [[ "${DOTFILES_ORB_GATUS:-0}" == 1 ]]; then
+  step "Prepare the opt-in Gatus network pilot"
+  bash "$repo_root/.agents/gatus-pilot" setup
+fi

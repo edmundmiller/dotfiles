@@ -1199,6 +1199,7 @@
                       fileset = lib.fileset.unions [
                         ./.agents/setup
                         ./.agents/resume
+                        ./.agents/gatus-pilot
                         ./.agents/nix-env.sh
                         ./.agents/orb-tools.nix
                         ./.agents/mise-binary.nix

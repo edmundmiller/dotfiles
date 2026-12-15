@@ -13,6 +13,125 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class OrbSetupTests(unittest.TestCase):
+    def test_gatus_pilot_is_opt_in_and_keeps_identity_out_of_snapshots(self):
+        bash = shutil.which("bash")
+        pilot = ROOT / ".agents/gatus-pilot"
+        disabled = subprocess.run(
+            [bash, str(pilot), "resume"],
+            env={"PATH": "", "DOTFILES_ORB_GATUS": "0"},
+            capture_output=True, text=True,
+        )
+        self.assertEqual(disabled.returncode, 0, disabled.stderr)
+        self.assertEqual(disabled.stdout + disabled.stderr, "")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tools = root / "tools"
+            tools.mkdir()
+            tokens = root / "tokens"
+            tokens.mkdir()
+            for name in ("etc/apt/sources.list.d", "usr/share/keyrings", "usr/sbin"):
+                (root / name).mkdir(parents=True)
+            release = root / "etc/os-release"
+            release.write_text("ID=debian\nVERSION_CODENAME=trixie\n")
+            script = pilot.read_text()
+            for prefix in ("/etc/", "/usr/share/", "/usr/sbin/", "/var/lib/"):
+                script = script.replace(prefix, f"{root}{prefix}")
+            local = root / "pilot"
+            local.write_text(script)
+
+            def tool(name, body):
+                path = tools / name
+                path.write_text(f"#!{bash}\nset -eu\n{body}\n")
+                path.chmod(0o755)
+
+            tool("sudo", 'exec "$@"')
+            tool("systemd-detect-virt", 'exit "${CONTAINER:-1}"')
+            tool("systemctl", 'printf "%s\\n" "$*" > "$FIXTURE/unit"')
+            tool("apt-get", 'exit "${INSTALL_STATUS:-0}"')
+            tool("curl", "echo signed-repository-fixture")
+            tool("amp", '''
+[[ "$*" == "orb id-token --audience fixture-audience --subject-scope project" ]]
+printf fixture-token
+exit "${TOKEN_STATUS:-0}"
+''')
+            env = {
+                **os.environ, "PATH": f"{tools}:{os.environ['PATH']}",
+                "DOTFILES_ORB_GATUS": "1", "AMP_ORB": "1",
+                "AMP_PROJECT_ID": "fixture-project", "AMP_THREAD_ID": "fixture-thread",
+                "TAILSCALE_CLIENT_ID": "fixture-client", "TAILSCALE_AUDIENCE": "fixture-audience",
+                "TMPDIR": str(tokens), "FIXTURE": str(root),
+            }
+
+            def run(phase, **overrides):
+                return subprocess.run(
+                    [bash, str(local), phase], env={**env, **overrides},
+                    capture_output=True, text=True,
+                )
+
+            policy = root / "usr/sbin/policy-rc.d"
+            policy.write_text("existing-policy\n")
+            policy.chmod(0o751)
+            failed = run("setup", INSTALL_STATUS="42")
+            self.assertEqual(failed.returncode, 42, failed.stderr)
+            self.assertEqual(policy.read_text(), "existing-policy\n")
+            self.assertEqual(policy.stat().st_mode & 0o777, 0o751)
+            self.assertEqual(list(tokens.iterdir()), [])
+            installed = run("setup")
+            self.assertEqual(installed.returncode, 0, installed.stderr)
+            self.assertEqual(policy.read_text(), "existing-policy\n")
+            self.assertEqual((root / "unit").read_text().strip(), "disable --now tailscaled.service")
+
+            policy.unlink()
+            failed = run("setup", INSTALL_STATUS="42")
+            self.assertEqual(failed.returncode, 42, failed.stderr)
+            self.assertFalse(policy.exists())
+            tool("tailscale", "exit 0")
+            for _ in range(2):
+                warm = run("setup", INSTALL_STATUS="42")
+                self.assertEqual(warm.returncode, 0, warm.stderr)
+                self.assertFalse(policy.exists())
+
+            state = root / "var/lib/tailscale/tailscaled.state"
+            state.parent.mkdir(parents=True)
+            state.write_text("existing-identity")
+            refused = run("setup")
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("use a clean Orb snapshot", refused.stderr)
+            self.assertEqual(state.read_text(), "existing-identity")
+
+            tool("tailscale", '''
+[[ "$1" == up ]]
+for arg in "$@"; do
+  if [[ "$arg" == --id-token=file:* ]]; then
+    file=${arg#--id-token=file:}
+    [[ "$(stat -c %a "$file")" == 600 && "$(cat "$file")" == fixture-token ]]
+  fi
+done
+printf '%s\\n' "$@" > "$FIXTURE/enrollment"
+''')
+            for _ in range(2):
+                resumed = run("resume")
+                self.assertEqual(resumed.returncode, 0, resumed.stderr)
+                self.assertNotIn("fixture-token", resumed.stdout + resumed.stderr)
+                self.assertEqual(list(tokens.iterdir()), [])
+            flags = (root / "enrollment").read_text().splitlines()
+            for flag in (
+                "--client-id=fixture-client?ephemeral=true", "--advertise-tags=tag:amp-orb-gatus",
+                "--accept-routes=false", "--exit-node=", "--ssh=false", "--shields-up=true",
+            ):
+                self.assertIn(flag, flags)
+            self.assertIn("TS_ASSUME_NETWORK_UP_FOR_TEST=true", (root / "etc/systemd/system/tailscaled.service.d/amp-orb.conf").read_text())
+            failed = run("resume", TOKEN_STATUS="43")
+            self.assertEqual(failed.returncode, 43, failed.stderr)
+            self.assertEqual(list(tokens.iterdir()), [])
+            missing = run("resume", TAILSCALE_CLIENT_ID="")
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("TAILSCALE_CLIENT_ID", missing.stderr)
+            container = run("resume", CONTAINER="0")
+            self.assertNotEqual(container.returncode, 0)
+            self.assertIn("container-based", container.stderr)
+
     @unittest.skipIf(
         Path("/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh").exists(),
         "system Nix profile takes precedence over store discovery",

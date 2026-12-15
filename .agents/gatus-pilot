@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Opt-in E2B pilot. Tailnet policy, not these flags, restricts destinations.
+set -euo pipefail
+
+[[ "${DOTFILES_ORB_GATUS:-0}" == 1 ]] || exit 0
+[[ "${AMP_ORB:-}" == 1 ]] || { echo "Gatus pilot requires an Amp Orb" >&2; exit 1; }
+if systemd-detect-virt --container --quiet; then
+  echo "Gatus pilot does not support container-based Orb providers" >&2
+  exit 1
+fi
+[[ $# == 1 ]] || { echo "Usage: gatus-pilot setup|resume|read" >&2; exit 1; }
+
+case "$1" in
+  setup)
+    # Refuse to snapshot a previously authenticated machine. Never erase it.
+    if sudo test -s /var/lib/tailscale/tailscaled.state; then
+      echo "Tailscale state exists; use a clean Orb snapshot for this pilot" >&2
+      exit 1
+    fi
+    if ! command -v tailscale >/dev/null 2>&1; then
+      # shellcheck disable=SC1091
+      source /etc/os-release
+      [[ "$ID" == debian && "$VERSION_CODENAME" =~ ^(bookworm|trixie)$ ]] || {
+        echo "Unsupported Debian release for the Gatus pilot" >&2; exit 1;
+      }
+      curl -fsSL "https://pkgs.tailscale.com/stable/debian/$VERSION_CODENAME.noarmor.gpg" \
+        | sudo tee /usr/share/keyrings/tailscale-archive-keyring.gpg >/dev/null
+      curl -fsSL "https://pkgs.tailscale.com/stable/debian/$VERSION_CODENAME.tailscale-keyring.list" \
+        | sudo tee /etc/apt/sources.list.d/tailscale.list >/dev/null
+      (
+        # Prevent package installation from creating machine identity in setup.
+        backup=$(mktemp)
+        existed=false
+        if [[ -e /usr/sbin/policy-rc.d ]]; then
+          sudo cp -p /usr/sbin/policy-rc.d "$backup"
+          existed=true
+        fi
+        # shellcheck disable=SC2329 # Invoked by the EXIT trap.
+        restore_policy() {
+          if [[ "$existed" == true ]]; then
+            sudo cp -p "$backup" /usr/sbin/policy-rc.d
+          else
+            sudo rm -f /usr/sbin/policy-rc.d
+          fi
+          rm -f "$backup"
+        }
+        trap restore_policy EXIT
+        printf '#!/bin/sh\nexit 101\n' | sudo tee /usr/sbin/policy-rc.d >/dev/null
+        sudo chmod 0755 /usr/sbin/policy-rc.d
+        sudo apt-get update
+        sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tailscale
+      )
+    fi
+    sudo systemctl disable --now tailscaled.service
+    ;;
+  resume)
+    : "${AMP_PROJECT_ID:?Missing Amp project identity}"
+    : "${AMP_THREAD_ID:?Missing Amp thread identity}"
+    : "${TAILSCALE_CLIENT_ID:?Set the approved project TAILSCALE_CLIENT_ID}"
+    : "${TAILSCALE_AUDIENCE:?Set the approved project TAILSCALE_AUDIENCE}"
+    command -v tailscale >/dev/null 2>&1 || {
+      echo "Tailscale is missing; run the approved pilot setup first" >&2; exit 1;
+    }
+    sudo install -d /etc/systemd/system/tailscaled.service.d
+    sudo tee /etc/systemd/system/tailscaled.service.d/amp-orb.conf >/dev/null <<'EOF'
+[Service]
+Environment=TS_ASSUME_NETWORK_UP_FOR_TEST=true
+EOF
+    sudo systemctl daemon-reload
+    sudo systemctl restart tailscaled.service
+    (
+      umask 077
+      token_file=$(mktemp)
+      trap 'rm -f "$token_file"' EXIT
+      amp orb id-token --audience "$TAILSCALE_AUDIENCE" --subject-scope project > "$token_file"
+      sudo tailscale up \
+        --client-id="${TAILSCALE_CLIENT_ID}?ephemeral=true" \
+        --id-token="file:$token_file" \
+        --advertise-tags=tag:amp-orb-gatus \
+        --hostname="amp-gatus-${AMP_THREAD_ID: -12}" \
+        --accept-routes=false --accept-dns=true --exit-node= \
+        --ssh=false --shields-up=true --timeout=15s
+    )
+    ;;
+  read)
+    # No redirects, alternate URLs, credentials, POSTs, or automatic retries.
+    curl --disable --noproxy '*' --proto '=https' --fail --silent --show-error \
+      --location --max-redirs 0 \
+      --connect-timeout 5 --max-time 15 \
+      https://gatus.cinnamon-rooster.ts.net/api/v1/endpoints/statuses
+    ;;
+  *) echo "Usage: gatus-pilot setup|resume|read" >&2; exit 1 ;;
+esac

@@ -64,3 +64,7 @@ for command in agent-run nix jj mise prek; do
 done
 
 echo "Orb prerequisites and agent commands are ready."
+
+if [[ "${DOTFILES_ORB_GATUS:-0}" == 1 ]]; then
+  bash "$repo_root/.agents/gatus-pilot" resume
+fi
