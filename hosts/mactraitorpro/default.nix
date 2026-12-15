@@ -198,7 +198,7 @@ in
       desktop = {
         apps.raycast.enable = true;
         apps.audioPriorityBar.enable = true;
-        apps.lookawayBusylight.enable = true;
+        apps.meetingBusylight.enable = true;
         apps.djiMicMiniReceiverMute.enable = true;
         apps.spaceman.enable = true;
         apps.hex = {

@@ -32,6 +32,6 @@ Operational runbooks for the dotfiles infrastructure.
 | [discrawl-r2-backup.md](discrawl-r2-backup.md)                               | Backing up or restoring the Discrawl archive in R2                                  |
 | [screentime-r2-backup.md](screentime-r2-backup.md)                           | Backing up or restoring macOS app-usage history in R2                               |
 | [macos-indexing.md](macos-indexing.md)                                       | Spotlight indexes development churn or source backups are missing                   |
-| [lookaway-busylight.md](lookaway-busylight.md)                               | LookAway does not drive the Busylight/Luxafor status light                          |
+| [meeting-busylight.md](meeting-busylight.md)                                 | The Busylight/Luxafor status light does not follow meetings                         |
 | [skillkit-amp-pi.md](skillkit-amp-pi.md)                                     | Skillkit loses its Amp/Pi patch after a reinstall                                   |
 | [spaceman.md](spaceman.md)                                                   | Installing or operating Spaceman workspaces on the Macs                             |

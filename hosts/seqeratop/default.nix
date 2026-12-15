@@ -188,7 +188,7 @@
 
       desktop = {
         apps.audioPriorityBar.enable = true;
-        apps.lookawayBusylight = {
+        apps.meetingBusylight = {
           enable = true;
           meetingEndStatus = "offline";
         };
