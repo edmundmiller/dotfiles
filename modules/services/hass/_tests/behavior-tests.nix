@@ -64,8 +64,16 @@ let
   );
   monicaConfig = pkgs.writeText "monica-routine-config.json" (
     builtins.toJSON {
+      input_datetime = { inherit (haConfig.input_datetime) shared_bedtime; };
       input_text = {
-        inherit (haConfig.input_text) monica_routine_started_at monica_in_bed_at;
+        inherit (haConfig.input_text)
+          monica_routine_started_at
+          monica_in_bed_at
+          edmund_in_bed_at
+          bedtime_target
+          edmund_bedtime_cue
+          monica_bedtime_cue
+          ;
       };
       input_boolean = { inherit (haConfig.input_boolean) goodnight; };
       timer = { inherit (haConfig.timer) mirror_bedtime; };
@@ -80,6 +88,11 @@ let
         builtins.elem automation.id [
           "monica_mirror_nfc_get_ready_for_bed"
           "monica_nightstand_nfc_goodnight"
+          "edmund_bedtime_check_in"
+          "monica_bedtime_check_in"
+          "initialize_shared_bedtime"
+          "personal_bedtime_reminders"
+          "clear_bedtime_live_activity"
         ]
       ) haConfig.automation;
     }

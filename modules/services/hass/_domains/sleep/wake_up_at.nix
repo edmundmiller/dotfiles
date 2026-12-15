@@ -5,7 +5,7 @@
 # separate from the schedule/homeostasis logic.
 { lib, ... }:
 let
-  inherit (import ../../_lib.nix) ensureEnabled notificationPalette;
+  inherit (import ../../_lib.nix) ensureEnabled;
 
   edmund = {
     # Eight Sleep next alarm timestamp. iOS Home Assistant Companion does not
@@ -17,10 +17,6 @@ let
     # Person presence entity; the homeostasis automation only runs when Edmund
     # is home so travel/away alarms do not drive apartment lighting.
     presence = "person.edmund_miller";
-
-    # Edmund's phone notification service. Monica is intentionally future-only
-    # until the fallback alarm/presence path is added.
-    notify = "notify.mobile_app_edmunds_iphone";
   };
 
   busyBarBaseUrl = "http://192.168.1.207";
@@ -473,29 +469,9 @@ in
                   action = "script.turn_on";
                   target.entity_id = "script.get_ready_for_bed";
                 }
-                # Set the phase helper explicitly before notifying so the
-                # 5-minute homeostasis loop cannot send repeated nudges if the
-                # script is still running or fails before updating the helper.
                 {
                   action = "input_boolean.turn_on";
                   target.entity_id = "input_boolean.get_ready_for_bed_done";
-                }
-                {
-                  action = "${edmund.notify}";
-                  data = {
-                    title = "Bedtime";
-                    message = "Start bedtime prep. Good Night target is {{ goodnight_ts | timestamp_custom('%-I:%M %p', true) }}.";
-                    data = {
-                      tag = "edmund-bedtime";
-                      live_update = true;
-                      critical_text = "Get Ready";
-                      progress = 1;
-                      progress_max = 3;
-                      notification_icon = "mdi:bed-clock";
-                      # Use the light palette tone against the dark Live Activity.
-                      notification_icon_color = notificationPalette.home.color;
-                    };
-                  };
                 }
               ];
             }
@@ -511,24 +487,6 @@ in
                   action = "script.turn_on";
                   target.entity_id = "script.goodnight";
                 }
-                {
-                  action = "${edmund.notify}";
-                  data = {
-                    title = "Bedtime";
-                    message = "Time to get in bed. Sleep target is {{ sleep_ts | timestamp_custom('%-I:%M %p', true) }} for {{ ideal_wake_ts | timestamp_custom('%-I:%M %p', true) }}–{{ alarm_ts | timestamp_custom('%-I:%M %p', true) }} smart wake window.";
-                    data = {
-                      tag = "edmund-bedtime";
-                      live_update = true;
-                      critical_text = "Good Night";
-                      progress = 2;
-                      progress_max = 3;
-                      notification_icon = "mdi:bed";
-                      notification_icon_color = notificationPalette.home.color;
-                    };
-                  };
-                }
-                # Future: also notify Monica when her alarm/presence path is added.
-                # { action = "notify.mobile_app_monicas_iphone"; data = { title = "🛏️ Good Night"; message = "Time to get in bed."; }; }
               ];
             }
             {
@@ -542,22 +500,6 @@ in
                 {
                   action = "script.turn_on";
                   target.entity_id = "script.sleep";
-                }
-                {
-                  action = edmund.notify;
-                  data = {
-                    title = "Bedtime";
-                    message = "Time to sleep. Smart wake window: {{ ideal_wake_ts | timestamp_custom('%-I:%M %p', true) }}–{{ alarm_ts | timestamp_custom('%-I:%M %p', true) }}.";
-                    data = {
-                      tag = "edmund-bedtime";
-                      live_update = true;
-                      critical_text = "Sleep";
-                      progress = 3;
-                      progress_max = 3;
-                      notification_icon = "mdi:sleep";
-                      notification_icon_color = notificationPalette.success.color;
-                    };
-                  };
                 }
               ];
             }
@@ -579,44 +521,11 @@ in
                   action = "input_boolean.turn_on";
                   target.entity_id = "input_boolean.winding_down_done";
                 }
-                {
-                  action = edmund.notify;
-                  data = {
-                    title = "Bedtime";
-                    message = "Winding down. Start bedtime prep at {{ get_ready_ts | timestamp_custom('%-I:%M %p', true) }}.";
-                    data = {
-                      tag = "edmund-bedtime";
-                      live_update = true;
-                      critical_text = "Wind Down";
-                      progress = 0;
-                      progress_max = 3;
-                      notification_icon = "mdi:weather-night";
-                      notification_icon_color = notificationPalette.home.color;
-                    };
-                  };
-                }
               ];
             }
           ];
         }
       ];
-    }
-
-    {
-      alias = "Clear Bedtime Live Activity";
-      id = "clear_bedtime_live_activity";
-      mode = "single";
-      trigger = {
-        platform = "time";
-        at = "00:00:00";
-      };
-      action = {
-        action = edmund.notify;
-        data = {
-          message = "clear_notification";
-          data.tag = "edmund-bedtime";
-        };
-      };
     }
 
     {
@@ -643,11 +552,15 @@ in
         }
         {
           platform = "state";
-          entity_id = edmund.nextAlarm;
+          entity_id = "input_text.bedtime_target";
         }
         {
           platform = "state";
-          entity_id = edmund.presence;
+          entity_id = [
+            edmund.presence
+            "person.moni"
+          ];
+          to = null;
         }
         {
           platform = "state";
@@ -679,14 +592,7 @@ in
           {%- if test_target -%}
             {{ as_timestamp(as_datetime(test_target)) }}
           {%- else -%}
-            {%- set raw_alarm = states('${edmund.nextAlarm}') -%}
-            {%- set base_now = now() -%}
-            {%- set wake = base_now + timedelta(days=1) -%}
-            {%- set weekend = wake.isoweekday() in [6, 7] -%}
-            {%- set fallback = as_timestamp(wake.replace(hour=(8 if weekend else 7), minute=(0 if weekend else 45), second=0, microsecond=0)) -%}
-            {%- set latest_wake = as_timestamp(raw_alarm, fallback) if raw_alarm not in ['unknown', 'unavailable', 'none', ""] else fallback -%}
-            {%- set ideal_wake = latest_wake - 30 * 60 -%}
-            {{ ideal_wake - 6 * 90 * 60 - 15 * 60 }}
+            {{ as_timestamp(states('input_text.bedtime_target'), 0) }}
           {%- endif -%}
         '';
         now_ts = ''
@@ -718,6 +624,11 @@ in
                     {
                       condition = "state";
                       entity_id = edmund.presence;
+                      state = "home";
+                    }
+                    {
+                      condition = "state";
+                      entity_id = "person.moni";
                       state = "home";
                     }
                   ];

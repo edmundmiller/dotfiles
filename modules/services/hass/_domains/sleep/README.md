@@ -40,21 +40,58 @@ Timing rules:
 - **Get Ready for Bed:** Good Night minus 10 minutes (prep buffer)
 - **Winding Down:** Sleep minus 60 minutes (circadian prelude)
 
-### iPhone bedtime Live Activity
+### Personal reminders share one in-bed target
 
-Scheduled phases update one `edmund-bedtime` Live Activity on Edmund's iPhone:
-Winding Down (0%), Get Ready for Bed (33%), Good Night (67%), and Sleep (100%).
-Progress represents scheduled phases, not verified completion of personal tasks.
-The static title is **Bedtime**; each update includes the phase instructions and
-target times. No chronometer is set because iOS replaces the message with its
-timer. Updates replace the previous banners and arrive silently on phase changes,
-not on every scheduler tick. The activity is cleared at midnight, when the
-scheduling window closes. Manual/voice scripts do not send these phase updates.
+Change **Shared in-bed target** (`input_datetime.shared_bedtime`) in Home Assistant
+under Settings → Devices & services → Helpers. The default is 22:00 every night.
+Use 20:45–23:44 to fit wind-down and Sleep before midnight. When Edmund is home,
+a valid Eight Sleep alarm minus 9 h 45 min takes precedence within that range.
+HA retains tonight's target if the alarm disappears and freezes it at wind-down.
+The BUSY Bar uses the same target. Changing the reminder clock does not move the
+Focus-gated room controls or the alarm-relative lighting schedule above.
+
+| Default | Monica               | Edmund               |
+| ------- | -------------------- | -------------------- |
+| 21:15   | Silent Live Activity | Silent Live Activity |
+| 21:35   | Get ready (25 min)   |                      |
+| 21:50   |                      | Get ready (10 min)   |
+| 22:00   | Time to get in bed   | Time to get in bed   |
+| 22:15   | Silent Sleep update  | Silent Sleep update  |
+
+The prep and in-bed pushes request time-sensitive delivery. Allow it in iOS
+notification and Focus settings. The buttons deliberately run the shared Get
+Ready or Good Night scripts. Ignoring a reminder never operates devices.
+The clock checks every minute, at startup and on return. A phone away gets no
+new cue, unknown presence gets a silent update, and a late return gets only the
+current step. Each phone remembers its own last cue across restarts. Good Night,
+Sleep or a personal check-in ends reminders. Midnight clears both phones.
 
 Requires Home Assistant Core 2026.7+, iOS 17.2+, a Companion app supporting Live
 Activities, and Live Activities enabled for Home Assistant on the phone. The phone
 must reach HA for the token handshake. See the
 [Companion documentation](https://companion.home-assistant.io/docs/notifications/live-activities/).
+
+### Optional nightstand check-in without tapping the HA banner
+
+On **each iPhone** open Companion once and confirm the home server works. In
+Shortcuts → Automation, edit any existing automation for this tag or tap + → NFC
+→ Scan. Hold the top of the phone near the nightstand tag. Name it Bedtime.
+Select **Run Immediately**, turn **Notify When Run** off if shown, then Next →
+New Blank Automation → Add Action → Home Assistant → **Fire event**. Select the
+home server. Enter `bedtime_check_in` for Event name and the matching JSON for
+Event data. Save with Done and grant any first-use permission while unlocked.
+
+| Phone  | Event data            |
+| ------ | --------------------- |
+| Edmund | `{"person":"edmund"}` |
+| Monica | `{"person":"monica"}` |
+
+Use the same physical tag, without rewriting it. Wake the screen to scan. Ignore
+the separate HA tag URL banner: tapping that uses the older Monica-only behavior
+below. Do not send `tag_scanned` from Shortcuts. Each person's first check-in
+from 20:00 until 04:00 sets `input_text.<person>_in_bed_at`. Repeat check-ins
+do nothing. Monica's check-in also finishes her mirror timer and measurement.
+Neither phone needs a scan for the scheduled reminders or automatic Sleep.
 
 ### Monica's NFC routine tracking
 
@@ -94,23 +131,10 @@ until the first nightstand scan. Scheduled sleep phases remain independent.
 duration sensor in isolated Home Assistant, without physical integrations.
 It covers midnight, duplicate taps, missed scans, restarts, reminder expiry,
 and the yearly archive's inclusive 365-day cutoff.
-Export the relevant config and run with a Python environment containing HA:
+Run the suite with the merged NUC configuration on Linux:
 
 ```sh
-nix-instantiate --eval --strict --json --expr '
-  let c = (import ./modules/services/hass/_domains/sleep/default.nix {
-    lib.mkAfter = x: x;
-    pkgs.systemd = "/unused";
-  }).services.home-assistant.config;
-  in {
-    inherit (c) input_text input_boolean timer;
-    template = builtins.filter (t: t ? sensor) c.template;
-    automation = builtins.filter (a: builtins.elem a.id [
-      "monica_mirror_nfc_get_ready_for_bed" "monica_nightstand_nfc_goodnight"
-    ]) c.automation;
-  }
-' > /tmp/monica-routine.json
-python modules/services/hass/_tests/test_monica_routine.py /tmp/monica-routine.json -v
+nix build --no-link .#checks.x86_64-linux.ha-behavior-tests
 ```
 
 ### Mirror NFC countdown

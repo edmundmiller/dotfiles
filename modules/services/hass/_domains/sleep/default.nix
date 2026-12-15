@@ -266,6 +266,7 @@ in
 {
   imports = [
     ./wake_up_at.nix
+    ./reminders.nix
     ./focus.nix
   ];
 

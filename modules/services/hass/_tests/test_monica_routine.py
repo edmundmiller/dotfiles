@@ -33,10 +33,14 @@ class MonicaRoutineTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.directory.cleanup)
         self.config = copy.deepcopy(CONFIG)
         for automation in self.config["automation"]:
+            if "_nfc_" not in automation["id"]:
+                continue
             self.assertEqual(automation["action"][-1], {"delay": "00:00:10"})
             automation["action"][-1] = {"delay": {"milliseconds": 200}}
         self.calls = []
-        await self.start_hass()
+        self.notifications = []
+        with self.at("12:00"):
+            await self.start_hass()
 
     async def start_hass(self):
         self.hass = HomeAssistant(self.directory.name)
@@ -46,6 +50,7 @@ class MonicaRoutineTest(unittest.IsolatedAsyncioTestCase):
         await bootstrap.async_load_base_functionality(self.hass)
         await self.hass.config.async_set_time_zone("America/Chicago")
         for domain in (
+            "input_datetime",
             "input_text",
             "input_boolean",
             "timer",
@@ -58,6 +63,11 @@ class MonicaRoutineTest(unittest.IsolatedAsyncioTestCase):
         async def record_script(call):
             self.calls.append(call.service)
 
+        async def notify(call):
+            self.notifications.append((call.service, call.data))
+
+        for phone in ("mobile_app_edmunds_iphone", "mobile_app_monicas_iphone"):
+            self.hass.services.async_register("notify", phone, notify)
         # Observe requests to existing scripts without loading physical integrations.
         for service in ("goodnight", "get_ready_for_bed"):
             self.hass.services.async_register("script", service, record_script)
@@ -77,6 +87,135 @@ class MonicaRoutineTest(unittest.IsolatedAsyncioTestCase):
 
     def state(self, entity):
         return self.hass.states.get(entity).state
+
+    def at(self, time):
+        when = datetime.fromisoformat(f"2026-12-07T{time}").replace(tzinfo=CENTRAL)
+        return patch.object(dt_util, "now", return_value=when)
+
+    async def update(self, time, entity, value):
+        with self.at(time):
+            self.hass.states.async_set(entity, value)
+            await self.hass.async_block_till_done()
+
+    async def event(self, time, name, **data):
+        with self.at(time):
+            self.hass.bus.async_fire(name, data)
+            await self.hass.async_block_till_done()
+
+    def alerts(self):
+        return [
+            (phone, data)
+            for phone, data in self.notifications
+            if "actions" in data["data"]
+        ]
+
+    async def test_shared_target_independent_cues_and_buttons(self):
+        self.assertEqual(self.state("input_datetime.shared_bedtime"), "22:00:00")
+        await self.update("20:00", "person.moni", "home")
+        await self.update("20:01", "person.edmund_miller", "home")
+        alarm = "sensor.edmund_s_eight_sleep_side_next_alarm"
+        await self.update("21:15", alarm, "unknown")
+        activity = [d for _, d in self.notifications if d["data"].get("live_update")]
+        self.assertCountEqual(
+            [d["message"] for d in activity],
+            [
+                "Start getting ready at 9:35 PM. In bed by 10:00 PM.",
+                "Start getting ready at 9:50 PM. In bed by 10:00 PM.",
+            ],
+        )
+        self.assertEqual(self.alerts(), [])
+        await self.update("21:35", alarm, "unavailable")
+        await self.update("21:36", alarm, "2026-12-08T08:30:00-06:00")
+        self.assertEqual([p for p, _ in self.alerts()], ["mobile_app_monicas_iphone"])
+        await self.update("21:50", alarm, "unknown")
+        self.assertEqual(self.alerts()[1][0], "mobile_app_edmunds_iphone")
+        self.assertEqual(self.calls, [])
+        button = "mobile_app_notification_action"
+        prep = self.alerts()[1][1]["data"]["actions"][0]["action"]
+        await self.event("21:51", button, action=prep)
+        self.assertEqual(self.calls, ["get_ready_for_bed"])
+        await self.update("22:00", alarm, "unavailable")
+        self.assertCountEqual(
+            [p for p, _ in self.alerts()[2:]],
+            ["mobile_app_edmunds_iphone", "mobile_app_monicas_iphone"],
+        )
+        await self.event("22:01", button, action=prep)
+        await self.event(
+            "22:02", button, action=self.alerts()[-1][1]["data"]["actions"][0]["action"]
+        )
+        self.assertEqual(self.calls, ["get_ready_for_bed", "goodnight"])
+
+    async def test_restart_and_late_arrival_only_resume_current_step(self):
+        await self.update("20:00", "person.edmund_miller", "not_home")
+        await self.update("21:40", "person.moni", "home")
+        self.assertEqual([p for p, _ in self.alerts()], ["mobile_app_monicas_iphone"])
+        await self.hass.async_stop()
+        with self.at("21:45"):
+            await self.start_hass()
+        await self.update("21:46", "person.moni", "home")
+        self.assertEqual(len(self.alerts()), 1)
+        await self.update("23:54", "person.edmund_miller", "home")
+        self.assertEqual(self.notifications[-1][1]["data"]["progress"], 3)
+        self.assertEqual(len(self.alerts()), 1)
+        await self.update("23:55", "scene.sleep", "2026-12-08T05:55:00+00:00")
+        self.assertEqual(
+            {d["data"]["tag"] for _, d in self.notifications[-4:]},
+            {
+                "edmund-bedtime",
+                "edmund-bedtime-alert",
+                "monica-bedtime",
+                "monica-bedtime-alert",
+            },
+        )
+        self.assertEqual(self.calls, [])
+
+    async def test_shortcut_check_in_is_personal_and_repeat_safe(self):
+        await self.event("14:00", "bedtime_check_in", person="edmund")
+        self.assertEqual(self.state("input_text.edmund_in_bed_at"), "unknown")
+        await self.update("20:01", "person.edmund_miller", "home")
+        await self.update("20:02", "person.moni", "home")
+        await self.event("21:30", "bedtime_check_in", person="edmund")
+        await self.event("21:40", "bedtime_check_in", person="edmund")
+        await self.update(
+            "21:50", "sensor.edmund_s_eight_sleep_side_next_alarm", "unknown"
+        )
+        self.assertEqual(
+            self.state("input_text.edmund_in_bed_at"), "2026-12-07T21:30:00-06:00"
+        )
+        self.assertEqual([p for p, _ in self.alerts()], ["mobile_app_monicas_iphone"])
+        await self.event("21:51", "bedtime_check_in", person="monica")
+        await self.event("22:02", "bedtime_check_in", person="monica")
+        self.assertEqual(self.state(IN_BED), "2026-12-07T21:51:00-06:00")
+        self.assertEqual(self.calls, [])
+
+    async def test_edited_clock_and_alarm_fallback_survive_restart(self):
+        await self.update("20:00", "person.edmund_miller", "home")
+        with self.at("20:05"):
+            await self.hass.services.async_call(
+                "input_datetime",
+                "set_datetime",
+                {"entity_id": "input_datetime.shared_bedtime", "time": "22:20:00"},
+                blocking=True,
+            )
+            await self.hass.async_block_till_done()
+        self.assertEqual(
+            self.state("input_text.bedtime_target"), "2026-12-07T22:20:00-06:00"
+        )
+        alarm = "sensor.edmund_s_eight_sleep_side_next_alarm"
+        await self.update("20:20", alarm, "2026-12-08T07:30:00-06:00")
+        await self.update("20:25", alarm, "unavailable")
+        await self.hass.async_stop()
+        with self.at("21:36"):
+            await self.start_hass()
+        self.assertEqual(self.state("input_datetime.shared_bedtime"), "22:20:00")
+        self.assertEqual(
+            self.state("input_text.bedtime_target"), "2026-12-07T21:45:00-06:00"
+        )
+        await self.update("21:37", "person.edmund_miller", "home")
+        self.assertEqual(
+            [data["message"] for _, data in self.alerts()],
+            ["Start getting ready. In bed by 9:45 PM."],
+        )
 
     async def test_cross_midnight_duration_then_lights_off_and_duplicates(self):
         await self.scan(MIRROR, "2026-11-02T23:50:00")

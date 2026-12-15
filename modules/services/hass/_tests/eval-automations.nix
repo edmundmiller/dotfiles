@@ -856,25 +856,15 @@ let
     {
       test =
         let
-          phases = (builtins.elemAt circadianSleepHomeostasis.action 1).choose;
-          notifications = map (phase: pkgs.lib.last phase.sequence) phases;
+          reminders = findAutomation "personal_bedtime_reminders";
+          config = builtins.toJSON reminders;
         in
-        map (notification: notification.data.data.progress) notifications == [
-          1
-          2
-          3
-          0
-        ]
-        && builtins.all (
-          notification:
-          notification.action == "notify.mobile_app_edmunds_iphone"
-          && notification.data.title == "Bedtime"
-          && notification.data.data.tag == "edmund-bedtime"
-          && notification.data.data.live_update
-          && notification.data.data.progress_max == 3
-          && !(notification.data.data ? chronometer)
-        ) notifications;
-      msg = "Bedtime phases must update one Edmund Live Activity with ordered progress and visible instructions";
+        hasHomeAssistantStartTrigger reminders.trigger
+        && hasTimePatternTrigger reminders "/1"
+        && !(hasInfix "sleep_focus" config)
+        && !(hasInfix "script.sleep" config)
+        && !(hasInfix "notify.mobile_app" (builtins.toJSON circadianSleepHomeostasis.action));
+      msg = "Personal reminders must recover at startup and stay separate from scheduled shutdown";
     }
     {
       test =
@@ -884,9 +874,14 @@ let
         clear != null
         && clear.trigger.platform == "time"
         && clear.trigger.at == "00:00:00"
-        && clear.action.action == "notify.mobile_app_edmunds_iphone"
-        && clear.action.data.message == "clear_notification"
-        && clear.action.data.data.tag == "edmund-bedtime";
+        && builtins.all (a: a.data.message == "clear_notification") clear.action
+        &&
+          map (a: a.data.data.tag) clear.action == [
+            "edmund-bedtime"
+            "edmund-bedtime-alert"
+            "monica-bedtime"
+            "monica-bedtime-alert"
+          ];
       msg = "Bedtime Live Activity must be dismissed with the same tag at midnight";
     }
     {
@@ -939,8 +934,8 @@ let
     {
       test =
         busyBarBedtimeProgress != null
-        && hasStateTriggerAny busyBarBedtimeProgress "sensor.edmund_s_eight_sleep_side_next_alarm";
-      msg = "busy_bar_bedtime_progress missing Eight Sleep alarm state trigger";
+        && hasStateTriggerAny busyBarBedtimeProgress "input_text.bedtime_target";
+      msg = "BUSY Bar must follow the same nightly target as the phones";
     }
     {
       test =
@@ -1035,7 +1030,8 @@ let
     }
     {
       test =
-        hasInfix "- 15 * 60" busyBarBedtimeInBedTemplate && hasInfix "1800" busyBarBedtimeProgressJson;
+        hasInfix "input_text.bedtime_target" busyBarBedtimeInBedTemplate
+        && hasInfix "1800" busyBarBedtimeProgressJson;
       msg = "BUSY Bar widget must share the in-bed offset and 30-minute activation window";
     }
     {
