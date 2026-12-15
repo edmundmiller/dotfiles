@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Stream Deck Neo panel: dark until an agent, Slack or the mic needs you.
+"""Stream Deck Neo panel: dark until an agent or the mic needs you.
 
-Keys (4x2): agents blocked, agents done, Slack, mic | busy light, Rex, -, -.
+Keys (4x2): agents blocked, agents done, -, mic | busy light, -, -, -.
+Window switching (Rex, Slack) stays on Spaceman's Hyper+number keys.
 Touch keys: left dims the deck, right is unused. The info bar shows the time and
 agent counts. Run with --preview DIR to render PNGs without a deck.
 """
@@ -58,19 +59,6 @@ def summarize(statuses):
             oldest = min(t for _, s, t in live if s == state)
             by_state[state].append((oldest, block))
     return {k: [b for _, b in sorted(v)] for k, v in by_state.items()}
-
-
-def parse_badge(lsappinfo_output):
-    """Dock badge text from lsappinfo -only StatusLabel; '' when there is none.
-
-    shortcut: format taken from lsappinfo docs, never seen live (no app had a
-    badge when this was written); check it against a real Slack badge.
-    """
-    marker = '"label"="'
-    i = lsappinfo_output.find(marker)
-    if i < 0:
-        return ""
-    return lsappinfo_output[i + len(marker):].split('"', 1)[0]
 
 
 # --- Sources ---------------------------------------------------------------
@@ -164,10 +152,6 @@ def toggle_mic():
     run("/usr/bin/osascript", "-e", f"set volume input volume {target}")
 
 
-def slack_badge():
-    return parse_badge(run("/usr/bin/lsappinfo", "info", "-only", "StatusLabel", "Slack"))
-
-
 # --- Rendering -------------------------------------------------------------
 
 
@@ -210,10 +194,10 @@ def render(state):
     keys = [
         key_image("BLOCKED", str(blocked), AMBER) if blocked else key_image("agents"),
         key_image("DONE", str(done), GREEN) if done else key_image("done"),
-        key_image("SLACK", state["slack"], (120, 170, 255)) if state["slack"] else key_image("slack"),
+        key_image(""),
         key_image("MUTED", "", RED) if state["muted"] else key_image("mic"),
         key_image("BUSY", "", RED) if state["busy"] else key_image("busy"),
-        key_image("rex"),
+        key_image(""),
         key_image(""),
         key_image(""),
     ]
@@ -235,7 +219,6 @@ class Panel:
         vol = mic_volume()
         return {
             **s,
-            "slack": slack_badge(),
             "muted": vol == 0,
             "busy": self.busy_proc is not None and self.busy_proc.poll() is None,
         }
@@ -247,14 +230,10 @@ class Panel:
         elif key == 1 and s["done"]:
             self.done_i = (self.done_i + 1) % len(s["done"])
             self.agents.focus(s["done"][self.done_i])
-        elif key == 2:
-            run("/usr/bin/open", "-a", "Slack")
         elif key == 3:
             toggle_mic()
         elif key == 4 and BUSYLIGHT:
             self.toggle_busy()
-        elif key == 5:
-            run("/usr/bin/open", "-a", "Rex")
         elif key == 8:
             self.dim = not self.dim
             deck.set_brightness(15 if self.dim else 60)
@@ -288,7 +267,7 @@ class Panel:
                             deck.set_key_image(i, PILHelper.to_native_key_format(deck, img))
                         deck.set_screen_image(PILHelper.to_native_screen_format(deck, screen))
                     shown = frame
-                time.sleep(2)  # each tick spawns osascript and lsappinfo
+                time.sleep(2)  # each tick spawns osascript
         finally:
             try:
                 deck.reset()
@@ -302,8 +281,8 @@ def main():
         out = Path(sys.argv[2])
         out.mkdir(parents=True, exist_ok=True)
         for name, st in {
-            "quiet": {"blocked": [], "done": [], "slack": "", "muted": False, "busy": False},
-            "busy": {"blocked": ["a", "b"], "done": ["c"], "slack": "3", "muted": True, "busy": True},
+            "quiet": {"blocked": [], "done": [], "muted": False, "busy": False},
+            "busy": {"blocked": ["a", "b"], "done": ["c"], "muted": True, "busy": True},
         }.items():
             keys, screen = render(st)
             sheet = Image.new("RGB", (4 * 104 + 8, 2 * 104 + 74), (30, 30, 34))

@@ -1,4 +1,4 @@
-"""Agent-state folding and badge parsing for config/streamdeck/neo.py."""
+"""Agent-state folding and rendering for config/streamdeck/neo.py."""
 
 import importlib.util
 import unittest
@@ -53,15 +53,9 @@ class AgentState(unittest.TestCase):
         self.assertEqual(neo.summarize(st), {"blocked": [], "done": []})
 
 
-class Badge(unittest.TestCase):
-    def test_count_and_absent(self):
-        self.assertEqual(neo.parse_badge('"StatusLabel"={ "label"="12" }'), "12")
-        self.assertEqual(neo.parse_badge("[ NULL ]  ASN:0x0-0x22022:"), "")
-
-
 class Render(unittest.TestCase):
     def test_sizes(self):
-        keys, screen = neo.render({"blocked": ["a"], "done": [], "slack": "3", "muted": True, "busy": False})
+        keys, screen = neo.render({"blocked": ["a"], "done": [], "muted": True, "busy": False})
         self.assertEqual([k.size for k in keys], [(96, 96)] * 8)
         self.assertEqual(screen.size, (248, 58))
 
