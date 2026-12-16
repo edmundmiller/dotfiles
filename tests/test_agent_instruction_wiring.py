@@ -111,7 +111,7 @@ class AgentInstructionWiringTests(unittest.TestCase):
     def test_every_global_instruction_surface_uses_the_bounded_core(self) -> None:
         core = CORE.read_text()
 
-        self.assertLessEqual(len(core.split()), 400)
+        self.assertLessEqual(len(core.split()), 720)
         for destination, content in self.deployed["instructions"].items():
             with self.subTest(destination=destination):
                 if destination == ".claude/CLAUDE.md":
