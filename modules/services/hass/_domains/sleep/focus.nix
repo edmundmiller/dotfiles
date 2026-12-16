@@ -252,13 +252,43 @@ in
                 to = null;
                 id = "presence";
               }
+              {
+                platform = "time_pattern";
+                minutes = "/1";
+                id = "clock";
+              }
             ];
+            # A tick must not restart the two-minute wait for a new Focus change.
+            condition = {
+              condition = "or";
+              conditions = [
+                {
+                  condition = "trigger";
+                  id = [
+                    "focus"
+                    "presence"
+                  ];
+                }
+                {
+                  condition = "state";
+                  entity_id = "binary_sensor.sleep_focus_everyone_asleep";
+                  state = "on";
+                  "for".minutes = 2;
+                }
+              ];
+            };
             action = [
               {
                 condition = "trigger";
-                id = "focus";
+                id = [
+                  "focus"
+                  "clock"
+                ];
               }
-              { delay.minutes = 2; }
+              {
+                "if" = "{{ trigger.id == 'focus' }}";
+                "then" = [ { delay.minutes = 2; } ];
+              }
               {
                 variables.night = ''
                   {% set start = today_at('12:00') %}
@@ -266,42 +296,36 @@ in
                 '';
               }
               {
-                choose = [
-                  {
-                    conditions = [
-                      {
-                        condition = "time";
-                        after = "20:00:00";
-                        before = "04:00:00";
-                      }
-                      {
-                        condition = "state";
-                        entity_id = "binary_sensor.sleep_focus_everyone_asleep";
-                        state = "on";
-                      }
-                      {
-                        condition = "state";
-                        entity_id = "input_boolean.sleep_done";
-                        state = "off";
-                      }
-                      {
-                        condition = "template";
-                        value_template = "{{ states('input_text.sleep_focus_last_sleep') != night }}";
-                      }
-                    ];
-                    sequence = [
-                      {
-                        action = "input_text.set_value";
-                        target.entity_id = "input_text.sleep_focus_last_sleep";
-                        data.value = "{{ night }}";
-                      }
-                      {
-                        action = "script.turn_on";
-                        target.entity_id = "script.sleep";
-                      }
-                    ];
-                  }
-                ];
+                condition = "time";
+                after = "20:00:00";
+                before = "04:00:00";
+              }
+              {
+                condition = "template";
+                value_template = ''
+                  {% set target = states('input_text.bedtime_target') %}
+                  {{ target.startswith(night ~ 'T') and as_timestamp(target, none) is not none
+                     and as_timestamp(now()) >= as_timestamp(target) + 900
+                     and states('input_text.sleep_focus_last_sleep') != night }}
+                '';
+              }
+              {
+                condition = "state";
+                entity_id = "input_boolean.sleep_done";
+                state = "off";
+              }
+              {
+                condition = "template";
+                value_template = sleepReadiness;
+              }
+              {
+                action = "input_text.set_value";
+                target.entity_id = "input_text.sleep_focus_last_sleep";
+                data.value = "{{ night }}";
+              }
+              {
+                action = "script.turn_on";
+                target.entity_id = "script.sleep";
               }
             ];
           }

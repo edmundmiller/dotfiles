@@ -36,6 +36,7 @@ class SleepFocusTest(unittest.IsolatedAsyncioTestCase):
         self.clock("2026-11-29T22:00:00")
         self.calls = []
         await self.start_hass()
+        self.hass.states.async_set("input_text.bedtime_target", "2026-11-29T21:45:00-06:00")
 
     def clock(self, when):
         local = datetime.fromisoformat(when).replace(tzinfo=CENTRAL)
@@ -49,9 +50,18 @@ class SleepFocusTest(unittest.IsolatedAsyncioTestCase):
         self.hass.config.skip_pip = True
         loader.async_setup(self.hass)
         config = copy.deepcopy(CONFIG)
+        scheduler = next(a for a in config["automation"] if a["id"] == "circadian_sleep_homeostasis")
+        scheduler["trigger"] = [t for t in scheduler["trigger"] if t["id"] == "test_tick"]
+        reminders = next(a for a in config["automation"] if a["id"] == "personal_bedtime_reminders")
+        reminders["trigger"] = [{"platform": "event", "event_type": "test_reminder_minute"}]
         shared = next(a for a in config["automation"] if a["id"] == "sleep_focus_shared_routines")
-        self.assertEqual(shared["action"][1], {"delay": {"minutes": 2}})
-        shared["action"][1] = {"delay": {"milliseconds": 100}}
+        for trigger in shared["trigger"]:
+            if trigger["platform"] == "time_pattern":
+                self.assertEqual(trigger.pop("minutes"), "/1")
+                trigger.update(platform="event", event_type="test_shutdown_minute")
+        delay = shared["action"][1]["then"][0]["delay"]
+        self.assertEqual(delay.pop("minutes"), 2)
+        delay["milliseconds"] = 100
         morning = next(a for a in config["automation"] if a["id"] == "sleep_focus_shared_morning")
         self.assertEqual(morning["action"][1], {"delay": {"seconds": 30}})
         morning["action"][1] = {"delay": {"milliseconds": 100}}
@@ -73,6 +83,14 @@ class SleepFocusTest(unittest.IsolatedAsyncioTestCase):
                 self.hass.states.async_set("input_boolean.goodnight", "off")
                 self.hass.states.async_set("input_boolean.sleep_done", "off")
 
+        self.alerts = []
+
+        async def notify(call):
+            if call.data["data"].get("push"):
+                self.alerts.append((call.service, call.data["title"]))
+
+        for phone in PHONES:
+            self.hass.services.async_register("notify", f"mobile_app_{phone}", notify)
         self.hass.services.async_register("script", "turn_on", record)
         await self.hass.async_start()
         await self.hass.async_block_till_done()
@@ -103,6 +121,75 @@ class SleepFocusTest(unittest.IsolatedAsyncioTestCase):
         for person in range(2):
             await self.focus(person, "")
             await self.focus(person, "Sleep")
+
+    async def tick(self, time):
+        self.clock(f"2026-11-29T{time}")
+        self.hass.bus.async_fire("test_shutdown_minute")
+        await self.settle()
+
+    async def test_wind_down_focus_waits_for_target_plus_fifteen(self):
+        self.clock("2026-11-29T21:15:00")
+        self.hass.states.async_set("input_text.bedtime_target", "2026-11-29T22:00:00-06:00")
+        await self.enter_sleep()
+        await self.settle()
+        self.assertEqual(self.calls, [])
+        for time in ("21:35", "21:50", "22:00"):
+            self.clock(f"2026-11-29T{time}:00")
+            self.hass.bus.async_fire("test_reminder_minute")
+            await self.settle()
+        self.assertEqual(self.alerts[:2], [
+            ("mobile_app_monicas_iphone", "Get ready for bed"),
+            ("mobile_app_edmunds_iphone", "Get ready for bed"),
+        ])
+        self.assertCountEqual(self.alerts[2:], [
+            ("mobile_app_monicas_iphone", "Time to get in bed"),
+            ("mobile_app_edmunds_iphone", "Time to get in bed"),
+        ])
+        self.clock("2026-11-29T22:10:00")
+        for phone in PHONES:
+            self.hass.states.async_set(f"sensor.{phone}_last_update_trigger", "Periodic")
+        await self.tick("22:14:00")
+        self.assertEqual(self.calls, [])
+        await self.tick("22:15:00")
+        self.assertEqual(self.calls, ["script.sleep"])
+        self.hass.states.async_set("input_boolean.sleep_done", "off")
+        await self.tick("22:16:00")
+        self.assertEqual(self.calls, ["script.sleep"])
+
+    async def test_scheduled_scenes_cannot_beat_the_phone_alerts(self):
+        self.clock("2026-11-29T21:47:00")
+        self.hass.states.async_set("input_text.bedtime_target", "2026-11-29T22:00:00-06:00")
+        await self.enter_sleep()
+        await self.settle()
+        for time, script in (("21:50", "script.get_ready_for_bed"), ("22:00", "script.goodnight")):
+            self.clock(f"2026-11-29T{time}:00")
+            event = {"now": self.now.return_value.isoformat()}
+            self.hass.bus.async_fire("sleep_homeostasis_test_tick", event)
+            await self.settle()
+            self.assertNotIn(script, self.calls)
+            self.hass.bus.async_fire("test_reminder_minute")
+            await self.settle()
+            self.hass.bus.async_fire("sleep_homeostasis_test_tick", event)
+            await self.settle()
+            self.assertIn(script, self.calls)
+
+    async def test_later_target_rechecks_staleness_and_presence(self):
+        self.hass.states.async_set("input_text.bedtime_target", "2026-11-29T22:20:00-06:00")
+        await self.enter_sleep()
+        await self.settle()
+        await self.tick("22:35:00")
+        self.assertEqual(self.calls, [])
+        self.hass.states.async_set(PEOPLE[1], "unknown")
+        for phone in PHONES:
+            self.hass.states.async_set(f"sensor.{phone}_last_update_trigger", "Periodic")
+        await self.tick("22:38:00")
+        self.assertEqual(self.calls, [])
+        self.hass.states.async_set(PEOPLE[1], "home")
+        await self.settle()
+        await self.tick("22:39:00")
+        self.assertEqual(self.calls, [])
+        await self.tick("22:41:00")
+        self.assertEqual(self.calls, ["script.sleep"])
 
     async def test_waits_for_both_sleep_and_both_wake_once_per_night(self):
         await self.focus(0, "Work")
@@ -164,6 +251,7 @@ class SleepFocusTest(unittest.IsolatedAsyncioTestCase):
         # A delayed morning belongs to the night that started it, not the next
         # noon-boundary night. It must not suppress tomorrow's normal morning.
         self.clock("2026-11-30T22:00:00")
+        self.hass.states.async_set("input_text.bedtime_target", "2026-11-30T21:45:00-06:00")
         await self.enter_sleep()
         await self.settle()
         self.clock("2026-12-01T07:00:00")
@@ -388,6 +476,8 @@ class SleepFocusTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls, [])
 
     async def test_alarm_scheduler_cannot_bypass_shared_readiness(self):
+        for person in ("edmund", "monica"):
+            self.hass.states.async_set(f"input_text.{person}_bedtime_cue", "2026-11-29:2")
         await self.focus(0, "")
         await self.focus(0, "Sleep")
         await self.focus(1, "Work")

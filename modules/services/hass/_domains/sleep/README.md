@@ -47,8 +47,9 @@ under Settings → Devices & services → Helpers. The default is 22:00 every ni
 Use 20:45–23:44 to fit wind-down and Sleep before midnight. When Edmund is home,
 a valid Eight Sleep alarm minus 9 h 45 min takes precedence within that range.
 HA retains tonight's target if the alarm disappears and freezes it at wind-down.
-The BUSY Bar uses the same target. Changing the reminder clock does not move the
-Focus-gated room controls or the alarm-relative lighting schedule above.
+The BUSY Bar and automatic Sleep use the same target. Scheduled Get Ready and
+Good Night wait for the corresponding reminders at home before changing scenes.
+If the scheduler runs first, it checks again on the next five-minute tick.
 
 | Default | Monica               | Edmund               |
 | ------- | -------------------- | -------------------- |
@@ -304,9 +305,13 @@ python modules/services/hass/_tests/test_good_morning.py /tmp/good-morning-confi
 
 ### Shared Sleep Focus policy
 
-`focus.nix` owns both paths, with one Focus-driven caller per script. Shared
-Sleep runs between 8 PM and 4 AM after everyone at home enters named Sleep Focus
-and settles for two minutes. A known-away partner does not block bedtime. Nobody
+`focus.nix` owns automatic Sleep. It waits until 15 minutes after tonight's
+in-bed target (10:15 PM by default). Early iPhone wind-down cannot end reminders.
+HA checks every minute until 4 AM, even without another Focus change. A missing
+or previous night's target blocks shutdown. Manual Sleep still runs immediately.
+
+Everyone at home must enter named Sleep Focus and settle for two minutes.
+A known-away partner does not block bedtime. Nobody
 home, uncertain presence, missing/unavailable Focus, or no valid phone report in
 fifteen minutes blocks it. A named Focus report or Companion Last Update Trigger
 can refresh bedtime readiness. Scheduled shared-room phases retain these guards.
