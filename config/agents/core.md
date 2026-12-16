@@ -30,6 +30,8 @@ update_when: Universal invariants change.
   skill list (loop, schedule, Monitor, scheduled-tasks) before saying waiting,
   watching, or checking back later is impossible.
 - Prefer the smallest correct change; preserve useful capabilities.
+- For project tools and `[env]` in non-interactive shells, see
+  [mise for coding agents](https://mise.jdx.dev/agents.html).
 - Prove completion empirically. Implementers and reviewers
   verify observable behavior against the acceptance criteria from the
   request, issue, or spec on the current revision. Rerun affected checks after
