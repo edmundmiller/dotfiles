@@ -22,6 +22,16 @@ helper owns creation and receipts. In a Rex-created task, read
 `.jj/rex-session.json` and reuse its `receiptPath` instead of creating another
 workspace. Keep Herdr's bindings and bootstrap out of Rex sessions.
 
+To isolate your _own_ work, create the checkout without a session and keep
+working from your tab, using the printed `workspace` as the working directory:
+
+```bash
+rex-jj new my-task --repo "$PWD" --base 'trunk()' --no-session
+```
+
+Run `rex-jj new` without `--no-session` only to hand the task to a new agent or
+a human; it opens a Rex session with review and agent windows.
+
 ### Inside Herdr
 
 Native Herdr opens existing checkouts but does not provide the retired jj lifecycle bindings. If this is already a task workspace, record it without `--workspace`:

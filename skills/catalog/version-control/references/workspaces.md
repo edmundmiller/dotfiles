@@ -13,14 +13,23 @@ the machine holding the checkout, against its local Rex server.
 - Inside a task opened by Rex, reuse the current checkout and read
   `.jj/rex-session.json` for its session ID and `receiptPath`. Do not create a
   second workspace or receipt. Read the receipt before continuing the task.
-- For a new task, run `rex-jj new issue-123-slug --repo PATH --base 'trunk()'`.
-  Use the parent bookmark as the base for stacked work. The helper creates the
-  workspace, task bookmark, receipt, and Rex session. `AGENT` must be one
-  executable; use `--agent PATH` to override it, or a wrapper for flags.
+- To isolate your _own_ work, run
+  `rex-jj new issue-123-slug --repo PATH --base 'trunk()' --no-session`. It
+  creates only the workspace, task bookmark, and receipt, prints
+  `{workspace, bookmark, receiptPath}`, and opens no Rex session. Keep working
+  from your own tab: run commands with that workspace as the working directory.
+  `AGENT` is optional here.
+- To hand a task to a _new_ agent or a human, run `rex-jj new` without
+  `--no-session`. It also opens a Rex session with review and agent windows.
+  `AGENT` must be one executable; use `--agent PATH` to override it, or a
+  wrapper for flags. Never open a full session for a checkout only you will use.
+- Use the parent bookmark as `--base` for stacked work.
 - For an existing checkout, run `rex-jj open PATH`. It reuses a live session
-  even after a rename, or opens one if the old session was closed.
+  even after a rename, or opens one if the session was closed or the workspace
+  was created with `--no-session`.
 
-`new` and `open` return JSON. Save the workspace, session ID, and receipt path.
+`new` and `open` return JSON. Save the workspace, receipt path, and session ID
+when there is one.
 CLI calls do not select a Mac app unless passed `--client CLIENT_ID`.
 Use `rex client ls` to identify the intended client before selecting it.
 If session creation fails, preserve the checkout and use the printed resume
