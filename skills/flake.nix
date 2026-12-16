@@ -736,6 +736,8 @@
                   # Stub copied from "rex skill setup" (rex-stub 2). The guide itself
                   # comes from the installed rex CLI, so this never goes stale.
                   # ~/.agents/skills is a read-only Nix tree, so rex cannot write it.
+                  # The "Waiting on panes" section is ours; "rex skill status" reports
+                  # this copy as outdated because of it.
                   path = ./conditional/rex;
                   subdir = ".";
                   filter.maxDepth = 3;
