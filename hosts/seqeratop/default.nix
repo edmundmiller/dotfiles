@@ -287,6 +287,7 @@
       my.betteraudio
       my.emeraldian
       my.excalidraw-cli
+      my.grafatui # Prometheus dashboards in the terminal; no auth support, so no Grafana Cloud config
       my.zele
       my.quill
       my.work-calendar-busy
