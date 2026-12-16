@@ -1,26 +1,49 @@
 ---
-purpose: Prepare outbound Gatus health reads from opt-in Amp E2B Orbs.
+purpose: Read Gatus health from dotfiles Amp E2B Orbs and recover after wake.
 applies_to: The dotfiles project only, with no host deployment or subnet routing.
-entrypoint: Approve the separate tailnet identity and policy before enabling DOTFILES_ORB_GATUS.
-verification: Read Gatus statuses and verify denied destinations using the pilot identity.
+entrypoint: Run bash .agents/gatus-pilot read in a dotfiles Orb.
+verification: Check live endpoint results and the Orb's single Tailscale tag.
 update_when: Pilot scope, workload identity, lifecycle hooks or approved destination changes.
 ---
 
-# Gatus Orb pilot
+# Gatus access from dotfiles Orbs
 
-The pilot reads `GET https://gatus.cinnamon-rooster.ts.net/api/v1/endpoints/statuses`.
-It is disabled by default. Preparation does not authorize publication, tailnet
-changes, Amp settings changes, device enrollment or deployment.
+The dotfiles Amp project enables Gatus access. New E2B Orbs join automatically
+without manual device approval. Run `bash .agents/gatus-pilot read` to fetch
+`GET https://gatus.cinnamon-rooster.ts.net/api/v1/endpoints/statuses`.
+
+## Check access after wake
+
+```bash
+set -o pipefail
+sudo tailscale status --json | jq -e '.BackendState == "Running" and .Self.Tags == ["tag:amp-orb-gatus"]'
+bash .agents/gatus-pilot read | jq -e 'select(length > 0) | map({name, latest: (.results | max_by(.timestamp) | {timestamp, success})})'
+```
+
+A failed monitor in a current response means the read worked. If Tailscale
+reports `NeedsLogin`, run `bash .agents/resume` and repeat the checks. For
+`NeedsMachineAuth`, check the preauthorization option and project trust below.
+
+Older Orbs can stop before authentication with `Orb command agent-run is missing`.
+Fresh setup creates `~/.local/state/dotfiles-orb-tools`. If that link is missing,
+restore just the tools and rerun resume. Do not rerun snapshot setup on an
+enrolled Orb or erase Tailscale state.
+
+```bash
+nix build --impure --file .agents/orb-tools.nix --arg withHey false \
+  --out-link "$HOME/.local/state/dotfiles-orb-tools"
+bash .agents/resume
+```
 
 ## Access must be separate from other agents
 
-Use a new `tag:amp-orb-gatus`. Do not reuse `tag:amp-agents-workspace`,
+Use only `tag:amp-orb-gatus`. Do not reuse `tag:amp-agents-workspace`,
 `tag:server` or `tag:github-nuc-deploy`. The tailnet repository currently gives
 the first two broad access, and the deployment tag has privileged NUC SSH access.
 
-After Edmund approves the access change, use `infra/tailnet` in
-`edmundmiller/family-ops` (Amp project `the-millers/family-ops`) to add the tag
-owner and this grant through its Alchemy `TailnetAccess/prod` workflow:
+The [Family Ops Gatus workflow](https://github.com/edmundmiller/family-ops/actions/runs/49663575600)
+applied and verified this grant. Manage it and the federated trust through
+`infra/tailnet` in `edmundmiller/family-ops` (Amp project `the-millers/family-ops`):
 
 ```json
 { "src": ["tag:amp-orb-gatus"], "dst": ["svc:gatus"], "ip": ["tcp:443"] }
@@ -41,7 +64,7 @@ is required, stop before enrollment and approve a separate read-only proxy.
 
 ## Prefer OIDC over a stored auth key
 
-Create a separate Tailscale federated trust through the tailnet owner, using:
+The dedicated Tailscale federated trust requires:
 
 - Issuer `https://ampcode.com/api/workload-identity`.
 - Subject `user:user_01KD5W4KGKZYDAZ5P9FKNAM2D1:project:978e5aee-3a06-48c1-bdf7-00132b5db44a`.
@@ -55,7 +78,7 @@ audience; an audience alone does not restrict identity. Resume requests a
 preauthorized ephemeral key through this project trust. Otherwise each fresh
 Orb would need device approval. Tailnet-wide device approval stays enabled.
 
-After separate approval, set **project**, not workspace, environment variables
+The dotfiles **project**, not the workspace, sets
 `TAILSCALE_CLIENT_ID`, `TAILSCALE_AUDIENCE` and `DOTFILES_ORB_GATUS=1`.
 The client ID and audience are identifiers, not secrets. No tagged auth key or
 long-lived secret is needed. Never paste a token or auth key into chat. An auth
@@ -80,27 +103,18 @@ invokes the pilot. When enabled:
 Container-based self-hosted Orbs are rejected. Their device and networking
 requirements need separate validation. This pilot does not change their hosts.
 
-Land the hooks only after approval. Enabling project settings and starting a
-fresh Orb are separate approved steps. Existing Orbs do not gain the package
-just because a repository file changed. For an explicitly approved trial in
-this checkout, run the pilot's `setup` and `resume` phases directly with the
-approved environment rather than rerunning unrelated setup work.
+If an older Orb lacks Tailscale, use a fresh Orb or run
+`bash .agents/gatus-pilot setup` before `bash .agents/resume`.
 
-## Acceptance needs a real pilot enrollment
-
-After the access change and device enrollment are approved, run
-`DOTFILES_ORB_GATUS=1 bash .agents/gatus-pilot read`. Inspect the returned JSON
-for current endpoint results, not merely a successful TLS connection. Repeat
-after Orb pause/resume and confirm the node keeps only the pilot tag. If a new
-node needs manual approval, check the client ID options and federation scope.
+## Policy checks and rollback
 
 Verify the policy's denied destinations with the same identity. Any live
 negative probes must be separately scoped and approved; do not attempt a
 deployment or SSH login as an access test. Record failed DNS, transport, HTTP
 and JSON checks separately. Fixture tests do not prove tailnet connectivity.
 
-To stop an approved trial, log out the pilot node and stop/disable its daemon,
-then unset the project opt-in. Unsetting the flag alone does not disconnect an
+To disable access, unset the project opt-in, then log out each enrolled pilot
+node and stop/disable its daemon. Unsetting the flag alone does not disconnect an
 already running node. Removing the tag's grant and federated trust is a separate
 tailnet change. Never delete a state file or revoke another agent's identity.
 
