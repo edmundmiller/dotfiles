@@ -39,11 +39,57 @@ The guidance tells Pi not to use them to bypass command permissions or approvals
 Without SDK tools, Pi uses its existing Bash tool and the installed Rex guide.
 Neither extension installs skills or changes Rex configuration.
 
-The pinned SDK requires Rex API revision 18, verified upstream against
-`0.1.0-preview.21`, and Node.js 22.18 or newer. It rejects other API revisions.
+The pinned SDK speaks Rex API revision 18 and requires Node.js 22.18 or newer.
+A server can advertise a newer revision and still accept 18.
 Tools register when `REX_SESSION`, `REX_BLOCK`, or `REX_SERVER` is set and connect
 lazily on the first server operation. `PI_REX_CODEMODE=1` forces registration
 outside Rex; `PI_REX_CODEMODE=0` disables SDK tools without disabling this package.
+
+## Wait for a worker in Pi codemode
+
+Use the native SDK waits instead of polling `rex capture`. The Rex stdio MCP
+bridge in `config/agents/mcp.nix` is for Claude; Pi already loads the same
+tools from `config/pi/settings.jsonc`. No MCP notification handler is needed.
+
+Call `await tools.rex_search({})` first. Use the worker's full IDs from launch,
+not the coordinator's block ID. If `here.sessionId` is null inside Rex,
+`rex whoami --json` reports the current `session_id`.
+
+For a fresh command block running `sleep 20; echo READY test`:
+
+```js
+const target = { sessionId, blockId, timeoutMs: 30_000 };
+const start = Date.now();
+const ready = await tools.rex_terminals_waitForOutput({
+  ...target,
+  match: { type: "regex", value: "^READY test$" },
+});
+return { elapsedMs: Date.now() - start, ready };
+```
+
+A match returns `ready.match.line`; a timeout returns `ready.timedOut: true`.
+Exit before a match rejects with `RexTerminalExited`. In a reused shell, pass
+`since: markId` from `rex_terminals_writeLine` to exclude earlier output and
+the echoed command.
+
+For **OSC 7501**, start this wait before the expected transition. It returns
+the next status change, not the current status or necessarily completion:
+
+```js
+const change = await tools.rex_events_waitFor({
+  sessionId,
+  blockId,
+  type: "program_status_changed",
+  timeoutMs: 30_000,
+});
+return change.timedOut ? change : change.event.payload.record;
+```
+
+Check the record's `app` and `state` (for example, `done`). A printed READY
+line is not an OSC event. For **program exit**, use
+`await tools.rex_terminals_waitForExit({ sessionId, blockId, timeoutMs: 30_000 })`
+and check `exit.exitCode` unless timed out. This waits for the terminal's own
+program, not an individual command typed in a persistent shell.
 
 ## Terminal awareness
 
