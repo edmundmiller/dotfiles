@@ -701,32 +701,81 @@ index 9ae5da8..2f7cab6 100644
  }
 -
 diff --git a/src/features/mailbox/fixtures/PreviewApp.tsx b/src/features/mailbox/fixtures/PreviewApp.tsx
-index bd9713e..3aed987 100644
+index bd9713e..d84cd44 100644
 --- a/src/features/mailbox/fixtures/PreviewApp.tsx
 +++ b/src/features/mailbox/fixtures/PreviewApp.tsx
-@@ -31,7 +31,7 @@ function seed() {
+@@ -1,7 +1,7 @@
+ // A visual preview of the sidebar on synthetic accounts and labels only: the
+ // store is seeded offline (seedMailboxPreview), so nothing reaches the backend
+ // or the user's real mailboxes. The Theme button cycles Ink, Paper and Omarchy.
+-import { batch, mount, Text, View } from "nsh";
++import { batch, mount, signal, Text, View } from "nsh";
+ import { Window } from "nsh/desktop";
+ import { prefs } from "../../../app/prefs";
+ import { app } from "../../../app/store";
+@@ -31,7 +31,9 @@ function seed() {
          { id: "L4", name: "Clients/Contoso", unread: 0 },
          { id: "L5", name: "Projects/2026/Launch", unread: 0 },
          { id: "L6", name: "Receipts", unread: 0 },
 -        { id: "L7", name: "Travel", unread: 2 },
 +        { id: "L7", name: "Travel", unread: 103 },
++        { id: "L8", name: "Projects/2026/Launch/US/West/Team/Tasks", unread: 103 },
++        { id: "L9", name: "Projects/2026/Launch/US/West/Team/Tasks/Open", unread: 1 },
        ],
        [SAM]: [],
      },
+@@ -49,6 +51,7 @@ function seed() {
+ mount(() => {
+   setThemeMode("dark");
+   seed();
++  const narrow = signal(false);
+   const NEXT = { dark: "light", light: "omarchy", omarchy: "dark", system: "dark" } as const;
+   const NAMES = { dark: "Ink", light: "Paper", omarchy: "Omarchy", system: "System" } as const;
+   return (
+@@ -58,12 +61,13 @@ mount(() => {
+         startTheme();
+         return (
+           <View class="flex-1 flex-row bg-background">
+-            <View class="bg-muted border-r border-border" style={{ width: scaled(app.sidebarCollapsed() ? 44 : 184) }}>
++            <View class="bg-muted border-r border-border" style={{ width: scaled(app.sidebarCollapsed() ? 44 : narrow() ? 140 : 184) }}>
+               <MailboxSidebar />
+             </View>
+             <View class="flex-1 gap-3">
+               <MailboxTabs />
+               <View class="flex-row flex-wrap justify-end gap-2 px-3">
++                <Button testID="narrow" label="Minimum width" onPress={() => narrow.set(true)} />
+                 <Button
+                   testID="base-16"
+                   size="small"
 diff --git a/src/features/mailbox/layout.test.tsx b/src/features/mailbox/layout.test.tsx
-index 4b6afc6..7a956be 100644
+index 4b6afc6..0966188 100644
 --- a/src/features/mailbox/layout.test.tsx
 +++ b/src/features/mailbox/layout.test.tsx
-@@ -17,8 +17,6 @@ async function preview(base: number) {
+@@ -16,9 +16,21 @@ async function preview(base: number) {
+   return { app, guard, name: app.layout("id:label-Clients/Northwind >> text:Northwind")! };
  }
 
++test("deep unread folders can still fold at minimum width", async () => {
++  const { app, guard } = await openGuarded("./fixtures/PreviewApp.tsx", { width: 560, height: 960, platform: "linux" });
++  const path = "Projects/2026/Launch/US/West/Team/Tasks";
++  await app.waitFor(`id:label-${path}/Open`);
++  await app.press("id:narrow");
++  await app.waitUntil(() => app.layout("id:mailbox-sidebar")!.width <= 140);
++  const row = app.layout(`id:label-${path}`)!;
++  const fold = app.layout(`id:fold-${path}`)!;
++  expect(fold.x + fold.width).toBeLessThanOrEqual(row.x + row.width);
++  await app.press(`id:fold-${path}`);
++  await app.waitFor(`id:label-${path}/Open`, { state: "gone" });
++  assertGuarded(guard);
++});
++
  for (const base of [14, 16]) {
 -  // With a fixed 36pt count lane the name got 52 of its 65pt at base 14:
 -  // the lane is content-sized now, and absent without a count.
    test(`a nine-letter label at depth 1 keeps its whole name, base ${base}`, async () => {
      const { app, guard, name } = await preview(base);
      expect(name.width).toBeGreaterThanOrEqual(app.layout("id:probe-northwind")!.width);
-@@ -35,6 +33,12 @@ for (const base of [14, 16]) {
+@@ -35,6 +47,12 @@ for (const base of [14, 16]) {
      };
      expect(right("label-Clients/Northwind")).toBe(right("label-Clients"));
      expect(right("label-Travel")).toBe(right("label-Clients"));
@@ -739,6 +788,19 @@ index 4b6afc6..7a956be 100644
      // The name never runs under the count.
      expect(name.x + name.width).toBeLessThanOrEqual(app.layout("id:label-Clients/Northwind-count")!.x);
      assertGuarded(guard);
+diff --git a/src/features/mailbox/preview.test.tsx b/src/features/mailbox/preview.test.tsx
+index 5349723..b3ca78b 100644
+--- a/src/features/mailbox/preview.test.tsx
++++ b/src/features/mailbox/preview.test.tsx
+@@ -18,7 +18,7 @@ test("the mailbox preview asks the backend nothing", async () => {
+   await app.press("id:open-move-picker");
+   await app.waitFor("id:move-picker-field");
+   await app.type("id:move-picker-field", "cli");
+-  await app.waitFor("text:3 / 6");
++  await app.waitFor("text:3 / 8");
+   await app.back();
+   await app.waitFor("id:move-picker-field", { state: "gone" });
+   await app.press("id:open-label-picker");
 diff --git a/src/features/mailbox/store.ts b/src/features/mailbox/store.ts
 index 8b56be3..04c4706 100644
 --- a/src/features/mailbox/store.ts
@@ -922,7 +984,7 @@ index f57e6ef..927da20 100644
 +  });
  }
 diff --git a/src/ui/Row.tsx b/src/ui/Row.tsx
-index e0c45ed..d6c2af3 100644
+index e0c45ed..9072f17 100644
 --- a/src/ui/Row.tsx
 +++ b/src/ui/Row.tsx
 @@ -19,6 +19,7 @@ import { Tooltip as OmTooltip } from "./Tooltip";
@@ -953,7 +1015,7 @@ index e0c45ed..d6c2af3 100644
          // An inset, rounded row, as a native source list: the fill and the ring
          // follow the same corners instead of a full-bleed slab and a box.
          RADIUS,
-@@ -222,20 +221,23 @@ export function NavRow(props: NavRowProps) {
+@@ -222,29 +221,34 @@ export function NavRow(props: NavRowProps) {
          // A drop target: a primary outline as well as the fill, so it is not color alone.
          props.dropActive ? RING.on : "",
        )}
@@ -983,15 +1045,20 @@ index e0c45ed..d6c2af3 100644
              class={props.selected ? "text-bright" : props.dimmed ? "text-text-secondary opacity-60" : "text-text-secondary"}
            />
          </If>
-@@ -243,6 +245,7 @@ export function NavRow(props: NavRowProps) {
+       </View>
        <If when={!props.collapsed}>
-         {/* The name takes every point the lanes leave, then elides. */}
+-        {/* The name takes every point the lanes leave, then elides. */}
++        {/* Let deep indentation give way before it pushes the fold button out of reach. */}
++        <View class="shrink" style={{ width: scaled((props.depth ?? 0) * ROW_INDENT) }} />
          <Text
-+          style={{ marginLeft: scaled(NAV.gap + (props.depth ?? 0) * ROW_INDENT) }}
++          style={{ marginLeft: scaled(NAV.gap), minWidth: scaled(24) }}
            class={cx(
-             "flex-1 min-w-0 line-clamp-1",
+-            "flex-1 min-w-0 line-clamp-1",
++            "flex-1 line-clamp-1",
              TYPE.md,
-@@ -257,24 +260,24 @@ export function NavRow(props: NavRowProps) {
+             props.selected
+               ? SELECTED_TEXT
+@@ -257,24 +261,24 @@ export function NavRow(props: NavRowProps) {
          >
            {props.label}
          </Text>
