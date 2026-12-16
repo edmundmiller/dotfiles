@@ -79,7 +79,7 @@
     "op-shell-plugins".url = "github:1Password/shell-plugins";
     opnix.url = "github:brizzbuzz/opnix";
     brew-src = {
-      url = "github:Homebrew/brew/6.0.14";
+      url = "github:Homebrew/brew/6.0.15";
       flake = false;
     };
     nix-homebrew.url = "github:zhaofengli/nix-homebrew";
