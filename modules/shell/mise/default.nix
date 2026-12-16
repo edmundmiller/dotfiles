@@ -18,6 +18,17 @@ in
     # cannot link mise >= 2026.11 on macOS, so a Darwin host can take
     # Homebrew's mise instead.
     homebrew = mkBoolOpt false;
+    # Absolute path for callers whose PATH lacks mise, such as agent shells.
+    bin = mkOption {
+      type = types.str;
+      readOnly = true;
+      default = if cfg.homebrew then "${config.homebrew.prefix}/bin/mise" else getExe pkgs.mise;
+    };
+    # Replace ~/.config/mise/config.toml with an empty, read-only file. A tool
+    # set there (`mise use -g`) applies in every directory, and a project with
+    # `locked = true` then warns on each command that its lockfile lacks it.
+    # Host-wide tools belong in Nix or Homebrew.
+    ownGlobalConfig = mkBoolOpt false;
   };
 
   config = mkIf cfg.enable (mkMerge [
@@ -46,6 +57,15 @@ in
           [settings]
           activate_shims = false
         '';
+      }
+      // optionalAttrs cfg.ownGlobalConfig {
+        "mise/config.toml" = {
+          force = true;
+          text = ''
+            # Managed by Nix (modules/shell/mise); `mise use -g` cannot write here.
+            # Install host-wide tools with Nix or Homebrew, project tools in mise.toml.
+          '';
+        };
       };
     }
     (optionalAttrs isDarwin (mkIf cfg.homebrew { homebrew.brews = [ "mise" ]; }))

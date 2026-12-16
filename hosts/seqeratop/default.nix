@@ -37,6 +37,7 @@
           enable = true;
           # Frontier's min_version is ahead of nixpkgs' mise.
           homebrew = true;
+          ownGlobalConfig = true;
         };
         git.enable = true;
         git.hunk.enable = true;

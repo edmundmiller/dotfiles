@@ -23,6 +23,7 @@
   casks = [
     # Core productivity
     "1password-cli"
+    "gcloud-cli" # was a global mise tool, which warned in every locked project
     "raycast"
     "bartender"
 
