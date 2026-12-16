@@ -149,10 +149,11 @@ Assessment on 2026-11-08 used the official
 - `hosts/unas/default.nix` and `nas.nix` own ZFS recovery, backups, and NFS.
   They declare Rex and Podman, not an Amp runner or provider. Protect storage
   availability instead of adding build and image churn.
-- `hosts/meshify/omarchy/README.md` and its user runner unit describe the
-  current Omarchy workflow and suspend after 15 minutes without user input.
+- Meshify suspended after 15 idle minutes at the time of this assessment.
+  Its [current idle policy](../../hosts/meshify/omarchy/README.md#idle-display-policy)
+  powers down only the OLED. Manual suspend still takes the provider offline.
   The NixOS configuration records AMD hardware, but is not evidence of the
-  currently booted OS. More compute does not make a sleeping provider reliable.
+  currently booted OS.
 - Personal and `the-millers` workspace provider inventories were both empty.
 
 The initial assessment ran in an Amp-hosted orb without direct NUC access. Live

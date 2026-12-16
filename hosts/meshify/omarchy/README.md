@@ -350,18 +350,23 @@ it for sensitive browsing.
 - [Agent-assisted plugin log watch](docs/plugin-log-watch.md): read when changing
   monitored plugins, Pi triage, actionable notifications, or repair authority.
 
-## Idle suspend policy
+## Idle display policy
 
-`config/hypr/hypridle.conf` suspends meshify after 15 minutes without user
-input. Omarchy's Quickshell service still owns the earlier screensaver and lock.
-Its **Stay Awake** control writes the state marker that also defers automatic
-suspend; turn Stay Awake off to restore the normal idle policy.
+Leave **Stay Awake** off (`omarchy toggle idle allow-idle`). Omarchy starts the
+screensaver after 150 seconds and locks after 300. Lock Screen Explorer should
+power down the OLED 30 seconds later. Meshify stays available to remote jobs
+without local input. Manual suspend remains available.
 
-Check the live policy without suspending:
+The panel stayed powered for over ten minutes after a secure lock in testing.
+At 340 seconds hypridle turns off a still-lit display if the session is securely
+locked and blanking is allowed. This replaces the old 15-minute suspend timer.
+Check for `enabled: true` in idle status, `blankMs: 30000` in lock status,
+and one hypridle process:
 
 ```bash
+omarchy-shell idle status
+omarchy-shell lock status
 pgrep -a hypridle
-omarchy toggle idle status
 ```
 
 ## Solar night light
@@ -547,7 +552,7 @@ journalctl --user -u omarchy-plugin-watch.service --since today
 
 ## Steam game idle policy
 
-Fullscreen Steam games inhibit the screensaver, lock, and suspend because
+Fullscreen Steam games inhibit the screensaver and lock because
 game-controller input does not reset Hyprland's idle timer.
 
 ## STAR WARS: Galactic Racer
@@ -1245,7 +1250,8 @@ Super+Ctrl+L binding and shell idle-lock service use that wrapper. Its local
 runtime-directory and command prerequisites were present. This path does not
 depend on XScreenSaver, but it was inspected rather than executed. Direct
 `omarchy-shell lock lock` calls bypass the wrapper's explicit 1Password step.
-Stay Awake was already active and was left unchanged.
+Stay Awake was active during that inspection. For the current setting, see
+[Idle display policy](#idle-display-policy).
 
 References: [SSH approval and scope](https://www.1password.dev/ssh/agent/authorization),
 [CLI session security](https://www.1password.dev/cli/app-integration-security),

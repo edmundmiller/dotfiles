@@ -1,6 +1,6 @@
 -- Extra autostart processes migrated from the pre-Quattro config.
 
--- Add a suspend-only idle listener alongside Omarchy's Quickshell lock timers.
+-- Back up Omarchy's lock-screen blanking without suspending Meshify.
 o.launch_on_start("hypridle -q")
 
 -- Warm the display from sunset to sunrise using meshify's home coordinates.

@@ -13,11 +13,10 @@ the leading explanation, not a confirmed diagnosis on meshify. A post-resume
 renderer reload was installed on 2026-10-19 with the user's approval. On
 2026-10-21, the user reported that the symptom persisted with it installed.
 
-The managed configuration now prepares Lock Screen Explorer in place of the
-custom fork, with the same 30-second blanking delay. This change has not been
-deployed or tested through suspend/resume on Meshify. The observations below
-describe the earlier lock implementation, not evidence that Explorer fixes the
-symptom. See the [migration and fallback policy](../README.md#lock-screen-wake-window).
+Meshify now runs Lock Screen Explorer with a 30-second blanking delay.
+The [idle display policy](../README.md#idle-display-policy) powers down the
+OLED without suspending the host. Manual suspend/resume with Explorer remains
+untested. The observations below describe the earlier lock implementation.
 
 ## What happened on meshify
 
