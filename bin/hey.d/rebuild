@@ -67,12 +67,23 @@ finish() {
   exit "$1"
 }
 status=0
+# A person at a terminal gets phase lines, warnings and errors; the transcript
+# keeps every line for agents. HEY_REBUILD_VERBOSE=1 shows it all on screen.
+terse=$(dirname "${BASH_SOURCE[0]}")/.lib/rebuild-terse
+if [[ ${HEY_REBUILD_VERBOSE:-} == 1 || ! -f $terse ]] || ! command -v python3 >/dev/null 2>&1; then
+  terse=
+fi
+show() { if [[ -n $terse ]]; then python3 "$terse"; else cat; fi; }
 if [[ -t 0 && -t 1 ]] && command -v script >/dev/null 2>&1; then
   # A pseudo-terminal keeps sudo prompts and progress output as they were.
   if [[ $(uname -s) == Darwin ]]; then
-    script -q "$log" "${run[@]}" "$@" || status=$?
+    script -q "$log" "${run[@]}" "$@" | show || status=${PIPESTATUS[0]}
   else
-    script -qec "$(printf '%q ' "${run[@]}" "$@")" "$log" || status=$?
+    script -qec "$(printf '%q ' "${run[@]}" "$@")" "$log" | show || status=${PIPESTATUS[0]}
+  fi
+  if [[ $status -ne 0 && -n $terse ]]; then
+    echo 'hey re: last lines before the failure:' >&2
+    python3 "$terse" --tail 15 <"$log" >&2 || true
   fi
 else
   # Callers read the two streams separately; record both without merging them.

@@ -5,6 +5,14 @@
 - `hey re` (or `darwin-rebuild switch --flake .`) exits non-zero
 - `nixos-rebuild switch` fails on the NUC
 
+## Read the full output
+
+At a terminal `hey re` prints only phase lines, warnings, errors and the exit
+line; other output replaces a single status line. Every line is in the log the
+first and last lines name, under `~/.local/state/hey/rebuild/`. Agents read that
+file. `HEY_REBUILD_VERBOSE=1 hey re` prints everything to the terminal as well.
+Output that is piped or captured is never shortened.
+
 ## Common Causes & Fixes
 
 ### 1. Lock file drift (skills child flake)

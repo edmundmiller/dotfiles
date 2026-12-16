@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Show a person the short version of a rebuild; the transcript keeps the rest.
+
+Reads the rebuild's terminal stream on stdin. Phase lines, warnings, errors and
+their indented detail stay on screen. Every other line replaces the one status
+line, so progress is visible without scrolling. A line still waiting for its
+newline (a sudo prompt) is shown as the status line once output pauses.
+
+`--tail N` instead prints the last N lines of a transcript as plain text.
+"""
+
+import os
+import re
+import select
+import shutil
+import sys
+
+PHASE = re.compile(
+    r"^(building the system configuration"
+    r"|activating the configuration"
+    r"|Homebrew bundle"
+    r"|Activating home-manager configuration"
+    r"|(re)?starting the following units)"
+)
+ERROR = re.compile(r"\b(error|failed|failure|fatal)\b", re.I)
+NOTABLE = re.compile(
+    r"\b(warning|denied|refus\w*|clobbered|cannot|could not|not found|skipped)\b|^trace:|^hey re:", re.I
+)
+DETAIL = re.compile(r"^(\s|>|…)")
+# Colours survive; cursor movement, queries and other terminal control do not.
+OSC = rb"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"
+CONTROL = re.compile(OSC + rb"|\x1b\[[0-9;?]*[A-Za-ln-z]|\x1b[=>]|[\x00-\x08\x0b-\x1a\x1c-\x1f\x7f]")
+COLOUR = re.compile(rb"\x1b\[[0-9;]*m")
+# Rex reads its agent-status marks from this stream.
+STATUS_MARK = re.compile(rb"\x1b\]7501;[^\x07\x1b]*(?:\x07|\x1b\\)")
+IDLE_SECONDS = 0.4
+
+
+def plain(raw):
+    return COLOUR.sub(b"", CONTROL.sub(b"", raw)).decode("utf-8", "replace").rstrip()
+
+
+class Screen:
+    def __init__(self, out):
+        self.out = out
+        self.status = False
+        self.shown = set()
+        self.error = False
+        self.detail = False
+
+    def write(self, data):
+        os.write(self.out, data)
+
+    def clear(self):
+        if self.status:
+            self.write(b"\r\x1b[K")
+            self.status = False
+
+    def keep(self, raw):
+        self.clear()
+        text = CONTROL.sub(b"", raw).rstrip()
+        # The terminal is in raw mode under script(1), hence the carriage return.
+        self.write(text + (b"\x1b[0m" if b"\x1b" in text else b"") + b"\r\n")
+
+    def transient(self, text):
+        width = shutil.get_terminal_size((80, 24)).columns
+        self.write(b"\r\x1b[K" + text[: max(width - 1, 1)].encode())
+        self.status = True
+
+    def line(self, raw):
+        for mark in STATUS_MARK.findall(raw):
+            self.write(mark)
+        text = plain(raw)
+        if not text:
+            return
+        phase = PHASE.search(text)
+        if phase or ERROR.search(text) or NOTABLE.search(text):
+            self.error = not phase and (self.error or bool(ERROR.search(text)))
+            self.detail = not phase
+            # Nix repeats a warning for each evaluation; once is enough.
+            if text not in self.shown:
+                self.shown.add(text)
+                self.keep(raw)
+        elif self.error or (self.detail and DETAIL.match(text)):
+            self.keep(raw)
+        else:
+            self.detail = False
+            self.transient(text)
+
+
+def tail(count):
+    lines = [plain(raw) for raw in re.split(rb"[\r\n]+", sys.stdin.buffer.read())]
+    for text in [text for text in lines if text][-count:]:
+        print(f"  {text}")
+
+
+def main():
+    if sys.argv[1:2] == ["--tail"]:
+        return tail(int(sys.argv[2]))
+    screen = Screen(sys.stdout.fileno())
+    pending = prompt = b""
+    while True:
+        ready, _, _ = select.select([0], [], [], IDLE_SECONDS)
+        if not ready:
+            if pending != prompt and plain(pending):
+                screen.transient(plain(pending))
+            prompt = pending
+            continue
+        chunk = os.read(0, 65536)
+        if not chunk:
+            break
+        *lines, pending = re.split(rb"[\r\n]", pending + chunk)
+        for raw in lines:
+            screen.line(raw)
+    screen.line(pending)
+    screen.clear()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass

@@ -1324,6 +1324,156 @@ class RebuildSourceGuardTests(unittest.TestCase):
         self.assertEqual(self.run_task(self.main, "build").returncode, 0)
         self.assertEqual(self.transcripts(), [])
 
+    def run_at_terminal(self, **env):
+        """Run the task the way a person does, on a terminal; return what stays on screen."""
+        import pty
+
+        controller, terminal = pty.openpty()
+        process = subprocess.Popen(
+            ["bash", str(ROOT / "bin/hey.d/rebuild")],
+            cwd=self.main,
+            env=os.environ
+            | {
+                "PATH": f"{self.bin}:{os.environ['PATH']}",
+                "XDG_STATE_HOME": str(self.tmp / "state"),
+                "HEY_REBUILD_VERBOSE": "",
+            }
+            | env,
+            stdin=terminal,
+            stdout=terminal,
+            stderr=terminal,
+            start_new_session=True,
+        )
+        os.close(terminal)
+        output = b""
+        while True:
+            try:
+                chunk = os.read(controller, 65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            output += chunk
+        os.close(controller)
+        return process.wait(timeout=30), screen_rows(output)
+
+    @unittest.skipUnless(shutil.which("script"), "script(1) required")
+    def test_terminal_shows_phases_warnings_and_verdict_while_the_log_keeps_everything(self):
+        steps = "".join(f"Activating step{n}\\n" for n in range(40))
+        output = (
+            "building the system configuration...\\n"
+            "warning: Git tree is dirty\\nwarning: Git tree is dirty\\n"
+            f"{steps}trace: warning: option x is deprecated\\n  use option y\\nActivating last\\n"
+        )
+        status, rows = self.run_at_terminal(STUB_OUTPUT=output)
+        self.assertEqual(status, 0, rows)
+        (log,) = self.transcripts()
+        self.assertEqual(
+            rows,
+            [
+                f"hey re: log: {log} (its last line is the verdict once the run ends)",
+                "building the system configuration...",
+                "warning: Git tree is dirty",
+                "trace: warning: option x is deprecated",
+                "  use option y",
+                f"hey re: exit 0; full log: {log}",
+            ],
+        )
+        transcript = log.read_text()
+        for n in range(40):
+            self.assertIn(f"Activating step{n}\n", transcript)
+
+    @unittest.skipUnless(shutil.which("script"), "script(1) required")
+    def test_terminal_keeps_everything_after_an_error_and_the_failing_tail(self):
+        output = "Activating quiet\\nerror: builder for x failed\\nlast 2 log lines:\\n> boom\\n"
+        status, rows = self.run_at_terminal(STUB_OUTPUT=output, STUB_EXIT="3")
+        self.assertEqual(status, 3, rows)
+        self.assertNotIn("Activating quiet", rows[: rows.index("hey re: last lines before the failure:")])
+        for line in ("error: builder for x failed", "last 2 log lines:", "> boom"):
+            self.assertIn(line, rows)
+        self.assertTrue(rows[-1].startswith("hey re: exit 3; full log: "))
+
+    @unittest.skipUnless(shutil.which("script"), "script(1) required")
+    def test_verbose_terminal_shows_every_line(self):
+        status, rows = self.run_at_terminal(STUB_OUTPUT="Activating quiet\\n", HEY_REBUILD_VERBOSE="1")
+        self.assertEqual(status, 0, rows)
+        self.assertIn("Activating quiet", rows)
+
+
+def screen_rows(output):
+    """What a terminal still shows: erase-line redraws drop what they overwrote."""
+    rows = []
+    for row in output.decode(errors="replace").split("\n"):
+        text = row.split("\r\x1b[K")[-1].replace("\r", "").replace("\x1b[0m", "")
+        if text.strip():
+            rows.append(text)
+    return rows
+
+
+class RebuildTerseTests(unittest.TestCase):
+    """bin/hey.d/.lib/rebuild-terse decides what a rebuild leaves on screen."""
+
+    def rows(self, text, *args):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "bin/hey.d/.lib/rebuild-terse"), *args],
+            input=text.encode(),
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return screen_rows(result.stdout)
+
+    def test_detail_stops_at_the_next_ordinary_line_but_an_error_keeps_the_rest(self):
+        rows = self.rows("warning: a\n  detail\nnoise\n  indented noise\nerror: b\nplain\nmore\n")
+        self.assertEqual(rows, ["warning: a", "  detail", "error: b", "plain", "more"])
+
+    def test_a_phase_ends_the_error_and_colour_survives_classification(self):
+        rows = self.rows("\x1b[31merror:\x1b[0m bad\nwhy\nHomebrew bundle...\nnoise\n")
+        self.assertEqual(rows, ["\x1b[31merror: bad", "why", "Homebrew bundle..."])
+
+    def test_progress_redraws_and_terminal_queries_leave_nothing(self):
+        rows = self.rows("\x1b[?25l\rfetching 1/9\rfetching 9/9\r\x1b]11;?\x1b\\{\"status\":\"ok\"}\n")
+        self.assertEqual(rows, [])
+
+    def test_agent_status_marks_reach_the_terminal(self):
+        mark = "\x1b]7501;state=working:id=hey\x1b\\"
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "bin/hey.d/.lib/rebuild-terse")],
+            input=f"{mark}noise\n".encode(),
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertIn(mark.encode(), result.stdout)
+
+    def test_a_prompt_without_a_newline_is_shown_while_it_waits(self):
+        process = subprocess.Popen(
+            [sys.executable, str(ROOT / "bin/hey.d/.lib/rebuild-terse")],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        )
+        process.stdin.write(b"Password:")
+        process.stdin.flush()
+        deadline = time.time() + 10
+        shown = b""
+        os.set_blocking(process.stdout.fileno(), False)
+        while b"Password:" not in shown and time.time() < deadline:
+            shown += process.stdout.read() or b""
+            time.sleep(0.05)
+        process.stdin.close()
+        process.wait(timeout=10)
+        process.stdout.close()
+        self.assertIn(b"Password:", shown)
+
+    def test_tail_prints_the_last_lines_as_plain_text(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "bin/hey.d/.lib/rebuild-terse"), "--tail", "2"],
+            input=b"one\r\n\x1b[31mtwo\x1b[0m\r\n\r\nthree\r\n",
+            capture_output=True,
+            text=False,
+            timeout=30,
+        )
+        self.assertEqual(result.stdout.decode(), "  two\n  three\n")
+
 
 class CheckLogTests(unittest.TestCase):
     """bin/hey.d/check keeps every run in a log whose last line is the verdict."""
