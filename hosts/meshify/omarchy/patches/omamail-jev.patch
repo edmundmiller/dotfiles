@@ -171,39 +171,90 @@ index eef02cd..3bd73d2 100644
              return crate::credentials::rpc::call(method, params).await;
          }
 diff --git a/src/features/list/MessageList.test.tsx b/src/features/list/MessageList.test.tsx
-index ac1de14..f58c361 100644
+index ac1de14..3bd8124 100644
 --- a/src/features/list/MessageList.test.tsx
 +++ b/src/features/list/MessageList.test.tsx
-@@ -36,6 +36,8 @@ function backend(options: Options = {}) {
+@@ -23,10 +23,10 @@ const DRAFT = {
+   bodyText: "Saved body",
+ };
+
+-type Options = { failModify?: boolean; unread?: number[]; provider?: "imap" | "outlook"; gmail?: "only" | "mixed" };
++type Options = { failModify?: boolean; failLabel?: boolean; rowCount?: number; unread?: number[]; provider?: "imap" | "outlook"; gmail?: "only" | "mixed" };
+
+ function backend(options: Options = {}) {
+   const calls: { method: string; params: any }[] = [];
+-  const rows = [1, 2, 3].map((n) => resource(n, options.unread ? { unread: options.unread.includes(n) } : {}));
++  const rows = Array.from({ length: options.rowCount ?? 3 }, (_, i) => resource(i + 1, options.unread ? { unread: options.unread.includes(i + 1) } : {}));
+   const gmailRow = resource(0, { id: "gmail1", subject: "Recent Gmail message", unread: false });
+   const primary = { ...ACCOUNT, provider: options.provider ?? ACCOUNT.provider };
+@@ -36,6 +36,10 @@ function backend(options: Options = {}) {
        "Backend.request": (method: string, params: any) => {
          calls.push({ method, params });
          switch (method) {
 +          case "jev.label":
-+            return { result: { label: params.id === "gmail1" ? "Receipts" : "Action" } };
++            if (options.failLabel) return { error: { code: -32000, message: "jev_unavailable" } };
++            if (options.rowCount) return { result: { label: params.id === rows[rows.length - 1].id ? "Action" : "Updates" } };
++            return { result: { label: params.id === "gmail1" ? "Receipts" : params.id === "2:INBOX" ? "Personal" : params.id === "3:INBOX" ? "Spam" : "Action" } };
            case "accounts.read":
              return { result: { revision: "r1", registry: { version: 1, accounts, activeId: "" } } };
            case "gmail.list":
-@@ -83,6 +85,15 @@ async function start(options: Options = {}) {
+@@ -83,6 +87,51 @@ async function start(options: Options = {}) {
    return { app, calls: fake.calls };
  }
 
-+test("unified inbox displays local Jev labels without changing either mailbox", async () => {
++test("unified inbox filters by Jev without showing routine labels or changing either mailbox", async () => {
 +  const { app, calls } = await start({ gmail: "mixed" });
-+  await app.waitFor("text:Receipts");
-+  await app.waitFor("text:Action");
++  await app.waitFor("id:message-row-3 >> text:Spam");
++  expect(app.shows("text:Receipts")).toBe(false);
++  expect(app.shows("text:Action")).toBe(false);
++  expect(app.shows("text:Personal")).toBe(false);
++  await app.press("id:inbox-view-focused");
++  await app.waitFor("text:Recent Gmail message", { state: "gone" });
++  await app.waitFor("text:Subject 2");
++  expect(app.shows("text:Subject 3")).toBe(false);
++  expect(app.shows("text:Subject 1")).toBe(true);
++  await app.press("id:inbox-view-all");
++  await app.waitFor("text:Recent Gmail message");
++  await app.waitFor("text:Subject 3");
 +  const labels = calls.filter((c) => c.method === "jev.label");
 +  expect(new Set(labels.map((c) => c.params.account)).size).toBe(2);
++  expect(calls.some((c) => c.method === "message.prepare")).toBe(false);
 +  expect(calls.some((c) => c.method === "gmail.modify" || c.method === "imap.modify")).toBe(false);
++});
++
++test("Focused finds an Action beyond the mounted inbox rows without opening it", async () => {
++  const { app, calls } = await start({ rowCount: 50 });
++  await app.waitUntil(() => calls.some((c) => c.method === "jev.label"));
++  expect(app.shows("text:Updates")).toBe(false);
++  expect(calls.some((c) => c.method === "jev.label" && c.params.id === "50:INBOX")).toBe(false);
++  await app.press("id:inbox-view-focused");
++  await app.waitFor("text:Subject 50");
++  expect(app.shows("text:Subject 1")).toBe(false);
++  expect(calls.some((c) => c.method === "message.prepare")).toBe(false);
++});
++
++test("Focused distinguishes unavailable labels from an empty inbox and retries without opening mail", async () => {
++  const options = { failLabel: true };
++  const { app, calls } = await start(options);
++  await app.press("id:inbox-view-focused");
++  await app.waitFor("text:Incomplete results");
++  expect(app.shows("text:Subject 1")).toBe(false);
++  options.failLabel = false;
++  await app.press("label:Retry");
++  await app.waitFor("text:Subject 2");
++  expect(app.shows("text:Subject 3")).toBe(false);
++  expect(calls.some((c) => c.method === "message.prepare")).toBe(false);
++  expect(calls.some((c) => c.method === "imap.modify")).toBe(false);
 +});
 +
  test("rows show sender, subject and snippet in listing order", async () => {
    const { app, calls } = await start();
    expect(app.shows("text:Sender 1")).toBe(true);
 diff --git a/src/features/list/Row.tsx b/src/features/list/Row.tsx
-index 002c6f1..b7a6bf4 100644
+index 002c6f1..6780d4b 100644
 --- a/src/features/list/Row.tsx
 +++ b/src/features/list/Row.tsx
-@@ -6,9 +6,10 @@
+@@ -6,7 +6,7 @@
  // the row's id, so a cell reused for another message shows that message's
  // state. Every row has the same height; quick actions overlay the trailing
  // metadata in place, so text never moves when they appear.
@@ -211,52 +262,204 @@ index 002c6f1..b7a6bf4 100644
 +import { effect, platform, signal, Text, untracked, View } from "nsh";
  import { Haptics } from "nsh/mobile";
  import { app } from "../../app/store";
-+import { call } from "../../backend/client";
  import type { Summary } from "../../mail/listModel";
- import * as M from "../../mail/listModel";
- import { rowIsConversation } from "../../mail/unified";
-@@ -48,6 +49,23 @@ export function MessageRow(props: MessageRowProps) {
+@@ -48,6 +48,8 @@ export function MessageRow(props: MessageRowProps) {
    const id = () => props.item().id;
    const touch = touchUI();
    const row = () => props.item();
-+  const jev = signal("");
-+  let generation = 0;
-+  effect(() => {
-+    const m = row();
-+    const account = m.accountId || app.accountId();
-+    const current = ++generation;
-+    jev.set("");
-+    if (listStore.isPreview() || !account || !m.id || m.isDraft || m.isSent || m.inTrash || m.inSpam ||
-+        app.mailbox() !== "inbox" || app.query() !== "") return;
-+    void call<{ label: string }>("jev.label", {
-+      account, id: m.sourceId || m.id, from: m.from?.email || m.from?.name || "",
-+      subject: m.subject || "", snippet: m.snippet || "",
-+    }).then((answer) => {
-+      // A virtualized cell may already belong to another message.
-+      if (generation === current) jev.set(answer.label);
-+    }).catch(() => { /* Mail remains usable if the keyring or Jev is offline. */ });
-+  });
++  const jev = () => listStore.label(id());
++  effect(() => listStore.classifyRow(id()));
    const selected = () => app.selectedId() === id() && app.readerOpen();
    // A touch layout draws the cursor only while a hardware keyboard drives the
    // list: after a tap, Back from the reader leaves the cursor on the message
-@@ -167,6 +185,9 @@ export function MessageRow(props: MessageRowProps) {
+@@ -126,6 +128,7 @@ export function MessageRow(props: MessageRowProps) {
+
+   const label = () => {
+     const parts = [row().unread ? "Unread" : "", M.senderText(row()), row().subject || "(no subject)", row().time];
++    if (jev()) parts.push(jev());
+     if (row().starred) parts.push("starred");
+     if (count() > 1) parts.push(count() + " messages");
+     if (app.unified() && row().sourceLabel) parts.push(String(row().sourceLabel));
+@@ -167,6 +170,9 @@ export function MessageRow(props: MessageRowProps) {
        overline={M.senderText(row())}
        meta={
          <>
-+          <If when={!!jev()}>
-+            <Text class={cx(TEXT.caption, "text-primary line-clamp-1")}>{jev()}</Text>
++          <If when={jev() === "Spam"}>
++            <Text class={cx(TEXT.caption, "text-primary line-clamp-1")}>Spam</Text>
 +          </If>
            <If when={app.unified() && !!row().sourceLabel}>
              <View
                testID={"message-row-" + props.index() + "-source"}
+diff --git a/src/features/list/index.tsx b/src/features/list/index.tsx
+index bfb3e8d..3072870 100644
+--- a/src/features/list/index.tsx
++++ b/src/features/list/index.tsx
+@@ -7,7 +7,7 @@ import { app } from "../../app/store";
+ import * as M from "../../mail/listModel";
+ import { registerCommand, reportKeyState } from "../../keys/commands";
+ import {
+-  ActionBar, ActionBarGroup, ActionBarSpacer, Button, EmptyPane, LINE, ListSkeleton, LoadingRow, Notice, TEXT, ToolButton, cx, scaled, sizedBox, touchUI,
++  ActionBar, ActionBarGroup, ActionBarSpacer, Button, EmptyPane, LINE, ListSkeleton, LoadingRow, Notice, SegmentedControl, Spinner, TEXT, ToolButton, cx, scaled, sizedBox, touchUI,
+ } from "../../ui";
+ import { hoveredId, listWidth, MessageRow, rowHeight, rowHeightOf } from "./Row";
+ import { listStore } from "./store";
+@@ -98,12 +98,26 @@ export function MessageList() {
+
+   const list = () => listStore.messages();
+   const searching = () => app.query().trim() !== "";
+-  const skeleton = () => M.showInitialListSkeleton(listStore.loading(), list().length);
++  const sorting = () => listStore.focused() && listStore.classifying();
++  const incomplete = () => listStore.focused() && listStore.incomplete();
++  const skeleton = () => M.showInitialListSkeleton(listStore.loading() || (sorting() && !listStore.error()), list().length);
+   const checkedCount = () => app.checked().length;
+   const summary = () => M.resultSummary(list(), listStore.estimate(), listStore.hasMore());
+
+   return (
+     <View class="flex-1 bg-background" role="region" accessibilityLabel="Messages">
++      <If when={listStore.inbox()}>
++        <ActionBar label="Inbox view" edge="top">
++          <SegmentedControl testID="inbox-view" label="Inbox view"
++            options={[{ value: "all", label: "All" }, { value: "focused", label: "Focused" }]}
++            value={listStore.focused() ? "focused" : "all"}
++            onChange={(value) => listStore.setFocused(value === "focused")} />
++          <If when={sorting() && list().length > 0}><Spinner size={14} label="Sorting inbox" /></If>
++        </ActionBar>
++        <If when={incomplete() && list().length > 0}>
++          <Notice tone="danger" text="Incomplete results" action={{ label: "Retry", onPress: listStore.retryLabels }} />
++        </If>
++      </If>
+       {/* A phone puts the selection's actions in its bottom toolbar and its count in the bar. */}
+       <If when={checkedCount() > 0 && !touchUI()}>
+         <ActionBar label="Selected messages" edge="top">
+@@ -151,7 +165,7 @@ export function MessageList() {
+           estimatedItemSize={rowHeight()}
+           loadMoreThreshold={0.5}
+           onLoadMore={() => {
+-            if (listStore.hasMore()) listStore.loadMore();
++            if (!listStore.focused() && listStore.hasMore()) listStore.loadMore();
+           }}
+           empty={() => (
+             <If
+@@ -170,8 +184,10 @@ export function MessageList() {
+               <If when={listStore.loaded()} else={<LoadingRow label="Loading messages" layout="block" />}>
+                 <EmptyPane
+                   instant
+-                  icon={searching() ? "search" : "inbox"}
+-                  title={searching() ? "Nothing matches that search" : "Nothing here"}
++                  icon={searching() ? "search" : incomplete() ? "error" : "inbox"}
++                  title={searching() ? "Nothing matches that search" : incomplete() ? "Incomplete results" : "Nothing here"}
++                  actions={incomplete() ? <Button label="Retry" onPress={listStore.retryLabels} /> :
++                    listStore.focused() && listStore.hasMore() ? <Button label="Load more" onPress={listStore.loadMore} /> : undefined}
+                 />
+               </If>
+             </If>
 diff --git a/src/features/list/store.ts b/src/features/list/store.ts
+index 4ec7efc..0d12d8c 100644
 --- a/src/features/list/store.ts
 +++ b/src/features/list/store.ts
-@@ -962,6 +962,7 @@
-   settings: () => settingsSignal(),
-   /** Asks the system to let new-mail notifications show (settings calls it when turned on). */
-   requestNotifications: ensureNotificationPermission,
-+  isPreview: () => previewRows !== null,
-   /** Fixture only: shows these rows per account and never asks the backend. */
-   preview(rows: Record<string, Summary[]>) {
-     previewRows = rows;
+@@ -101,7 +101,7 @@ function patchSource(accountId: string, patch: Partial<Source> | ((s: Source) =>
+ // ------------------------------------------------------------------ the list
+
+ /** Every row in view, in order: the account's, or the merge of all of them. */
+-const messagesSignal = computed<Summary[]>(() => {
++const allMessages = computed<Summary[]>(() => {
+   const accounts = viewAccounts();
+   const sources = sourcesSignal();
+   if (app.unified()) {
+@@ -112,6 +112,59 @@ const messagesSignal = computed<Summary[]>(() => {
+   return accounts[0] ? sources[accounts[0].id]?.rows ?? [] : [];
+ });
+
++const inbox = () => app.mailbox() === "inbox" && app.query() === "" && !previewRows;
++const focusMode = signal(false);
++const focused = () => inbox() && focusMode();
++
++function decisionFor(m: Summary) {
++  const account = m.accountId || app.accountId();
++  if (!account || !m.id || m.isDraft || m.isSent || m.inTrash || m.inSpam) return;
++  const params = { account, id: m.sourceId || m.id, from: m.from?.email || m.from?.name || "",
++    subject: m.subject || "", snippet: m.snippet || "" };
++  return { key: JSON.stringify(params), params, label: signal<string | null>(null), started: false };
++}
++
++type Decision = NonNullable<ReturnType<typeof decisionFor>>;
++let previous = new Map<string, Decision>();
++// Keep pending calls across refreshes, never across a change of account or content.
++const decisions = computed(() => {
++  const rows = allMessages();
++  const next = new Map<string, Decision>();
++  if (inbox()) for (const row of rows) {
++    const entry = decisionFor(row);
++    if (!entry) continue;
++    const old = previous.get(row.id);
++    next.set(row.id, old?.key === entry.key ? old : entry);
++  }
++  previous = next;
++  return next;
++});
++
++function classify(entry: Decision) {
++  if (entry.started) return;
++  entry.started = true;
++  void call<{ label: string }>("jev.label", entry.params)
++    .then((answer) => entry.label.set(answer.label))
++    .catch(() => entry.label.set(""));
++}
++
++// All classifies mounted cells only. Focused also needs the offscreen candidates.
++effect(() => {
++  if (!focused()) return;
++  const entries = decisions();
++  let busy = 0;
++  for (const entry of entries.values()) {
++    if (entry.label() !== null) continue;
++    if (!entry.started) classify(entry);
++    if (++busy === 3) break;
++  }
++});
++
++const messagesSignal = computed(() => focused() ? allMessages().filter((m) => {
++  const label = decisions().get(m.id)?.label();
++  return label === "Action" || label === "Personal";
++}) : allMessages());
++
+ const statesSignal = computed(() => viewAccounts().map((a) => {
+   const s = sourcesSignal()[a.id];
+   return { label: a.label || a.email, loading: s?.loading ?? true, loaded: s?.loaded ?? false, hasMore: (s?.nextPageToken ?? "") !== "", error: s?.error ?? "" };
+@@ -898,6 +951,7 @@ function openNotification(id: string) {
+   const messageId = String(parts[1] ?? "");
+   if (!accountById(accountId) || messageId === "") return;
+   batch(() => {
++    listStore.setFocused(false);
+     if (!app.unified() && app.accountId() !== accountId) app.openAccount(accountId);
+     if (app.mailbox() !== "inbox" || app.query() !== "") {
+       app.search("");
+@@ -925,6 +979,28 @@ const menuTargetSignal = signal<string>("");
+
+ /** What other features read and trigger. */
+ export const listStore = {
++  inbox, focused,
++  setFocused(value: boolean) {
++    if (value === focusMode()) return;
++    pendingChecks = [];
++    batch(() => {
++      app.clearSelection();
++      focusMode.set(value);
++    });
++  },
++  classifyRow(id: string) {
++    const entry = decisions().get(id);
++    if (entry) classify(entry);
++  },
++  label: (id: string) => decisions().get(id)?.label() || "",
++  classifying: () => Array.from(decisions().values()).some((entry) => entry.label() === null),
++  incomplete: () => Array.from(decisions().values()).some((entry) => entry.label() === ""),
++  retryLabels() {
++    for (const entry of decisions().values()) if (entry.label() === "") {
++      entry.started = false;
++      entry.label.set(null);
++    }
++  },
+   messages: () => messagesSignal(),
+   loading: () => loadingSignal(),
+   loaded: () => loadedSignal(),
