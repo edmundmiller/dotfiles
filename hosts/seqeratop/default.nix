@@ -151,17 +151,12 @@
           };
           defaultProvider = "anthropic";
           defaultModel = "claude-opus-5-5";
-          # Match the models shown in OpenCode Rune on this host.
+          # Ctrl+P cycle for the human: Opus, Astra, Fable. Agents can still pick
+          # any available model with --model.
           enabledModels = [
             "anthropic/claude-opus-5-5"
-            "anthropic/claude-fable-5-2"
-            "anthropic/claude-sonnet-5-5"
-            "anthropic/claude-haiku-5-5"
             "openai-codex/gpt-6.3-astra"
-            "openai-codex/gpt-6.2-sol"
-            "openai-codex/gpt-6.1-terra"
-            "openai-codex/gpt-6.1-sol"
-            "openai-codex/gpt-6-luna"
+            "anthropic/claude-fable-5-2"
           ];
         };
         agentsview.enable = true;
