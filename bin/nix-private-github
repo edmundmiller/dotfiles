@@ -330,7 +330,8 @@ if [[ "$deploy_action" == switch ]]; then
       in import (source.outPath + \"/scripts/ha-domains.nix\") { inherit source base; }")"
     test "$(cat "$target/etc/home-assistant/domain-revision")" = "$deploy_published"
     # Never pass the original whole-host flake to activation in this mode.
-    set -- "$1" switch --store-path "$target"
+    # Without a flake, re-exec tries to build nixos-rebuild from <nixos-config>.
+    set -- "$1" switch --no-reexec --store-path "$target"
   else
     target="$(nix build --no-link --print-out-paths --accept-flake-config --max-jobs 1 \
       "github:edmundmiller/dotfiles/${deploy_approved}#nixosConfigurations.nuc.config.system.build.toplevel")"

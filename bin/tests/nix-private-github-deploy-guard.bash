@@ -160,7 +160,7 @@ invoke 64 --nuc-deploy-ha-domains "${approved[@]}"
 invoke 64 --nuc-deploy-ha-domains "${preserved[@]}"
 FAKE_GIT_REMOTE_MAIN=$newer FAKE_GIT_ANCESTOR_STATUS=0
 invoke 0 --nuc-deploy-ha-domains "${published[@]}"
-grep -Fx "switch --store-path $FIXTURE_ROOT/target" "$COMMAND_MARKER"
+grep -Fx "switch --no-reexec --store-path $FIXTURE_ROOT/target" "$COMMAND_MARKER"
 echo different >>"$FIXTURE_ROOT/target/etc/systemd/system/home-assistant.service"
 invoke rejected --nuc-deploy-ha-domains "${published[@]}"
 grep -q 'protected unit home-assistant.service would change' "$tmp/error"
