@@ -260,7 +260,9 @@
     nix-homebrew = {
       enable = true;
       user = "edmundmiller";
-      enableRosetta = true; # Apple Silicon + Intel compatibility
+      # Rosetta isn't installed and no declared brew needs Intel; managing the
+      # /usr/local prefix without it only warned on every activation.
+      enableRosetta = false;
       autoMigrate = true; # Migrate existing homebrew installation
       mutableTaps = true; # Allow mutable taps for flexibility
     };
