@@ -285,6 +285,7 @@
       llm-agents.qmd
       my.airband
       my.betteraudio
+      my.calinator
       my.emeraldian
       my.excalidraw-cli
       my.grafatui # Prometheus dashboards in the terminal; no auth support, so no Grafana Cloud config
