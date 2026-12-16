@@ -58,6 +58,35 @@ def review_workspace(root):
     return subprocess.call(command, cwd=root)
 
 
+def start_receipt(root, task, runtime, state_file):
+    """Record the agent run once per workspace, before any session exists."""
+    receipt = json.loads(
+        run_command(
+            "agent-run",
+            "start",
+            "--repo",
+            str(root),
+            "--task",
+            task,
+            "--runtime",
+            runtime,
+        )
+    )
+    # Retain provenance even if opening the Rex session fails.
+    state_file.write_text(json.dumps({"receiptPath": receipt["receiptPath"]}) + "\n")
+    return receipt["receiptPath"]
+
+
+def record_workspace(root, agent, task):
+    """Quiet mode: receipt only. The caller keeps working from its own terminal."""
+    with (root / ".jj" / "rex-session.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        receipt_path = start_receipt(
+            root, task, agent or "unknown", root / ".jj" / "rex-session.json"
+        )
+    return {"workspace": str(root), "bookmark": task, "receiptPath": receipt_path}
+
+
 def open_workspace(root, agent, task=None):
     """Reuse a recorded live session; preserve the workspace if Rex cannot open it."""
     # Metadata stays outside the tracked tree. Lock serializes concurrent opens.
@@ -99,21 +128,7 @@ def open_workspace(root, agent, task=None):
             )
         receipt_path = state.get("receiptPath")
         if receipt_path is None:
-            receipt = json.loads(
-                run_command(
-                    "agent-run",
-                    "start",
-                    "--repo",
-                    str(root),
-                    "--task",
-                    task,
-                    "--runtime",
-                    agent,
-                )
-            )
-            receipt_path = receipt["receiptPath"]
-            # Retain provenance even if opening the Rex session fails.
-            state_file.write_text(json.dumps({"receiptPath": receipt_path}) + "\n")
+            receipt_path = start_receipt(root, task, agent, state_file)
 
         def window(label, command):
             return {
@@ -179,6 +194,13 @@ def main():
     create.add_argument(
         "--client", help="Select the task session in this Rex app client"
     )
+    create.add_argument(
+        "--no-session",
+        action="store_true",
+        help="Create only the checkout, bookmark, and receipt; the caller works "
+        "from its own terminal. AGENT is optional. Open a session later with "
+        "rex-jj open PATH",
+    )
     for name in ("open", "review"):
         sub = commands.add_parser(
             name,
@@ -206,7 +228,11 @@ def main():
                 raise RuntimeError(
                     "Pass a task slug of 1–80 lowercase letters, digits, or hyphens."
                 )
-            if not shutil.which(args.agent or ""):
+            if args.no_session and args.client:
+                raise RuntimeError(
+                    "--no-session opens no session to select; drop --client."
+                )
+            if not args.no_session and not shutil.which(args.agent or ""):
                 raise RuntimeError(
                     "Set AGENT to one executable, or pass --agent PATH. Use a wrapper for flags."
                 )
@@ -240,10 +266,15 @@ def main():
             )
             root = destination.resolve()
             print(
-                f"Workspace created: {root}. Resume with: rex-jj open '{root}'",
+                f"Workspace created: {root}. "
+                + ("Open a session" if args.no_session else "Resume")
+                + f" with: rex-jj open '{root}'",
                 file=sys.stderr,
             )
             run_command("jj", "bookmark", "create", args.task, "-r", "@", cwd=root)
+            if args.no_session:
+                print(json.dumps(record_workspace(root, args.agent, args.task)))
+                return 0
         else:
             root = workspace_root(args.path)
         if args.command == "review":

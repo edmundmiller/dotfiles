@@ -430,6 +430,12 @@ rex-jj open /path/to/existing/task
 rex-jj review /path/to/existing/task
 ```
 
+An agent isolating its own work adds `--no-session` to `new`. That creates only
+the workspace, bookmark, and receipt, prints
+`{"workspace", "bookmark", "receiptPath"}`, and opens no Rex session; `AGENT` is
+optional and recorded as `unknown` when unset. `open` creates the session later
+on demand.
+
 `new` creates a named jj workspace and bookmark without fetching. Workspaces
 live under `${XDG_DATA_HOME:-~/.local/share}/rex/workspaces/<repo-key>/<task>`;
 creation from a child uses the same repository key. A stack uses its parent
