@@ -1,10 +1,17 @@
 {
-  "version": 2,
   "skills": {
+    "sidebar-polish": {
+      "commit": "328d3d9cfb0c31adfb540b8ca44fd886a0bb087d",
+      "computedHash": "4a8e831cef1d34252eaafba2d83ef14d4e0efd893f22174dcc2ae554b20d5681",
+      "skillPath": "skills/sidebar-polish/SKILL.md",
+      "source": "julianromli/ai-skills",
+      "sourceType": "github"
+    },
     "traits": {
+      "computedHash": "0feea79a8dfeebf24fd991f608d0ae468d7edc1733d1688157164496121e9d27",
       "source": "./node_modules/traits",
-      "sourceType": "local",
-      "computedHash": "0feea79a8dfeebf24fd991f608d0ae468d7edc1733d1688157164496121e9d27"
+      "sourceType": "local"
     }
-  }
+  },
+  "version": 2
 }
