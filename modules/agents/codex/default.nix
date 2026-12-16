@@ -11,6 +11,7 @@ let
   inherit (config.dotfiles) configDir;
 
   agentCore = builtins.readFile "${configDir}/agents/core.md";
+  miseCfg = attrByPath [ "modules" "shell" "mise" ] { enable = false; } config;
   codexVaultRestoreGuard = pkgs.writeTextFile {
     name = "codex-vault-restore-guard";
     destination = "/bin/codex-vault-restore-guard";
@@ -50,6 +51,15 @@ in
       codexVaultRestoreGuard
     ]
     ++ optionals cfg.homeAssistantMcp.enable [ codexHomeAssistantLauncher ];
+
+    # Codex has no file to source before a command, but runs each one as
+    # `zsh -lc`, so zsh's startup files stand in for Claude's $CLAUDE_ENV_FILE
+    # (https://mise.jdx.dev/agents.html). CODEX_THREAD_ID marks those shells.
+    modules.shell.zsh.envPostInit = mkIf miseCfg.enable ''
+      if [[ -n ''${CODEX_THREAD_ID-} && ! -o interactive ]]; then
+        eval "$(${escapeShellArg miseCfg.bin} hook-env -s zsh)"
+      fi
+    '';
 
     home.file = {
       # Keep startup context bounded; task procedures load through skills and routers.

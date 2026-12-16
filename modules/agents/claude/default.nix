@@ -23,6 +23,17 @@ let
 
   agentCore = builtins.readFile "${configDir}/agents/core.md";
 
+  miseCfg = attrByPath [ "modules" "shell" "mise" ] { enable = false; } config;
+  # https://mise.jdx.dev/agents.html: Claude sources $CLAUDE_ENV_FILE before each
+  # Bash command, so this line gives every command the tools and [env] of the
+  # directory it runs in. The path is absolute because app-launched sessions
+  # lack Homebrew on PATH.
+  miseEnvHook = pkgs.writeShellScript "claude-mise-env" ''
+    [ -n "''${CLAUDE_ENV_FILE:-}" ] || exit 0
+    case "''${SHELL:-}" in */zsh) shell=zsh ;; *) shell=bash ;; esac
+    printf 'eval "$(%s hook-env -s %s)"\n' ${escapeShellArg miseCfg.bin} "$shell" >>"$CLAUDE_ENV_FILE"
+  '';
+
   # Claude only auto-loads CLAUDE.md. Tell it to fall back to a repo's
   # AGENTS.md so repos that standardize on that file still get read.
   claudeAgentsFileFallback = ''
@@ -67,6 +78,9 @@ in
         ".claude/rules/terraform-freeze.md".source = "${configDir}/claude/rules/terraform-freeze.md";
         ".claude/statusline.sh".source = "${statusline}/bin/claude-statusline";
       }
+      // optionalAttrs (cfg.enable && miseCfg.enable) {
+        ".claude/hooks/mise-env.sh".source = miseEnvHook;
+      }
       // optionalAttrs cfg.pstack.enable {
         ".claude/pstack-marketplace".source = pkgs.applyPatches {
           name = "pstack-marketplace";
@@ -85,6 +99,7 @@ in
             [
               "remove-legacy-claude-skills"
               "dotfiles-agent-skills"
+              "mise-agent-skill"
             ]
             ''
               ${pkgs.coreutils}/bin/mkdir -p "$HOME/.claude/skills"
@@ -102,7 +117,18 @@ in
                   exit 1
                 fi
               done
+              # mise links its built-in skill itself, and only once it ships one.
+              if [ -f "$HOME/.agents/skills/mise/SKILL.md" ]; then
+                ${pkgs.coreutils}/bin/ln -sfn "$HOME/.agents/skills/mise" "$HOME/.claude/skills/mise"
+              fi
             ''
+        );
+
+        # The bootstrap keeps the runtime's hook list, so register this one in place.
+        home.activation.claude-mise-env-hook = mkIf (cfg.enable && miseCfg.enable) (
+          lib.hm.dag.entryAfter [ "claude-settings-bootstrap" ] ''
+            ${pkgs.python3}/bin/python3 ${./claude-mise-env-hook.py} "$HOME/.claude/settings.json"
+          ''
         );
 
         # T3's explicit provider path must follow the selected Claude installation.
@@ -262,7 +288,7 @@ in
         # Removes hook entries whose ~/.claude/hooks target is gone, plus the
         # dangling links themselves; the bootstrap never prunes runtime hooks.
         home.activation.claude-stale-hook-cleanup = mkIf cfg.enable (
-          lib.hm.dag.entryAfter [ "linkGeneration" "claude-settings-bootstrap" ] ''
+          lib.hm.dag.entryAfter [ "linkGeneration" "claude-settings-bootstrap" "claude-mise-env-hook" ] ''
             ${pkgs.python3}/bin/python3 ${./claude-stale-hook-cleanup.py} "$HOME/.claude/settings.json"
           ''
         );

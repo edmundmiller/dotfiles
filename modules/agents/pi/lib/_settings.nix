@@ -3,6 +3,7 @@
   lib,
   piGithubToolsPackage,
   piSettingsParsed,
+  shellCommandPrefix ? null,
 }:
 let
   packageSource =
@@ -80,6 +81,9 @@ let
     }
     // lib.optionalAttrs (cfg.defaultModel != null) {
       inherit (cfg) defaultModel;
+    }
+    // lib.optionalAttrs (shellCommandPrefix != null) {
+      inherit shellCommandPrefix;
     };
 
   piSettingsWithExtrasUnfiltered =

@@ -6,6 +6,7 @@
 }:
 let
   cfg = config.modules.agents;
+  miseCfg = lib.attrByPath [ "modules" "shell" "mise" ] { enable = false; } config;
   # Starts the host's default coding agent, or `--agent NAME`, with an optional
   # first prompt. Each agent spells "start interactive with this message" its own way.
   codingAgent = pkgs.writeShellApplication {
@@ -45,5 +46,19 @@ in
       pkgs.my.fx
       pkgs.my.sgrep
     ];
+
+    # mise ships a skill for the running version (https://mise.jdx.dev/agents.html)
+    # and links it into ~/.agents/skills, where Pi, Codex and OpenCode look.
+    # Releases before 2026.12.9 have no skill and link nothing.
+    home-manager.users.${config.user.name} =
+      { lib, ... }:
+      {
+        home.activation.mise-agent-skill = lib.mkIf miseCfg.enable (
+          lib.hm.dag.entryAfter [ "dotfiles-agent-skills" ] ''
+            ${lib.escapeShellArg miseCfg.bin} --cd "$HOME" skills sync --global >/dev/null ||
+              echo "mise skill: skipped; '${miseCfg.bin} skills sync --global' failed" >&2
+          ''
+        );
+      };
   };
 }

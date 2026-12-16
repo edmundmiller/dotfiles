@@ -23,27 +23,13 @@ in
   };
 
   config = mkIf cfg.enable (mkMerge [
-    # fnm (Fast Node Manager) shell initialization with lazy loading (~30ms savings)
-    # Based on: https://willhbr.net/2025/01/06/lazy-load-command-completions-for-a-faster-shell-startup/
+    # fnm (Fast Node Manager), lazily initialised by config/fnm/lazy.zsh.
     (mkIf cfg.useFnm {
       # Nix's node before homebrew so #!/usr/bin/env node gets LTS, not homebrew's bleeding edge.
-      # fnm still overrides per-session when lazy-loaded.
+      # fnm overrides it per session once lazy-loaded; a project's mise pin beats both.
       env.PATH = mkBefore [ "${node}/bin" ];
 
-      modules.shell.zsh.rcInit = ''
-        # fnm - Fast Node Manager (lazy loaded)
-        function fnm {
-          unfunction fnm node npm npx pnpm yarn
-          eval "$(command fnm env --use-on-cd)"
-          # Stubs call `fnm` with no args just to init; only invoke the real
-          # binary when a subcommand was actually passed (bare `fnm` errors).
-          (( $# )) && command fnm "$@"
-        }
-        # Create stub functions for node/npm that trigger fnm init
-        for cmd in node npm npx pnpm yarn; do
-          eval "function $cmd { fnm; command $cmd \"\$@\"; }"
-        done
-      '';
+      modules.shell.zsh.rcFiles = [ "${config.dotfiles.configDir}/fnm/lazy.zsh" ];
     })
 
     (mkIf (cfg.bunGlobalPackages != [ ]) {

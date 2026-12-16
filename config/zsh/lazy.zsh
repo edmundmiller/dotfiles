@@ -9,7 +9,7 @@
 #
 # Measured savings:
 #   jj completions: ~50ms (config/jj/aliases.zsh)
-#   fnm env:        ~30ms (modules/dev/node.nix)
+#   fnm env:        ~30ms (config/fnm/lazy.zsh)
 #   sdkman init:    ~100ms (.zshrc)
 #   bun completions: ~20ms (.zshrc)
 #

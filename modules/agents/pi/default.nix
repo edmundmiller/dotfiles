@@ -182,6 +182,13 @@ let
       piSettingsParsed
       ;
     piGithubToolsPackage = pkgs.my.pi-github-tools;
+    # https://mise.jdx.dev/agents.html: each Bash command gets the tools and
+    # [env] of the directory it runs in, as an activated shell would.
+    shellCommandPrefix =
+      let
+        miseCfg = attrByPath [ "modules" "shell" "mise" ] { enable = false; } config;
+      in
+      if miseCfg.enable then "eval \"$(${escapeShellArg miseCfg.bin} hook-env -s bash)\"" else null;
   };
 in
 {

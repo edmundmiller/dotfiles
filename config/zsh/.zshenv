@@ -48,3 +48,6 @@ unset _terminfo_candidates _terminfo_dirs _terminfo_dir
 
 # Apply the same PATH policy to noninteractive and interactive shells.
 source "$ZDOTDIR/path.zsh"
+
+# Generated setup that must come after the PATH policy (envPostInit from modules).
+[[ -f "$ZDOTDIR/post.zshenv" ]] && source "$ZDOTDIR/post.zshenv"

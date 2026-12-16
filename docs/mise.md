@@ -93,6 +93,33 @@ and `_.path` for PATH additions. Review shell code rather than blindly importing
 explicit when their setup has side effects. See the
 [upstream migration guide](https://mise.jdx.dev/direnv.html).
 
+# Coding agents get the directory's tools
+
+An agent's command shell is not interactive, so `mise activate` never runs in
+it. Following [mise's agent guide](https://mise.jdx.dev/agents.html), the agent
+modules run `mise hook-env` before each command instead, so a command sees the
+tools and `[env]` of the directory it starts in:
+
+| Agent       | Mechanism                                                        | Owner                   |
+| ----------- | ---------------------------------------------------------------- | ----------------------- |
+| Claude Code | `SessionStart` hook appends the line to `$CLAUDE_ENV_FILE`       | `modules/agents/claude` |
+| Pi          | `shellCommandPrefix` in the managed settings                     | `modules/agents/pi`     |
+| Codex       | `post.zshenv`, for `zsh -lc` shells that carry `CODEX_THREAD_ID` | `modules/agents/codex`  |
+
+Pi's prefix covers its built-in Bash tool only; an extension that replaces the
+tool sets up its own shell. OpenCode and Amp have no equivalent wired here: use
+`mise x -- <command>` there. A config mise does not trust is not loaded, and
+missing tools are not installed for you.
+
+Activation also runs `mise skills sync --global`, which links mise's built-in
+`mise` skill into `~/.agents/skills` (and from there into `~/.claude/skills`).
+The skill ships with mise 2026.12.9 and later; older releases link nothing.
+
+Host-wide tools belong in Nix or Homebrew, not `mise use -g`. A global tool
+applies in every directory, and a project with `locked = true` then warns on
+each command that its lockfile lacks it. `modules.shell.mise.ownGlobalConfig`
+keeps `~/.config/mise/config.toml` empty and read-only for that reason.
+
 # Optional MCP access stays scoped to a checkout
 
 No global mise MCP server is installed. In a client that supports local stdio
