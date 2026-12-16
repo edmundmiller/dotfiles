@@ -1093,18 +1093,25 @@ jq -r '.plugins[] | [.id, .url, .revision] | @tsv' plugins.lock.json
 
 The envelope opens standalone Omamail. `Super+Shift+E` opens the inbox and `Super+Shift+Alt+E` starts a message. Restore installs WebKitGTK and uses the pinned launcher's `install.sh` only when the app is missing. The app checks for signed updates itself; use Settings → Check for Updates to check immediately. `./manage update` advances the launcher separately.
 
-The optional Meshify fork pins Omamail 0.15.2 and NSH 0.9.0. Run
+The optional Meshify fork starts at Omamail 0.15.2 and pins NSH 0.9.0. Run
 `./setup-omamail-jev key` with the Amp personal secret `TYPESAFE_API_KEY`
 available to put it in the desktop keyring, then `./setup-omamail-jev install`
-with Rust, Node 24+, libsecret and GTK/WebKitGTK development libraries.
+with Rust, Node 24+, jq, bubblewrap, libsecret and GTK/WebKitGTK development libraries.
 Restart Omamail. Choose **Focused** in an individual or unified inbox for just
 Action and Personal. **All** includes pending and unlabeled mail. Focused sorts
 the loaded page, including offscreen rows. Use Load more to sort older mail.
 Only Spam appears as a visible Jev label. Opening a mail notification switches
 back to All so the reader can find the message even if Focused hid it.
 
-`./setup-omamail-jev rollback` restores the original app.
-An upstream update replaces the patch. Reapply it with `install`.
+Install enables `omamail-jev.timer` instead of the stock in-app updater. It
+checks GitHub daily for a stable release descending from the installed commit
+or changes to the local patch. It trusts upstream source and builds locally,
+not from the signed stock binary. Compatible builds replace the app atomically
+after checks and tests pass. Restart to pick up a new build. If a patch conflicts
+or a build fails, the current app stays installed. Check `journalctl --user -u
+omamail-jev.service` and run `./setup-omamail-jev update` to retry immediately.
+`./setup-omamail-jev rollback` disables the timer and restores the original app.
+After rollback, `update` does nothing until you run `install` again.
 
 When inbox rows appear, the app sends up to 512 characters each of sender,
 subject and snippet directly to TypeSafe. Local labels do not change provider

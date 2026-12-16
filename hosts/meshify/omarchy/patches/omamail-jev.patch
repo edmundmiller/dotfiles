@@ -463,3 +463,98 @@ index 4ec7efc..0d12d8c 100644
    messages: () => messagesSignal(),
    loading: () => loadingSignal(),
    loaded: () => loadedSignal(),
+diff --git a/src/shell/updates.test.tsx b/src/shell/updates.test.tsx
+index b9470b3..1fb871e 100644
+--- a/src/shell/updates.test.tsx
++++ b/src/shell/updates.test.tsx
+@@ -1,5 +1,4 @@
+-// Updates: the quiet check at launch, and the "Check for Updates..." rows in
+-// the app menu and Settings, which ask NSH's updater with every outcome shown.
++// Neither startup nor manual checks may install a stock archive over Jev.
+ // The updater is a stand-in that records each call; nothing is downloaded.
+ import { expect, open, test } from "nsh/test";
+ import { guardNative } from "../testing/previewGuard";
+@@ -27,15 +26,14 @@ function backend() {
+   };
+ }
+
+-test("the app looks for an update once at launch, quietly", async () => {
++test("startup leaves updates to Meshify", async () => {
+   const prompts: Prompt[] = [];
+   const app = await open("../../App.tsx", { modules: { ...backend(), ...updater(prompts) }, width: 1280, height: 820 });
+   await app.waitFor("status-bar");
+-  expect(prompts.length).toBe(1);
+-  expect(prompts[0]?.quiet).toBe(true);
++  expect(prompts.length).toBe(0);
+ });
+
+-test("the app menu's Check for Updates... asks with every outcome shown", async () => {
++test("the app menu never asks for a stock update", async () => {
+   const prompts: Prompt[] = [];
+   const guard = guardNative();
+   // The menu offers Check for Updates... on desktops only (AppMenu.tsx).
+@@ -48,12 +46,11 @@ test("the app menu's Check for Updates... asks with every outcome shown", async
+   await app.press("label:Menu");
+   await app.press("id:app-menu-updates");
+   await app.waitFor("id:app-menu-updates", { state: "gone" });
+-  expect(prompts.length).toBe(1);
+-  expect(prompts[0]?.quiet).toBe(false);
++  expect(prompts.length).toBe(0);
+   guard.assertNoCalls();
+ });
+
+-test("a failed check from the menu says so in the status bar", async () => {
++test("the menu identifies the update manager in the status bar", async () => {
+   const app = await open("../../App.tsx", {
+     width: 1280,
+     height: 820,
+@@ -72,10 +69,10 @@ test("a failed check from the menu says so in the status bar", async () => {
+-  expect(app.shows("text:Could not check for updates")).toBe(false);
++  expect(app.shows("text:Meshify checks for Jev updates daily")).toBe(false);
+   await app.press("label:Menu");
+   await app.press("id:app-menu-updates");
+-  await app.waitFor("text:Could not check for updates");
++  await app.waitFor("text:Meshify checks for Jev updates daily");
+ });
+
+-test("Settings' Check for Updates... asks with every outcome shown", async () => {
++test("Settings leaves updates to Meshify", async () => {
+   const prompts: Prompt[] = [];
+   const app = await open("../../App.tsx", { modules: { ...backend(), ...updater(prompts) }, width: 1280, height: 820 });
+   await app.waitFor("status-bar");
+@@ -83,5 +80,5 @@ test("Settings' Check for Updates... asks with every outcome shown", async () =>
+   await app.press("id:app-menu-settings");
+   await app.waitFor("id:settings-check-updates");
+   await app.press("id:settings-check-updates");
+-  expect(prompts.map((options) => options?.quiet)).toEqual([true, false]);
++  expect(prompts.length).toBe(0);
+ });
+diff --git a/src/shell/updates.ts b/src/shell/updates.ts
+index 8ffeacd..0cd0608 100644
+--- a/src/shell/updates.ts
++++ b/src/shell/updates.ts
+@@ -1,21 +1,8 @@
+-// Omamail updates itself from its GitHub releases (nsh.json "updater"): each
+-// release carries a latest.json, signed with the key whose public half is in
+-// nsh.json, naming every platform's archive. `promptForUpdate` is NSH's own
+-// flow: it asks before it downloads, then installs and restarts, or installs
+-// on quit once the user chose automatic updates. In a development run (and a
+-// headless test) there is no installed package, so nothing is offered.
+-import { promptForUpdate } from "nsh/updater";
+ import { app } from "../app/store";
+
+-/** The check at launch: silent unless a newer version is out. */
+-export function checkForUpdatesQuietly(): void {
+-  promptForUpdate({ quiet: true }).catch(() => {
+-    // A check nobody asked for says nothing when it fails; the next launch
+-    // or "Check for Updates..." tries again.
+-  });
+-}
++// The stock archive would replace the fork. The user timer builds patched releases.
++export function checkForUpdatesQuietly(): void {}
+
+-/** "Check for Updates...": the user asked, so every outcome shows. */
+ export function checkForUpdates(): void {
+-  promptForUpdate({ quiet: false }).catch(() => app.setNotice("Could not check for updates"));
++  app.setNotice("Meshify checks for Jev updates daily");
+ }

@@ -7,6 +7,12 @@ app=$HOME/.local/share/omamail/Omamail
 backup=$app.before-jev
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/omamail-jev-build
 revision=df9b7275914f9058b15dc6e3edd165bead9d2e60
+tag=v0.15.2
+units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
+timer=omamail-jev.timer
+mkdir -p "$cache"
+exec 9>"$cache/lock"
+flock -n 9 || { echo 'Omamail build already running' >&2; exit 1; }
 
 case ${1:-} in
   key)
@@ -17,20 +23,41 @@ case ${1:-} in
     exit ;;
   rollback)
     test -x "$backup/Omamail"
-    mv "$app" "$app.jev-$(date +%s)"
-    mv "$backup" "$app"
+    if [[ -f $units/$timer ]]; then systemctl --user disable --now "$timer"; fi
+    mv -T --exchange "$app" "$backup"
+    mv "$backup" "$app.jev-$(date +%s)"
     exit ;;
-  build|install) ;;
-  *) echo 'Usage: setup-omamail-jev key|build|install|rollback' >&2; exit 2 ;;
+  build|install|update) ;;
+  *) echo 'Usage: setup-omamail-jev key|build|install|update|rollback' >&2; exit 2 ;;
 esac
 unset TYPESAFE_API_KEY
-mkdir -p "$cache"
+# A queued timer job may acquire the lock after rollback restored stock Omamail.
+if [[ $1 == update && ! -f $app/.jev-release ]]; then exit 0; fi
+patch=$here/patches/omamail-jev.patch
+digest=$(sha256sum < "$patch" | cut -d' ' -f1)
+if [[ -f $app/.jev-release && $1 != build ]]; then
+  read -r tag revision installed < "$app/.jev-release"
+  [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $revision =~ ^[a-f0-9]{40}$ && $installed =~ ^[a-f0-9]{64}$ ]]
+fi
+if [[ $1 == update ]]; then
+  latest=$(curl -fsS --max-time 30 https://api.github.com/repos/huacnlee/omamail/releases/latest |
+    jq -er 'select(.draft == false and .prerelease == false) | .tag_name')
+  [[ $latest =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+  if [[ $latest == "$tag" && $installed == "$digest" ]]; then exit 0; fi
+  [[ $(printf '%s\n' "$tag" "$latest" | sort -V | tail -1) == "$latest" ]]
+  tag=$latest
+fi
 work=$(mktemp -d "$cache/build.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-git clone --quiet --depth 1 --branch v0.15.2 https://github.com/huacnlee/omamail.git "$work/src"
+git clone --quiet --filter=blob:none --single-branch --branch "$tag" https://github.com/huacnlee/omamail.git "$work/src"
 cd "$work/src"
-test "$(git rev-parse HEAD)" = "$revision"
-git apply "$here/patches/omamail-jev.patch"
+if [[ $1 == update ]]; then
+  git merge-base --is-ancestor "$revision" HEAD
+else
+  test "$(git rev-parse HEAD)" = "$revision"
+fi
+test "v$(jq -er .version nsh.json)" = "$tag"
+git apply "$patch"
 if [[ ! -x $cache/nsh/bin/nsh ]]; then
   curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.9.0/nsh-linux-x86_64.tar.gz -o "$work/nsh.tar.gz"
   echo "d6fd87bed647299bafbe81da9b1f5d65a035e4c8af420a237c285cbd632cd200  $work/nsh.tar.gz" | sha256sum -c -
@@ -59,11 +86,19 @@ if [[ $1 == build ]]; then
   exit
 fi
 test -x "$app/Omamail"
-secret-tool lookup application omamail service typesafe-jev >/dev/null
+if [[ $1 == install ]]; then
+  secret-tool lookup application omamail service typesafe-jev >/dev/null
+  mkdir -p "$units" "$HOME/.local/bin"
+  ln -sfn "$here/setup-omamail-jev" "$HOME/.local/bin/setup-omamail-jev"
+  install -m644 "$here/omamail-jev.service" "$here/$timer" "$units/"
+  systemctl --user daemon-reload
+  systemctl --user enable --now "$timer"
+fi
 if [[ -e $backup ]]; then backup=$app.previous-$(date +%s); fi
 stage=$(mktemp -d "$(dirname "$app")/.jev.XXXXXXXX")
 cp -a .nsh/out/Omamail "$stage/Omamail"
-mv "$app" "$backup"
-if ! mv "$stage/Omamail" "$app"; then mv "$backup" "$app"; exit 1; fi
+printf '%s %s %s\n' "$tag" "$(git rev-parse HEAD)" "$digest" > "$stage/Omamail/.jev-release"
+mv -T --exchange "$stage/Omamail" "$app"
+mv "$stage/Omamail" "$backup"
 rmdir "$stage"
 echo 'Installed. Quit and reopen Omamail to use Jev.'

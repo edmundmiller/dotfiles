@@ -1,0 +1,11 @@
+[Unit]
+Description=Rebuild Omamail with Jev on stable releases
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/setup-omamail-jev update
+Nice=15
+MemoryHigh=8G
+MemoryMax=9G
+TimeoutStartSec=3h
+UnsetEnvironment=TYPESAFE_API_KEY DBUS_SESSION_BUS_ADDRESS SSH_AUTH_SOCK
