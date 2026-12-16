@@ -68,8 +68,9 @@ From home open [AT&T HUMAX BGW320-500](http://192.168.1.254/cgi-bin/sysinfo.ha).
 [Device List](http://192.168.1.254/cgi-bin/devices.ha) shows link and lease
 history, including stale records. [Home Network → Status](http://192.168.1.254/cgi-bin/lanstatistics.ha)
 shows DHCP `.64–.253`; `.60` is static on the Deck. For **Subnets & DHCP** or
-**IP Allocation**, enter the **Device Access Code** from the gateway label
-(or the owner's replacement) in the local browser when prompted. It differs
+**IP Allocation**, enter the **Device Access Code** from 1Password
+(`op://Moni and Ed/mmrjjdvnv6z2dskcplhhffkmli/Device Access Code`)
+in the local browser when prompted. It differs
 from the Wi-Fi password. Keep it out of chat and files. Ask before changes.
 
 [NUC configuration](../../hosts/nuc/default.nix) owns the subnet advertisement
