@@ -38,11 +38,12 @@ let
     ${bundleId} com.netscape.javascript-source all
     ${bundleId} net.daringfireball.markdown all
 
-    # File extensions
+    # File extensions. Only list extensions some installed app declares a UTI
+    # for: an undeclared one (.nix, .fish, .scss, dotfiles, ...) maps to a
+    # dyn.* UTI that LaunchServices rejects with error -50.
     ${bundleId} .txt all
     ${bundleId} .md all
     ${bundleId} .markdown all
-    ${bundleId} .nix all
     ${bundleId} .log all
     ${bundleId} .conf all
     ${bundleId} .config all
@@ -52,14 +53,12 @@ let
     ${bundleId} .json all
     ${bundleId} .js all
     ${bundleId} .ts all
-    ${bundleId} .jsx all
     ${bundleId} .tsx all
     ${bundleId} .py all
     ${bundleId} .rb all
     ${bundleId} .sh all
     ${bundleId} .bash all
     ${bundleId} .zsh all
-    ${bundleId} .fish all
     ${bundleId} .c all
     ${bundleId} .h all
     ${bundleId} .cpp all
@@ -73,16 +72,7 @@ let
     ${bundleId} .php all
     ${bundleId} .lua all
     ${bundleId} .pl all
-    ${bundleId} .env all
-    ${bundleId} .gitignore all
-    ${bundleId} .gitconfig all
-    ${bundleId} .editorconfig all
-    ${bundleId} .dockerfile all
-    ${bundleId} .makefile all
     ${bundleId} .css all
-    ${bundleId} .scss all
-    ${bundleId} .sass all
-    ${bundleId} .less all
     ${bundleId} .xml all
     ${bundleId} .csv all
     ${bundleId} .sql all
