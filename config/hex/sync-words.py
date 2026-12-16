@@ -9,6 +9,13 @@ import sys
 import unicodedata
 from pathlib import Path
 
+# Hex's /control CONTROL_VERSION (docs/cli.md); bump with packages/hex.
+CONTROL_VERSION = 6
+
+
+class VersionMismatch(ValueError):
+    """The running Hex speaks a different /control version."""
+
 
 def read_words(text):
     if not text.lstrip().startswith(("{", "[")):
@@ -68,7 +75,7 @@ class Hex:
         self.discovery = json.loads((data_dir / "local-api.json").read_text())
 
     def call(self, command, expected, **fields):
-        body = json.dumps({"version": 4, "command": command, **fields}).encode()
+        body = json.dumps({"version": CONTROL_VERSION, "command": command, **fields}).encode()
         if len(body) > 65536:
             raise ValueError("Hex control request exceeds 64 KiB")
         connection = http.client.HTTPConnection("127.0.0.1", self.discovery["port"], timeout=15)
@@ -87,9 +94,12 @@ class Hex:
             if response.status != 200 or len(payload) > 1048576:
                 raise ValueError("Hex control request failed")
             result = json.loads(payload)
+            if isinstance(result, dict) and result.get("code") == "version-mismatch":
+                version = result.get("version")
+                raise VersionMismatch(version if type(version) is int else "unknown")
             if (
                 not isinstance(result, dict)
-                or result.get("version") != 4
+                or result.get("version") != CONTROL_VERSION
                 or result.get("status") != expected
             ):
                 # Hex's error messages can quote private words. Never log them.
@@ -165,6 +175,13 @@ def main():
             vocabulary.extend(terms)
             replacements.extend(rules)
         Hex(args.data_dir).merge(vocabulary, replacements)
+    except VersionMismatch as error:
+        print(
+            f"Hex words: sync failed; running Hex speaks control version {error.args[0]}, "
+            f"this script speaks {CONTROL_VERSION}; restart Hex or update sync-words.py",
+            file=sys.stderr,
+        )
+        return 1
     except (
         OSError,
         ValueError,

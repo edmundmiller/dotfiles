@@ -11,6 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SYNC = ROOT / "config/hex/sync-words.py"
+# CONTROL_VERSION of the packaged Hex (packages/hex); bump with the package.
+HEX_CONTROL_VERSION = 6
 
 
 class HexWordsTest(unittest.TestCase):
@@ -43,7 +45,14 @@ class HexWordsTest(unittest.TestCase):
                 ):
                     self.send_error(403)
                     return
-                if state.failure:
+                if request.get("version") != HEX_CONTROL_VERSION:
+                    # Hex 3.7.0 answers any other version this way (docs/cli.md).
+                    reply = {
+                        "status": "error",
+                        "code": "version-mismatch",
+                        "message": "private reply must not be logged",
+                    }
+                elif state.failure:
                     reply = {
                         "status": "error",
                         "message": "private reply must not be logged",
@@ -63,7 +72,7 @@ class HexWordsTest(unittest.TestCase):
                 else:
                     self.send_error(400)
                     return
-                body = json.dumps({"version": 4, **reply}).encode()
+                body = json.dumps({"version": HEX_CONTROL_VERSION, **reply}).encode()
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -215,6 +224,16 @@ class HexWordsTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("private reply", result.stdout + result.stderr)
         self.assertNotIn("PrivateTerm", result.stdout + result.stderr)
+
+    def test_version_mismatch_names_the_cause(self):
+        global HEX_CONTROL_VERSION
+        HEX_CONTROL_VERSION, saved = HEX_CONTROL_VERSION + 1, HEX_CONTROL_VERSION
+        self.addCleanup(globals().__setitem__, "HEX_CONTROL_VERSION", saved)
+        result = self.run_sync(self.source("legacy.age", "PrivateTerm\n"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("control version", result.stderr)
+        self.assertNotIn("private reply", result.stdout + result.stderr)
+        self.assertEqual(self.vocabulary, {"LocalTerm": ["local term"]})
 
     def test_meshify_wrapper_selects_only_personal_sources(self):
         dotfiles = self.home / ".config/dotfiles"
