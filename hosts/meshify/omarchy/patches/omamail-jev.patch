@@ -558,3 +558,489 @@ index 8ffeacd..0cd0608 100644
 -  promptForUpdate({ quiet: false }).catch(() => app.setNotice("Could not check for updates"));
 +  app.setNotice("Meshify checks for Jev updates daily");
  }
+diff --git a/src/features/mailbox/Sidebar.tsx b/src/features/mailbox/Sidebar.tsx
+index 9ae5da8..2f7cab6 100644
+--- a/src/features/mailbox/Sidebar.tsx
++++ b/src/features/mailbox/Sidebar.tsx
+@@ -26,7 +26,7 @@ import { pushKeyLayer, registerCommand, registerEscape } from "../../keys/comman
+ import * as Accounts from "../../mail/accounts";
+ import { labelIdOfMailbox, labelTree, slotNumberOf, type LabelRow } from "../../mail/labels";
+ import type { MailboxEntry } from "../../mail/mailboxes";
+-import { ContextMenuArea, cx, Icon, NavList, NavRow, useRovingFocus, SectionHeading, Separator, sizedBox, type IconKey, icons } from "../../ui";
++import { ContextMenuArea, cx, HEIGHT, Icon, NavList, NavRow, useRovingFocus, SectionHeading, Separator, sizedBox, type IconKey, icons } from "../../ui";
+ import { AccountFooter, AccountSwitcher, chosenName } from "./AccountSwitcher";
+ import { isDropMailbox, messageDrag, registerDropTarget, type DropTarget } from "./drag";
+ import { LabelMenuItems, LabelMoveDialog, NamePromptDialog } from "./LabelMenu";
+@@ -106,7 +106,6 @@ function LabelRowView(props: {
+   row: LabelRow;
+   collapsed: boolean;
+   monitored: boolean;
+-  reserveFold: boolean;
+   /** The label's account; set in the combined view, where a press opens that account first. */
+   accountId?: string;
+ }) {
+@@ -129,7 +128,7 @@ function LabelRowView(props: {
+       class="size-4 items-center justify-center"
+       onPress={() => mailboxStore.toggleFolder(props.row.path)}
+     >
+-      <Icon name={props.row.expanded ? "chevronDown" : "chevronRight"} size={14} class="text-text-secondary" />
++      <Icon name="chevronDown" size={14} class={cx("text-text-secondary transition-transform duration-[200ms] ease-out motion-reduce:transition-none", props.row.expanded ? "rotate-0" : "-rotate-90")} />
+     </View>
+   );
+   return (
+@@ -156,8 +155,7 @@ function LabelRowView(props: {
+             depth={props.row.depth}
+             collapsed={props.collapsed}
+             dropActive={props.row.selectable && !combined() && messageDrag.isOver("label", props.row.id)}
+-            leading={props.row.hasChildren && !props.collapsed ? chevron() : undefined}
+-            reserveLeading={props.reserveFold}
++            trailing={props.row.hasChildren && !props.collapsed ? chevron() : undefined}
+             onPress={() => {
+               if (!props.row.selectable) mailboxStore.toggleFolder(props.row.path);
+               else if (props.accountId) openAccountLabel(props.accountId, props.row.id);
+@@ -175,6 +173,8 @@ function calendarAvailable(): boolean {
+ }
+
+ export interface MailboxSidebarProps {
++  reveal?: number;
++  expandedWidth?: number;
+   /** The footer opens the account switcher (default). Off while the sidebar is
+    * hidden (a narrow window), where the status line's address is its anchor:
+    * one switcher at a time. */
+@@ -183,13 +183,11 @@ export interface MailboxSidebarProps {
+
+ export function MailboxSidebar(props: MailboxSidebarProps = {}) {
+   useMailboxSync();
+-  const collapsed = () => app.sidebarCollapsed();
++  const collapsed = () => props.reveal === undefined ? app.sidebarCollapsed() : props.reveal < 0.06;
+   const rows = () => labelTree(mailboxStore.labels(), mailboxStore.collapsedFolders());
+   // The combined view has no labels of its own: it lists every account's, each under its address.
+   const groups = () => (app.unified() ? combinedLabelGroups(mailboxStore.collapsedFolders()) : []);
+   const accountId = () => app.accountId();
+-  // A fold chevron at a depth keeps the slot on every label at that depth, so siblings' names line up.
+-  const foldDepths = () => new Set(rows().filter((r) => r.hasChildren).map((r) => r.depth));
+   const roving = useRovingFocus({
+     targets: () => [
+       ...mailboxStore.mailboxes().map((b) => ({ key: mailboxRovingKey(b.key), opens: true, depth: 0, folds: false, expanded: false, parent: false })),
+@@ -240,9 +238,10 @@ export function MailboxSidebar(props: MailboxSidebarProps = {}) {
+   });
+
+   return (
+-    <View testID="mailbox-sidebar" class="flex-1" accessibilityLabel="Mailboxes" role="navigation">
++    <View testID="mailbox-sidebar" class="flex-1" accessibilityLabel="Mailboxes" role="navigation"
++      style={{ width: props.reveal !== undefined && !collapsed() ? props.expandedWidth : undefined }}>
+       <Scroll class="flex-1" contentClass={cx(sizedBox("pt-1.5", "pt", 6), sizedBox("pb-2", "pb", 8))}>
+-        <NavList accessibilityLabel="Mailboxes and labels" roving={roving} class="gap-0.5">
++        <NavList accessibilityLabel="Mailboxes and labels" roving={roving}>
+         <Each of={mailboxStore.mailboxes()} key={(b: MailboxEntry) => b.key}>
+           {(box) => <MailboxRow box={box()} collapsed={collapsed()} />}
+         </Each>
+@@ -250,8 +249,8 @@ export function MailboxSidebar(props: MailboxSidebarProps = {}) {
+           <View class="py-1.5">
+             <Separator />
+           </View>
+-          <If when={!collapsed()}>
+-            <SectionHeading label="Labels" testID="labels-heading" />
++          <If when={!collapsed()} else={<View class={HEIGHT.medium} />}>
++            <View style={{ opacity: props.reveal ?? 1 }}><SectionHeading label="Labels" testID="labels-heading" /></View>
+           </If>
+           <Each of={rows()} key={(r: LabelRow) => `${r.path}\u0000${r.id}`}>
+             {(row) => (
+@@ -259,7 +258,6 @@ export function MailboxSidebar(props: MailboxSidebarProps = {}) {
+                 row={row()}
+                 collapsed={collapsed()}
+                 monitored={row().selectable && mailboxStore.isMonitored(accountId(), row().id)}
+-                reserveFold={foldDepths().has(row().depth)}
+               />
+             )}
+           </Each>
+@@ -270,9 +268,11 @@ export function MailboxSidebar(props: MailboxSidebarProps = {}) {
+           </View>
+           <Each of={groups()} key={(g: LabelGroup) => g.accountId}>
+             {(group) => (
+-              <View class="gap-0.5">
+-                <If when={!collapsed()}>
+-                  <SectionHeading label={groups().length > 1 ? group().title : "Labels"} testID={`labels-heading-${group().accountId}`} />
++              <View>
++                <If when={!collapsed()} else={<View class={HEIGHT.medium} />}>
++                  <View style={{ opacity: props.reveal ?? 1 }}>
++                    <SectionHeading label={groups().length > 1 ? group().title : "Labels"} testID={`labels-heading-${group().accountId}`} />
++                  </View>
+                 </If>
+                 <Each of={group().rows} key={(r: LabelRow) => `${r.path}\u0000${r.id}`}>
+                   {(row) => (
+@@ -281,7 +281,6 @@ export function MailboxSidebar(props: MailboxSidebarProps = {}) {
+                       accountId={group().accountId}
+                       collapsed={collapsed()}
+                       monitored={row().selectable && mailboxStore.isMonitored(group().accountId, row().id)}
+-                      reserveFold={group().rows.some((r: LabelRow) => r.hasChildren && r.depth === row().depth)}
+                     />
+                   )}
+                 </Each>
+@@ -291,7 +290,7 @@ export function MailboxSidebar(props: MailboxSidebarProps = {}) {
+         </If>
+         </NavList>
+       </Scroll>
+-      <View class="border-t border-border py-1.5 gap-0.5">
++      <View class="border-t border-border py-1.5">
+         <If when={calendarAvailable()}>
+           <NavRow
+             testID="sidebar-calendar"
+@@ -303,7 +302,7 @@ export function MailboxSidebar(props: MailboxSidebarProps = {}) {
+           />
+         </If>
+         {/* On the rail the avatar sits on the icons' centre line. */}
+-        <View class={collapsed() ? "items-center" : ""}>
++        <View class={cx(sizedBox("h-[46px]", "h", 46), "justify-center overflow-hidden", collapsed() ? cx("items-center", sizedBox("w-11", "w", 44)) : "px-px")}>
+           {/* The address's home while the sidebar shows: the switcher (Alt+A) opens from it. */}
+           <If when={props.switcher !== false} else={<AccountFooter collapsed={collapsed()} />}>
+             <AccountSwitcher placement="top" align="start" trigger={<AccountFooter collapsed={collapsed()} />} />
+@@ -317,4 +316,3 @@ export function MailboxSidebar(props: MailboxSidebarProps = {}) {
+     </View>
+   );
+ }
+-
+diff --git a/src/features/mailbox/fixtures/PreviewApp.tsx b/src/features/mailbox/fixtures/PreviewApp.tsx
+index bd9713e..3aed987 100644
+--- a/src/features/mailbox/fixtures/PreviewApp.tsx
++++ b/src/features/mailbox/fixtures/PreviewApp.tsx
+@@ -31,7 +31,7 @@ function seed() {
+         { id: "L4", name: "Clients/Contoso", unread: 0 },
+         { id: "L5", name: "Projects/2026/Launch", unread: 0 },
+         { id: "L6", name: "Receipts", unread: 0 },
+-        { id: "L7", name: "Travel", unread: 2 },
++        { id: "L7", name: "Travel", unread: 103 },
+       ],
+       [SAM]: [],
+     },
+diff --git a/src/features/mailbox/layout.test.tsx b/src/features/mailbox/layout.test.tsx
+index 4b6afc6..7a956be 100644
+--- a/src/features/mailbox/layout.test.tsx
++++ b/src/features/mailbox/layout.test.tsx
+@@ -17,8 +17,6 @@ async function preview(base: number) {
+ }
+
+ for (const base of [14, 16]) {
+-  // With a fixed 36pt count lane the name got 52 of its 65pt at base 14:
+-  // the lane is content-sized now, and absent without a count.
+   test(`a nine-letter label at depth 1 keeps its whole name, base ${base}`, async () => {
+     const { app, guard, name } = await preview(base);
+     expect(name.width).toBeGreaterThanOrEqual(app.layout("id:probe-northwind")!.width);
+@@ -35,6 +33,12 @@ for (const base of [14, 16]) {
+     };
+     expect(right("label-Clients/Northwind")).toBe(right("label-Clients"));
+     expect(right("label-Travel")).toBe(right("label-Clients"));
++    const parent = app.layout("id:label-Clients-count")!;
++    const triple = app.layout("id:label-Travel-count")!;
++    expect(triple.width).toBe(parent.width);
++    const fold = app.layout("id:fold-Clients")!;
++    const row = app.layout("id:label-Clients")!;
++    expect(Math.abs(row.x + row.width - (fold.x + fold.width / 2) - row.height / 2)).toBeLessThan(1);
+     // The name never runs under the count.
+     expect(name.x + name.width).toBeLessThanOrEqual(app.layout("id:label-Clients/Northwind-count")!.x);
+     assertGuarded(guard);
+diff --git a/src/features/mailbox/store.ts b/src/features/mailbox/store.ts
+index 8b56be3..04c4706 100644
+--- a/src/features/mailbox/store.ts
++++ b/src/features/mailbox/store.ts
+@@ -22,6 +22,7 @@ import { jmapAbsentMailboxes, m365AbsentMailboxes } from "../../mail/mailboxes-a
+ import { m365Check } from "../../mail/providers/m365-check";
+ import { capabilities, DEFAULT_PROVIDER, mailboxes, sharedMailboxes, type MailboxEntry } from "../../mail/mailboxes";
+ import { toast } from "../../ui";
++import { animateNextLayout } from "../../shell/motion";
+ import { setDropSpam } from "./drag";
+
+ /** How many rows the Ctrl digits reach: Ctrl+0 is the zoom's (docs/KEYS.md). */
+@@ -307,6 +308,7 @@ export const mailboxStore = {
+     return true;
+   },
+   toggleFolder(path: string) {
++    animateNextLayout(folds().includes(path) ? "open" : "close");
+     if (offline) previewFolds.set(toggleId(previewFolds() ?? [], path));
+     else prefs.toggleFolder(path);
+   },
+diff --git a/src/shell/Shell.tsx b/src/shell/Shell.tsx
+index ff08646..1c97268 100644
+--- a/src/shell/Shell.tsx
++++ b/src/shell/Shell.tsx
+@@ -27,7 +27,6 @@ import { EdgeSwipeBack, MobileNavBar, MobileToolbar } from "./MobileNav";
+ import { migrateLegacyMailClient, startLaunchLinks } from "./launch";
+ import { bodyFor, LIST, listWidthFor, modeFor, SIDEBAR, sidebarVisible, sidebarWidthFor, type BodyState } from "./layout";
+ import { useMenuBar } from "./menuBar";
+-import { animateNextLayout } from "./motion";
+ import { ShortcutHelp } from "./ShortcutHelp";
+ import { hidesOnClose } from "./windowFocus";
+ import { StatusBar } from "./StatusBar";
+@@ -64,10 +63,33 @@ export function Shell(props: ShellProps) {
+   }
+   if (props.updates !== false) checkForUpdatesQuietly();
+
+-  // `[` and the status bar's switch fold the sidebar with a layout ease.
++  // Native split panels allocate their children outside LayoutAnimation.
++  // Drive their actual width, starting a reversal at the last painted size.
++  const movingWidth = signal<number | null>(null);
++  const expandedWidth = () => sidebarWidthFor(prefs.sidebarWidth(), false, uiScale());
++  const railWidth = () => SIDEBAR.rail * uiScale();
++  const targetWidth = () => app.sidebarCollapsed() ? railWidth() : expandedWidth();
++  const reveal = () => {
++    const width = movingWidth();
++    if (width === null) return undefined;
++    return Math.max(0, Math.min(1, (width - railWidth()) / (expandedWidth() - railWidth())));
++  };
++  let frame: number | undefined;
++  cleanup(() => cancelAnimationFrame(frame));
+   registerCommand("toggleSidebar", () => {
+-    animateNextLayout();
++    cancelAnimationFrame(frame);
++    const from = movingWidth() ?? targetWidth();
++    movingWidth.set(reduceMotion() ? null : from);
+     app.toggleSidebar();
++    if (movingWidth() === null) return;
++    const start = performance.now();
++    const tick = () => {
++      const t = (performance.now() - start) / 200;
++      if (t >= 1 || reduceMotion()) return movingWidth.set(null);
++      movingWidth.set(from + (targetWidth() - from) * (1 - (1 - t) ** 5));
++      frame = requestAnimationFrame(tick);
++    };
++    frame = requestAnimationFrame(tick);
+   });
+
+   // A phone keeps its one column on its side too (compact height: UIKit's
+@@ -164,6 +186,7 @@ export function Shell(props: ShellProps) {
+           <If when={body() !== "page" && body() !== "compose"}>
+             <SplitPane
+               label="Sidebar width"
++              disabled={movingWidth() !== null}
+               onResize={(sizes) => {
+                 if (sidebarVisible(state()) && !app.sidebarCollapsed() && sizes.length > 1) prefs.setSidebarWidth(sizes[0]);
+               }}
+@@ -173,14 +196,20 @@ export function Shell(props: ShellProps) {
+                 testID="sidebar-pane"
+                 visible={sidebarVisible(state())}
+                 fixed
+-                size={sidebarWidthFor(prefs.sidebarWidth(), app.sidebarCollapsed(), uiScale())}
+-                minSize={(app.sidebarCollapsed() ? SIDEBAR.rail : SIDEBAR.min) * uiScale()}
+-                maxSize={(app.sidebarCollapsed() ? SIDEBAR.rail : SIDEBAR.max) * uiScale()}
++                size={movingWidth() ?? targetWidth()}
++                minSize={movingWidth() ?? (app.sidebarCollapsed() ? SIDEBAR.rail : SIDEBAR.min) * uiScale()}
++                maxSize={movingWidth() ?? (app.sidebarCollapsed() ? SIDEBAR.rail : SIDEBAR.max) * uiScale()}
+               >
+                 {/* The column sits on the muted well (v2 Materials); its one
+                     hairline is the split's separator, owned here. */}
+-                <View class={cx("flex-1", FILL.inset)}>
+-                  <MailboxSidebar switcher={sidebarVisible(state())} />
++                <View class={cx("flex-1", FILL.inset, movingWidth() !== null ? "overflow-hidden" : "")}>
++                  {/* Clip the fully laid-out names rather than asking the text engine
++                      to ellipsize them at every intermediate split width. */}
++                  <MailboxSidebar
++                    switcher={sidebarVisible(state())}
++                    reveal={reveal()}
++                    expandedWidth={expandedWidth()}
++                  />
+                 </View>
+               </SplitPanel>
+               <SplitPanel testID="main-pane">
+diff --git a/src/shell/StatusBar.tsx b/src/shell/StatusBar.tsx
+index bf68c13..ab5795a 100644
+--- a/src/shell/StatusBar.tsx
++++ b/src/shell/StatusBar.tsx
+@@ -51,9 +51,7 @@ export function StatusBar(props: StatusBarProps) {
+           what is ticked and what is in flight. The address is the sidebar's
+           footer, so the line names it only where no sidebar shows. */}
+       <View
+-        // The toggle's glyph on the sidebar icons' line (12 in); without a
+-        // sidebar, the address's text 12 in, as the hints are at the right.
+-        class={cx("flex-row items-center gap-2 shrink", props.sidebarToggle ? sizedBox("pl-[9px]", "pl", 9) : sizedBox("pl-[6px]", "pl", 6))} onLayout={(e) => leftWidth.set(e.bounds.size.width)}>
++        class={cx("flex-row items-center gap-2 shrink", props.sidebarToggle ? sizedBox("pl-3", "pl", 12) : sizedBox("pl-[6px]", "pl", 6))} onLayout={(e) => leftWidth.set(e.bounds.size.width)}>
+         <If when={props.sidebarToggle}>
+           <StatusButton
+             testID="status-sidebar-toggle"
+diff --git a/src/shell/fixtures/WholeApp.test.tsx b/src/shell/fixtures/WholeApp.test.tsx
+index 06bf4ed..d548f30 100644
+--- a/src/shell/fixtures/WholeApp.test.tsx
++++ b/src/shell/fixtures/WholeApp.test.tsx
+@@ -81,9 +81,14 @@ test("the status line is 28 tall, holds the sidebar's toggle, and leaves the add
+   // The address is the sidebar footer's, not repeated on the line.
+   expect(app.shows("id:status-bar >> text:jane@example.com")).toBe(false);
+   expect(app.shows("id:account-footer")).toBe(true);
+-  // It hides the sidebar, then shows it again.
++  // Folding keeps the heading's space and the footer height, even with nested labels.
++  const positions = () => ["label-Clients", "label-Clients/Northwind", "sidebar-calendar"].map(id => app.layout(`id:${id}`)!.y);
++  const expanded = positions();
+   await app.press("id:status-sidebar-toggle");
+   await app.waitUntil(() => app.accessibility("id:status-sidebar-toggle")?.name === "Show the sidebar");
++  await app.waitUntil(() => app.layout("id:mailbox-sidebar")!.width === 44);
++  expect(positions()).toEqual(expanded);
++  expect(toggle.x + toggle.width / 2).toBe(22);
+   await app.press("id:status-sidebar-toggle");
+   await app.waitUntil(() => app.accessibility("id:status-sidebar-toggle")?.name === "Hide the sidebar");
+   // Alt+A opens the account switcher from the sidebar's footer.
+diff --git a/src/shell/layout.ts b/src/shell/layout.ts
+index e362153..4c165b9 100644
+--- a/src/shell/layout.ts
++++ b/src/shell/layout.ts
+@@ -3,6 +3,8 @@
+ // assistant dock; wide from 1000 points, compact below 760. Lengths are
+ // base-14 points: `scale` (uiScale()) grows them with Omarchy's base size.
+
++import { NAV } from "../ui/sidebar";
++
+ export type Mode = "wide" | "medium" | "compact";
+
+ export const WIDE_FROM = 1000;
+@@ -11,7 +13,7 @@ export const COMPACT_BELOW = 760;
+ // v2 rows are roomier than Qt's (32 tall, 12 inset, a count lane): the
+ // default and least widths grow from Qt's 148 / 110 so "Unread" and a
+ // label with its count are not cut at base 14.
+-export const SIDEBAR = { min: 140, max: 360, default: 184, rail: 44 } as const;
++export const SIDEBAR = { min: 140, max: 360, default: 184, rail: NAV.rail } as const;
+ export const LIST = { min: 100, max: 460, share: 0.34, readerMin: 200 } as const;
+
+ /** The mode for the window's width; `phone` (a touch window with compact
+diff --git a/src/shell/motion.ts b/src/shell/motion.ts
+index f57e6ef..927da20 100644
+--- a/src/shell/motion.ts
++++ b/src/shell/motion.ts
+@@ -1,11 +1,13 @@
+ // The shell's own movements, on the ui layer's tokens (src/ui, motion).
+ // Each is a no-op under reduced motion, where the change lands at once.
+ import { LayoutAnimation, reduceMotion } from "nsh";
+-import { DURATION } from "../ui";
+
+-/** The next commit's frames ease to their new places: the sidebar folding
+- * to its rail, the list giving the reader room. */
+-export function animateNextLayout(): void {
++export function animateNextLayout(fold: "open" | "close"): void {
+   if (reduceMotion()) return;
+-  LayoutAnimation.configureNext(LayoutAnimation.create(DURATION.normal, "easeOut", "opacity"));
++  LayoutAnimation.configureNext({
++    duration: fold === "close" ? 150 : 200,
++    update: { type: "bezier", bezier: [0.32, 0.72, 0, 1] },
++    create: { type: "easeOut", property: "opacity" },
++    delete: { type: "easeOut", property: "opacity", duration: 150 },
++  });
+ }
+diff --git a/src/ui/Row.tsx b/src/ui/Row.tsx
+index e0c45ed..d6c2af3 100644
+--- a/src/ui/Row.tsx
++++ b/src/ui/Row.tsx
+@@ -19,6 +19,7 @@ import { Tooltip as OmTooltip } from "./Tooltip";
+ import { CountBadge, badgeText, UnreadDot } from "./Counts";
+ import { Icon, type IconKey } from "./Icon";
+ import { scaled } from "./font";
++import { NAV } from "./sidebar";
+ import { CLASS } from "./motion";
+ import { sizedBox, cx, FILL, RADIUS, RING, SELECTED_TEXT, TEXT, TYPE } from "./tokens";
+
+@@ -51,7 +52,7 @@ export interface NavRowProps {
+   leading?: JSX.Element;
+   /** Keep the leading slot while `leading` is absent, so rows beside folders line up. */
+   reserveLeading?: boolean;
+-  /** A control after the count lane, its own press target. Prefer `leading` for a fold chevron. */
++  /** A control on the right spine, with its own press target. */
+   trailing?: JSX.Element;
+   /** The full path for the tooltip, when it differs from the label ("Work/Clients"). */
+   tooltipText?: string;
+@@ -205,9 +206,7 @@ export function NavRow(props: NavRowProps) {
+       tooltip={showTip() ? <OmTooltip label={tip()} /> : undefined}
+       class={cx(
+         "group relative flex-row items-center",
+-        sizedBox("h-8", "h", 32),
+-        // The rail's item is a 32pt square, centred in the rail.
+-        props.collapsed ? cx("self-center justify-center px-0", sizedBox("w-8", "w", 32)) : cx("self-stretch mx-1.5 gap-2", sizedBox("pr-[5px]", "pr", 5)),
++        "self-stretch overflow-hidden",
+         // An inset, rounded row, as a native source list: the fill and the ring
+         // follow the same corners instead of a full-bleed slab and a box.
+         RADIUS,
+@@ -222,20 +221,23 @@ export function NavRow(props: NavRowProps) {
+         // A drop target: a primary outline as well as the fill, so it is not color alone.
+         props.dropActive ? RING.on : "",
+       )}
+-      // 12pt from each edge to the content: the 6pt inset, the 1pt ring, then 5 of padding
+-      // (the trailing 5 is the class above), as ListRow's.
+-      style={props.collapsed ? undefined : { paddingLeft: scaled(5 + (props.depth ?? 0) * ROW_INDENT) }}
++      // Mirror the 32pt rail square on both edges, allowing for the inset ring.
++      style={{
++        height: scaled(NAV.row), marginLeft: scaled(NAV.pad), marginRight: scaled(NAV.pad),
++        paddingLeft: scaled(NAV.inset) - 1,
++        paddingRight: props.collapsed ? 0 : scaled(NAV.inset) - 1,
++      }}
+     >
+       {/* The disclosure slot: a fold chevron, kept empty where asked so names line up. */}
+       <If when={!props.collapsed && (props.leading || props.reserveLeading)}>
+-        <View class={cx("size-4 items-center justify-center -mr-1")}>{props.leading}</View>
++        <View class="size-4 items-center justify-center mr-1">{props.leading}</View>
+       </If>
+       {/* The icon slot: fixed, so labels line up whatever the glyph's bounds. */}
+-      <View class={cx("size-4 items-center justify-center")}>
++      <View class="shrink-0 items-center justify-center" style={{ width: scaled(NAV.icon), height: scaled(NAV.icon) }}>
+         <If when={props.icon}>
+           <Icon
+             name={props.icon!}
+-            size={16}
++            size={NAV.icon}
+             class={props.selected ? "text-bright" : props.dimmed ? "text-text-secondary opacity-60" : "text-text-secondary"}
+           />
+         </If>
+@@ -243,6 +245,7 @@ export function NavRow(props: NavRowProps) {
+       <If when={!props.collapsed}>
+         {/* The name takes every point the lanes leave, then elides. */}
+         <Text
++          style={{ marginLeft: scaled(NAV.gap + (props.depth ?? 0) * ROW_INDENT) }}
+           class={cx(
+             "flex-1 min-w-0 line-clamp-1",
+             TYPE.md,
+@@ -257,24 +260,24 @@ export function NavRow(props: NavRowProps) {
+         >
+           {props.label}
+         </Text>
+-        {/* The count lane hugs its count (at least 20pt, right-aligned, tabular
+-            digits), so counts end on one right edge and the name keeps the
+-            rest. No count and no key: no lane and no gap. A key ("1") is a
+-            different thing from a count: a bordered 16pt cap. */}
+-        <If when={props.slotKey || badgeText(count(), 999) !== ""}>
+-          <View
+-            testID={props.testID ? `${props.testID}-count` : undefined}
+-            class={cx("flex-row items-center justify-end", sizedBox("min-w-5", "min-w", 20))}
+-          >
+-            <If when={props.slotKey} else={<CountBadge count={count()} />}>
+-              <Kbd testID={props.testID ? `${props.testID}-key` : undefined} keys={slotChord(props.slotKey!)} size="compact" />
++        <If when={props.trailing || props.slotKey || count() > 0}>
++          <View class="flex-row items-center shrink-0" style={{ marginLeft: scaled(NAV.gap / 2) }}>
++            <If when={props.slotKey || count() > 0}>
++              <View
++                testID={props.testID ? `${props.testID}-count` : undefined}
++                class="flex-row items-center justify-center shrink-0" style={{ minWidth: scaled(NAV.count) }}
++              >
++                <If when={props.slotKey} else={<CountBadge count={count()} />}>
++                  <Kbd testID={props.testID ? `${props.testID}-key` : undefined} keys={slotChord(props.slotKey!)} size="compact" />
++                </If>
++              </View>
+             </If>
++            <View class="items-center justify-center" style={{ width: scaled(NAV.icon) }}>{props.trailing}</View>
+           </View>
+         </If>
+-        {props.trailing}
+       </If>
+       <If when={props.collapsed && count() > 0}>
+-        <View class={cx("absolute right-[3px] top-1")}>
++        <View class={cx("absolute top-1", sizedBox("left-[22px]", "left", 22))}>
+           <UnreadDot unread size="small" />
+         </View>
+       </If>
+diff --git a/src/ui/sidebar.ts b/src/ui/sidebar.ts
+new file mode 100644
+index 0000000..a1b8a0b
+--- /dev/null
++++ b/src/ui/sidebar.ts
+@@ -0,0 +1,9 @@
++// Base points, before the window's text scale. The rail is one square row.
++const pad = 6, row = 32, icon = 16, gap = 8;
++const spine = pad + row / 2;
++export const NAV = {
++  pad, row, icon, gap, spine,
++  rail: 2 * spine,
++  inset: (row - icon) / 2,
++  count: row - 2,
++};
