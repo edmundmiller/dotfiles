@@ -346,7 +346,7 @@ it for sensitive browsing.
   directory.
 - [Lock screen after resume](docs/lock-screen-resume-rendering.md): read when
   typing appears to require a click after suspend; records the rendering-stall
-  evidence, failed focus experiment, and unverified workaround.
+  evidence, unverified workaround, and upstream repaint fix.
 - [Agent-assisted plugin log watch](docs/plugin-log-watch.md): read when changing
   monitored plugins, Pi triage, actionable notifications, or repair authority.
 

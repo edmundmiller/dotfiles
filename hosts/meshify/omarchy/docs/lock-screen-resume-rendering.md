@@ -68,12 +68,30 @@ the problem again after a clean installation on August 11. The different
 hardware and lock client make this supporting evidence for the symptom, not
 proof of an identical root cause.
 
-As of the research date, GitHub's latest-release API still returned
-[v0.56.2](https://github.com/hyprwm/Hyprland/releases/tag/v0.56.2), published
-August 5. The investigation found no confirmed later fix specifically for
-this report. Recheck upstream before recommending an upgrade as a solution.
+On 2026-12-07 Hyprland merged [#17158](https://github.com/hyprwm/Hyprland/pull/17158)
+for discussion #15590. It schedules a repaint when the session becomes active
+again instead of waiting for pointer motion. The official Omarchy builds
+`0.57.2-12` and `0.57.2-12.1` both predate or omit the fix. Verify manual
+resume after logging into the patched compositor before calling this resolved.
 
-## A post-resume renderer reload is an unverified workaround
+## Local backport for Omarchy 0.57.2-12
+
+Use [Omarchy's package directory at 91555291e](https://github.com/omacom/omarchy-pkgs/tree/91555291e2c70c08cfe1d8d323fcc152924cfba7/pkgbuilds/hyprland).
+Save [the upstream commit](https://github.com/hyprwm/Hyprland/commit/361cb009d331c0a17f9138e0c52c0ad2c7c92592.patch)
+as `repaint.patch` there. Apply [the recipe patch](../patches/hyprland-resume.patch)
+with `patch -p1`, then run `makepkg` with the matching build dependencies.
+The recipe verifies the upstream checksum and applies the repaint after all
+eight Omarchy patches. It disables debug packaging and link-time optimization
+to keep the local build within Meshify's available memory.
+
+Install only `hyprland` with `pacman -U`, then log out and back in. A config
+reload cannot replace the running binary. The local release `12.0` sorts
+between `12` and `12.1`, so a normal Omarchy upgrade can replace the backport
+even before upstream ships the fix. Do not pin the compositor independently of
+its plugins. To roll back on the original stack, reinstall the cached
+`hyprland-0.57.2-12-x86_64.pkg.tar.zst` and start a fresh session.
+
+## The post-resume renderer reload remains unverified
 
 The issue author reports that running `forcerendererreload` several times
 after logind announces resume restores rendering. They provide neither an
@@ -87,8 +105,7 @@ one delayed invocation if testing this workaround; add bounded retries only
 if observations justify them. An arbitrary one-second delay is not an
 upstream ordering guarantee.
 
-The existing [`hypridle.conf`](../config/hypr/hypridle.conf) is the place to
-configure a future workaround. At investigation time, both the repository and
+At investigation time, both the repository and
 live configuration lacked `general.after_sleep_cmd`. The
 [official hypridle documentation](https://wiki.hypr.land/Hypr-Ecosystem/hypridle/)
 defines that option for the post-sleep D-Bus event, so no separate logind
@@ -118,27 +135,9 @@ button event at 19:37:06, keyboard device detection at 19:37:14, and unlock at
 19:37:18. This suggests a resume-only hook may precede the user's interaction
 by several minutes. It does not prove why the display needed a click.
 
-The repository hook now logs a start marker and the dispatcher's stdout/stderr
-under `omarchy-resume-render`, without keyboard events or password data. It
-still attempts only one reload after one second. Success and failure output
-forwarding were checked with fake commands; all 19 lock/recovery tests passed.
-Deployment of this diagnostic revision is pending because an Omarchy system
-update was actively installing a kernel. The live hook still lacks logging.
-
-After installing the diagnostic revision, inspect the next normal wake with:
-
-```bash
-journalctl -b -t omarchy-resume-render --no-pager
-```
-
-Correlate the start marker and dispatcher response with system resume and
-unlock timestamps before adding retries or claiming a focus/rendering cause.
-
-The previous configuration is backed up at
-`~/.local/state/meshify-omarchy/backups/lock-resume-20261019T185740/hypridle.conf`.
-To roll back with authorization, remove `after_sleep_cmd` from the repository,
-restore that backup to `~/.config/hypr/hypridle.conf`, and run
-`omarchy restart app hypridle -q`. No password-view changes are involved.
+The [hypridle hook](../config/hypr/hypridle.conf) still runs after manual
+suspend. Check `journalctl -b -t omarchy-resume-render` for the start marker
+and dispatcher output. Powering down the OLED alone does not run that hook.
 
 The documentation's example enables display power after resume. That does not
 establish a fix for stalled frame callbacks when the display is already on.

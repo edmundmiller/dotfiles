@@ -1,0 +1,12 @@
+--- a/PKGBUILD
++++ b/PKGBUILD
+@@ -9 +9,2 @@
+-pkgrel=12
++pkgrel=12.0
++options=(!debug !lto)
+@@ -91,0 +93,3 @@
++source+=(repaint.patch)
++sha256sums+=(3366155846352740e93238cb9cec404570d98e4ead887de2bf1823ddad1eb6c7)
++
+@@ -114,0 +119 @@
++	patch -Np1 --fuzz=0 -i "$srcdir/repaint.patch"
