@@ -638,7 +638,8 @@ let
       test =
         sharedFocus != null
         && sharedFocus.mode == "restart"
-        && (builtins.elemAt sharedFocus.action 1).delay.minutes == 2
+        && hasTimePatternTrigger sharedFocus "/1"
+        && (builtins.head (builtins.elemAt sharedFocus.action 1)."then").delay.minutes == 2
         &&
           builtins.all
             (phase: (haConfig.input_select."${phase}_sleep_focus_phase".initial or null) == "unverified")
@@ -666,7 +667,7 @@ let
         phase:
         hasStateCondition phase.conditions "binary_sensor.sleep_focus_everyone_asleep" "on"
         && hasStateCondition phase.conditions "input_boolean.sleep_done" "off"
-      ) (pkgs.lib.take 3 (builtins.elemAt circadianSleepHomeostasis.action 1).choose);
+      ) (pkgs.lib.take 2 (builtins.elemAt circadianSleepHomeostasis.action 1).choose);
       msg = "Alarm-driven shared-room phases must not bypass Sleep Focus readiness or regress after Sleep";
     }
     {
@@ -893,8 +894,10 @@ let
       msg = "circadian_sleep_homeostasis must compute ideal wake as latest wake minus 30-minute smart window";
     }
     {
-      test = hasInfix "ideal_wake - 6 * 90 * 60" (circadianSleepHomeostasis.variables.sleep_ts or "");
-      msg = "circadian_sleep_homeostasis must target six 90-minute cycles before ideal wake";
+      test =
+        hasInfix "ideal_wake - 6 * 90 * 60" (circadianSleepHomeostasis.variables.goodnight_ts or "")
+        && !(hasInfix "script.sleep" (builtins.toJSON circadianSleepHomeostasis.action));
+      msg = "The alarm scheduler must retain six cycles without bypassing shared Sleep";
     }
     {
       test = hasEventTrigger circadianSleepHomeostasis "sleep_homeostasis_test_tick";

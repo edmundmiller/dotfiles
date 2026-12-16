@@ -47,6 +47,19 @@ let
       '';
     }
   ];
+  # Get Ready suppresses prep alerts and Good Night ends reminders. Let both
+  # phones process the corresponding cue before the scheduler changes scenes.
+  afterReminders = step: {
+    condition = "template";
+    value_template = ''
+      {% set night = now().date().isoformat() ~ ':' %}
+      {% set edmund = states('input_text.edmund_bedtime_cue') %}
+      {% set monica = states('input_text.monica_bedtime_cue') %}
+      {{ edmund.startswith(night) and edmund >= night ~ '${step}'
+         and (not is_state('person.moni', 'home') or
+              (monica.startswith(night) and monica >= night ~ '${step}')) }}
+    '';
+  };
   busyBarEveningTickTriggers =
     map
       (hours: {
@@ -245,7 +258,7 @@ in
     {
       alias = "Circadian Sleep Homeostasis";
       id = "circadian_sleep_homeostasis";
-      description = "Alarm-driven Winding Down → Get Ready for Bed → Good Night → Sleep lifecycle";
+      description = "Alarm-driven Winding Down → Get Ready for Bed → Good Night. Shared Sleep owns shutdown.";
       mode = "single";
       trigger = [
         {
@@ -331,17 +344,6 @@ in
           {%- set latest_wake = as_timestamp(raw_alarm, fallback) if raw_alarm not in ['unknown', 'unavailable', 'none', ""] else fallback -%}
           {{ latest_wake - 30 * 60 }}
         '';
-        sleep_ts = ''
-          {%- set raw_alarm = states('${edmund.nextAlarm}') -%}
-          {%- set test_now = trigger.event.data.now if trigger.id == 'test_tick' and trigger.event.data.now is defined else none -%}
-          {%- set base_now = as_datetime(test_now) if test_now else now() -%}
-          {%- set wake = base_now + timedelta(days=1) -%}
-          {%- set weekend = wake.isoweekday() in [6, 7] -%}
-          {%- set fallback = as_timestamp(wake.replace(hour=(8 if weekend else 7), minute=(0 if weekend else 45), second=0, microsecond=0)) -%}
-          {%- set latest_wake = as_timestamp(raw_alarm, fallback) if raw_alarm not in ['unknown', 'unavailable', 'none', ""] else fallback -%}
-          {%- set ideal_wake = latest_wake - 30 * 60 -%}
-          {{ ideal_wake - 6 * 90 * 60 }}
-        '';
         winding_down_ts = ''
           {%- set raw_alarm = states('${edmund.nextAlarm}') -%}
           {%- set test_now = trigger.event.data.now if trigger.id == 'test_tick' and trigger.event.data.now is defined else none -%}
@@ -394,21 +396,6 @@ in
             {{ states.input_boolean.get_ready_for_bed_done.last_changed.timestamp() }}
           {%- endif -%}
         '';
-        goodnight_done_ts = ''
-          {%- if trigger.id == 'test_tick' -%}
-            {%- set raw_alarm = states('${edmund.nextAlarm}') -%}
-            {%- set test_now = trigger.event.data.now if trigger.event.data.now is defined else none -%}
-            {%- set base_now = as_datetime(test_now) if test_now else now() -%}
-            {%- set wake = base_now + timedelta(days=1) -%}
-            {%- set weekend = wake.isoweekday() in [6, 7] -%}
-            {%- set fallback = as_timestamp(wake.replace(hour=(8 if weekend else 7), minute=(0 if weekend else 45), second=0, microsecond=0)) -%}
-            {%- set latest_wake = as_timestamp(raw_alarm, fallback) if raw_alarm not in ['unknown', 'unavailable', 'none', ""] else fallback -%}
-            {%- set ideal_wake = latest_wake - 30 * 60 -%}
-            {{ ideal_wake - 6 * 90 * 60 - 15 * 60 }}
-          {%- else -%}
-            {{ states.input_boolean.goodnight_done.last_changed.timestamp() }}
-          {%- endif -%}
-        '';
         active_key = "{{ states('input_text.sleep_schedule_key') }}";
         # Do not reference sibling `schedule_key` here: HA renders automation
         # variables independently. If this accidentally evaluates truthy on
@@ -459,6 +446,7 @@ in
               # Good Night. If someone is already in bed, do not re-run prep
               # scenes that can bring living-space lights back up.
               conditions = sharedSleepConditions ++ [
+                (afterReminders "1")
                 {
                   condition = "template";
                   value_template = "{{ is_state('input_boolean.goodnight', 'off') and now_ts | float >= get_ready_ts | float and is_state('input_boolean.get_ready_for_bed_done', 'off') }}";
@@ -477,6 +465,7 @@ in
             }
             {
               conditions = sharedSleepConditions ++ [
+                (afterReminders "2")
                 {
                   condition = "template";
                   value_template = "{{ is_state('input_boolean.get_ready_for_bed_done', 'on') and now_ts | float >= goodnight_ts | float and now_ts | float >= get_ready_done_ts | float + 600 and is_state('input_boolean.goodnight_done', 'off') }}";
@@ -486,20 +475,6 @@ in
                 {
                   action = "script.turn_on";
                   target.entity_id = "script.goodnight";
-                }
-              ];
-            }
-            {
-              conditions = sharedSleepConditions ++ [
-                {
-                  condition = "template";
-                  value_template = "{{ is_state('input_boolean.goodnight_done', 'on') and now_ts | float >= sleep_ts | float and now_ts | float >= goodnight_done_ts | float + 900 and is_state('input_boolean.sleep_done', 'off') }}";
-                }
-              ];
-              sequence = [
-                {
-                  action = "script.turn_on";
-                  target.entity_id = "script.sleep";
                 }
               ];
             }

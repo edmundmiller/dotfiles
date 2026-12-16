@@ -108,6 +108,9 @@ let
           sleep_focus_last_sleep
           sleep_focus_last_morning
           sleep_schedule_key
+          bedtime_target
+          edmund_bedtime_cue
+          monica_bedtime_cue
           edmund_sleep_walking_at
           monica_sleep_walking_at
           ;
@@ -125,6 +128,7 @@ let
           "monica_track_sleep_focus"
           "sleep_focus_shared_routines"
           "sleep_focus_shared_morning"
+          "personal_bedtime_reminders"
           "circadian_sleep_homeostasis"
           "monica_awake_detection"
         ]
