@@ -99,6 +99,13 @@ stdenvNoCC.mkDerivation {
     export HOME="$TMPDIR/tinytype-home"
     mkdir -p "$HOME"
     ln -s ${ui} ui/dist
+    # rune-text embeds fonts from its git workspace's rune/assets, which
+    # per-crate vendoring drops. Point that path at the vendored rune crate.
+    for text in "$NIX_BUILD_TOP"/cargo-deps-vendor/source-git-*/rune-text-*; do
+      git_source="$(dirname "$text")"
+      mkdir -p "$git_source/rune"
+      ln -sfn "$(echo "$git_source"/rune-0.*)/assets" "$git_source/rune/assets"
+    done
     cargo build --frozen --release -j "$NIX_BUILD_CORES"
     /usr/bin/xcrun swiftc -O -parse-as-library native/FocusedText.swift \
       native/AccessibilityGuide.swift native/PassiveVoice.swift -o target/focused-text

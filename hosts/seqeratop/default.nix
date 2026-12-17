@@ -202,6 +202,12 @@
         apps.spaceman.enable = true;
         apps.streamdeckNeo.enable = true;
         apps.tinybar.enable = true;
+        # Replaces Harper Desktop. Signed with the login Keychain's Apple
+        # Development identity so Accessibility survives rebuilds.
+        apps.tinytype = {
+          enable = true;
+          signingIdentity = "66173A0D95AA16EF29DD0E30704CFE8EA2909057";
+        };
         apps.tldraw.enable = true;
         term = {
           ghostty = {
