@@ -83,6 +83,27 @@ class SpotlightTest(unittest.TestCase):
         for path in self.paths:
             self.assertIn(path, str(failure.exception))
 
+    def test_spotlight_can_return_the_same_directory_with_different_case(self):
+        listed = {self.paths[0].lower(), self.paths[1]}
+        indexing.c.CDLL.side_effect = [self.cf, self.md] * 2
+        # Simulate case-insensitive lookup on a Linux test host.
+        with patch.object(indexing.Spotlight, "exclusions", side_effect=[{self.paths[1]}, listed, listed]), \
+             patch.object(indexing.os.path, "samefile", return_value=True):
+            indexing.main()
+            self.argv.append("--check")
+            self.query.return_value = "0\n"
+            indexing.main()
+        self.md._MDSetExclusion.assert_called_once()
+        self.assertEqual(self.query.call_count, 2)
+
+    def test_different_directory_with_matching_casefold_is_not_excluded(self):
+        self.argv.append("--check")
+        with patch.object(indexing.Spotlight, "exclusions", return_value={self.paths[0].lower(), self.paths[1]}), \
+             patch.object(indexing.os.path, "samefile", return_value=False):
+            self.query.return_value = "0\n"
+            with self.assertRaisesRegex(RuntimeError, "Spotlight exclusion missing"):
+                indexing.main()
+
     def test_lost_privacy_entry_stops_further_writes(self):
         with patch.object(indexing.Spotlight, "exclusions", side_effect=[{"/private"}, {self.paths[0]}]):
             with self.assertRaisesRegex(RuntimeError, "/private"):

@@ -81,9 +81,23 @@ class Spotlight:
         finally:
             self.cf.CFRelease(exclusions)
 
+    def contains(self, path):
+        if path in self.paths:
+            return True
+        # Spotlight can return the on-disk spelling on case-insensitive APFS.
+        # Never equate distinct directories on case-sensitive volumes.
+        for entry in self.paths:
+            if entry.rstrip("/").casefold() == path.casefold():
+                try:
+                    if os.path.samefile(path, entry):
+                        return True
+                except OSError:
+                    continue  # A stale Privacy entry cannot establish identity.
+        return False
+
     def reconcile(self, path, *, check=False):
         path = str(path)
-        if path in self.paths:
+        if self.contains(path):
             return
         if check:
             raise RuntimeError(f"Spotlight exclusion missing: {path}")
@@ -100,7 +114,7 @@ class Spotlight:
         if missing := self.paths - after:
             raise LostExclusions(f"Spotlight entries disappeared adding {path}: {sorted(missing)}")
         self.paths = after
-        if path not in after:
+        if not self.contains(path):
             raise RuntimeError(f"Spotlight did not retain exclusion: {path}")
 
 
