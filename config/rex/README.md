@@ -404,6 +404,34 @@ Those use mocked Rex APIs and executables, not a real undo in the app. A native
 smoke test still needs close/reopen checks for a pane, tab, session, and agent
 conversation, plus repeated reloads without duplicate watchers.
 
+## Recover agents after a restart
+
+After Rex or the Mac restarts, agent panes come back as bare shells and Rex's
+`program_resume_records` is empty. `rex-resume-agents` lists every terminal pane
+with its session, block, cwd, the Pi or Claude session it last ran, the last
+activity, the first user prompt, the final assistant message, and whether that
+message shows unfinished work. It only reads; it sends nothing.
+
+It finds the session two ways. Rex keeps numbered snapshot generations under
+`<rex state>/servers/*/snapshot/blocks/<block>/<gen>/state.json`; generations
+written after a restart drop the `resume.command`, so it reads the newest one
+that still has it. When none does, it uses the block's UUIDv7 creation time and
+picks a transcript in the same cwd that started within three minutes of it
+(Pi: `~/.pi/agent/sessions/--<cwd>--/*_<id>.jsonl`; Claude:
+`~/.claude/projects/<encoded cwd>/<id>.jsonl`). Two candidates make the pane
+`ambiguous`; sessions already running in a live pane are never offered.
+
+```sh
+rex-resume-agents                 # table on a terminal, JSON when piped (--json/--table)
+rex-resume-agents --resume c43179 01a27b03-b0bc-7ee1-a6f3-67cfb6286fa4
+rex-resume-agents --resume c43179=SESSION_ID   # pick a candidate for an ambiguous pane
+rex-resume-agents --resume c43179 --dry-run
+```
+
+`--resume` types `cd <cwd> && pi --session ID` (or `claude --resume ID`) into each
+named pane, re-checking first that its foreground process is still a bare shell.
+Nothing is resumed by default. Tests: `python3 -m unittest tests.test_rex_resume_agents`.
+
 ## Daily jj workflow
 
 Rex owns task sessions; jj owns their checkouts. Set `AGENT` to one executable

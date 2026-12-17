@@ -12,6 +12,10 @@ let
   rexJj = pkgs.writeShellScriptBin "rex-jj" ''
     exec ${pkgs.python3}/bin/python3 ${../../config/rex/jj-workspace.py} "$@"
   '';
+  # Read-only survey of agents lost in a Rex restart; `--resume BLOCK` relaunches picked panes.
+  rexResumeAgents = pkgs.writeShellScriptBin "rex-resume-agents" ''
+    exec ${pkgs.python3}/bin/python3 ${../../config/rex/resume-agents.py} "$@"
+  '';
   undoRoot = "${pkgs.my.rex-undo}/share/rex-undo-extension";
   # Rex ships its CLI inside the app bundle; put it on PATH for agent shells,
   # which inherit neither the Rex pane's environment nor a login PATH.
@@ -147,6 +151,7 @@ in
         '';
       "user.packages" = [
         rexJj
+        rexResumeAgents
       ]
       ++ optionals isDarwin [
         pkgs.my.neorex
