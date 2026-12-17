@@ -156,6 +156,52 @@ class SleepFocusTest(unittest.IsolatedAsyncioTestCase):
         await self.tick("22:16:00")
         self.assertEqual(self.calls, ["script.sleep"])
 
+    async def test_dec16_parking_lot_on_home_wifi(self):
+        self.clock("2026-12-16T18:23:43")
+        self.hass.states.async_set(PEOPLE[0], "Parking Lot")
+        self.clock("2026-12-16T18:24:14")
+        self.hass.states.async_set("sensor.edmunds_iphone_ssid", "Aviato")
+        self.hass.states.async_set("input_text.bedtime_target", "2026-12-16T22:00:00-06:00")
+        for time in ("21:35", "21:50", "22:00"):
+            self.clock(f"2026-12-16T{time}:00")
+            self.hass.bus.async_fire("test_reminder_minute")
+            await self.settle()
+        self.assertEqual(
+            [title for phone, title in self.alerts if phone == "mobile_app_edmunds_iphone"],
+            ["Get ready for bed", "Time to get in bed"],
+        )
+
+        self.clock("2026-12-16T22:10:00")
+        await self.focus(1, "")
+        await self.focus(1, "Sleep")
+        await self.settle()
+        self.clock("2026-12-16T22:15:00")
+        self.hass.bus.async_fire("test_shutdown_minute")
+        await self.settle()
+        self.assertEqual(self.calls, [])
+        await self.focus(0, "")
+        await self.focus(0, "Sleep")
+        await self.settle()
+        self.assertEqual(self.calls, ["script.sleep"])
+
+    async def test_monica_alone_on_home_wifi(self):
+        self.hass.states.async_set(PEOPLE[0], "not_home")
+        self.hass.states.async_set("sensor.edmunds_iphone_ssid", "Hotel")
+        self.hass.states.async_set(PEOPLE[1], "Parking Lot")
+        self.hass.states.async_set("sensor.monicas_iphone_ssid", "Aviato")
+        self.hass.states.async_set("input_text.bedtime_target", "2026-11-29T22:00:00-06:00")
+        self.hass.bus.async_fire("test_reminder_minute")
+        await self.settle()
+        self.assertEqual(self.alerts, [("mobile_app_monicas_iphone", "Time to get in bed")])
+        self.clock("2026-11-29T22:14:00")
+        await self.focus(1, "")
+        await self.focus(1, "Sleep")
+        await self.settle()
+        await self.tick("22:15:00")
+        self.assertEqual(self.calls, [])
+        await self.tick("22:16:00")
+        self.assertEqual(self.calls, ["script.sleep"])
+
     async def test_scheduled_scenes_cannot_beat_the_phone_alerts(self):
         self.clock("2026-11-29T21:47:00")
         self.hass.states.async_set("input_text.bedtime_target", "2026-11-29T22:00:00-06:00")

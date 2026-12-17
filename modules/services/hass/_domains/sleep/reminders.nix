@@ -2,18 +2,21 @@
 let
   inherit (import ../../_lib.nix) ensureEnabled;
   defaultTarget = "22:00:00";
+  edmund = {
+    id = "edmund";
+    person = "person.edmund_miller";
+    lead = 10;
+  };
   people = [
-    {
-      id = "edmund";
-      person = "person.edmund_miller";
-      lead = 10;
-    }
+    edmund
     {
       id = "monica";
       person = "person.moni";
       lead = 25;
     }
   ];
+  atHome =
+    p: "(is_state('${p.person}', 'home') or is_state('sensor.${p.id}s_iphone_ssid', 'Aviato'))";
   phone = p: "notify.mobile_app_${p.id}s_iphone";
   marker = p: "input_text.${p.id}_bedtime_cue";
   inBed = p: "input_text.${p.id}_in_bed_at";
@@ -30,7 +33,7 @@ let
     sequence = [
       {
         variables = {
-          location = "{{ states('${p.person}') }}";
+          location = "{{ 'home' if ${atHome p} else states('${p.person}') }}";
           previous = "{{ states('${marker p}') }}";
           checked_in = "{{ as_timestamp(states('${inBed p}'), 0) >= as_timestamp(today_at('12:00')) }}";
           prep = "{{ target - ${toString p.lead} * 60 }}";
@@ -258,7 +261,7 @@ in
                     {% set setting = states('input_datetime.shared_bedtime') %}
                     {% set fallback = as_timestamp(today_at(setting if '20:45:00' <= setting <= '23:44:00' else '${defaultTarget}')) %}
                     {% if earliest <= saved <= latest and clock >= saved - 2700 %}{{ saved }}
-                    {% elif is_state('person.edmund_miller','home') and earliest <= alarm <= latest %}{{ alarm }}
+                    {% elif ${atHome edmund} and earliest <= alarm <= latest %}{{ alarm }}
                     {% elif earliest <= saved <= latest and trigger.entity_id | default("") != 'input_datetime.shared_bedtime' %}{{ saved }}
                     {% else %}{{ fallback }}{% endif %}
                   '';
@@ -289,7 +292,7 @@ in
                   {
                     choose = map (p: {
                       conditions = ''
-                        {{ not finished and is_state('${p.person}', 'home')
+                        {{ not finished and ${atHome p}
                            and as_timestamp(states('${inBed p}'), 0) < as_timestamp(today_at('12:00'))
                            and trigger.event.data.action | default("") == 'bedtime:${p.id}:' ~ states('${marker p}') }}
                       '';

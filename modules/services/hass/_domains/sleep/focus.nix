@@ -19,7 +19,7 @@ let
   # A phone can retain a valid-looking state while offline. This is a bounded
   # freshness check, not proof of continuous connectivity. A Focus transition
   # itself counts as a report; ordinary Companion updates can also refresh it.
-  sleepReadiness = ''
+  sleepReadiness = presence: ''
     {% set ns = namespace(home=0, ready=true) %}
     {% set night = today_at('12:00') %}
     {% if now() < night %}{% set night = night - timedelta(days=1) %}{% endif %}
@@ -27,7 +27,7 @@ let
       ('person.edmund_miller', 'edmunds_iphone', 'input_select.edmund_sleep_focus_phase'),
       ('person.moni', 'monicas_iphone', 'input_select.monica_sleep_focus_phase')
     ] %}
-      {% set presence = states(person) %}
+      {% set presence = ${presence} %}
       {% if presence in ['unknown', 'unavailable', ""] %}
         {% set ns.ready = false %}
       {% elif presence == 'home' %}
@@ -49,6 +49,9 @@ let
     {% endfor %}
     {{ ns.home > 0 and ns.ready }}
   '';
+  # The template sensor also serves the alarm scheduler and isn't reloaded
+  # with automations. Check Wi-Fi directly in the shared Sleep automation.
+  bedtimeReadiness = sleepReadiness "'home' if is_state('sensor.' ~ phone ~ '_ssid', 'Aviato') else states(person)";
   # A newly observed Walking transition is best-effort bed-exit evidence, not
   # physical occupancy. Allow reports just before Focus because iOS batches them.
   morningReadiness = ''
@@ -110,7 +113,7 @@ in
             (phase: {
               name = "Sleep Focus Everyone ${if phase == "asleep" then "Asleep" else "Awake"}";
               unique_id = "sleep_focus_everyone_${phase}";
-              state = if phase == "asleep" then sleepReadiness else morningReadiness;
+              state = if phase == "asleep" then sleepReadiness "states(person)" else morningReadiness;
             })
             [
               "asleep"
@@ -248,7 +251,7 @@ in
               {
                 # A presence change cancels a pending routine, never initiates it.
                 platform = "state";
-                entity_id = map (p: p.person) people;
+                entity_id = map (p: p.person) people ++ map (p: "sensor.${p.phone}_ssid") people;
                 to = null;
                 id = "presence";
               }
@@ -270,10 +273,29 @@ in
                   ];
                 }
                 {
-                  condition = "state";
-                  entity_id = "binary_sensor.sleep_focus_everyone_asleep";
-                  state = "on";
-                  "for".minutes = 2;
+                  # The GPS timer can be off or already running when Wi-Fi
+                  # adds someone. In that case debounce the actual occupants.
+                  condition = "template";
+                  value_template = ''
+                    {% set cutoff = now().timestamp() - 120 %}
+                    {% set wifi = namespace(home=false, stable=true) %}
+                    {% for person, ssid, phase in [
+                      ('person.edmund_miller', 'sensor.edmunds_iphone_ssid', 'input_select.edmund_sleep_focus_phase'),
+                      ('person.moni', 'sensor.monicas_iphone_ssid', 'input_select.monica_sleep_focus_phase')
+                    ] %}
+                      {% if not is_state(person, 'home') and is_state(ssid, 'Aviato') %}
+                        {% set wifi.home = true %}
+                        {% if as_timestamp(states[ssid].last_changed) > cutoff %}{% set wifi.stable = false %}{% endif %}
+                      {% endif %}
+                      {% if (is_state(person, 'home') or is_state(ssid, 'Aviato')) and
+                            (not is_state(phase, 'asleep') or as_timestamp(states[phase].last_changed) > cutoff) %}
+                        {% set wifi.stable = false %}
+                      {% endif %}
+                    {% endfor %}
+                    {% set sensor = 'binary_sensor.sleep_focus_everyone_asleep' %}
+                    {{ wifi.stable if wifi.home else
+                       is_state(sensor, 'on') and as_timestamp(states[sensor].last_changed) <= cutoff }}
+                  '';
                 }
               ];
             };
@@ -316,7 +338,7 @@ in
               }
               {
                 condition = "template";
-                value_template = sleepReadiness;
+                value_template = bedtimeReadiness;
               }
               {
                 action = "input_text.set_value";
