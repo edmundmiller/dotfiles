@@ -1,0 +1,16 @@
+[Unit]
+Description=Nemotron 3.5 Decision 8B on localhost
+
+[Service]
+WorkingDirectory=%h/.local/share/nemotron-decision
+Nice=5
+# CUDA host buffers speed up hybrid inference when the desktop shares VRAM.
+# Bidirectional attention needs the entire input in one microbatch.
+ExecStart=%h/.local/share/nemotron-decision/llama-b13263/llama-server \
+    -m NVIDIA-Nemotron-3.5-Decision-8B-Q4_K_M.gguf \
+    --host 127.0.0.1 --port 8091 --cors-origins localhost --offline --no-ui \
+    --load-mode none -t 4 --poll 0 \
+    -np 1 -c 2048 -b 2048 -ub 2048 --sleep-idle-seconds 300
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here=$(dirname "$(realpath "$0")")
+dir=$HOME/.local/share/nemotron-decision
+model=NVIDIA-Nemotron-3.5-Decision-8B-Q4_K_M.gguf
+revision=3a8af44e3716e3bf0ee0fc62e019b4cb4a4dab67
+archive=llama-b13263-bin-ubuntu-cuda-13.5-x64.tar.gz
+mkdir -p "$dir"
+cd "$dir"
+tmp=$(mktemp -d .install.XXXXXXXX)
+trap 'rm -rf "$tmp"' EXIT
+
+weights=$model
+if [[ ! -f $weights ]]; then
+  weights=$tmp/$model
+  curl -fsSL --retry 3 -o "$weights" \
+    "https://huggingface.co/dbirks/NVIDIA-Nemotron-3.5-Decision-8B-GGUF/resolve/$revision/$model"
+fi
+echo "6b0f24a468fd34aee756f4f85d49f0529c8e41c0633561ed363b5235b2082312  $weights" | sha256sum -c -
+if [[ $weights != "$model" ]]; then mv "$weights" .; fi
+
+if [[ ! -x llama-b13263/llama-server ]]; then
+  curl -fsSL --retry 3 -o "$tmp/$archive" \
+    "https://github.com/ggml-org/llama.cpp/releases/download/b13263/$archive"
+  echo "2b4d690fa20a3328d9554533a587abf6972961db8bee5ff6580e53a48de946e9  $tmp/$archive" | sha256sum -c -
+  tar -xzf "$tmp/$archive"
+fi
+systemctl --user enable "$here/nemotron-decision.service"
+systemctl --user restart nemotron-decision.service
+curl -fsS --retry 90 --retry-delay 1 --retry-connrefused http://127.0.0.1:8091/health
