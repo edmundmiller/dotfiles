@@ -117,6 +117,16 @@ def indexed_count(path):
     return int(count)
 
 
+def backup_excluded(path):
+    state = subprocess.check_output(
+        ["/usr/bin/tmutil", "isexcluded", str(path)], text=True,
+        env=os.environ | {"LC_ALL": "C"},
+    ).split()
+    if not state or state[0] not in ("[Excluded]", "[Included]"):
+        raise RuntimeError(f"Unexpected tmutil exclusion status for {path}: {state!r}")
+    return state[0] == "[Excluded]"
+
+
 def existing_paths(paths):
     result = set()
     for raw in paths:
@@ -167,15 +177,13 @@ def main():
             failures.append(str(error))
     for path in backup_paths:
         try:
-            if not args.check:
+            excluded = backup_excluded(path)
+            if not excluded and not args.check:
                 # Sticky exclusions follow the inode and cover descendants;
                 # no Full Disk Access or privileged fixed-path plist edit.
                 subprocess.run(["/usr/bin/tmutil", "addexclusion", str(path)], check=True)
-            state = subprocess.check_output(
-                ["/usr/bin/tmutil", "isexcluded", str(path)], text=True,
-                env=os.environ | {"LC_ALL": "C"},
-            )
-            if not state.startswith("[Excluded]"):
+                excluded = backup_excluded(path)
+            if not excluded:
                 raise RuntimeError(f"Time Machine exclusion missing: {path}")
             print(f"Time Machine excluded: {path}")
         except (RuntimeError, subprocess.CalledProcessError) as error:

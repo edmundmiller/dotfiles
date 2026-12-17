@@ -65,6 +65,15 @@ class SpotlightTest(unittest.TestCase):
         for path, count in zip(self.paths, (17, 0)):
             self.assertIn(f"{path} (still indexed: {count})", self.output.getvalue())
 
+    def test_backup_only_writes_missing_exclusions_and_checks_readback(self):
+        Path(self.argv[1]).write_text(json.dumps({"spotlight": [], "timeMachine": self.paths}))
+        self.query.side_effect = ["  [Excluded] A project\n", "[Included] B\n", "[Included] B\n"]
+        with patch.object(subprocess, "run") as write:
+            with self.assertRaisesRegex(RuntimeError, "Time Machine exclusion missing"):
+                indexing.main()
+        write.assert_called_once_with(["/usr/bin/tmutil", "addexclusion", self.paths[1]], check=True)
+        self.assertEqual([args.args[0][-1] for args in self.query.call_args_list], self.paths + self.paths[1:])
+
     def test_failed_queries_are_not_zero(self):
         self.argv.append("--check")
         self.query.side_effect = ["", subprocess.TimeoutExpired("mdfind", 15)]

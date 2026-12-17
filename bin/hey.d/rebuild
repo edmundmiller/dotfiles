@@ -102,7 +102,8 @@ transcript=$(LC_ALL=C tr -d '\r' <"$log")
 activation=$(LC_ALL=C awk '/Activating /{on=1} on' <<<"$transcript")
 failed=$({
   grep -E "would be clobbered|Moving '.*' failed!" <<<"$transcript" || true
-  grep -E "Permission denied" <<<"$activation" || true
+  # Optional indexing work retries independently of file placement.
+  grep -E "Permission denied" <<<"$activation" | grep -v '^macos-dev-exclusions (activation): ' || true
 } | sort -u)
 skipped=$(grep -E ': skipped; ' <<<"$transcript" | sort -u || true)
 if [[ -n $skipped ]]; then

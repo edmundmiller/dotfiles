@@ -37,8 +37,13 @@ If another entry disappears, it stops writing Spotlight exclusions for that run.
 This avoids
 editing the database, restarting mds, disabling SIP, or disabling volume indexing.
 These APIs are private. A missing symbol, rejected update, or failed read-back
-produces an error rather than a pretend exclusion. Activation reports a warning;
-the login agent records failures in `~/Library/Logs/macos-dev-exclusions.err.log`.
+produces an error rather than a pretend exclusion. Activation uses `launchctl
+asuser` for the user's service session and `sudo -H -u` for their credentials.
+An incomplete run appears in the `hey re` skipped-step summary without failing
+the switch. The login agent retries at login and hourly and records failures in
+`~/Library/Logs/macos-dev-exclusions.err.log`. For the original error, search the
+rebuild log for `macos-dev-exclusions (activation):`. A later `--check` reports
+current state and cannot reconstruct a failed write.
 
 [Current macOS exclusion behavior](https://eclecticlight.co/2026/01/06/exclude-or-include-items-in-backup-search-icloud-drive-and-quicklook-preview/)
 distinguishes indexing exclusions from hiding search-result categories.
@@ -47,7 +52,8 @@ distinguishes indexing exclusions from hiding search-result categories.
 
 The default `timeMachinePaths` excludes only disposable npm, Bun, uv, pnpm,
 Cargo, and mise download caches using `tmutil addexclusion`. macOS already
-excludes `~/Library/Caches`. The reconciler verifies with `tmutil isexcluded`.
+excludes `~/Library/Caches`. The reconciler uses `tmutil isexcluded` to skip
+already excluded directories and verify each new exclusion.
 It does not traverse every repository looking for build directories.
 
 Source roots and worktrees can contain unpushed commits and untracked work, so

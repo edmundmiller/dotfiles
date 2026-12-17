@@ -1289,6 +1289,16 @@ class RebuildSourceGuardTests(unittest.TestCase):
         self.assertIn("activation steps were skipped", result.stderr)
         self.assertIn(f"  {line}", result.stderr)
 
+    def test_indexing_permission_error_is_advisory_only_for_indexing(self):
+        output = ("Activating linkGeneration\n"
+                  "macos-dev-exclusions (activation): tmutil: Permission denied\n"
+                  "Development indexing exclusions: skipped; run macos-dev-exclusions --check\n")
+        result = self.run_task(self.main, STUB_OUTPUT=output)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("macos-dev-exclusions --check", result.stderr)
+        result = self.run_task(self.main, STUB_OUTPUT=output + "cp: /Users/t/x: Permission denied\n")
+        self.assertEqual(result.returncode, 1, result.stderr)
+
     def test_clean_activation_and_build_log_noise_stay_quiet(self):
         noise = "builder: Permission denied while probing cache\\nActivating linkGeneration\\ndone\\n"
         result = self.run_task(self.main, STUB_OUTPUT=noise)

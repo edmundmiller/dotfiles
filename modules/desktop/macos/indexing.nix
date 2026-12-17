@@ -88,11 +88,17 @@ in
     lib.mkIf config.modules.desktop.macos.enable {
       environment.systemPackages = [ reconcile ];
 
-      # Custom activation names are not executed by nix-darwin. Run in the real
-      # user's context, as does the login agent, rather than root's search session.
+      # sudo changes credentials, not the launchd bootstrap namespace used by
+      # Spotlight. Enter the user's session before dropping root privileges.
+      # The login agent retries, so report incomplete work in hey re's summary.
       system.activationScripts.postActivation.text = lib.mkAfter ''
-        if ! /usr/bin/sudo -H -u ${lib.escapeShellArg config.user.name} ${reconcile}/bin/macos-dev-exclusions; then
-          echo "warning: development indexing exclusions failed; run macos-dev-exclusions --check" >&2
+        if ! (
+          set -o pipefail
+          /bin/launchctl asuser "$(/usr/bin/id -u ${lib.escapeShellArg config.user.name})" \
+            /usr/bin/sudo -H -u ${lib.escapeShellArg config.user.name} ${reconcile}/bin/macos-dev-exclusions 2>&1 |
+            /usr/bin/sed 's/^/macos-dev-exclusions (activation): /' >&2
+        ); then
+          echo "Development indexing exclusions: skipped; reconciliation failed, retries at login and hourly. Run macos-dev-exclusions --check" >&2
         fi
       '';
 
