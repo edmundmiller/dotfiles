@@ -211,23 +211,26 @@ def run_darwin_plan(ctx: DarwinContext, args: List<&2, String>, +flags: List<&2,
 def run_darwin(ctx: DarwinContext, action: String, +args: List<&2, String>, flags: List<&2, String>) -> IO(Unit):
   run_darwin_plan(ctx, args, flags, Policy.darwin_plan(action, args))
 
-def nixos_archive(root: String, config: String, private: String, present: Bool) -> IO(OS.ProcessResult):
+def archive_argv(root: String, options: List<&2, String>) -> List<String>:
+  OS.linear_arguments(List.append(&2, String, ["nix", "flake", "archive", "--no-update-lock-file"], List.append(&2, String, options, [root])))
+
+def nixos_archive(argv: List<String>, config: String, private: String, present: Bool) -> IO(OS.ProcessResult):
   match present:
     case True{}:
-      OS.run(["sudo", private, "nix", "flake", "archive", "--no-update-lock-file", root], True{})
+      OS.run("sudo" <> private <> argv, True{})
     case False{}:
-      OS.run_with_environment(["nix", "flake", "archive", "--no-update-lock-file", root], True{}, "NIX_CONFIG", config)
+      OS.run_with_environment(argv, True{}, "NIX_CONFIG", config)
 
-def archive_system(ctx: RebuildContext) -> IO(Unit):
+def archive_system(ctx: RebuildContext, options: List<&2, String>) -> IO(Unit):
   match ctx:
     case DarwinRebuild{DarwinContext{root, host, config, rebuild, sudo}}:
       do IO<Unit>:
-        result : OS.ProcessResult <- OS.run_with_environment(["nix", "flake", "archive", "--no-update-lock-file", root], True{}, "NIX_CONFIG", config)
+        result : OS.ProcessResult <- OS.run_with_environment(archive_argv(root, options), True{}, "NIX_CONFIG", config)
         Guards.check_archive_result(result)
     case NixosRebuild{NixosContext{root, host, config, +private}}:
       do IO<Unit>:
         present : Bool <- Posix.path_exists(private)
-        result : OS.ProcessResult <- nixos_archive(root, config, private, present)
+        result : OS.ProcessResult <- nixos_archive(archive_argv(root, options), config, private, present)
         Guards.check_archive_result(result)
 
 def wait_homebrew(ctx: RebuildContext) -> IO(Unit):
@@ -277,13 +280,14 @@ def lock_sudo_action(ctx: RebuildContext, build: Bool) -> String:
 def lock_sudo(ctx: RebuildContext, action: String) -> String:
   lock_sudo_action(ctx, String.eq(action, "build"))
 
-def system_rebuild(+ctx: RebuildContext, +action: String, args: List<&2, String>, flags: List<&2, String>) -> IO(Unit):
+def system_rebuild(+ctx: RebuildContext, +action: String, args: List<&2, String>, +options: List<&2, String>) -> IO(Unit):
   do IO<Unit>:
-    archive_system(ctx)
+    flags : List<&2, String> <- selected_rebuild_flags()
+    archive_system(ctx, options)
     wait_homebrew(ctx)
     lease : Lock.EvaluationLease <- Lock.acquire_privileged_evaluation_lock(evaluation_label(ctx, action), lock_sudo(ctx, action))
     Guards.warn_memory_pressure()
-    run_platform(ctx, action, args, flags)
+    run_platform(ctx, action, args, List.append(&2, String, flags, options))
     Lock.release_evaluation_lock(lease)
 
 def project_root(ctx: Context.TaskContext) -> String:
@@ -308,8 +312,8 @@ def execute_rebuild_request(+action: String, args: List<&2, String>, +intent: Re
     +root : String = project_root(project)
     warn_switch(root, action, "hey re: warning: activating commits not on origin/main; a rebuild from main will revert them until they are pushed:")
     +context : RebuildContext <- rebuild_context(project)
-    flags : List<&2, String> <- selected_rebuild_flags()
-    system_rebuild(context, action, args, flags)
+    options : List<&2, String> <- Guards.warn_dirty(root)
+    system_rebuild(context, action, args, options)
     warn_switch(root, action, "hey re: activated commits not on origin/main; push them before another checkout rebuilds:")
 
 def execute_system_task(task: SystemTask) -> IO(Unit):

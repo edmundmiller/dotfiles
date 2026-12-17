@@ -1077,6 +1077,33 @@ exit "${TEST_ACTIVATION_EXIT:-0}"
             if not line.startswith(("nix\t0\teval", "nix\t0\tflake"))
         ]
 
+    def test_dirty_rebuild_names_tracked_edits_once_and_still_switches(self):
+        git = ["git", "-C", str(self.flake), "-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run([*git, "commit", "-qm", "base"], env=self.env, check=True)
+        (self.flake / "untracked.nix").touch()
+        code, _, stderr = self.rebuild()
+        self.assertEqual(code, 0, stderr)
+        self.assertNotIn("uncommitted changes", stderr)
+        self.assertNotIn("warn-dirty", self.log.read_text())
+        self.log.unlink()
+
+        (self.flake / "local only.nix").touch()
+        subprocess.run([*git, "add", "local only.nix"], env=self.env, check=True)
+        (self.flake / "flake.nix").write_text("# private contents\n{}\n")
+        before = subprocess.check_output([*git, "status", "--porcelain"], env=self.env)
+        code, _, stderr = self.rebuild()
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(stderr.count("uncommitted changes"), 1, stderr)
+        self.assertIn("  M\tflake.nix\n  A\tlocal only.nix", stderr)
+        self.assertNotIn("untracked.nix", stderr)
+        self.assertNotIn("private contents", stderr)
+        self.assertLess(stderr.index("uncommitted changes"), stderr.index("building the system"))
+        self.assertIn("flake archive --no-update-lock-file --option warn-dirty false", self.log.read_text())
+        build, _, activate, _ = self.operations()
+        self.assertIn("--option warn-dirty false", build[2])
+        self.assertTrue(activate[2].endswith(" switch"))
+        self.assertEqual(subprocess.check_output([*git, "status", "--porcelain"], env=self.env), before)
+
     def assert_prebuilt_activation(self, action):
         code, _, stderr = self.rebuild(action)
         self.assertEqual(code, 0, stderr)

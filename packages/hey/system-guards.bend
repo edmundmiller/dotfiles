@@ -267,6 +267,24 @@ def warn_unpublished(root: String, message: String) -> IO(Unit):
     result : OS.ProcessResult <- OS.run(["git", "-C", root, "log", "--max-count=10", "--format=  %h %s", "origin/main..HEAD"], True{})
     unpublished_notice(result, message)
 
+# Only replace Nix's repeated warning when we can name the tracked changes.
+def dirty_notice(result: OS.ProcessResult) -> IO(List<&2, String>):
+  match result:
+    case OS.ProcessResult{0, SNil{}, error}:
+      IO.pure(List<&2, String>, [])
+    case OS.ProcessResult{0, out, error}:
+      do IO<List<&2, String>>:
+        IO.print_err("hey re: warning: building this host with uncommitted changes. A clean rebuild from main won't include these edits:")
+        IO.print_err("  " ++ String.join(String.split(String.trim(out), Chr{10}), "\n  "))
+        return ["--option", "warn-dirty", "false"]
+    case result:
+      IO.pure(List<&2, String>, [])
+
+def warn_dirty(root: String) -> IO(List<&2, String>):
+  do IO<List<&2, String>>:
+    result : OS.ProcessResult <- OS.run(["git", "-C", root, "diff", "--no-ext-diff", "--name-status", "HEAD", "--"], True{})
+    dirty_notice(result)
+
 def warn_memory_pressure() -> IO(Unit):
   do IO<Unit>:
     memory : Posix.SystemMemory <- Posix.system_memory()
