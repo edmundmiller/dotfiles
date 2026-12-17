@@ -280,13 +280,20 @@ def lock_sudo_action(ctx: RebuildContext, build: Bool) -> String:
 def lock_sudo(ctx: RebuildContext, action: String) -> String:
   lock_sudo_action(ctx, String.eq(action, "build"))
 
+def darwin_rebuild(ctx: RebuildContext) -> Bool:
+  match ctx:
+    case DarwinRebuild{context}:
+      True{}
+    case NixosRebuild{context}:
+      False{}
+
 def system_rebuild(+ctx: RebuildContext, +action: String, args: List<&2, String>, +options: List<&2, String>) -> IO(Unit):
   do IO<Unit>:
     flags : List<&2, String> <- selected_rebuild_flags()
     archive_system(ctx, options)
     wait_homebrew(ctx)
     lease : Lock.EvaluationLease <- Lock.acquire_privileged_evaluation_lock(evaluation_label(ctx, action), lock_sudo(ctx, action))
-    Guards.warn_memory_pressure()
+    Guards.warn_memory_pressure(darwin_rebuild(ctx))
     run_platform(ctx, action, args, List.append(&2, String, flags, options))
     Lock.release_evaluation_lock(lease)
 

@@ -116,7 +116,52 @@ def evaluator_warnings(evaluators: List<&2, String>) -> List<&2, String>:
     case +head <> +rest:
       (Nat.show(1n+List.length(&2, String, rest)) ++ " other full-system evaluation(s) running:") <> head <> rest
 
-def memory_warnings(memory: Posix.SystemMemory, evaluators: List<&2, String>) -> List<&2, String>:
+# Darwin's vm.swapusage total is swap allocated so far and grows on demand, so
+# used/total sits near full on a healthy Mac. Only Linux has a fixed capacity.
+def capacity_swap_warning(darwin: Bool, total: U32, +used: U32) -> List<&2, String>:
+  match darwin:
+    case True{}:
+      []
+    case False{}:
+      swap_warning(total, used)
+
+def memory_warnings(memory: Posix.SystemMemory, evaluators: List<&2, String>, darwin: Bool) -> List<&2, String>:
   match memory:
     case Posix.SystemMemory{+total, available, swap_total, swap_used, +level}:
-      List.concat(&2, String, [swap_warning(swap_total, swap_used), available_warning(total, available), pressure_warning_high(level, (level >= 4 : U32)), evaluator_warnings(evaluators)])
+      List.concat(&2, String, [capacity_swap_warning(darwin, swap_total, swap_used), available_warning(total, available), pressure_warning_high(level, (level >= 4 : U32)), evaluator_warnings(evaluators)])
+
+def gib_text(+mib: U32) -> String:
+  +tenths = (mib / 1024 * 10 + (U32.mod(mib, 1024) * 10 + 512) / 1024 : U32)
+  U32.show((tenths / 10 : U32)) ++ "." ++ U32.show(U32.mod(tenths, 10))
+
+def swap_usage_info(total: U32, +used: U32) -> List<&2, String>:
+  match total:
+    case 0:
+      []
+    case +total:
+      ["hey re: swap: " ++ gib_text(used) ++ " of " ++ gib_text(total) ++ " GiB used"]
+
+def swap_info(darwin: Bool, memory: Posix.SystemMemory) -> List<&2, String>:
+  match darwin memory:
+    case True{} Posix.SystemMemory{total, available, swap_total, swap_used, level}:
+      swap_usage_info(swap_total, swap_used)
+    case False{} memory:
+      []
+
+def bullet_lines(items: List<&2, String>) -> List<&2, String>:
+  match items:
+    case Nil{}:
+      []
+    case item <> rest:
+      ("  - " ++ item) <> bullet_lines(rest)
+
+def warning_block(warnings: List<&2, String>) -> List<&2, String>:
+  match warnings:
+    case Nil{}:
+      []
+    case head <> tail:
+      List.concat(&2, String, [["hey re: warning: this machine is under memory pressure; evaluation may be slow:"], bullet_lines(head <> tail), ["hey re: continuing; stop other Nix evaluations or agent sessions if this drags on."]])
+
+# Every stderr line the rebuild memory guard prints.
+def memory_report(+memory: Posix.SystemMemory, evaluators: List<&2, String>, +darwin: Bool) -> List<&2, String>:
+  List.concat(&2, String, [swap_info(darwin, memory), warning_block(memory_warnings(memory, evaluators, darwin))])

@@ -235,15 +235,14 @@ def evaluator_lines(result: OS.ProcessResult, pid: U32) -> List<&2, String>:
     case result:
       []
 
-def print_memory_warnings(warnings: List<&2, String>) -> IO(Unit):
-  match warnings:
+def print_lines(lines: List<&2, String>) -> IO(Unit):
+  match lines:
     case Nil{}:
       IO.pure(Unit, Unit{})
-    case head <> tail:
+    case line <> rest:
       do IO<Unit>:
-        IO.print_err("hey re: warning: this machine is under memory pressure; evaluation may be slow:")
-        print_leaks(head <> tail)
-        IO.print_err("hey re: continuing; stop other Nix evaluations or agent sessions if this drags on.")
+        IO.print_err(line)
+        print_lines(rest)
 
 def unpublished_lines(lines: String, message: String) -> IO(Unit):
   match lines:
@@ -285,9 +284,9 @@ def warn_dirty(root: String) -> IO(List<&2, String>):
     result : OS.ProcessResult <- OS.run(["git", "-C", root, "diff", "--no-ext-diff", "--name-status", "HEAD", "--"], True{})
     dirty_notice(result)
 
-def warn_memory_pressure() -> IO(Unit):
+def warn_memory_pressure(darwin: Bool) -> IO(Unit):
   do IO<Unit>:
     memory : Posix.SystemMemory <- Posix.system_memory()
     processes : OS.ProcessResult <- OS.run(["ps", "-axo", "pid=,command="], True{})
     pid : U32 <- Posix.process_id()
-    print_memory_warnings(Policy.memory_warnings(memory, evaluator_lines(processes, pid)))
+    print_lines(Policy.memory_report(memory, evaluator_lines(processes, pid), darwin))

@@ -48,23 +48,35 @@ class NativeEvaluationLockTests(unittest.TestCase):
             'def warning_case(name: String) -> List<&2, String>:\n'
             '  match name:\n'
             '    case "healthy":\n'
-            '      Policy.memory_warnings(Posix.SystemMemory{1000, 500, 1000, 500, 0}, [])\n'
+            '      Policy.memory_warnings(Posix.SystemMemory{1000, 500, 1000, 500, 0}, [], False{})\n'
             '    case "swap84":\n'
-            '      Policy.memory_warnings(Posix.SystemMemory{1000, 500, 1000, 840, 0}, [])\n'
+            '      Policy.memory_warnings(Posix.SystemMemory{1000, 500, 1000, 840, 0}, [], False{})\n'
             '    case "swap85":\n'
-            '      Policy.memory_warnings(Posix.SystemMemory{1000, 500, 1000, 850, 0}, [])\n'
+            '      Policy.memory_warnings(Posix.SystemMemory{1000, 500, 1000, 850, 0}, [], False{})\n'
             '    case "low":\n'
-            '      Policy.memory_warnings(Posix.SystemMemory{1000, 50, 0, 0, 0}, [])\n'
+            '      Policy.memory_warnings(Posix.SystemMemory{1000, 50, 0, 0, 0}, [], False{})\n'
             '    case "large-swap":\n'
-            '      Policy.memory_warnings(Posix.SystemMemory{4000000000, 2000000000, 4000000000, 3400000000, 0}, [])\n'
+            '      Policy.memory_warnings(Posix.SystemMemory{4000000000, 2000000000, 4000000000, 3400000000, 0}, [], False{})\n'
             '    case "fractional-threshold":\n'
-            '      Policy.memory_warnings(Posix.SystemMemory{1005, 100, 0, 0, 0}, [])\n'
+            '      Policy.memory_warnings(Posix.SystemMemory{1005, 100, 0, 0, 0}, [], False{})\n'
             '    case "critical":\n'
-            '      Policy.memory_warnings(Posix.SystemMemory{1000, 500, 0, 0, 4}, [])\n'
+            '      Policy.memory_warnings(Posix.SystemMemory{1000, 500, 0, 0, 4}, [], False{})\n'
             '    case "warn":\n'
-            '      Policy.memory_warnings(Posix.SystemMemory{1000, 500, 0, 0, 2}, [])\n'
+            '      Policy.memory_warnings(Posix.SystemMemory{1000, 500, 0, 0, 2}, [], False{})\n'
             '    case "evaluator":\n'
-            '      Policy.memory_warnings(Posix.SystemMemory{1000, 500, 0, 0, 0}, ["123 nix build .#darwinConfigurations.X.system"])\n'
+            '      Policy.memory_warnings(Posix.SystemMemory{1000, 500, 0, 0, 0}, ["123 nix build .#darwinConfigurations.X.system"], False{})\n'
+            '    case name:\n'
+            '      []\n'
+            'def report_case(name: String) -> List<&2, String>:\n'
+            '  match name:\n'
+            '    case "darwin-swap-only":\n'
+            '      Policy.memory_report(Posix.SystemMemory{36864, 8000, 9216, 8682, 1}, [], True{})\n'
+            '    case "darwin-pressure":\n'
+            '      Policy.memory_report(Posix.SystemMemory{36864, 8000, 7168, 6754, 2}, [], True{})\n'
+            '    case "darwin-no-swap":\n'
+            '      Policy.memory_report(Posix.SystemMemory{36864, 8000, 0, 0, 1}, [], True{})\n'
+            '    case "linux-swap-high":\n'
+            '      Policy.memory_report(Posix.SystemMemory{36864, 8000, 9216, 8682, 0}, [], False{})\n'
             '    case name:\n'
             '      []\n'
             'def show_memory(memory: Posix.SystemMemory) -> IO(Unit):\n'
@@ -87,6 +99,8 @@ class NativeEvaluationLockTests(unittest.TestCase):
             '  match args:\n'
             '    case program <> "warnings" <> name <> Nil{}:\n'
             '      IO.print(String.join(warning_case(name), "\\n"))\n'
+            '    case program <> "report" <> name <> Nil{}:\n'
+            '      IO.print(String.join(report_case(name), "\\n"))\n'
             '    case program <> "memory" <> Nil{}:\n'
             '      do IO<Unit>:\n'
             '        memory : Posix.SystemMemory <- Posix.system_memory()\n'
@@ -306,6 +320,28 @@ class NativeEvaluationLockTests(unittest.TestCase):
             with self.subTest(name=name):
                 result = subprocess.run(
                     [self.binary, "warnings", name], env=self.env, capture_output=True, text=True, timeout=10
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip().splitlines(), lines)
+
+    def test_memory_report_treats_darwin_swap_as_information(self):
+        headline = "hey re: warning: this machine is under memory pressure; evaluation may be slow:"
+        footer = "hey re: continuing; stop other Nix evaluations or agent sessions if this drags on."
+        expected = {
+            "darwin-swap-only": ["hey re: swap: 8.5 of 9.0 GiB used"],
+            "darwin-pressure": [
+                "hey re: swap: 6.6 of 7.0 GiB used",
+                headline,
+                "  - macOS reports memory pressure (warn)",
+                footer,
+            ],
+            "darwin-no-swap": [],
+            "linux-swap-high": [headline, "  - swap is 94% full (8682 MiB of 9216 MiB)", footer],
+        }
+        for name, lines in expected.items():
+            with self.subTest(name=name):
+                result = subprocess.run(
+                    [self.binary, "report", name], env=self.env, capture_output=True, text=True, timeout=10
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout.strip().splitlines(), lines)

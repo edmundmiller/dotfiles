@@ -90,8 +90,11 @@ When run from a terminal, a waiting `hey re` asks for the sudo password at
 the first wait and keeps the ticket fresh until it exits. You can walk away
 once the password is in: the activation after the lock runs unattended.
 
-The memory warning is advisory: with swap nearly full, close other Nix
-evaluations or agent sessions before rebuilding.
+The memory warning is advisory: under memory pressure, close other Nix
+evaluations or agent sessions before rebuilding. On macOS, swap use is shown
+as an information line (`hey re: swap: 8.5 of 9.0 GiB used`), not a warning:
+macOS grows swap on demand, so used/allocated is near full on a healthy Mac.
+Linux still warns when swap is at least 85% full.
 
 ## General Debugging Steps
 
