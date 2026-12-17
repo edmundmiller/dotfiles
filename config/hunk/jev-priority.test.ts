@@ -75,7 +75,7 @@ test("orders by Jev score, preserves objects and ties, and caches only unchanged
   changeset.files[1]!.patch += "\n+changed";
   await run();
   expect(fetcher).toHaveBeenCalledTimes(2);
-  process.env.HUNK_JEV_MODEL = "jev-1.13";
+  process.env.HUNK_JEV_MODEL = "jev-1.16.0";
   await run();
   expect(fetcher).toHaveBeenCalledTimes(3);
 });
@@ -119,7 +119,7 @@ test.each([
   changeset.files[0]!.patch += "\n+new evidence";
   expect(await run()).toBe(changeset);
   expect(fetcher).toHaveBeenCalledTimes(2);
-  process.env.HUNK_JEV_MODEL = "jev-1.13";
+  process.env.HUNK_JEV_MODEL = "jev-1.16.0";
   await run();
   expect(fetcher).toHaveBeenCalledTimes(3);
   process.env.TYPESAFE_API_KEY += "-corrected";
