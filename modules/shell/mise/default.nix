@@ -49,15 +49,6 @@ in
           recursive = true;
         };
       }
-      # Shims load the cwd's mise.toml first, so an untrusted checkout breaks every
-      # shimmed tool. Older mise rejects the setting as unknown; Homebrew's mise is
-      # already newer.
-      // optionalAttrs (cfg.homebrew || versionAtLeast pkgs.mise.version "2026.11.2") {
-        "mise/conf.d/settings.toml".text = ''
-          [settings]
-          activate_shims = false
-        '';
-      }
       // optionalAttrs cfg.ownGlobalConfig {
         "mise/config.toml" = {
           force = true;
