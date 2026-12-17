@@ -562,6 +562,15 @@
       "command": "nmcli"
     },
     {
+      "name": "ollama",
+      "manager": "repo",
+      "command": "ollama"
+    },
+    {
+      "name": "ollama-cuda",
+      "manager": "repo"
+    },
+    {
       "name": "omarchy-hyprland-titlebars",
       "manager": "repo"
     },

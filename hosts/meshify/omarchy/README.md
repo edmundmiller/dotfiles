@@ -12,6 +12,27 @@ This directory is the source of truth for meshify's user-owned Omarchy state.
 Omarchy continues to own its packaged defaults under `/usr/share/omarchy/`.
 ADR 0011 defines the recovery boundary.
 
+## Bouncer on X
+
+`./manage restore` runs `./setup-bouncer restore` unless `--no-system` is set.
+Use the latter script alone to repair Bouncer without applying other desktop
+changes. On an Omarchy host with standalone Home Manager, importing
+`./bouncer.nix` runs the same installer at activation. Meshify uses `manage`
+directly. Both routes require the Arch packages in `manifest.json`.
+
+The installer clones the pinned fork if absent, verifies or downloads the
+2.7 GB Qwen weights, and runs the fork's installer for both browsers and the
+Ollama CUDA user service. It refuses a different checkout revision or source
+edits except `meshify/filters.txt`. `./manage check` verifies these inputs,
+the unpacked files, native registrations and service.
+
+In `chrome://extensions` enable Developer mode and load unpacked from
+`~/src/personal/bouncer/meshify/build`. Moving it changes the authorized ID.
+Reload the extension after rebuilding. Edit `meshify/filters.txt` in the
+checkout and refresh X to reclassify. Keep personal rules out of commits.
+The native host appends plaintext posts to `~/.local/share/bouncer/posts.sqlite3`;
+neither restore nor snapshot manages this private archive.
+
 ## TinyType offline autocorrect
 
 Click **Tt** beside the keyboard layout to start or stop TinyType, then focus

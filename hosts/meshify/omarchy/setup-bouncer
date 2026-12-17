@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export PATH=/usr/bin:$PATH
+
+revision=d87f73de88e9bbd6a45f1d454ce50ef684316b5b
+repo=$HOME/src/personal/bouncer
+model_repo=lmstudio-community/Qwen3.5-4B-GGUF
+model=$HOME/.lmstudio/models/$model_repo/Qwen3.5-4B-Q4_K_M.gguf
+digest=25082a7dd3776cc3c741c6347d3bd04523f05796607b3fbc32fa3a25dfa1418c
+unit=bouncer-model.service
+
+[[ $1 == restore || $1 == check ]] || exit 2
+if [[ $1 == restore && ! -e $repo ]]; then
+  git clone --revision="$revision" https://github.com/edmundmiller/bouncer.git "$repo"
+fi
+cd "$repo"
+# Never reset a development checkout or replace personal rules.
+if [[ $(git rev-parse HEAD) != "$revision" ]] || ! git diff --quiet HEAD -- . ':!meshify/filters.txt'; then
+  echo "Bouncer needs $revision without source edits (filters.txt may differ)" >&2
+  exit 1
+fi
+[[ -f meshify/filters.txt && -w meshify/filters.txt ]]
+[[ -x /usr/lib/ollama/llama-server && -r /usr/lib/ollama/cuda_v13/libggml-cuda.so ]]
+if [[ $1 == restore && ! -e $model ]]; then
+  mkdir -p "${model%/*}"
+  tmp=$(mktemp "$model.XXXXXXXX")
+  trap 'rm -f "$tmp"' EXIT
+  curl -fL --retry 3 -o "$tmp" "https://huggingface.co/$model_repo/resolve/f9f88ac3e234be915e23811a6d28ea287bdb927e/${model##*/}"
+  echo "$digest  $tmp" | sha256sum -c -
+  mv -n "$tmp" "$model"
+fi
+echo "$digest  $model" | sha256sum --check --quiet
+
+# llama-server leaves its socket behind on shutdown and refuses to rebind it.
+dropin=$HOME/.config/systemd/user/$unit.d/bouncer-socket.conf
+socket_config=$(cat <<'EOF'
+[Service]
+ExecStartPre=/usr/bin/sh -c 'if test -S "%t/bouncer.sock"; then rm -- "%t/bouncer.sock"; fi'
+EOF
+)
+if [[ $1 == restore ]]; then
+  mkdir -p "${dropin%/*}"
+  printf '%s\n' "$socket_config" > "$dropin"
+  bash meshify/install.sh
+fi
+cmp - "$dropin" <<< "$socket_config"
+out=$repo/meshify/build
+adapter=$repo/Bouncer/adapters/twitter
+bun build "$adapter/TwitterAdapter.ts" --format=iife | cmp - "$out/TwitterAdapter.js"
+cmp "$adapter/fiber-extractor.js" "$out/adapters/twitter/fiber-extractor.js"
+for file in manifest.json feed.js worker.js; do
+  cmp "meshify/$file" "$out/$file"
+done
+[[ -x meshify/host.py ]]
+id=$(printf %s "$out" | sha256sum | cut -c1-32 | tr '0-9a-f' 'a-p')
+for browser in google-chrome chromium; do
+  jq -e --arg host "$repo/meshify/host.py" --arg origin "chrome-extension://$id/" '
+    .name == "local.bouncer" and .type == "stdio" and .path == $host and
+    .allowed_origins == [$origin]' "$HOME/.config/$browser/NativeMessagingHosts/local.bouncer.json" >/dev/null
+done
+fragment=$(systemctl --user show -p FragmentPath --value "$unit")
+[[ $fragment -ef $repo/meshify/$unit ]]
+systemctl --user is-enabled --quiet "$unit"
+systemctl --user is-active --quiet "$unit"

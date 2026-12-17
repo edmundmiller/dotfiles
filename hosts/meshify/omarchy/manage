@@ -623,6 +623,9 @@ check_system_state() {
   if [[ -f $SCRIPT_DIR/config/systemd/user/tinytype.service ]]; then
     bash "$SCRIPT_DIR/setup-tinytype" check "$TARGET_HOME" || report_error "TinyType engine missing or stale"
   fi
+  if [[ -f $SCRIPT_DIR/setup-bouncer ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-bouncer" check || report_error "Bouncer setup missing or stale"
+  fi
   if jq -e '.services[] | select(.setup == "hypr-computer" and .enabled != false)' "$MANIFEST" >/dev/null; then
     bash "$SCRIPT_DIR/setup-hypr-computer" check "$TARGET_HOME" || report_error "Hypr Computer install or MCP registrations missing or stale"
   fi
@@ -1286,6 +1289,9 @@ run_restore() {
   run_setup_adapters
   if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/config/systemd/user/tinytype.service ]]; then
     bash "$SCRIPT_DIR/setup-tinytype" restore "$TARGET_HOME"
+  fi
+  if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/setup-bouncer ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-bouncer" restore
   fi
   run_service_setup_adapters
   restore_files
