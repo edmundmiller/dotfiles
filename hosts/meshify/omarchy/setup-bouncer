@@ -8,6 +8,8 @@ model_repo=lmstudio-community/Qwen3.5-4B-GGUF
 model=$HOME/.lmstudio/models/$model_repo/Qwen3.5-4B-Q4_K_M.gguf
 digest=25082a7dd3776cc3c741c6347d3bd04523f05796607b3fbc32fa3a25dfa1418c
 unit=bouncer-model.service
+judge_patch=${2:-$(dirname "$(realpath "$0")")/patches/bouncer-nemotron.patch}
+host=$HOME/.local/share/bouncer/host.py
 
 [[ $1 == restore || $1 == check ]] || exit 2
 if [[ $1 == restore && ! -e $repo ]]; then
@@ -31,6 +33,28 @@ if [[ $1 == restore && ! -e $model ]]; then
 fi
 echo "$digest  $model" | sha256sum --check --quiet
 
+# Apply the local judge to a copy, keeping the pinned development checkout clean.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp meshify/host.py "$work/host.py"
+git -C "$work" apply --no-index "$judge_patch"
+if [[ $1 == restore ]]; then
+  install -d -m 700 "${host%/*}"
+  install -m 700 "$work/host.py" "$host"
+fi
+cmp "$work/host.py" "$host"
+[[ -x $host ]]
+if [[ -f $HOME/.config/bouncer/judge ]]; then
+  case $(< "$HOME/.config/bouncer/judge") in
+    qwen) ;;
+    nemotron) systemctl --user is-active --quiet nemotron-decision.service || {
+      echo 'Run setup-nemotron-decision before selecting Nemotron' >&2
+      exit 1
+    } ;;
+    *) echo 'Expected qwen or nemotron in ~/.config/bouncer/judge' >&2; exit 1 ;;
+  esac
+fi
+
 # llama-server leaves its socket behind on shutdown and refuses to rebind it.
 dropin=$HOME/.config/systemd/user/$unit.d/bouncer-socket.conf
 socket_config=$(cat <<'EOF'
@@ -51,12 +75,16 @@ cmp "$adapter/fiber-extractor.js" "$out/adapters/twitter/fiber-extractor.js"
 for file in manifest.json feed.js worker.js; do
   cmp "meshify/$file" "$out/$file"
 done
-[[ -x meshify/host.py ]]
 id=$(printf %s "$out" | sha256sum | cut -c1-32 | tr '0-9a-f' 'a-p')
 for browser in google-chrome chromium; do
-  jq -e --arg host "$repo/meshify/host.py" --arg origin "chrome-extension://$id/" '
+  manifest=$HOME/.config/$browser/NativeMessagingHosts/local.bouncer.json
+  if [[ $1 == restore ]]; then
+    jq --arg host "$host" '.path = $host' "$manifest" > "$work/local.bouncer.json"
+    install -m 600 "$work/local.bouncer.json" "$manifest"
+  fi
+  jq -e --arg host "$host" --arg origin "chrome-extension://$id/" '
     .name == "local.bouncer" and .type == "stdio" and .path == $host and
-    .allowed_origins == [$origin]' "$HOME/.config/$browser/NativeMessagingHosts/local.bouncer.json" >/dev/null
+    .allowed_origins == [$origin]' "$manifest" >/dev/null
 done
 fragment=$(systemctl --user show -p FragmentPath --value "$unit")
 [[ $fragment -ef $repo/meshify/$unit ]]

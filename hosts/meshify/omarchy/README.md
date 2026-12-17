@@ -33,6 +33,23 @@ checkout and refresh X to reclassify. Keep personal rules out of commits.
 The native host appends plaintext posts to `~/.local/share/bouncer/posts.sqlite3`;
 neither restore nor snapshot manages this private archive.
 
+`./setup-bouncer restore` installs a patched copy of the native host, leaving
+the fork clean. Use this installer rather than the fork's `install.sh`, which
+points the browsers back at the Qwen-only host. Qwen is the default. To select
+Nemotron on a new machine, run from this directory:
+
+```sh
+./setup-nemotron-decision
+mkdir -p ~/.config/bouncer
+echo nemotron > ~/.config/bouncer/judge
+./setup-bouncer check
+```
+
+Run `echo qwen > ~/.config/bouncer/judge` to switch back. Refresh X after
+switching. The host caches verdicts separately per judge and treats old rows
+as Qwen. Both judges run locally. If the selected judge fails or the post
+exceeds its context, Bouncer shows the post and retries on the next visit.
+
 ## TinyType offline autocorrect
 
 Click **Tt** beside the keyboard layout to start or stop TinyType, then focus
