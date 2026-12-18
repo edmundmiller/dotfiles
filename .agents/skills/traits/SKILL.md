@@ -1,27 +1,19 @@
 ---
 name: traits
-description: >-
-  Use when the user corrects an approach, expresses a reusable coding
-  preference, approves an alternative idiom, or asks to remember a convention;
-  when reconciling conflicting traits; and after generating or editing
-  TypeScript files or before committing them.
+description: Captures reusable coding preferences and reconciles conflicting traits. Reviews code against conventions on explicit request only.
 ---
 
 # Traits
 
-Use the connected server's `derive_trait` and `check_traits` tools to capture
-reusable preferences and review work. Follow its shared workflow instructions
-and each tool's parameter/outcome contract. This skill describes the workflow;
-tool descriptions and returned errors provide operation-specific details.
+Use `derive_trait` for capture and `check_traits` for requested reviews. If the
+needed tool is unavailable, use visible conventions for a manual review or
+apply the preference to the current task. Say what couldn't be saved or checked
+when requested. Routine edits and commits don't need a traits review.
 
 ## Capture a preference
 
-Before completing a response to a correction, reusable preference, approved
-alternative idiom, or request to remember a convention, evaluate the whole
-exchange across turns for durable guidance. Approval of a better idiom can
-establish a preference without the words “always” or “trait.” Err on the side of
-proposing a concise trait; skip only clearly one-off decisions, transient facts,
-or preferences verified as already covered in full.
+Capture a correction or preferred idiom when the user wants it applied to
+future work. A one-off fix or approval of a particular change isn't a convention.
 
 Read existing traits before drafting. Reuse a trait only when its complete rule
 and scope clearly cover the preference. If coverage is uncertain, call
@@ -79,10 +71,8 @@ before retrying because writes/removals may have partially completed.
 
 1. Read applicable trait definitions and independently inspect the
    implementation.
-2. After TypeScript edits, call `check_traits` on the final changed files.
-   Before commit/PR, omit `traitNames` to review all traits. After saving
-   traits, check eligible files changed or directly involved in the task using
-   the saved names; reuse only exact unchanged reviews.
+2. Call `check_traits` on the requested files and conventions. Omit `traitNames`
+   for an explicit review against all traits. Reuse only exact unchanged reviews.
 3. Include project-owned source and relevant authored configuration/docs.
    Exclude dependencies, reference code, generated output/lockfiles, Git
    metadata, secrets, `.env` files, credentials, and binaries. Whole-project
