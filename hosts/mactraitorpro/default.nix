@@ -215,7 +215,14 @@ in
         apps.notion.enable = true;
         apps.tinybar.enable = true;
         term = {
-          ghostty.enable = true;
+          ghostty = {
+            enable = true;
+            # font-family does not flow from stylix here (colors come from the
+            # theme stack), so name the family directly, as seqeratop does.
+            configInit = ''
+              font-family = OpenMono Nerd
+            '';
+          };
           themeStack = {
             enable = true;
             variant = "catppuccin";
@@ -231,8 +238,22 @@ in
         polarity = "auto";
         schemeName = "catppuccin-mocha";
         fallbackImageColor = "1e1e2e"; # catppuccin mocha base00
+        # OpenMono Nerd is the terminal cut of OpenMono: every character and
+        # icon is one cell wide. stylix installs it via nix-darwin's
+        # fonts.packages, and the ghostty module keeps Terminal.app on the
+        # same family.
+        fonts.monospace = {
+          package = pkgs.my.openmono-nerd;
+          name = "OpenMono Nerd";
+        };
       };
     };
+
+    # Plain OpenMono for editors and Font Book: its arrows and some symbols
+    # are two cells wide, which suits editors but not terminals (those use
+    # OpenMono Nerd via stylix). Lands in /Library/Fonts/Nix Fonts on
+    # activation.
+    fonts.packages = [ pkgs.my.openmono ];
 
     ## CPU
     # 12 cores; pairs with determinateNix.customSettings.cores = 2
