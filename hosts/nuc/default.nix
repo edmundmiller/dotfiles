@@ -830,6 +830,8 @@ in
         appleHealthSync = {
           enable = true;
           pingUrlFile = config.age.secrets.apple-health-sync-ping-url.path;
+          # Defer the dashboard entry until a guarded Gatus change is supported.
+          registry.gatus = null;
           # Healthchecks v3 read-only identifier, not the ping UUID.
           checkKey = "19f4ca808b54fd419458247cebc93b77d7ab3a4f";
         };
