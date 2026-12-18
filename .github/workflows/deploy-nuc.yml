@@ -234,7 +234,9 @@ jobs:
           if [[ "${OPERATION:-deploy}" == ha-reload ]]; then
             printf 'DEPLOY_SHA=%s\n' "$EXPECTED_SHA" >> "$GITHUB_ENV"
           fi
-      - name: Require successful main CI for this exact commit
+      # The host checks published ancestry under lock for domain-only reloads.
+      - name: Require main to still match the authorized revision after CI
+        id: revision
         if: inputs.operation != 'rollout'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -243,8 +245,23 @@ jobs:
         run: |
           set -euo pipefail
           main=$(gh api repos/edmundmiller/dotfiles/git/ref/heads/main --jq .object.sha)
-          # The host checks published ancestry under lock for domain-only reloads.
-          [[ "${OPERATION:-deploy}" == ha-reload || "$main" == "$DEPLOY_SHA" ]]
+          [[ "$main" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid main revision' >&2; exit 1; }
+          if [[ "$OPERATION" != ha-reload && "$main" != "$DEPLOY_SHA" ]]; then
+            if [[ "$OPERATION" == deploy ]]; then
+              echo "::notice::NUC deployment skipped: main moved from $DEPLOY_SHA to $main"
+              exit 0
+            fi
+            echo "::error::NUC request stopped before host access: main moved from $DEPLOY_SHA to $main"
+            exit 1
+          fi
+          echo "operation=$OPERATION" >> "$GITHUB_OUTPUT"
+      - name: Require successful main CI for this exact commit
+        if: steps.revision.outputs.operation != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
           # Do not filter for success: a failed/in-progress rerun must block deployment.
           gh api "repos/edmundmiller/dotfiles/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$DEPLOY_SHA&per_page=1" |
             jq -e --arg sha "$DEPLOY_SHA" '
@@ -253,6 +270,7 @@ jobs:
               .event == "push" and .status == "completed" and .conclusion == "success"
             '
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: inputs.operation == 'rollout' || steps.revision.outputs.operation != ''
         with:
           ref: ${{ env.DEPLOY_SHA }}
           persist-credentials: false
@@ -262,7 +280,9 @@ jobs:
         if: inputs.operation == 'ha-reload' && (inputs.ha_monitor || inputs.orb_pilot || inputs.recover_orb_pilot)
         run: exit 64
       - uses: DeterminateSystems/nix-installer-action@2cb76beab460be7e44442c7ebdcbc30b638416df
+        if: inputs.operation == 'rollout' || steps.revision.outputs.operation != ''
       - name: Join tailnet with short-lived GitHub identity
+        if: inputs.operation == 'rollout' || steps.revision.outputs.operation != ''
         uses: tailscale/github-action@d1b6cd204f8dceda5b3eaad7f1f767be390056cd # v4
         with:
           oauth-client-id: ${{ vars.TS_CLIENT_ID }}
@@ -320,13 +340,13 @@ jobs:
               uv run --no-project python - '$DIAGNOSTIC_COMMAND'
           " < modules/services/gatus/incident-delivery.py
       - name: Check live orb pilot capacity before activation
-        if: inputs.operation == 'deploy' && inputs.orb_pilot
+        if: steps.revision.outputs.operation == 'deploy' && inputs.orb_pilot
         shell: bash
         run: |
           set -euo pipefail
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'bash -s -- preflight' < scripts/amp-orb-pilot.sh
       - name: Release inherited pilot locks before activation
-        if: inputs.operation == 'deploy' && inputs.recover_orb_pilot
+        if: steps.revision.outputs.operation == 'deploy' && inputs.recover_orb_pilot
         env:
           ORB_PILOT: ${{ inputs.orb_pilot }}
         shell: bash
@@ -335,7 +355,7 @@ jobs:
           test "$ORB_PILOT" = true
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'bash -s -- recover' < scripts/amp-orb-pilot.sh
       - name: Configure approved HA monitor before activation
-        if: inputs.operation == 'deploy' && inputs.ha_monitor
+        if: steps.revision.outputs.operation == 'deploy' && inputs.ha_monitor
         shell: bash
         run: |
           set -euo pipefail
@@ -409,7 +429,7 @@ jobs:
           set -euo pipefail
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "bash -s -- $DEPLOY_SHA" < scripts/nuc-ha-reload.sh
       - name: Inspect existing network event sources without device traffic
-        if: inputs.operation == 'deploy'
+        if: steps.revision.outputs.operation == 'deploy'
         shell: bash
         run: |
           set -euo pipefail
@@ -422,7 +442,7 @@ jobs:
             exec sudo -n uv run --no-project --script - --network-sources
           ' < modules/services/hass/climate-entity-diagnostics.py
       - name: Fetch, build, activate and verify on the NUC
-        if: inputs.operation == 'deploy'
+        if: steps.revision.outputs.operation == 'deploy'
         env:
           NUC_PRESERVE_HA: ${{ inputs.preserve_ha && 'true' || 'false' }}
         shell: bash
@@ -432,7 +452,7 @@ jobs:
           nix shell "github:NixOS/nixpkgs/$nixpkgs#mise" --command \
             env MISE_TRUSTED_CONFIG_PATHS="$PWD" mise run nuc revision "$DEPLOY_SHA"
       - name: Verify automatic climate capture from the existing checker
-        if: inputs.operation == 'deploy'
+        if: steps.revision.outputs.operation == 'deploy'
         shell: bash
         run: |
           set -euo pipefail
@@ -461,14 +481,14 @@ jobs:
             printf "configurationRevision=%s\\n" "$(nixos-version --configuration-revision)"
           '
       - name: Verify live orb pilot backend
-        if: inputs.operation == 'deploy' && inputs.orb_pilot
+        if: steps.revision.outputs.operation == 'deploy' && inputs.orb_pilot
         shell: bash
         run: |
           set -euo pipefail
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'bash -s -- verify' < scripts/amp-orb-pilot.sh
       - name: Verify HA-runtime email receiver after activation
         id: health
-        if: inputs.operation == 'deploy' || inputs.operation == 'ha-reload' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
+        if: steps.revision.outputs.operation == 'deploy' || inputs.operation == 'ha-reload' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
         shell: bash
         run: |
           set -euo pipefail
@@ -498,7 +518,7 @@ jobs:
           '
       - name: Verify HA-runtime Notion receiver after activation
         id: notion-health
-        if: inputs.operation == 'deploy' || inputs.operation == 'ha-reload' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
+        if: steps.revision.outputs.operation == 'deploy' || inputs.operation == 'ha-reload' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
         shell: bash
         run: |
           set -euo pipefail
@@ -537,7 +557,7 @@ jobs:
           print('Notion runtime credential authenticated and incident schema matched; no data written.')
           PY
       - name: Refresh and verify the declarative HA dashboard without restarting HA
-        if: inputs.operation == 'deploy' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
+        if: steps.revision.outputs.operation == 'deploy' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
         env:
           TARGET: ${{ steps.select.outputs.target || github.sha }}
         shell: bash
@@ -669,7 +689,7 @@ jobs:
             *) echo "::error::NUC rollout outcome: ${OUTCOME:-unreported}. See the rollout report artifact."; exit 1 ;;
           esac
       - name: Record deployed revision
-        if: inputs.operation == 'deploy'
+        if: steps.revision.outputs.operation == 'deploy'
         run: |
           printf 'Deployed dotfiles [%s](https://github.com/edmundmiller/dotfiles/commit/%s) to NUC.\n' \
             "$DEPLOY_SHA" "$DEPLOY_SHA" >> "$GITHUB_STEP_SUMMARY"
@@ -678,14 +698,14 @@ jobs:
             > "$RUNNER_TEMP/report/report.json"
       # A successful exact deployment also clears an earlier blocked rollout.
       - uses: actions/upload-artifact@v4
-        if: inputs.operation == 'deploy'
+        if: steps.revision.outputs.operation == 'deploy'
         with:
           name: nuc-rollout-deployed
           path: ${{ runner.temp }}/report/report.json
           retention-days: 90
           if-no-files-found: error
       - name: Allow two automatic HA monitor runs
-        if: inputs.operation == 'deploy' && inputs.ha_monitor
+        if: steps.revision.outputs.operation == 'deploy' && inputs.ha_monitor
         shell: bash
         run: |
           set -euo pipefail
@@ -793,7 +813,7 @@ jobs:
         if: (success() || (failure() && steps.homekit_retry.outcome == 'failure')) && inputs.operation == 'ha-homekit-retry'
         run: sleep 280
       - name: Inspect Gatus history and privacy-filtered HA runtime aggregates
-        if: (success() || (failure() && (steps.homekit_retry.outcome == 'failure' || steps.homebridge_recovery.outcome == 'failure'))) && ((inputs.operation == 'deploy' && inputs.ha_monitor) || inputs.operation == 'ha-monitor-diagnostics' || inputs.operation == 'ha-homekit-retry' || inputs.operation == 'ha-homebridge-recovery')
+        if: (success() || (failure() && (steps.homekit_retry.outcome == 'failure' || steps.homebridge_recovery.outcome == 'failure'))) && ((steps.revision.outputs.operation == 'deploy' && inputs.ha_monitor) || inputs.operation == 'ha-monitor-diagnostics' || inputs.operation == 'ha-homekit-retry' || inputs.operation == 'ha-homebridge-recovery')
         env:
           REQUIRE_LIVE: ${{ inputs.operation == 'deploy' && inputs.ha_monitor && '--require-live' || '' }}
         shell: bash

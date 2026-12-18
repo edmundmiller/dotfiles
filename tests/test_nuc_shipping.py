@@ -482,6 +482,38 @@ class NucShippingTests(unittest.TestCase):
         self.save_github()
         self.assertNotEqual(self.workflow_shell("Wait for exact-main CI in GitHub").returncode, 0)
 
+    def test_main_moves_between_green_ci_and_deploy(self):
+        step = "Require main to still match the authorized revision after CI"
+        output = self.root / "github-output"
+        self.env.update(OPERATION="deploy", GITHUB_OUTPUT=str(output))
+        self.github["ci_responses"] = [{"workflow_runs": [CI_SUCCESS]}]
+        self.save_github()
+        self.assertEqual(self.workflow_shell("Wait for exact-main CI in GitHub").returncode, 0)
+        self.assertEqual(self.workflow_shell(step).returncode, 0)
+        self.assertEqual(output.read_text(), "operation=deploy\n")
+        output.unlink()
+        self.github["main"] = "b" * 40
+        self.save_github()
+        result = self.workflow_shell(step)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"main moved from {SHA} to {self.github['main']}", result.stdout)
+        self.assertFalse(output.exists())
+        workflow = (ROOT / ".github/workflows/deploy-nuc.yml").read_text()
+        downstream = workflow.split(f"- name: {step}\n", 1)[1]
+        self.assertNotRegex(downstream, r"if: .*inputs.operation == 'deploy'")
+        self.assertEqual(downstream.count("if: inputs.operation == 'rollout' || steps.revision.outputs.operation != ''"), 3)
+        self.env["OPERATION"] = "ha-diagnostics"
+        self.assertNotEqual(self.workflow_shell(step).returncode, 0)
+        self.env["OPERATION"] = "ha-reload"
+        self.assertEqual(self.workflow_shell(step).returncode, 0)
+        self.assertEqual(output.read_text(), "operation=ha-reload\n")
+        self.env["OPERATION"] = "deploy"
+        self.github["main"] = "null"
+        self.save_github()
+        result = self.workflow_shell(step)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Invalid main revision", result.stderr)
+
     def test_workflow_timeout_and_post_wait_rerun_fail_closed(self):
         # Avoid starting Python twice per iteration while exercising the real
         # workflow loop and jq expression against a perpetually pending run.
@@ -574,7 +606,7 @@ gh() {
             "Record deployed revision",
         ):
             self.assertIn(
-                f"- name: {name}\n        if: inputs.operation == 'deploy'\n",
+                f"- name: {name}\n        if: steps.revision.outputs.operation == 'deploy'\n",
                 deployment,
             )
         for name in (
@@ -583,7 +615,7 @@ gh() {
         ):
             self.assertIn(
                 f"- name: {name}\n"
-                "        if: inputs.operation == 'deploy' && inputs.orb_pilot\n",
+                "        if: steps.revision.outputs.operation == 'deploy' && inputs.orb_pilot\n",
                 deployment,
             )
         self.assertIn(
@@ -599,12 +631,12 @@ gh() {
         ):
             self.assertIn(
                 f"- name: {name}\n"
-                "        if: inputs.operation == 'deploy' && inputs.ha_monitor\n",
+                "        if: steps.revision.outputs.operation == 'deploy' && inputs.ha_monitor\n",
                 deployment,
             )
         self.assertIn(
             "- name: Release inherited pilot locks before activation\n"
-            "        if: inputs.operation == 'deploy' && inputs.recover_orb_pilot\n",
+            "        if: steps.revision.outputs.operation == 'deploy' && inputs.recover_orb_pilot\n",
             deployment,
         )
 
