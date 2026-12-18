@@ -1,4 +1,4 @@
-# Darwin hosts install Tinybar and provide Spaceman to Home Manager's copyApps.
+# Darwin hosts install Tinybar and provide Spaceman and Darkline to Home Manager's copyApps.
 {
   macTraitorConfig,
   seqeratopConfig,
@@ -85,6 +85,16 @@ let
     {
       test = host.nix-homebrew.mutableTaps or false;
       msg = "${name} must keep Homebrew taps mutable so Tinybar can upgrade its own tap";
+    }
+    {
+      test = any (
+        package: (package.pname or "") == "darkline"
+      ) host.home-manager.users.${host.user.name}.home.packages;
+      msg = "${name} must install Darkline so copyApps provides the PDF app and agents get the CLI";
+    }
+    {
+      test = host.modules.agents.mcp.servers.darkline.enable or false;
+      msg = "${name} must enable the Darkline MCP server for its agents";
     }
   ];
 

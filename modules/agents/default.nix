@@ -47,6 +47,16 @@ in
       pkgs.my.sgrep
     ];
 
+    # The quoted option is the one modules/options.nix aliases into
+    # home-manager, so the CLI lands on PATH everywhere and Darwin's copyApps
+    # installs Darkline.app; the plain `user.packages` list above only reaches
+    # NixOS user profiles.
+    "user.packages" = [ pkgs.my.darkline ];
+
+    # Darkline's CLI is also a stdio MCP server over local PDFs; every host
+    # reconciling agent MCP gets it (see config/agents/mcp.nix).
+    modules.agents.mcp.servers.darkline.enable = lib.mkDefault config.modules.agents.mcp.enable;
+
     # mise ships a skill for the running version (https://mise.jdx.dev/agents.html)
     # and links it into ~/.agents/skills, where Pi, Codex and OpenCode look.
     # Releases before 2026.12.9 have no skill and link nothing.

@@ -36,6 +36,14 @@
       "amp"
     ];
   };
+  # Stdio is Darkline's only transport; it sandbox calls to the client's roots
+  # unless --allow-any-path is passed, which this entry never does.
+  darkline = {
+    transport = lib.mkDefault "stdio";
+    command = lib.mkDefault (lib.getExe pkgs.my.darkline);
+    args = lib.mkDefault [ "mcp" ];
+    description = lib.mkDefault "Local PDFs through Darkline: inspect, search, OCR, render, fill forms and edit pages.";
+  };
   amp = {
     url = lib.mkDefault "https://ampcode.com/mcp";
     excludeAgents = lib.mkDefault [ "amp" ];
