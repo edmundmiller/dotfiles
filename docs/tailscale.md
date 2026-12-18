@@ -10,22 +10,9 @@ update_when: Tunnel ownership, Rex endpoints, ACLs, or Tailscale service wiring 
 
 ## ACL Policy (GitOps)
 
-ACLs are managed via **https://github.com/edmundmiller/tailnet** — not the Tailscale admin console directly.
+`edmundmiller/tailnet` is archived. Tailnet code now lives in [Family Ops](https://github.com/edmundmiller/family-ops/tree/main/infra/tailnet) at `infra/tailnet/`. Agents must not use the old Mac or 1Password custody path.
 
-```bash
-# Clone, edit, push — GitHub Action syncs to Tailscale
-cd /tmp && git clone git@github.com:edmundmiller/tailnet.git
-vim tailnet/policy.hujson
-cd tailnet && git commit -am "update ACL" && git push
-```
-
-The repo has a GitHub Action (`.github/workflows/tailscale.yml`) that:
-
-- **On push to main:** applies the ACL via `tailscale/gitops-acl-action`
-- **On PR:** tests the ACL without applying
-
-Requires `TS_API_KEY` and `TS_TAILNET` secrets in the repo settings.
-Generate API keys at https://login.tailscale.com/admin/settings/keys
+Review ACL changes in `infra/tailnet/tailscale/policy.hujson`.
 
 ## Tailscale Services (`svc:`)
 
