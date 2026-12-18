@@ -6,6 +6,36 @@
   },
   "files": [
     {
+      "source": "skills/diagnosing-bugs/SKILL.md",
+      "target": ".config/agents/skills/diagnosing-bugs/SKILL.md",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "skills/code-review/SKILL.md",
+      "target": ".config/agents/skills/code-review/SKILL.md",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "skills/hyperframes/SKILL.md",
+      "target": ".config/agents/skills/hyperframes/SKILL.md",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "skills/hyperframes-animation/SKILL.md",
+      "target": ".config/agents/skills/hyperframes-animation/SKILL.md",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "skills/research/SKILL.md",
+      "target": ".config/agents/skills/research/SKILL.md",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/ssh/config",
       "target": ".ssh/config",
       "mode": "0600",
