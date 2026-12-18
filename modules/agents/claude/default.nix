@@ -76,6 +76,13 @@ in
         ".claude/rules/pr-context.md".source = "${configDir}/claude/rules/pr-context.md";
         ".claude/rules/terraform-freeze.md".source = "${configDir}/claude/rules/terraform-freeze.md";
         ".claude/statusline.sh".source = "${statusline}/bin/claude-statusline";
+        # Saved dynamic workflows run as /<name>. Link files, not the directory,
+        # so /workflows -> `s` can still save new personal workflows beside them.
+        ".claude/workflows" = {
+          source = "${configDir}/claude/workflows";
+          recursive = true;
+        };
+        ".claude/skills/rex-workflows".source = "${configDir}/claude/skills/rex-workflows";
       }
       // optionalAttrs (cfg.enable && miseCfg.enable) {
         ".claude/hooks/mise-env.sh".source = miseEnvHook;
