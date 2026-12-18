@@ -17,6 +17,7 @@ let
     exec ${pkgs.python3}/bin/python3 ${../../config/rex/resume-agents.py} "$@"
   '';
   undoRoot = "${pkgs.my.rex-undo}/share/rex-undo-extension";
+  annotationRoot = "${pkgs.my.rex-annotation}/share/rex-annotation";
   # Rex ships its CLI inside the app bundle; put it on PATH for agent shells,
   # which inherit neither the Rex pane's environment nor a login PATH.
   rexCli = pkgs.writeShellScriptBin "rex" ''
@@ -142,6 +143,10 @@ in
         # the upstream send, review, merge and cleanup actions again.
         + optionalString isDarwin ''
           dofile("${pkgs.my.neorex}/share/neorex/runtime/rex/neorex.lua")
+          -- Module mode skips the default Cmd+Shift+O and bookmark bindings.
+          assert(loadfile("${annotationRoot}/rex/annotate.lua"))("module").setup{
+            key = "ctrl+s>o", bookmarks_key = false,
+          }
           do
             local root = "${pkgs.my.rex-stack-github}"
             local path = package.path
@@ -167,6 +172,7 @@ in
       modules.agents.mcp.servers.rex.enable = mkDefault config.modules.agents.claude.enable;
     }
     // optionalAttrs isDarwin {
+      modules.agents.pi.extraPackages = mkIf config.modules.agents.pi.enable [ annotationRoot ];
       system.defaults.CustomUserPreferences."com.superlogical.rex" = {
         "Workspace.tabStyle" = "vertical";
         "Workspace.lightThemeID" = themeIDs.light;

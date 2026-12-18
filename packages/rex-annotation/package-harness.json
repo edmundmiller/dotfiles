@@ -1,0 +1,6 @@
+{
+  "source": "https://github.com/arrokh/rex-annotation.git",
+  "ref": "044963fdfa7f735204a6d5a3e50a63f3330a1375",
+  "patches": ["patches/0001-copy-only.patch"],
+  "checks": [["node", "--test", "integrations/pi/test/bridge.test.mjs"]]
+}

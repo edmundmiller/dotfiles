@@ -1,0 +1,116 @@
+diff --git a/integrations/pi/bridge.js b/integrations/pi/bridge.js
+index 3775757..beb8de3 100644
+--- a/integrations/pi/bridge.js
++++ b/integrations/pi/bridge.js
+@@ -84,4 +84,6 @@ export async function startBridge(getContext, options) {
+         if (request.version !== 1 || request.pid !== pid || request.session !== session || request.block !== block)
+           throw new Error('Pi process/pane binding changed');
++        if (options.readOnly && !['replies', 'status'].includes(request.op))
++          throw new Error('Rex annotations are copy-only');
+         const ctx = getContext();
+         if (!ctx || ctx.mode !== 'tui') throw new Error('Pi editor is unavailable');
+diff --git a/integrations/pi/extensions/index.js b/integrations/pi/extensions/index.js
+index 22b7873..0e8706a 100644
+--- a/integrations/pi/extensions/index.js
++++ b/integrations/pi/extensions/index.js
+@@ -28,5 +28,5 @@ export default function rexAnnotate(pi) {
+     try {
+       starting = resolveSession(block).then(session => startBridge(() => context, { pid: process.pid,
+-        session, block, sendMessage: (text, options) => pi.sendUserMessage(text, options) }));
++        session, block, readOnly: true }));
+       bridge = await starting;
+     } catch (error) { ctx.ui.notify(`Rex annotation bridge unavailable: ${error.message}`, 'warning'); }
+diff --git a/integrations/pi/test/bridge.test.mjs b/integrations/pi/test/bridge.test.mjs
+index 3be8f3c..739fd84 100644
+--- a/integrations/pi/test/bridge.test.mjs
++++ b/integrations/pi/test/bridge.test.mjs
+@@ -83,4 +83,9 @@ test('Pi starts its bridge with REX_BLOCK alone and rejects a mismatched lookup'
+       session: 'session:exact', op: 'status' });
+     assert.equal(result.sessionId, 'pi-conversation');
++    for (const op of ['insert', 'send', 'snapshot']) {
++      const response = await request(path, { version: 1, pid: process.pid, block: 'block:exact',
++        session: 'session:exact', sessionId: 'pi-conversation', op, text: 'Yes' });
++      assert.deepEqual(response, { ok: false, error: 'Rex annotations are copy-only' });
++    }
+   } finally {
+     await handlers.get('session_shutdown')();
+diff --git a/rex/annotate.lua b/rex/annotate.lua
+index 063c221..634a7a6 100644
+--- a/rex/annotate.lua
++++ b/rex/annotate.lua
+@@ -241,5 +241,5 @@ function M.setup(opts)
+   rex.action{
+     name = "annotate_open", title = "Annotate Agent Reply or Terminal Output", category = "Annotations", args = {},
+-    description = "Pick an agent reply or capture terminal output; annotate, copy, insert, or send",
++    description = "Pick an agent reply or capture terminal output; annotate and copy",
+     run = function(ctx)
+       return open_panel(ctx, { id = "annotation", title = "Annotation", block_label = "Annotation",
+diff --git a/rex/annotate_view.lua b/rex/annotate_view.lua
+index 364cd1e..4d91a16 100644
+--- a/rex/annotate_view.lua
++++ b/rex/annotate_view.lua
+@@ -52,17 +52,7 @@ end
+ local function deliver_payload(services, kind, payload)
+   assert(payload ~= "", "Add an annotation first")
+-  if kind == "copy" then
+-    assert(services.copy, "Clipboard copy is unavailable on this client")
+-    services.copy(payload)
+-  elseif kind == "send" then
+-    assert(services.send, "Explicit Send is unavailable; copy or insert instead")
+-    services.send(payload)
+-  else
+-    assert(services.insert, "Insertion is unavailable; copy instead")
+-    if services.insert_requires_confirmation ~= false
+-      and vim.fn.confirm("Insert into the ORIGINAL pane? Ensure its agent is at an editable prompt, not a dialog.\n"
+-        .. "No Return will be sent. Background process changes can still race this check.", "&Cancel\n&Insert", 1) ~= 2 then return false end
+-    services.insert(payload)
+-  end
++  assert(kind == "copy", "Rex annotations are copy-only")
++  assert(services.copy, "Clipboard copy is unavailable on this client")
++  services.copy(payload)
+   return true
+ end
+@@ -87,6 +77,4 @@ local function preview_buffer(win, payload, back, attempt)
+   mapping(buf, "n", "<Esc>", close)
+   mapping(buf, "n", "y", function() attempt("copy") end)
+-  mapping(buf, "n", "<S-CR>", function() attempt("insert") end)
+-  mapping(buf, "n", "<C-CR>", function() attempt("send") end)
+   return buf
+ end
+@@ -183,5 +171,5 @@ function M.open(snapshot, target, services, source_title, on_back, reply_drafts,
+     else
+       actions = { "v/V select", "Enter note", "c general", "Ctrl+Y/N Yes/No", "]]/[[ headings", "n/N notes", "\\n/\\N search", "Ctrl+E edit", "x remove", "m manage", "p preview",
+-        "y copy", "Shift+Enter insert", "Ctrl+Enter send", "Ctrl+W wrap" }
++        "y copy", "Ctrl+W wrap" }
+       if on_back then actions[#actions + 1] = "Esc list" end
+       actions[#actions + 1] = "q close"
+@@ -675,6 +663,4 @@ function M.open(snapshot, target, services, source_title, on_back, reply_drafts,
+   mapping(source, "n", "p", guarded(preview_payload))
+   mapping(source, "n", "y", function() attempt_delivery("copy") end)
+-  mapping(source, "n", "<S-CR>", function() attempt_delivery("insert") end)
+-  mapping(source, "n", "<C-CR>", function() attempt_delivery("send") end)
+   if on_back then
+     mapping(source, "n", "<Esc>", guarded(function() session:close(false, true) end))
+@@ -798,5 +784,5 @@ function M.pick_replies(replies, target, services, agent_title, conversation, st
+     local count = drafts.count()
+     vim.wo[win].statusline = " Rex Annotate · " .. statusline_text(agent_title)
+-      .. " active branch · " .. note_count(count) .. (count > 0 and " · Ctrl+Enter send" or "") .. " · %l/%L "
++      .. " active branch · " .. note_count(count) .. " · %l/%L "
+   end
+   local function refresh_note_mark(row)
+@@ -1014,8 +1000,4 @@ function M.pick_replies(replies, target, services, agent_title, conversation, st
+     if kind == "copy" then notify("Copied annotations") else quit() end
+   end
+-  mapping(buf, "n", "<C-CR>", guarded(function()
+-    if drafts.count() == 0 then notify("No annotations yet"); return end
+-    deliver_draft("send", drafts.format())
+-  end))
+   mapping(buf, "n", "p", guarded(function()
+     local payload = drafts.format()
+@@ -1032,5 +1014,5 @@ function M.pick_replies(replies, target, services, agent_title, conversation, st
+       deliver_draft(kind, payload)
+     end))
+-    vim.wo[win].winbar = " Feedback preview %<· Esc back · y copy · Shift+Enter insert · Ctrl+Enter send"
++    vim.wo[win].winbar = " Feedback preview %<· Esc back · y copy"
+     vim.wo[win].wrap = true
+     vim.wo[win].linebreak = true
