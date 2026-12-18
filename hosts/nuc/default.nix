@@ -825,8 +825,13 @@ in
       opencode.enable = false;
       open-wearables = {
         enable = true;
-        # API only for now (historical Apple XML import + agent access)
         enableFrontend = false;
+        appleHealthSync = {
+          enable = true;
+          pingUrlFile = config.age.secrets.apple-health-sync-ping-url.path;
+          # Healthchecks v3 read-only identifier, not the ping UUID.
+          checkKey = "19f4ca808b54fd419458247cebc93b77d7ab3a4f";
+        };
       };
 
       transmission.enable = false;
@@ -861,6 +866,11 @@ in
     file = ./secrets/qb/webui.age;
     owner = "root";
     group = "root";
+    mode = "0400";
+  };
+
+  age.secrets.apple-health-sync-ping-url = {
+    owner = "root";
     mode = "0400";
   };
 

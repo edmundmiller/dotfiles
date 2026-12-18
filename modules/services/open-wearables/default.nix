@@ -17,6 +17,7 @@ with lib;
 with lib.my;
 let
   cfg = config.modules.services.open-wearables;
+  sync = cfg.appleHealthSync;
 
   composeFile = pkgs.writeText "open-wearables-compose.yml" ''
         services:
@@ -228,6 +229,26 @@ in
     enableFrontend = mkBoolOpt false;
     enableFlower = mkBoolOpt false;
 
+    appleHealthSync = {
+      enable = mkBoolOpt false;
+      pingUrlFile = mkOpt types.str "";
+      checkKey = mkOpt types.str "";
+    }
+    // lib.my.mkRegistry {
+      gatus = {
+        name = "Apple Health Sync";
+        order = 161;
+        group = "Health";
+        url = "https://healthchecks.io/api/v3/checks/${sync.checkKey}";
+        headers.X-Api-Key = "__HEALTHCHECKS_API_KEY__";
+        interval = "5m";
+        conditions = [
+          "[STATUS] == 200"
+          "[BODY].status == up"
+        ];
+      };
+    };
+
     adminEmail = mkOpt types.str "admin@openwearables.dev";
 
     # Optional extra backend env file (agenix recommended for secrets/provider creds).
@@ -267,13 +288,21 @@ in
           assertion = config.modules.services.containers.enable;
           message = "modules.services.open-wearables requires modules.services.containers.enable = true";
         }
+        {
+          assertion =
+            !sync.enable
+            || (
+              sync.pingUrlFile != ""
+              && sync.checkKey != ""
+              && config.modules.services.gatus.healthchecks.readonlyApiKeyFile != ""
+            );
+          message = "Apple Health sync monitoring requires a ping URL file, Healthchecks read-only check key and Gatus API key file";
+        }
       ];
 
       systemd.tmpfiles.rules = [
         "d ${cfg.dataDir} 0750 root root -"
         "d ${cfg.dataDir}/.state 0700 root root -"
-        "d ${cfg.dataDir}/postgres 0750 root root -"
-        "d ${cfg.dataDir}/redis 0750 root root -"
       ];
 
       systemd.services.open-wearables-setup = {
@@ -319,6 +348,33 @@ in
           ExecStop = "${composeCmd} down";
           TimeoutStartSec = "30min";
           TimeoutStopSec = "5min";
+        };
+      };
+
+      systemd.services.apple-health-sync-check = mkIf sync.enable {
+        description = "Report Apple Health sync freshness to Healthchecks";
+        after = [
+          "open-wearables.service"
+          "network-online.target"
+        ];
+        path = [
+          config.virtualisation.podman.package
+          pkgs.curl
+          pkgs.coreutils
+        ];
+        serviceConfig = {
+          Type = "oneshot";
+          LoadCredential = "ping-url:${sync.pingUrlFile}";
+          TimeoutStartSec = "90s";
+        };
+        script = builtins.readFile ./check-apple-health-sync.sh;
+      };
+
+      systemd.timers.apple-health-sync-check = mkIf sync.enable {
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnBootSec = "5min";
+          OnUnitActiveSec = "1h";
         };
       };
 

@@ -77,6 +77,10 @@ in
     edmundmiller
     nuc
   ];
+  "apple-health-sync-ping-url.age".publicKeys = [
+    edmundmiller
+    nuc
+  ];
   "openrouter-api-key.age".publicKeys = [
     edmundmiller
     nuc
