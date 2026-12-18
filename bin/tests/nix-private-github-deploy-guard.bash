@@ -39,7 +39,13 @@ nix() {
   if flock -n "$NIXOS_DEPLOY_LOCK_FILE" true; then return 91; fi
   printf '%s\n' "$FIXTURE_ROOT/target"
 }
-nixos-version() { printf '%s\n' "$FAKE_ACTIVE_REVISION"; }
+nixos-version() {
+  if [[ -e $COMMAND_MARKER && -n ${FAKE_AFTER_REVISION:-} ]]; then
+    printf '%s\n' "$FAKE_AFTER_REVISION"
+  else
+    printf '%s\n' "$FAKE_ACTIVE_REVISION"
+  fi
+}
 nuc-agent-restart-guard() { "$FIXTURE_ROOT/guard" "$@"; }
 export -f readlink systemctl nix nixos-version nuc-agent-restart-guard
 
@@ -95,6 +101,7 @@ if [[ $COMMAND_HOLD == 1 ]]; then
 fi
 sleep "$COMMAND_SLEEP"
 printf '%s\n' "$*" >>"$COMMAND_MARKER"
+exit "${COMMAND_STATUS:-0}"
 EOF
   chmod +x "$FIXTURE_ROOT/git" "$FIXTURE_ROOT/nixos-rebuild" "$FIXTURE_ROOT/guard" "$FIXTURE_ROOT/target/bin/switch-to-configuration"
   approved=("--nuc-deploy-expected-main=$sha" --nuc-deploy-source-owner=test-owner "$FIXTURE_ROOT/nixos-rebuild" switch --flake "github:edmundmiller/dotfiles/$sha#nuc")
@@ -121,6 +128,15 @@ wait_ready() {
   for ((i=0; i<100; i++)); do if [[ -e $COMMAND_READY ]]; then return; fi; sleep 0.05; done
   echo 'Activation did not reach fixture command' >&2; exit 1
 }
+
+fixture
+status=0
+COMMAND_STATUS=4 FAKE_AFTER_REVISION="dotfiles=$sha;agents-workspace=$newer" \
+  "$wrapper" "${approved[@]}" >"$tmp/output" || status=$?
+test "$status" = 4
+grep -Fxq "configurationRevisionAfter=dotfiles=$sha;agents-workspace=$newer" "$tmp/output"
+grep -Fxq "activeSystemAfter=$FIXTURE_ROOT/target" "$tmp/output"
+grep -q ha_continuity=verified_same_pid_and_start "$tmp/output"
 
 fixture
 invoke 0 "${preserved[@]}"

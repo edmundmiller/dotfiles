@@ -408,6 +408,11 @@ wait "$deploy_child_pid"
 status=$?
 set -e
 deploy_child_pid=""
+if [[ $status != 0 && $deploy_action == switch ]]; then
+  # A unit can fail after the new generation becomes active.
+  printf 'configurationRevisionAfter=%s\n' "$(nixos-version --configuration-revision || echo unknown)"
+  printf 'activeSystemAfter=%s\n' "$(readlink -f /run/current-system || echo unknown)"
+fi
 if [[ "$ha_restart_planned" == 1 ]]; then
   # SIGHUP can return while systemd is still bringing HA back up.
   for ((attempt=0; attempt<60; attempt++)); do
