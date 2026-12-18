@@ -1,4 +1,4 @@
-# Named Sleep Focus owns bedtime; morning also requires fresh phone movement.
+# Shared bedtime accepts physical occupancy or named Sleep Focus.
 { lib, ... }:
 let
   inherit (import ../../_lib.nix) ensureEnabled;
@@ -52,6 +52,22 @@ let
   # The template sensor also serves the alarm scheduler and isn't reloaded
   # with automations. Check Wi-Fi directly in the shared Sleep automation.
   bedtimeReadiness = sleepReadiness "'home' if is_state('sensor.' ~ phone ~ '_ssid', 'Aviato') else states(person)";
+  # Use actual occupancy, not bed_state_type (which can include preheating).
+  # A side stuck on since yesterday cannot certify tonight's bedtime.
+  bothInBed = {
+    condition = "and";
+    conditions = map (p: {
+      condition = "template";
+      value_template = ''
+        {% set side = states.binary_sensor.${p.id}_s_eight_sleep_side_bed_presence %}
+        {% set noon = today_at('12:00') %}
+        {% set start = noon - timedelta(days=1) if now() < noon else noon %}
+        {{ (is_state('${p.person}', 'home') or is_state('sensor.${p.phone}_ssid', 'Aviato'))
+           and side is defined and side is not none and side.state == 'on'
+           and start <= side.last_changed <= now() - timedelta(minutes=2) }}
+      '';
+    }) people;
+  };
   # A newly observed Walking transition is best-effort bed-exit evidence, not
   # physical occupancy. Allow reports just before Focus because iOS batches them.
   morningReadiness = ''
@@ -297,6 +313,7 @@ in
                        is_state(sensor, 'on') and as_timestamp(states[sensor].last_changed) <= cutoff }}
                   '';
                 }
+                bothInBed
               ];
             };
             action = [
@@ -337,8 +354,14 @@ in
                 state = "off";
               }
               {
-                condition = "template";
-                value_template = bedtimeReadiness;
+                condition = "or";
+                conditions = [
+                  bothInBed
+                  {
+                    condition = "template";
+                    value_template = bedtimeReadiness;
+                  }
+                ];
               }
               {
                 action = "input_text.set_value";

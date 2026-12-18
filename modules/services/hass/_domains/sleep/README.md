@@ -20,8 +20,8 @@ Decision record: [`../../docs/adr/0001-alarm-driven-circadian-sleep-lifecycle.md
 The sleep lifecycle is currently driven by Edmund's next Eight Sleep smart alarm when Edmund is home. A five-minute homeostasis check runs between 8 PM and midnight, targets six 90-minute sleep cycles ending at the **start** of the smart-wake window, and applies each phase once per night.
 
 Alarm times remain targets, not permission to shut down the shared room. Scheduled
-Get Ready for Bed, Good Night and Sleep now require everyone at home to have
-verified Sleep Focus readiness for two minutes, and cannot regress after Sleep.
+Get Ready for Bed and Good Night require everyone at home to have verified Sleep
+Focus readiness for two minutes. Sleep also accepts two occupied bed sides.
 Winding Down remains a soft cue. Deliberate manual/voice/NFC actions remain overrides.
 
 For a 7:45 AM latest wake time with the default 30-minute smart-alarm window:
@@ -310,11 +310,16 @@ in-bed target (10:15 PM by default). Early iPhone wind-down cannot end reminders
 HA checks every minute until 4 AM, even without another Focus change. A missing
 or previous night's target blocks shutdown. Manual Sleep still runs immediately.
 
-Everyone at home must enter named Sleep Focus and settle for two minutes.
-A known-away partner does not block bedtime. Nobody
-home, uncertain presence, missing/unavailable Focus, or no valid phone report in
-fifteen minutes blocks it. A named Focus report or Companion Last Update Trigger
-can refresh bedtime readiness. Scheduled shared-room phases retain these guards.
+When both people are home by GPS or Wi-Fi, two minutes of continuous occupancy
+on both Eight Sleep sides qualifies for Sleep without phone Focus reports. Each
+side must have turned on since the most recent noon. The next minute check runs
+Sleep once, subject to the same target and overnight window.
+
+Otherwise, everyone at home must enter named Sleep Focus and settle for two
+minutes. A known-away partner does not block this path. Nobody home, uncertain
+presence, missing/unavailable Focus, or no valid phone report in fifteen minutes
+blocks it. A named Focus report or Companion Last Update Trigger can refresh
+bedtime readiness. Scheduled shared-room phases retain these Focus guards.
 The Sleep scene turns off both desk switches, the fountain and plant lights.
 
 Morning is stricter about presence: both people must be home. Each needs an

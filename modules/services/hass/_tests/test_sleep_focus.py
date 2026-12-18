@@ -156,6 +156,41 @@ class SleepFocusTest(unittest.IsolatedAsyncioTestCase):
         await self.tick("22:16:00")
         self.assertEqual(self.calls, ["script.sleep"])
 
+    async def test_both_in_bed_without_named_focus(self):
+        self.hass.states.async_set("input_text.bedtime_target", "2026-11-29T22:00:00-06:00")
+        for person in range(2):
+            await self.focus(person, "")
+        self.clock("2026-11-29T22:21:00")
+        self.hass.states.async_set("binary_sensor.edmund_s_eight_sleep_side_bed_presence", "on")
+        await self.tick("22:24:00")
+        self.assertEqual(self.calls, [])
+        side = "binary_sensor.monica_s_eight_sleep_side_bed_presence"
+        self.hass.states.async_set(side, "on")
+        await self.tick("22:25:00")
+        self.hass.states.async_set(side, "unavailable")
+        await self.tick("22:26:00")
+        self.hass.states.async_set(side, "on")
+        await self.tick("22:27:00")
+        self.assertEqual(self.calls, [])
+        await self.tick("22:28:00")
+        self.assertEqual(self.calls, ["script.sleep"])
+        self.hass.states.async_set("input_boolean.sleep_done", "off")
+        await self.tick("22:29:00")
+        self.assertEqual(self.calls, ["script.sleep"])
+
+    async def test_bed_occupancy_respects_schedule_and_home_presence(self):
+        self.hass.states.async_set("input_text.bedtime_target", "2026-11-29T22:00:00-06:00")
+        for name in ("edmund", "monica"):
+            self.hass.states.async_set(f"binary_sensor.{name}_s_eight_sleep_side_bed_presence", "on")
+        await self.tick("22:14:00")
+        self.hass.states.async_set(PEOPLE[0], "Parking Lot")
+        await self.tick("22:15:00")
+        self.assertEqual(self.calls, [])
+        self.hass.states.async_set("sensor.edmunds_iphone_ssid", "Aviato")
+        await self.settle()
+        await self.tick("22:16:00")
+        self.assertEqual(self.calls, ["script.sleep"])
+
     async def test_dec16_parking_lot_on_home_wifi(self):
         self.clock("2026-12-16T18:23:43")
         self.hass.states.async_set(PEOPLE[0], "Parking Lot")
