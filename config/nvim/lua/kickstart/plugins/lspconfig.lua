@@ -71,7 +71,7 @@ return {
             vim.keymap.set(mode, keys, func, { buffer = event.buf, desc = 'LSP: ' .. desc })
           end
 
-          local builtin = require 'telescope.builtin'
+          local builtin = require(vim.g.neorex and 'neorex.pick' or 'telescope.builtin')
 
           -- Rename the variable under your cursor.
           --  Most Language Servers support renaming across files, etc.
@@ -95,15 +95,15 @@ return {
 
           -- WARN: This is not Goto Definition, this is Goto Declaration.
           --  For example, in C this would take you to the header.
-          map('grD', vim.lsp.buf.declaration, '[G]oto [D]eclaration')
+          map('grD', vim.g.neorex and builtin.lsp_declarations or vim.lsp.buf.declaration, '[G]oto [D]eclaration')
 
           -- Fuzzy find all the symbols in your current document.
           --  Symbols are things like variables, functions, types, etc.
-          map('gO', builtin.lsp_document_symbols, 'Open Document Symbols')
+          map('gO', vim.g.neorex and builtin.lsp_symbols or builtin.lsp_document_symbols, 'Open Document Symbols')
 
           -- Fuzzy find all the symbols in your current workspace.
           --  Similar to document symbols, except searches over your entire project.
-          map('gW', builtin.lsp_dynamic_workspace_symbols, 'Open Workspace Symbols')
+          map('gW', vim.g.neorex and builtin.lsp_workspace_symbols or builtin.lsp_dynamic_workspace_symbols, 'Open Workspace Symbols')
 
           -- Jump to the type of the word under your cursor.
           --  Useful when you're not sure what type a variable is and you want to see

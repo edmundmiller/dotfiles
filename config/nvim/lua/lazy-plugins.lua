@@ -8,6 +8,10 @@
 --  To update plugins you can run
 --    :Lazy update
 --
+if vim.g.neorex then
+  vim.g.neorex_config = { ui = { select = 'rex', input = 'rex' } }
+end
+
 -- NOTE: Here is where you install your plugins.
 require('lazy').setup({
   -- NOTE: Plugins can be added with a link (or for a github repo: 'owner/repo' link).
@@ -72,6 +76,7 @@ require('lazy').setup({
   -- In normal mode type `<space>sh` then write `lazy.nvim-plugin`
   -- you can continue same window with `<space>sr` which resumes last telescope search
 }, {
+  performance = { rtp = { paths = { vim.g.neorex_runtime } } },
   ui = {
     -- If you are using a Nerd Font: set icons to an empty table which will use the
     -- default lazy.nvim defined Nerd Font icons, otherwise define a unicode icons table

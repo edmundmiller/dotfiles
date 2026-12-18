@@ -45,7 +45,15 @@ in
 
     # v: open cwd when called bare, pass args otherwise (from omarchy's n())
     modules.shell.zsh.rcInit = ''
-      v() { if [[ $# -eq 0 ]]; then command nvim .; else command nvim "$@"; fi; }
+      if [[ $EDITOR == neorex ]]; then
+        alias vim=neorex
+      fi
+      v() {
+        local editor=nvim
+        [[ $EDITOR == neorex ]] && editor=neorex
+        (( $# )) || set -- .
+        command "$editor" "$@"
+      }
     '';
 
     # Set nvim as the default editor

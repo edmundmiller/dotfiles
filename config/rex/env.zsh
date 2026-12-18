@@ -7,3 +7,7 @@ for rex_cli_dir in \
   [[ -x "$rex_cli_dir/rex" ]] && path=("$rex_cli_dir" $path)
 done
 unset rex_cli_dir
+
+if [[ -n ${REX_BLOCK:-} ]] && (( $+commands[neorex] )); then
+  export EDITOR=neorex VISUAL=neorex
+fi

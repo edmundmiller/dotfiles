@@ -141,6 +141,7 @@ in
         # Load only the patched component. A second rexd install would bind
         # the upstream send, review, merge and cleanup actions again.
         + optionalString isDarwin ''
+          dofile("${pkgs.my.neorex}/share/neorex/runtime/rex/neorex.lua")
           do
             local root = "${pkgs.my.rex-stack-github}"
             local path = package.path
@@ -170,6 +171,7 @@ in
         "Workspace.tabStyle" = "vertical";
         "Workspace.lightThemeID" = themeIDs.light;
         "Workspace.darkThemeID" = themeIDs.dark;
+        "Workspace.terminalUseThemePalette" = true;
       };
 
       home-manager.users.${config.user.name} =

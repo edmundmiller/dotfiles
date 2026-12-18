@@ -25,6 +25,9 @@ local function bind(root)
 end
 
 function M.files()
+  if vim.g.neorex then
+    return require('neorex.pick').files { cmd = { 'rg', '--files', '--hidden', '-g', '!.git', '--', M.root() } }
+  end
   require('telescope.builtin').find_files { cwd = M.root(), hidden = true, file_ignore_patterns = { '^%.git/' } }
 end
 

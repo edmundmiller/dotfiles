@@ -7,6 +7,11 @@ return {
     'folke/tokyonight.nvim',
     priority = 1000, -- Make sure to load this before all the other start plugins.
     config = function()
+      if vim.g.neorex then
+        vim.cmd.colorscheme 'neorex'
+        return
+      end
+
       ---@diagnostic disable-next-line: missing-fields
       require('tokyonight').setup {
         styles = {

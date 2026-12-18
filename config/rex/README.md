@@ -5,10 +5,17 @@
 Install the Rex beta app separately. `env.zsh` adds the bundled CLI to `PATH`
 from `/Applications` or `~/Applications`, so shells and tools launched from them
 (including Pi's Rex extension) can run `rex`. Ghostty startup is unchanged.
-On macOS, this module installs `neorex`. Inside a Rex pane, `neorex file.txt`
-runs Neovim headless and opens `:split` and `:vsplit` as Rex panes. Editor-wide
+On macOS, new Rex shells use `neorex` for `EDITOR`, `VISUAL`, `v` and `vim`.
+Run `nvim` explicitly for ordinary Neovim. `neorex` runs Neovim headless
+and opens `:split` and `:vsplit` as Rex panes. Editor-wide
 popups such as pickers and which-key open in floating Rex panes. Completion menus
 and cursor-relative popups stay inside their parent pane.
+
+In `neorex`, use the Rex palette for project files (`Space Space`), files in the
+current directory (`Space ff`), all buffers (`Space bB`), grep (`Space sg`),
+diagnostics (`Space sd`) and LSP references (`grr`). Grep takes the full query
+before showing results. `:checkhealth neorex` checks the Rex connection.
+Regular `nvim` keeps Telescope.
 
 ## BYPANE for Pi
 
