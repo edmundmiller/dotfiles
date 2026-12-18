@@ -13,6 +13,8 @@ from typing import Sequence
 
 METADATA = "package-harness.json"
 REQUIRED_KEYS = {"source", "ref", "patches", "checks"}
+# Optional: upstream subdirectory the patches are relative to (Nix sourceRoot).
+OPTIONAL_KEYS = {"directory"}
 
 
 class HarnessError(Exception):
@@ -70,8 +72,20 @@ def load_metadata(unit: Unit) -> dict[str, object]:
         data = json.loads(unit.metadata_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise HarnessError(f"invalid metadata {unit.metadata_path}: {error}") from error
-    if not isinstance(data, dict) or set(data) != REQUIRED_KEYS:
-        raise HarnessError(f"invalid metadata {unit.metadata_path}: expected exactly {sorted(REQUIRED_KEYS)}")
+    if not isinstance(data, dict) or not REQUIRED_KEYS <= set(data) <= REQUIRED_KEYS | OPTIONAL_KEYS:
+        raise HarnessError(
+            f"invalid metadata {unit.metadata_path}: expected exactly {sorted(REQUIRED_KEYS)}"
+            f" plus optional {sorted(OPTIONAL_KEYS)}"
+        )
+    if "directory" in data:
+        directory = data["directory"]
+        if (
+            not isinstance(directory, str)
+            or not directory
+            or Path(directory).is_absolute()
+            or ".." in Path(directory).parts
+        ):
+            raise HarnessError(f"invalid metadata {unit.metadata_path}: directory must be a relative upstream path")
     if not all(isinstance(data[key], str) and data[key] for key in ("source", "ref")):
         raise HarnessError(f"invalid metadata {unit.metadata_path}: source and ref must be non-empty strings")
     if not isinstance(data["patches"], list) or not all(isinstance(item, str) and item for item in data["patches"]):
@@ -104,10 +118,13 @@ def commands_for(unit: Unit, checkout: Path, metadata: dict[str, object]) -> lis
     patches = [str(item) for item in metadata["patches"]]
     checks = [[str(arg) for arg in command] for command in metadata["checks"]]
     patch_root = unit.path if unit.path.is_dir() else unit.path.parent
+    apply = ["git", "-C", str(checkout), "apply"]
+    if "directory" in metadata:
+        apply.append(f"--directory={metadata['directory']}")
     return [
         ["git", "clone", "--no-checkout", source, str(checkout)],
         ["git", "-C", str(checkout), "checkout", "--detach", ref],
-        *[["git", "-C", str(checkout), "apply", str((patch_root / patch).resolve())] for patch in patches],
+        *[[*apply, str((patch_root / patch).resolve())] for patch in patches],
         *checks,
     ]
 

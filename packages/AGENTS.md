@@ -1,7 +1,8 @@
 # Packages
 
 Use the `nix-package-patching` skill for updates. Carry upstream changes as
-ordered plain patches listed in `default.nix`, not large inline source rewrites.
+ordered plain patches listed in `package-harness.json` (read by
+`default.nix`) or `default.nix`, not large inline source rewrites.
 
 Put each check where it belongs: AST rules in `ast-grep/rules/`, cross-file or
 path policy in root tests and flake checks, implementation tests beside the

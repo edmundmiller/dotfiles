@@ -1,0 +1,18 @@
+{
+  "source": "https://github.com/remorses/critique.git",
+  "ref": "c959c484dca6ff443c24a5ffdd4a7d01218ab4cc",
+  "directory": "cli",
+  "patches": [
+    "patches/0001-add-agent-pi-support.patch",
+    "patches/0002-no-ext-diff-and-pi-acp-fallback.patch",
+    "patches/0003-add-typecheck-script.patch",
+    "patches/0004-list-pi-sessions.patch",
+    "patches/0005-load-pi-sessions-from-jsonl.patch"
+  ],
+  "checks": [
+    ["bun", "install", "--frozen-lockfile", "--ignore-scripts"],
+    ["bun", "run", "build:comments-server"],
+    ["bun", "run", "--cwd", "cli", "typecheck"],
+    ["sh", "-c", "cd cli && exec bun test src/review"]
+  ]
+}

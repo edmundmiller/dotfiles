@@ -17,10 +17,15 @@ NPM_CACHE="${NPM_CONFIG_CACHE:-$NPM_PREFIX}"
 NPM_BIN="${NPM_BIN:-$(command -v npm || true)}"
 PATCH_BIN="${PATCH_BIN:-$(command -v patch || true)}"
 SHA_BIN="${SHA_BIN:-$(command -v sha256sum || true)}"
+NODE_BIN="${NODE_BIN:-}"
+if [[ -z "$NODE_BIN" && -n "$NPM_BIN" && -x "$(dirname "$NPM_BIN")/node" ]]; then
+  NODE_BIN="$(dirname "$NPM_BIN")/node"
+fi
+NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
 
 skillkit_dir="$NPM_PREFIX/lib/node_modules/@crafter/skillkit"
 skillkit_bin="$NPM_PREFIX/bin/skillkit"
-patch_file="$DOTFILES_DIR/packages/skillkit/patches/0001-amp-pi-support.patch"
+harness_file="$DOTFILES_DIR/packages/skillkit/package-harness.json"
 stamp_file="$skillkit_dir/.dotfiles-skillkit-amp-pi.sha256"
 
 info() {
@@ -35,20 +40,29 @@ fail() {
 [[ -n "$NPM_BIN" ]] || fail "npm not found"
 [[ -n "$PATCH_BIN" ]] || fail "patch not found"
 [[ -n "$SHA_BIN" ]] || fail "sha256sum not found"
+[[ -n "$NODE_BIN" ]] || fail "node not found"
 
 [[ -x "$NPM_BIN" ]] || fail "npm not executable: $NPM_BIN"
 [[ -x "$PATCH_BIN" ]] || fail "patch not executable: $PATCH_BIN"
 [[ -x "$SHA_BIN" ]] || fail "sha256sum not executable: $SHA_BIN"
+[[ -x "$NODE_BIN" ]] || fail "node not executable: $NODE_BIN"
 
-if [[ ! -f "$patch_file" ]]; then
-  fallback_patch_file="$script_root/packages/skillkit/patches/0001-amp-pi-support.patch"
-  if [[ -f "$fallback_patch_file" ]]; then
-    DOTFILES_DIR="$script_root"
-    patch_file="$fallback_patch_file"
-  fi
+if [[ ! -f "$harness_file" && -f "$script_root/packages/skillkit/package-harness.json" ]]; then
+  DOTFILES_DIR="$script_root"
+  harness_file="$script_root/packages/skillkit/package-harness.json"
 fi
 
-[[ -f "$patch_file" ]] || fail "missing patch file: $patch_file"
+[[ -f "$harness_file" ]] || fail "missing harness file: $harness_file"
+
+# package-harness.json is the single patch list; pkg-check replays the same one.
+patch_files=()
+while IFS= read -r patch_path; do
+  patch_files+=("$(dirname "$harness_file")/$patch_path")
+done < <("$NODE_BIN" -e 'for (const p of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).patches) console.log(p)' "$harness_file")
+((${#patch_files[@]})) || fail "no patches listed in $harness_file"
+for patch_file in "${patch_files[@]}"; do
+  [[ -f "$patch_file" ]] || fail "missing patch file: $patch_file"
+done
 
 export NPM_CONFIG_PREFIX="$NPM_PREFIX"
 export NPM_CONFIG_CACHE="$NPM_CACHE"
@@ -60,7 +74,7 @@ install_skillkit() {
 
 patch_hash() {
   local sha_out
-  sha_out="$("$SHA_BIN" "$patch_file")"
+  sha_out="$(cat "${patch_files[@]}" | "$SHA_BIN")"
   printf '%s\n' "${sha_out%% *}"
 }
 
@@ -89,7 +103,9 @@ if already_patched; then
 fi
 
 info "applying Amp+Pi patch"
-(cd "$skillkit_dir" && "$PATCH_BIN" --forward --batch --silent -p2 < "$patch_file")
+for patch_file in "${patch_files[@]}"; do
+  (cd "$skillkit_dir" && "$PATCH_BIN" --forward --batch --silent -p1 < "$patch_file")
+done
 printf '%s\n' "$current_hash" > "$stamp_file"
 
 info "skillkit Amp+Pi support ready"

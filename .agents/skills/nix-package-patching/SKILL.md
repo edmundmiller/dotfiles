@@ -103,6 +103,9 @@ Keep `package-harness.json` aligned with reality:
 - `ref`: exact tag or commit used by Nix.
 - `patches`: ordered repository-relative patch paths.
 - `checks`: focused upstream commands that prove the patched source works.
+- `directory` (optional): upstream subdirectory the patches are relative to, matching Nix `sourceRoot`; patches go through `git apply --directory`.
+
+Have the Nix definition read its patch list from the JSON, as `overlays/hunk/package.nix` does, so the build and `pkg-check` cannot drift. `git apply` rejects zero-context (`-U0`) patches that Nix's `patch` accepts; re-export those with context.
 
 Run `pkg-check <unit>` before relying on a local build. It clones fresh upstream source, checks out the declared ref, applies the declared patches, and executes the declared checks. A local workbench alone does not prove the checked-in metadata can reproduce it.
 

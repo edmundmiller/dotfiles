@@ -25,14 +25,10 @@
     hash = "sha256-CnYz81wmLQb+h8dpPK3R0Zuko6V84LLCwVehm5E4kN0=";
   };
 
-  patches = [
-    ./patches/0001-add-nix-flake-and-development-guide.patch
-    ./patches/0002-suppress-browser-opener-spawn-errors.patch
-    ./patches/0003-resolve-oauth-client-by-key-name.patch
-    ./patches/0004-configure-google-access-level.patch
-    ./patches/0005-pin-google-auth-library.patch
-    ./patches/0006-make-generated-schema-idempotent.patch
-  ];
+  # package-harness.json owns the ordered patch list so pkg-check replays exactly these.
+  patches =
+    map (patch: ./. + "/${patch}")
+      (builtins.fromJSON (builtins.readFile ./package-harness.json)).patches;
 
   postPatch = ''
     cp ${./package-lock.json} package-lock.json

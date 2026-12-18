@@ -1,7 +1,13 @@
-diff --git i/package.json w/package.json
+diff --git a/package.json b/package.json
 index bf0be86..750e95d 100644
---- i/package.json
-+++ w/package.json
-@@ -40 +40 @@
+--- a/package.json
++++ b/package.json
+@@ -37,7 +37,7 @@
+     "errore": "^0.11.0",
+     "fkill": "^10.0.3",
+     "goke": "^6.12.3",
 -    "google-auth-library": "^10.5.0",
 +    "google-auth-library": "10.5.0",
+     "imapflow": "^1.2.18",
+     "js-yaml": "^4.1.1",
+     "mimetext": "^3.0.28",

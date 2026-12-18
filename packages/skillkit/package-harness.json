@@ -1,0 +1,13 @@
+{
+  "source": "https://github.com/crafter-station/skill-kit.git",
+  "ref": "dc0e501c642873ac7023eeb3be4c037be77cdf50",
+  "directory": "packages/cli",
+  "patches": ["patches/0001-amp-pi-support.patch"],
+  "checks": [
+    [
+      "sh",
+      "-ec",
+      "cd packages/cli; export HOME=\"$(mktemp -d)\"; bun run src/bin.ts --help | grep -q -- --amp; bun run src/bin.ts --help | grep -q -- --pi; mkdir -p \"$HOME/.pi/agent/sessions\"; bun run src/bin.ts scan --pi; bun run src/bin.ts scan --amp"
+    ]
+  ]
+}

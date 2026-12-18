@@ -90,6 +90,43 @@ class HarnessTest(unittest.TestCase):
         with self.assertRaisesRegex(HarnessError, "expected exactly"):
             load_metadata(unit)
 
+    def test_load_metadata_rejects_unsafe_directory(self):
+        path = self.declare("packages", "sub")
+        unit = Unit("packages", "sub", path)
+        for bad in ("", "/abs", "../up", 3):
+            with self.subTest(directory=bad):
+                (path / "package-harness.json").write_text(json.dumps({**self.metadata(), "directory": bad}))
+                with self.assertRaisesRegex(HarnessError, "directory must be a relative upstream path"):
+                    load_metadata(unit)
+
+    def test_check_applies_patches_inside_declared_directory(self):
+        path = self.declare("packages", "sub")
+        upstream, _, _ = self.create_upstream_and_patch(path)
+        (upstream / "cli").mkdir()
+        (upstream / "cli" / "value.txt").write_text("before\n")
+        subprocess.run(["git", "-C", upstream, "add", "cli/value.txt"], check=True)
+        subprocess.run(["git", "-C", upstream, "commit", "--no-gpg-sign", "-qm", "cli"], check=True)
+        ref = subprocess.run(
+            ["git", "-C", upstream, "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+        ).stdout.strip()
+        check_code = (
+            "from pathlib import Path; "
+            "assert Path('cli/value.txt').read_text() == 'after\\n'; "
+            "assert Path('value.txt').read_text() == 'before\\n'"
+        )
+        metadata = {
+            **self.metadata(
+                source=str(upstream),
+                ref=ref,
+                patches=["patches/nested/change.patch"],
+                checks=[[sys.executable, "-c", check_code]],
+            ),
+            "directory": "cli",
+        }
+        (path / "package-harness.json").write_text(json.dumps(metadata))
+
+        check(Unit("packages", "sub", path))
+
     def test_load_metadata_accepts_nested_patch_path(self):
         path = self.declare("overlays", "demo")
         patch_path = path / "patches" / "nested" / "fix.patch"

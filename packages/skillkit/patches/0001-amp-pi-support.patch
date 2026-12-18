@@ -1,7 +1,7 @@
-diff --git a/a/src/bin.ts b/b/src/bin.ts
+diff --git a/src/bin.ts b/src/bin.ts
 index de311a1..0b85011 100755
---- a/a/src/bin.ts
-+++ b/b/src/bin.ts
+--- a/src/bin.ts
++++ b/src/bin.ts
 @@ -49,6 +49,8 @@ function printHelp(): void {
      ${dim("any")}   ${cyan("--codex")}              Only scan Codex
      ${dim("any")}   ${cyan("--gemini")}             Only scan Gemini CLI
@@ -11,10 +11,10 @@ index de311a1..0b85011 100755
  
    ${dim("Install skills via skills.sh: npx skills add <owner/repo>")}
  `);
-diff --git a/a/src/commands/scan.ts b/b/src/commands/scan.ts
+diff --git a/src/commands/scan.ts b/src/commands/scan.ts
 index 39c49e8..4f427bf 100644
---- a/a/src/commands/scan.ts
-+++ b/b/src/commands/scan.ts
+--- a/src/commands/scan.ts
++++ b/src/commands/scan.ts
 @@ -28,22 +28,33 @@ export async function runScan(): Promise<void> {
  	const agentFilter = parseAgentFilter(args);
  	const db = getDb();
@@ -92,10 +92,10 @@ index 39c49e8..4f427bf 100644
  	);
  
  	if (result.invocationCount > 0) {
-diff --git a/a/src/scanner/auto-scan.ts b/b/src/scanner/auto-scan.ts
+diff --git a/src/scanner/auto-scan.ts b/src/scanner/auto-scan.ts
 index df6a75a..2a30126 100644
---- a/a/src/scanner/auto-scan.ts
-+++ b/b/src/scanner/auto-scan.ts
+--- a/src/scanner/auto-scan.ts
++++ b/src/scanner/auto-scan.ts
 @@ -3,6 +3,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
  import { homedir } from "node:os";
  import { basename, join } from "node:path";
@@ -125,11 +125,11 @@ index df6a75a..2a30126 100644
  	const localSkillsDir = join(process.cwd(), ".claude", "skills");
  	const knownSkills = new Set<string>();
  	for (const skill of skills) {
-diff --git a/b/src/scanner/connectors/amp.ts b/b/src/scanner/connectors/amp.ts
+diff --git a/src/scanner/connectors/amp.ts b/src/scanner/connectors/amp.ts
 new file mode 100644
 index 0000000..1d66649
 --- /dev/null
-+++ b/b/src/scanner/connectors/amp.ts
++++ b/src/scanner/connectors/amp.ts
 @@ -0,0 +1,144 @@
 +import type { Database } from "bun:sqlite";
 +import { existsSync, readFileSync, statSync } from "node:fs";
@@ -275,11 +275,11 @@ index 0000000..1d66649
 +	return total;
 +}
 +
-diff --git a/b/src/scanner/connectors/pi.ts b/b/src/scanner/connectors/pi.ts
+diff --git a/src/scanner/connectors/pi.ts b/src/scanner/connectors/pi.ts
 new file mode 100644
 index 0000000..3742018
 --- /dev/null
-+++ b/b/src/scanner/connectors/pi.ts
++++ b/src/scanner/connectors/pi.ts
 @@ -0,0 +1,173 @@
 +import type { Database } from "bun:sqlite";
 +import { existsSync, readFileSync } from "node:fs";
@@ -454,10 +454,10 @@ index 0000000..3742018
 +	return total;
 +}
 +
-diff --git a/a/src/scanner/index.ts b/b/src/scanner/index.ts
+diff --git a/src/scanner/index.ts b/src/scanner/index.ts
 index 5996b9f..52d2b84 100644
---- a/a/src/scanner/index.ts
-+++ b/b/src/scanner/index.ts
+--- a/src/scanner/index.ts
++++ b/src/scanner/index.ts
 @@ -4,6 +4,8 @@ import { countClaudeSessions, scanClaudeSessions } from "./connectors/claude";
  import { countCodexSessions, scanCodexSessions } from "./connectors/codex";
  import { countCursorSessions, scanCursorSessions } from "./connectors/cursor";
@@ -492,10 +492,10 @@ index 5996b9f..52d2b84 100644
 +	}
  	return total;
  }
-diff --git a/a/src/scanner/skills.ts b/b/src/scanner/skills.ts
+diff --git a/src/scanner/skills.ts b/src/scanner/skills.ts
 index 8b9dad4..8829f0a 100644
---- a/a/src/scanner/skills.ts
-+++ b/b/src/scanner/skills.ts
+--- a/src/scanner/skills.ts
++++ b/src/scanner/skills.ts
 @@ -26,6 +26,7 @@ function getSupportedAgents(): AgentDef[] {
  		{ agent: "Goose", id: "goose", dirs: [join(xdgConfig, "goose", "skills")] },
  		{ agent: "Kiro", id: "kiro", dirs: [join(home, ".kiro", "skills")] },
@@ -504,10 +504,10 @@ index 8b9dad4..8829f0a 100644
  		{ agent: "Antigravity", id: "antigravity", dirs: [join(home, ".gemini", "antigravity", "skills")] },
  	];
  
-diff --git a/a/src/tui/args.ts b/b/src/tui/args.ts
+diff --git a/src/tui/args.ts b/src/tui/args.ts
 index afc8f18..d76d2d3 100644
---- a/a/src/tui/args.ts
-+++ b/b/src/tui/args.ts
+--- a/src/tui/args.ts
++++ b/src/tui/args.ts
 @@ -11,6 +11,7 @@ const AGENT_FLAGS: Record<string, string> = {
  	"--kiro": "kiro",
  	"--roo": "roo",

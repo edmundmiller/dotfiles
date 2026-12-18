@@ -24,13 +24,10 @@ buildNpmPackage {
   };
   sourceRoot = "source/cli";
 
-  patches = [
-    ./patches/0001-add-agent-pi-support.patch
-    ./patches/0002-no-ext-diff-and-pi-acp-fallback.patch
-    ./patches/0003-add-typecheck-script.patch
-    ./patches/0004-list-pi-sessions.patch
-    ./patches/0005-load-pi-sessions-from-jsonl.patch
-  ];
+  # package-harness.json owns the ordered patch list so pkg-check replays exactly these.
+  patches =
+    map (patch: ./. + "/${patch}")
+      (builtins.fromJSON (builtins.readFile ./package-harness.json)).patches;
 
   postPatch = ''
     ${lib.getExe nodejs} -e "const fs=require('fs');const path='package.json';const pkg=require('./'+path);delete pkg.devDependencies;fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + '\n')"

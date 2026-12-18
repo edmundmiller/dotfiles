@@ -1,0 +1,30 @@
+{
+  "source": "https://github.com/remorses/zele.git",
+  "ref": "dada039a773d16bf0d76310308d9e38753cb7331",
+  "patches": [
+    "patches/0001-add-nix-flake-and-development-guide.patch",
+    "patches/0002-suppress-browser-opener-spawn-errors.patch",
+    "patches/0003-resolve-oauth-client-by-key-name.patch",
+    "patches/0004-configure-google-access-level.patch",
+    "patches/0005-pin-google-auth-library.patch",
+    "patches/0006-make-generated-schema-idempotent.patch"
+  ],
+  "checks": [
+    ["bun", "install", "--frozen-lockfile", "--ignore-scripts"],
+    ["bun", "run", "generate"],
+    ["./node_modules/.bin/tsc", "--noEmit"],
+    [
+      "./node_modules/.bin/vitest",
+      "run",
+      "src/calendar-time.test.ts",
+      "src/gmail-client.test.ts",
+      "src/output.test.ts",
+      "src/unsubscribe.test.ts"
+    ],
+    [
+      "sh",
+      "-c",
+      "grep -q '^CREATE TABLE IF NOT EXISTS ' src/schema.sql && ! grep '^CREATE TABLE ' src/schema.sql | grep -v -e '^CREATE TABLE IF NOT EXISTS ' -e '^CREATE TABLE sqlite_sequence'"
+    ]
+  ]
+}
