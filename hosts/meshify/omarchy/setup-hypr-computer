@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ $(uname -n | cut -d. -f1) != meshify ]]; then
+  echo 'Hypr Computer setup is for Meshify only' >&2
+  exit 1
+fi
+
 export HOME="$2" XDG_CONFIG_HOME="$2/.config" CODEX_HOME="$2/.codex"
 version=1.4.0
 digest=5bf59a5e28db5be3e4b4cd7b331898c46007eeeecc9c3c32e69ee2140610b78f

@@ -25,10 +25,27 @@ class ManageCliTest(unittest.TestCase):
         self.home.mkdir()
         shutil.copy2(MANAGE, self.module / "manage")
 
+    def test_hypr_computer_rejects_other_hosts_before_installing(self) -> None:
+        uname = self.root / "uname"
+        uname.write_text("#!/bin/sh\necho nuc\n")
+        uname.chmod(0o755)
+        result = subprocess.run(
+            ["bash", MANAGE.parent / "setup-hypr-computer", "restore", self.home],
+            env={**os.environ, "PATH": f"{self.root}:/usr/bin:/bin"},
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Meshify only", result.stderr)
+        self.assertEqual(list(self.home.iterdir()), [])
+
     def test_hypr_computer_preserves_personal_rules_and_other_servers(self) -> None:
         codex = self.home / ".codex/AGENTS.md"
         codex.parent.mkdir()
-        codex.write_text("My rules\n")
+        codex.write_text(
+            "My rules\n<!-- meshify:hypr-computer -->\nOld default\n"
+            "<!-- /meshify:hypr-computer -->\nMore rules\n"
+        )
         pi = self.home / ".pi/agent/mcp.json"
         pi.parent.mkdir(parents=True)
         pi.write_text('{"mcpServers":{"other":{"command":"keep"}}}')
@@ -51,7 +68,17 @@ class ManageCliTest(unittest.TestCase):
             result = run(action)
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(codex.read_text().startswith("My rules\n"))
-        self.assertEqual(codex.read_text().count("## GUI tasks on Meshify"), 1)
+        self.assertTrue(codex.read_text().endswith("More rules\n"))
+        self.assertNotIn("Old default", codex.read_text())
+        skill = Path("skills/using-hypr-computer/SKILL.md")
+        self.assertEqual(codex.read_text().count(str(skill)), 1)
+        installed = self.home / ".agents" / skill
+        self.assertEqual(installed.read_text(), (MANAGE.parent / skill).read_text())
+        installed.write_text("stale")
+        self.assertNotEqual(run("check").returncode, 0)
+        self.assertEqual(installed.read_text(), "stale")
+        self.assertEqual(run("restore").returncode, 0)
+        self.assertEqual(run("check").returncode, 0)
         self.assertTrue(
             (self.home / ".config/AGENTS.md").samefile(self.home / ".agents/AGENTS.md")
         )

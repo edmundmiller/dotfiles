@@ -35,6 +35,12 @@ for filename, key in (
         entry["command"] = shim
         write(path, json.dumps(config, indent=2, ensure_ascii=False) + "\n")
 
+skill = Path("skills/using-hypr-computer/SKILL.md")
+source = (Path(__file__).parent / skill).read_text()
+target = home / ".agents" / skill
+if not target.exists() or target.read_text() != source:
+    write(target, source)
+
 start = "<!-- meshify:hypr-computer -->"
 end = "<!-- /meshify:hypr-computer -->"
 guide = Path(__file__).with_suffix(".md").read_text().strip()
