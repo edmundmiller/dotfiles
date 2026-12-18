@@ -200,7 +200,6 @@ CHECKS = {
         "skills/catalog/unslop/*",
         "skills/flake.nix",
         "skills/flake.lock",
-        "skills/mattpocock-skills.json",
         "bin/bootstrap",
         "config/agents/core.md",
         "config/codex/config.toml",

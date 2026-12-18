@@ -52,11 +52,6 @@
       flake = false;
     };
 
-    mattpocock-skills = {
-      url = "github:mattpocock/skills/5b15a47f2d7150f545fbcacbfe381787fc0230dc";
-      flake = false;
-    };
-
     diffity-repo = {
       url = "github:kamranahmedse/diffity";
       flake = false;
@@ -318,78 +313,12 @@
           patches = [ ./overlays/skill-doctor/pi-support.patch ];
         };
         # Keep sibling links, playbooks, agents, and docs intact without
-        # shadowing shared skills such as tdd, teach, and unslop.
+        # shadowing shared skills such as unslop.
         pstackPortable = pkgs.runCommand "pstack-portable" { } ''
           mkdir -p "$out/poteto-mode"
           cp ${./overlays/pstack/poteto-mode/SKILL.md} "$out/poteto-mode/SKILL.md"
           cp -R ${inputs.pstack.outPath}/pstack "$out/poteto-mode/.upstream"
         '';
-        mattpocockSkillPaths = builtins.fromJSON (builtins.readFile ./mattpocock-skills.json);
-        mattpocockRuntimeOverlay = ''
-
-          ## Runtime capability routing
-
-          References to skill loading, interviews, and subagents in this skill are
-          capability names. Use the current runtime's native surface rather than
-          emulating it with shell-launched agents or plain text when a native tool exists.
-
-          - Treat `/skill-name` references as references to the named skill, not as
-            literal slash commands. Load the skill with the runtime's Agent Skills
-            mechanism. Amp: call the `skill` tool. Pi: use `read` on the skill path
-            advertised in the available-skills list. Codex: load the skill from its
-            advertised path using the native Agent Skills mechanism.
-          - Ask a decision frontier through the runtime's native interview surface. Amp:
-            ask the complete frontier directly in chat because Amp has no agent-callable
-            structured question tool. Pi: use `ask_user`. Codex: use
-            `request_user_input`, splitting a frontier only when the tool's question limit
-            requires it. Preserve recommendations, option tradeoffs, and multi-select intent.
-          - Delegate independent work through the native subagent surface. Amp: use `Task`
-            for bounded in-turn work and `create_thread` only for durable asynchronous work.
-            Pi has no baseline subagent surface: do not call `subagent` or launch nested
-            agent processes; execute the work inline and sequentially. Codex: use `spawn_agent`,
-            `wait_agent`, `interrupt_agent`, and `list_agents`. Preserve requested parallelism
-            where the runtime supports it, and keep concurrent writers on disjoint files or
-            in isolated worktrees.
-        '';
-        mattpocockSkills = lib.mapAttrs (name: path: {
-          from = "mattpocock";
-          inherit path;
-          meta.targets = [ "agents" ];
-          transform =
-            { original, ... }:
-            let
-              checkOrder = "4. Discover the project's **automated checks** and run them, typically typecheck, then tests, then format. Fix anything the merge broke.";
-              skillBody =
-                if name == "resolving-merge-conflicts" then
-                  assert lib.hasInfix checkOrder original;
-                  builtins.replaceStrings
-                    [ checkOrder ]
-                    [
-                      "4. Discover the project's **automated checks**. Run mutating formatters before typechecks and relevant tests so validation covers the resulting files. After later mutations, rerun affected checks with scope appropriate to the diff. Fix anything the merge broke."
-                    ]
-                    original
-                else
-                  original;
-            in
-            # grill-me is only an upstream redirect to grilling. Keep one
-            # deployed entrypoint and route callers directly to it.
-            (builtins.replaceStrings
-              [ "](link)" "/grill-me" ]
-              [ "](https://tracker.example/ticket)" "/grilling" ]
-              (
-                lib.concatStringsSep "\n" (
-                  lib.filter (
-                    line: !(lib.hasPrefix "disable-model-invocation:" line) && !(lib.hasPrefix "argument-hint:" line)
-                  ) (lib.splitString "\n" skillBody)
-                )
-              )
-            )
-            + lib.optionalString (name == "grilling") ''
-
-              The former `grill-me` request uses this interview directly.
-            ''
-            + mattpocockRuntimeOverlay;
-        }) mattpocockSkillPaths;
         duckdbSkillNames = [
           "attach-db"
           "convert-file"
@@ -515,8 +444,7 @@
                 path = "extending-pi";
                 meta.targets = [ "pi" ];
               };
-            }
-            // mattpocockSkills;
+            };
 
             home.activation.remove-legacy-claude-skills = lib.hm.dag.entryAfter [ "agent-skills" ] ''
               legacy_skills="$HOME/.claude/skills"
@@ -718,12 +646,6 @@
                   path = skillDoctorWithPi;
                   subdir = ".";
                   filter.maxDepth = 3;
-                };
-
-                mattpocock = {
-                  path = inputs.mattpocock-skills.outPath;
-                  subdir = "skills";
-                  filter.maxDepth = 2;
                 };
 
                 hunk = {
