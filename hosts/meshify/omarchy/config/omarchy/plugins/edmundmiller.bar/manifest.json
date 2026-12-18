@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "edmundmiller.bar",
+  "name": "Meshify Bar",
+  "version": "1.0.0",
+  "author": "edmundmiller",
+  "description": "Keep the Omarchy bar on the ASUS when both displays are connected.",
+  "kinds": ["bar"],
+  "entryPoints": { "bar": "Bar.qml" }
+}

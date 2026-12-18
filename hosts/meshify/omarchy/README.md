@@ -324,8 +324,11 @@ available unless listed as replaced below.
 | Shrink width/height by 40 pixels     | Super+Ctrl+Left/Right or Super+Ctrl+Up/Down |
 | Move floating window by 40 pixels    | Super+Shift+Arrow                           |
 
-Workspace numbers retain Omarchy's per-monitor mapping. Hyprland swaps tiles
-rather than nesting them like Spaceman, resizes dimensions rather than a
+Workspace numbers apply to the focused monitor. Super+Ctrl+Shift+Right sends
+a window to the LG; Super+Ctrl+Shift+Left brings it back. The bar stays on
+the ASUS. Omarchy handles moving and restoring workspaces.
+
+Hyprland swaps tiles rather than nesting them like Spaceman, resizes dimensions rather than a
 specific BSPWM edge, and maximizes one window rather than enabling Spaceman's
 workspace-wide fullscreen layout. BSPWM preselection and its old helper
 scripts are not restored.

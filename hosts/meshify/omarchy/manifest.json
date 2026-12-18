@@ -178,6 +178,19 @@
       "sourceMode": "0644"
     },
     {
+      "source": "config/omarchy/plugins/edmundmiller.bar/manifest.json",
+      "target": ".config/omarchy/plugins/edmundmiller.bar/manifest.json",
+      "mode": "0644",
+      "sourceMode": "0644",
+      "format": "json"
+    },
+    {
+      "source": "config/omarchy/plugins/edmundmiller.bar/Bar.qml",
+      "target": ".config/omarchy/plugins/edmundmiller.bar/Bar.qml",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/omarchy/plugins/edmundmiller.dock/manifest.json",
       "target": ".config/omarchy/plugins/edmundmiller.dock/manifest.json",
       "mode": "0644",

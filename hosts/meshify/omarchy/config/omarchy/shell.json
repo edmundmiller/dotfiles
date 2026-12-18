@@ -1,6 +1,7 @@
 {
   "bar": {
     "background": "glassy",
+    "id": "edmundmiller.bar",
     "layout": {
       "center": [
         {
