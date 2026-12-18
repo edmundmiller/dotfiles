@@ -1,0 +1,181 @@
+{
+  "timestamp": "2026-12-18T14:58:51.257137+00:00",
+  "host": "meshify",
+  "pi": "1.7.0",
+  "model": "gpt-6.1-sol",
+  "encoding": "o200k_base",
+  "profiles": {
+    "direct": {
+      "packages": 22,
+      "context": {
+        "tui": {
+          "tokens": {
+            "instructions": 5062,
+            "input": 28,
+            "tools": 8396
+          },
+          "total": 13486,
+          "declarations": 35
+        },
+        "rpc": {
+          "tokens": {
+            "instructions": 5062,
+            "input": 28,
+            "tools": 8396
+          },
+          "total": 13486,
+          "declarations": 35
+        }
+      },
+      "startup": {
+        "tui-cold": {
+          "samples_ms": [5121.3, 4914.1, 5134.3],
+          "median_ms": 5121.3
+        },
+        "tui-warm": {
+          "samples_ms": [
+            1268.3, 1285.9, 1406.7, 1356.5, 1299.7, 1264.6, 1301.3, 1260.5, 1291.2, 1264.6, 1298.1,
+            1318.2, 1318.8, 1289.2, 1312.8
+          ],
+          "median_ms": 1298.1
+        },
+        "rpc-cold": {
+          "samples_ms": [5092.1, 5076.8, 5067.3],
+          "median_ms": 5076.8
+        },
+        "rpc-warm": {
+          "samples_ms": [
+            1424.9, 1441.0, 1414.0, 1425.3, 1464.4, 1411.4, 1437.1, 1449.7, 1484.7, 1623.3, 1399.4,
+            1423.6, 1431.6, 1442.5, 1453.0
+          ],
+          "median_ms": 1437.1
+        }
+      },
+      "discovery": {
+        "ranks": {
+          "search_github": 1,
+          "thimble_coverage": 1,
+          "memory_search": 1,
+          "get_goal": 4
+        },
+        "callable": 34,
+        "goalRead": true
+      }
+    },
+    "selective": {
+      "packages": 22,
+      "context": {
+        "tui": {
+          "tokens": {
+            "instructions": 4842,
+            "input": 28,
+            "tools": 3111
+          },
+          "total": 7981,
+          "declarations": 11
+        },
+        "rpc": {
+          "tokens": {
+            "instructions": 4842,
+            "input": 28,
+            "tools": 3111
+          },
+          "total": 7981,
+          "declarations": 11
+        }
+      },
+      "startup": {
+        "tui-cold": {
+          "samples_ms": [4860.3, 4896.0, 4833.7],
+          "median_ms": 4860.3
+        },
+        "tui-warm": {
+          "samples_ms": [
+            1283.0, 1279.2, 1414.2, 1342.5, 1343.9, 1249.3, 1323.4, 1256.1, 1286.8, 1278.7, 1278.8,
+            1266.5, 1284.6, 1282.7, 1260.3
+          ],
+          "median_ms": 1282.7
+        },
+        "rpc-cold": {
+          "samples_ms": [5105.4, 5540.0, 4987.4],
+          "median_ms": 5105.4
+        },
+        "rpc-warm": {
+          "samples_ms": [
+            1482.8, 1404.9, 1444.2, 1437.5, 1400.5, 1441.1, 1392.2, 1454.8, 1526.9, 1480.1, 1616.9,
+            1395.7, 1513.0, 1428.4, 1413.4
+          ],
+          "median_ms": 1441.1
+        }
+      },
+      "discovery": {
+        "ranks": {
+          "search_github": 1,
+          "thimble_coverage": 1,
+          "memory_search": 1,
+          "get_goal": 4
+        },
+        "callable": 34,
+        "goalRead": true
+      }
+    },
+    "only": {
+      "packages": 22,
+      "context": {
+        "tui": {
+          "tokens": {
+            "instructions": 4545,
+            "input": 28,
+            "tools": 469
+          },
+          "total": 5042,
+          "declarations": 1
+        },
+        "rpc": {
+          "tokens": {
+            "instructions": 4545,
+            "input": 28,
+            "tools": 469
+          },
+          "total": 5042,
+          "declarations": 1
+        }
+      },
+      "startup": {
+        "tui-cold": {
+          "samples_ms": [5038.5, 4972.4, 5133.7],
+          "median_ms": 5038.5
+        },
+        "tui-warm": {
+          "samples_ms": [
+            1255.3, 1277.8, 1398.8, 1453.8, 1317.9, 1292.7, 1289.2, 1305.7, 1291.7, 1310.1, 1278.9,
+            1334.7, 1285.7, 1312.5, 1319.3
+          ],
+          "median_ms": 1305.7
+        },
+        "rpc-cold": {
+          "samples_ms": [5252.8, 5370.1, 5215.1],
+          "median_ms": 5252.8
+        },
+        "rpc-warm": {
+          "samples_ms": [
+            1419.1, 1456.2, 1401.5, 1420.3, 1447.7, 1404.3, 1467.8, 1426.3, 1429.3, 1497.8, 1501.6,
+            1470.9, 1423.3, 1469.2, 1409.6
+          ],
+          "median_ms": 1429.3
+        }
+      },
+      "discovery": {
+        "ranks": {
+          "search_github": 1,
+          "thimble_coverage": 1,
+          "memory_search": 1,
+          "get_goal": 4
+        },
+        "callable": 34,
+        "goalRead": true
+      }
+    }
+  },
+  "discovery_checked_at": "2026-12-18T15:03:21.605259+00:00"
+}
