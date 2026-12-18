@@ -74,6 +74,8 @@ o.rebind("SUPER + T", "Cycle workspace layout", "omarchy-hyprland-workspace-layo
 o.rebind("SUPER + code:49", "Toggle scratchpad", hl.dsp.workspace.toggle_special("scratchpad"))
 o.rebind("SUPER + SHIFT + code:49", "Send window to scratchpad", hl.dsp.window.move({ workspace = "special:scratchpad", follow = false }))
 o.bind("SUPER + B", "Toggle BakkesMod", hl.dsp.workspace.toggle_special("bakkesmod"))
+o.bind("SUPER + F11", "Toggle LG for gaming", require("hypr.monitors").toggle_lg)
+o.bind("SUPER + CTRL + G", "Toggle LG display", require("hypr.monitors").toggle_lg)
 
 -- Spaceman's fullscreen layout has no exact equivalent: maximize the tile,
 -- keeping the bar visible. Directional moves swap rather than nest tiles.

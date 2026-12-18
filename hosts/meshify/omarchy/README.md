@@ -318,6 +318,7 @@ available unless listed as replaced below.
 | Send to scratchpad without following | Mod+Shift+Backslash or Super+Shift+Grave    |
 | Next window                          | Hyper+Grave                                 |
 | True fullscreen                      | Super+Ctrl+F                                |
+| Toggle the LG display                | Super+Ctrl+G or Super+F11                   |
 | Maximize while keeping the bar       | Hyper+Shift+F                               |
 | Cycle workspace layout               | Super+T                                     |
 | Grow width/height by 40 pixels       | Super+Left/Right or Super+Up/Down           |
@@ -327,6 +328,10 @@ available unless listed as replaced below.
 Workspace numbers apply to the focused monitor. Super+Ctrl+Shift+Right sends
 a window to the LG; Super+Ctrl+Shift+Left brings it back. The bar stays on
 the ASUS. Omarchy handles moving and restoring workspaces.
+
+When both displays are active, the first window Omarchy tags as a game
+disables the LG. Switching workspaces or alt-tabbing leaves it off. Closing
+the last game restores it. Use Super+Ctrl+G to bring it back during a game.
 
 Hyprland swaps tiles rather than nesting them like Spaceman, resizes dimensions rather than a
 specific BSPWM edge, and maximizes one window rather than enabling Spaceman's
