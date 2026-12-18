@@ -1,0 +1,15 @@
+diff --git a/config/git/config b/config/git/config
+index 518a81ee5a..979bced368 100644
+--- a/config/git/config
++++ b/config/git/config
+@@ -61,8 +61,10 @@
+     insteadOf = gh:
+ [url "git@github.com:"]
+     pushInsteadOf = https://github.com/
++    pushInsteadOf = gh:
+ [url "git@github.com:edmundmiller/"]
+     insteadOf = gh:/
++    pushInsteadOf = gh:/
+ [url "https://gitlab.com/"]
+     insteadOf = gl:
+ [url "https://gist.github.com/"]

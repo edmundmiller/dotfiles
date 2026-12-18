@@ -1,0 +1,8 @@
+diff --git a/config/kitty/new_project.py b/config/kitty/new_project.py
+index 48b3b34437..161a7cf2a8 100644
+--- a/config/kitty/new_project.py
++++ b/config/kitty/new_project.py
+@@ -13,3 +13,2 @@ from kitty.boss import Boss
+ from kittens.tui.handler import result_handler
+-import subprocess
+ import os
