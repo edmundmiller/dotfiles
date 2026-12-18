@@ -617,11 +617,11 @@
     "family-ops": {
       "flake": false,
       "locked": {
-        "lastModified": 1796337440,
-        "narHash": "sha256-Q8ZI4g6L1AXzOGdlkfqswx/msuNvjxV+/Qg7q4gthhI=",
+        "lastModified": 1797562575,
+        "narHash": "sha256-Qqm8JzsGqwvf/bPQGrcwoKXpSXlxwTDcNkBMs5vs/WY=",
         "owner": "edmundmiller",
         "repo": "family-ops",
-        "rev": "defcf57ee32273365b7c1a12191be26905d61267",
+        "rev": "ea77987f93377e3527f417b4a1ed48c15d5f6c32",
         "type": "github"
       },
       "original": {
