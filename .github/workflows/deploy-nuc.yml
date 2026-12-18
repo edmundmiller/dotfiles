@@ -491,10 +491,10 @@ jobs:
                 if .pending == 0 and .delivery_errors == 0 and .oldest_pending_seconds == 0 and .queue_used == 0
                 then . else error("Email queue not empty and healthy after activation") end'\''
             printf "HA-runtime-only email receiver is active, loopback-only and healthy; no production events injected.\n"
-            status=0
-            curl -fsS --max-time 5 -o /dev/null -w "gatus:8084 HTTP %{http_code}\n" http://127.0.0.1:8084/health || status=$?
-            curl -fsS --max-time 5 -o /dev/null -w "ha-monitor:8124 HTTP %{http_code}\n" http://127.0.0.1:8124/health || status=$?
-            exit "$status"
+            probe_rc=0
+            curl -fsS --max-time 5 -o /dev/null -w "gatus:8084 HTTP %{http_code}\n" http://127.0.0.1:8084/health || probe_rc=$?
+            curl -fsS --max-time 5 -o /dev/null -w "ha-monitor:8124 HTTP %{http_code}\n" http://127.0.0.1:8124/health || probe_rc=$?
+            exit "$probe_rc"
           '
       - name: Verify HA-runtime Notion receiver after activation
         id: notion-health

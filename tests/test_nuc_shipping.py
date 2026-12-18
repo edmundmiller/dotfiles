@@ -374,6 +374,25 @@ class NucShippingTests(unittest.TestCase):
             timeout=120,
         )
 
+    def test_email_check_probes_both_routes_with_zsh_readonly_status(self):
+        setup = '''
+            tailscale() {
+                # The NUC login shell reserves status. Run just the route checks.
+                readonly status=0
+                curl() { echo "${!#}"; [[ ${!#} != "$FAIL_URL" ]] || return 22; }
+                eval "${3#*no production events injected.*$'\\n'}"
+            }
+        '''
+        routes = [f"http://127.0.0.1:{port}/health" for port in (8084, 8124)]
+        for failed in ["", *routes]:
+            with self.subTest(failed=failed):
+                self.env["FAIL_URL"] = failed
+                result = self.workflow_shell(
+                    "Verify HA-runtime email receiver after activation", setup=setup
+                )
+                self.assertEqual(result.returncode, 22 if failed else 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), routes)
+
     def test_incident_lookback_is_bounded_before_host_access(self):
         sudo = self.root / "sudo"
         sudo.write_text(f"#!{sys.executable}\n" + textwrap.dedent('''
