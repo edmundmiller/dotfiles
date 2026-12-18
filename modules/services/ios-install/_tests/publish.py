@@ -13,7 +13,7 @@ import urllib.parse
 import zipfile
 
 PUBLISH = Path(__file__).resolve().parents[1] / "publish.py"
-BASE = "https://nuc.cinnamon-rooster.ts.net/"
+BASE = "https://nuc.cinnamon-rooster.ts.net:8843/"
 
 
 def fixture(root, build, devices=True, year=2099):

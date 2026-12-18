@@ -50,8 +50,8 @@ in
         };
       };
 
-      # A foreground node listener disappears with the unit. Named VIPs and
-      # the qBittorrent TCP forward remain under their own owners.
+      # Port 443 is Audiobookshelf's public Funnel. Keep IPAs on a separate
+      # tailnet-only listener that disappears with the unit.
       systemd.services.ios-install-https = {
         wantedBy = [ "multi-user.target" ];
         after = [
@@ -64,7 +64,7 @@ in
         ];
         unitConfig.StartLimitIntervalSec = 0;
         serviceConfig = {
-          ExecStart = "${lib.getExe config.services.tailscale.package} serve --https=443 http://127.0.0.1:8791";
+          ExecStart = "${lib.getExe config.services.tailscale.package} serve --https=8843 http://127.0.0.1:8791";
           Restart = "always";
           RestartSec = "5s";
         };

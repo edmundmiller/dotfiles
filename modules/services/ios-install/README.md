@@ -1,6 +1,6 @@
 # Install iPhone builds from the NUC
 
-Connect to Tailscale and open [iPhone apps](https://nuc.cinnamon-rooster.ts.net/)
+Connect to Tailscale and open [iPhone apps](https://nuc.cinnamon-rooster.ts.net:8843/)
 in Safari. Tap the build, confirm Install, and check the Home Screen. Keep
 Tailscale connected until the download completes. The Mac can be asleep.
 
@@ -42,15 +42,15 @@ needs a freshly signed export. No pairing or USB connection is needed to install
 
 ## Access and verification
 
-Tailscale Serve owns HTTPS on the NUC node's port 443. Caddy listens only on
-127.0.0.1:8791. There is no Funnel, new VIP, browser login or HTTP upload.
+Tailscale Serve exposes the installer only on tailnet port 8843. Leave port 443
+to Audiobookshelf's public Funnel. Caddy listens only on 127.0.0.1:8791.
 Anyone allowed to reach that port on the tailnet can download the IPAs,
 including their embedded provisioning profiles and device IDs. Only publish
 builds suitable for that audience. Never commit exports or profiles.
 
 ```sh
 ssh nuc 'systemctl is-active ios-install ios-install-https; tailscale serve status'
-curl -fsS https://nuc.cinnamon-rooster.ts.net/
+curl -fsS https://nuc.cinnamon-rooster.ts.net:8843/
 ```
 
 The service checks the loopback page at startup. Check HTTPS from another tailnet device.

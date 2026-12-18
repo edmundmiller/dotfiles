@@ -16,7 +16,7 @@ import tempfile
 from urllib.parse import quote
 import zipfile
 
-BASE = "https://nuc.cinnamon-rooster.ts.net/"
+BASE = "https://nuc.cinnamon-rooster.ts.net:8843/"
 APPS = {"tasknative": "TaskNative", "workout-platform": "workout-platform", "talkie": "Talkie"}
 PUBLIC = Path("public")
 
