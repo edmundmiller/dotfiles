@@ -1,0 +1,1 @@
+Implement the agreed spec or tickets in this thread. Use the acceptance criteria to choose the smallest complete change and tests. Verify the affected behavior and broaden checks for shared changes. Report gaps against the spec. Follow the existing delivery policy; this prompt adds no commit, review or publication requirement.

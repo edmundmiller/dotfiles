@@ -33,5 +33,30 @@
     "name": "unstructured-text-liability",
     "title": "Unstructured text liability",
     "scope": "personal"
+  },
+  {
+    "name": "draft-spec",
+    "title": "draft-spec",
+    "scope": "personal"
+  },
+  {
+    "name": "implement-spec",
+    "title": "implement-spec",
+    "scope": "personal"
+  },
+  {
+    "name": "resolve-conflicts",
+    "title": "resolve-conflicts",
+    "scope": "personal"
+  },
+  {
+    "name": "test-first",
+    "title": "test-first",
+    "scope": "personal"
+  },
+  {
+    "name": "try-prototype",
+    "title": "try-prototype",
+    "scope": "personal"
   }
 ]

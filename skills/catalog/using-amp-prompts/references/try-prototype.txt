@@ -1,0 +1,1 @@
+Build a disposable interactive prototype to answer the design question in this thread. Use the project's components for UI and make relevant state visible for logic experiments. Prefer an Amp artifact or isolated scratch files. Show what the prototype establishes and what remains uncertain. Leave production code, branches, commits and issues untouched unless separately requested.

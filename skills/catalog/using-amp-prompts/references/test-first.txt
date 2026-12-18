@@ -1,0 +1,1 @@
+Use red-green-refactor for the requested change. Choose the existing public interface that exposes the behavior. Ask only if competing interpretations would change the contract. Watch one test fail for the right reason, make it pass, then refactor and repeat. Derive expected results independently and rerun affected checks on the final code.

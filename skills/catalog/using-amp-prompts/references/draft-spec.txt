@@ -1,0 +1,1 @@
+Draft a spec from the conversation and available project context. Cover the problem, intended behavior, acceptance criteria, constraints, test approach and exclusions. Separate agreed decisions from assumptions and open questions. Return the draft here unless another format was requested. Tracker setup, publication and labels require separate instructions.

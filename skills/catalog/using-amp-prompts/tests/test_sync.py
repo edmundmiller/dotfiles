@@ -46,7 +46,10 @@ class PromptSyncTests(unittest.TestCase):
     def test_export_excludes_builtins(self):
         self.assertEqual(
             {p["name"] for p in self.export()},
-            {"help-me-help-you", "new-model-who-dis", "unstructured-text-liability"},
+            {
+                "help-me-help-you", "new-model-who-dis", "unstructured-text-liability",
+                "draft-spec", "implement-spec", "resolve-conflicts", "test-first", "try-prototype",
+            },
         )
 
     def test_invalid_imports_leave_every_file_unchanged(self):
