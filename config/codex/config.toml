@@ -7,11 +7,7 @@ model_verbosity = "low"
 model_reasoning_summary = "concise"
 
 developer_instructions = """
-Runtime defaults:
-- If hostname is `nuc`, assume headless NixOS server context.
-- On `nuc`, assume sessions are usually launched from Litter (originator `Litter`, source `vscode`) unless the user says otherwise.
-- On `nuc`, prefer terminal-first workflows and avoid GUI/open commands.
-- Keep escalation prompts low friction by requesting reusable prefix approvals for recurring safe commands.
+On `nuc`, use terminal workflows. It's a headless NixOS server, usually accessed through Litter even when the source says `vscode`.
 """
 
 [agents]

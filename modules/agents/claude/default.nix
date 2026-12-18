@@ -70,7 +70,6 @@ in
       optionalAttrs cfg.enable {
         # Claude's global instruction file receives the same bounded semantic core.
         ".claude/CLAUDE.md".text = agentCore + "\n" + claudeAgentsFileFallback;
-        # Claude-only defaults; core.md is at its word limit.
         ".claude/rules/working-defaults.md".source = "${configDir}/claude/rules/working-defaults.md";
         ".claude/rules/seqera-mcp.md".source = "${configDir}/claude/rules/seqera-mcp.md";
         ".claude/rules/ui-sdk.md".source = "${configDir}/claude/rules/ui-sdk.md";
