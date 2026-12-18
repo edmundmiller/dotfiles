@@ -1,7 +1,5 @@
 {
   "permissions": {
-    "allow": ["Bash(bunx ccusage:*)"],
-    "ask": [],
-    "deny": ["Read(./.entire/metadata/**)"]
+    "deny": ["Read(./.entire/metadata/**)", "Read(.env)", "Read(.env.local)"]
   }
 }

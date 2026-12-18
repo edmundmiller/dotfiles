@@ -56,6 +56,14 @@ class ClaudeTemplateTests(unittest.TestCase):
 
     settings = json.loads((ROOT / "config/claude/settings.json").read_text())
 
+    def test_shell_uses_auto_mode_even_with_saved_approvals(self):
+        self.assertEqual(self.settings["permissions"]["defaultMode"], "auto")
+        auto = self.settings["autoMode"]
+        self.assertIs(auto["classifyAllShell"], True)
+        for key in ("environment", "allow", "soft_deny", "hard_deny"):
+            if key in auto:
+                self.assertIn("$defaults", auto[key])
+
     def test_retired_plugins_stay_removed(self):
         text = json.dumps(
             [self.settings.get("enabledPlugins"), self.settings.get("extraKnownMarketplaces")]
