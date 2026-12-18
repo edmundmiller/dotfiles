@@ -807,7 +807,6 @@ in
       ssh.enable = true;
       syncthing.enable = true;
       tailscale.enable = true;
-      ios-install.enable = true;
       obsidian-sync = {
         enable = true;
         mode = "desktop"; # bidirectional — agents edit vault files on NUC
