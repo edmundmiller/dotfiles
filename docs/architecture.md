@@ -105,10 +105,10 @@ Darwin hosts are built with `nix-darwin` and configured inline in `flake.nix` (n
 
 ### NixOS Hosts (x86_64-linux)
 
-| Host     | Machine                 | User      | Notable                                          |
-| -------- | ----------------------- | --------- | ------------------------------------------------ |
-| **nuc**  | Intel NUC (home server) | `emiller` | Home Assistant, Jellyfin, Homepage, Gatus        |
-| **unas** | NAS                     | `emiller` | ZFS, Syncthing, Time Machine backup, NFS exports |
+| Host     | Machine                 | User      | Notable                                            |
+| -------- | ----------------------- | --------- | -------------------------------------------------- |
+| **nuc**  | Intel NUC (home server) | `emiller` | Home Assistant, Jellyfin, Homepage, Gatus          |
+| **unas** | NAS                     | `emiller` | Btrfs, Syncthing, Time Machine backup, NFS exports |
 
 Meshify uses its [Omarchy recovery configuration](../hosts/meshify/omarchy/README.md).
 Its NixOS fallback is retired and no longer exported by the flake. Former
@@ -116,6 +116,42 @@ hardware and storage declarations remain under `hosts/meshify/` as historical
 evidence. The server configurations remain NixOS.
 
 NixOS hosts are built via `lib/nixos.nix` → `mkHost`, which adds opnix and skills-catalog modules.
+
+### Media runs on the NUC, files live on UNAS
+
+The NUC runs every media application and keeps its database, configuration and cache locally.
+For media, [UNAS](../hosts/unas/README.md) only serves Btrfs subvolumes over NFSv4.2.
+The NUC mounts each `unas.home:` export at the same absolute path, except for audiobooks.
+NFS uses numeric identities with root squashing. Test access as the service, not as root.
+
+| NUC service                                                 | UID:GID                            | NAS access                                                                             |
+| ----------------------------------------------------------- | ---------------------------------- | -------------------------------------------------------------------------------------- |
+| [qBittorrent](../modules/services/qb.nix) in `container@qb` | `1000:100`                         | Writes `/data/media/downloads/incomplete` and `complete` on the downloads share.       |
+| [Sonarr](../hosts/nuc/sonarr.nix)                           | `274:274`, supplementary GID `100` | Reads `/data/media/downloads` and imports into `/data/media/video/shows`.              |
+| [Radarr](../hosts/nuc/radarr.nix)                           | `275:275`, supplementary GID `100` | Reads `/data/media/downloads` and imports into `/data/media/video/movies`.             |
+| [Jellyfin](../hosts/nuc/jellyfin.nix)                       | `995:993`                          | Reads `/data/media/video/shows` and `/data/media/video/movies` as read-only libraries. |
+| [Audiobookshelf](../hosts/nuc/audiobookshelf.nix)           | `994:992`                          | Uses `/data/media/books/audiobooks` mounted at `/audiobooks` for `main` and `private`. |
+| Prowlarr                                                    | Dynamic UID/GID                    | No share. It syncs indexers to Sonarr and Radarr over HTTP.                            |
+
+Keep the downloader in its private network with torrent traffic bound to `tailscale0`.
+Only the downloads share enters the container. Keep Inbox separate. New torrents start
+stopped. Once started, Sonarr and Radarr can read the same completed paths without
+remote path mappings. Imports cross Btrfs subvolumes, so budget for a copy while the
+download remains. Jellyfin scans the libraries, never the download directory.
+
+#### If a library disappears
+
+`RequiresMountsFor` orders startup after the mounts. `BindsTo` stops the dependent
+service when a mount unit goes inactive. The downloader uses these dependencies on
+the host container. Sonarr, Radarr, Jellyfin, Audiobookshelf and its media backup also
+check the exact `unas.home:` source and `nfs4` type before starting. A local directory
+or a different filesystem fails that check. Losing either video share stops Jellyfin;
+losing downloads stops both importers and the downloader, but leaves playback available.
+
+A network outage can leave a hard NFS mount active with I/O waiting for the server.
+It does not redirect writes to the NUC. Restore connectivity first. Check `findmnt -t nfs4 -o TARGET,SOURCE,FSTYPE`
+and `systemctl show -p BindsTo -p RequiresMountsFor sonarr radarr jellyfin audiobookshelf container@qb`.
+Restore missing mounts before starting affected services. Never point a library at a local fallback.
 
 ### Shared Host Configs
 

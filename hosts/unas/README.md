@@ -4,6 +4,9 @@
 
 NixOS NAS host (`hosts/unas/`).
 
+The [NUC media service map](../../docs/architecture.md#media-runs-on-the-nuc-files-live-on-unas)
+lists the NFS paths, service identities and mount guards for each media application.
+
 ## Identity (public-safe)
 
 - MAC (redacted): `d4:5d:64:**:**:**` (ASUSTek OUI)

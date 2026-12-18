@@ -470,6 +470,7 @@ in
     ./audiobookshelf.nix
     ./radarr.nix
     ./sonarr.nix
+    ./jellyfin.nix
     ./ups.nix
     ./amp-orbs.nix
     ./note4c-voice.nix

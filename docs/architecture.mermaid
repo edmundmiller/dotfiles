@@ -73,8 +73,9 @@ graph TB
     end
     subgraph NixOS["NixOS (x86_64-linux)"]
       nuc["nuc<br/>(home server:<br/>HA · Jellyfin<br/>Homepage)"]
-      unas["unas<br/>(NAS: ZFS · Syncthing<br/>Time Machine)"]
+      unas["unas<br/>(NAS: Btrfs · Syncthing<br/>Time Machine)"]
     end
+    nuc -->|"Media over NFSv4.2"| unas
     shared["shared/<br/>_home.nix · _server.nix"]
   end
 
