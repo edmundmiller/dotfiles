@@ -1,0 +1,14 @@
+{
+	admin off
+}
+
+http://:8791 {
+	bind 127.0.0.1
+	root * ./public
+	header Cache-Control no-store
+	@manifest path *.plist
+	@package path *.ipa
+	header @manifest Content-Type text/xml
+	header @package Content-Type application/octet-stream
+	file_server
+}
