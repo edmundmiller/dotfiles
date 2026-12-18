@@ -7,7 +7,7 @@ description: Use when building or debugging a multi-stage pipeline, grader, benc
 
 Source: Hamming, _The Art of Doing Science and Engineering_, ch. 4 (software), ch. 10 to 12 (coding theory and error-correcting codes), ch. 19 (simulation reliability). Hamming invented error-correcting codes after asking of a machine that could detect an error: why can it not locate where it is? His general principle: "Without redundancy ... there can be no check on the reliability." Low redundancy means many undetected errors.
 
-`why-believe-this-result` checks a result after the fact. This skill builds the checks into the pipeline so the next wrong result announces itself.
+Use `reviewing-research` for scientific validity questions. This skill builds checks into the pipeline so the next wrong result announces itself.
 
 ## When to run it
 
