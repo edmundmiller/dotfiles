@@ -19,14 +19,6 @@ in
 {
   options.modules.services.ios-install = {
     enable = lib.mkEnableOption "private iPhone build downloads";
-  }
-  // lib.my.mkRegistry {
-    gatus = {
-      name = "iPhone installs";
-      group = "Infrastructure";
-      url = "http://127.0.0.1:8791/";
-      conditions = [ "[STATUS] == 200" ];
-    };
   };
 
   config = lib.mkIf config.modules.services.ios-install.enable (
@@ -52,6 +44,7 @@ in
           Environment = "XDG_CONFIG_HOME=%t/ios-install";
           RuntimeDirectory = "ios-install";
           ExecStart = "${lib.getExe pkgs.caddy} run --adapter caddyfile --config ${./Caddyfile}";
+          ExecStartPost = "${lib.getExe pkgs.curl} -fsS --retry 5 --retry-connrefused --retry-delay 1 --max-time 3 -o /dev/null http://127.0.0.1:8791/";
           Restart = "on-failure";
           ProtectHome = true;
         };

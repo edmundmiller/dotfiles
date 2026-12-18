@@ -53,7 +53,7 @@ ssh nuc 'systemctl is-active ios-install ios-install-https; tailscale serve stat
 curl -fsS https://nuc.cinnamon-rooster.ts.net/
 ```
 
-Gatus checks the loopback page only. Check HTTPS from another tailnet device.
+The service checks the loopback page at startup. Check HTTPS from another tailnet device.
 The publisher stages uploads outside `/var/lib/ios-install/public`, then swaps
 the index after the IPA and XML manifest are in place. Old content-addressed
 files remain downloadable by URL for in-flight installations. Monitor disk
