@@ -1,24 +1,24 @@
 ---
 name: pr-review-handoff
 description: >-
-  Prepares intended GitHub pull requests from today's Codex tasks for a concise
-  human review handoff. Use when asked to find today's PRs, make PRs or a PR
-  stack review-ready, audit current-head checks and reviews, improve PR
-  titles/bodies, or draft or send a Slack review handoff.
+  Coordinates GitHub PR review handoffs. Use to find PRs from today's Codex
+  tasks, repair explicitly requested PR or stack blockers, or draft or send a
+  Slack review handoff. Use `pr` for PR writing and read-only readiness checks.
 ---
 
 # PR Review Handoff
 
-Turn the user's same-day Codex work into a verified human-review handoff.
+Use live GitHub evidence to repair requested blockers or prepare a human-review handoff.
 `Review-ready` means ready for human review. It does not mean `merge-ready`.
 
 ## Boundaries
 
+- For a read-only readiness check, report blockers and skip repairs, edits, pushes, and reviewer coordination.
 - Treat Codex tasks as evidence of user intent and GitHub as the source of live PR state.
 - Never reply to or resolve human review threads. Never submit a review or approval.
 - Never merge, enable auto-merge, or change merge queues unless separately requested.
-- Send Slack only when the user explicitly requests sending; otherwise produce a draft.
-- Keep all edits, pushes, metadata changes, and messages within the identified scope.
+- Draft a Slack message only for a requested handoff. Send it only when explicitly requested.
+- Keep all edits, pushes, metadata changes, and messages within the identified scope. Ask before writes if ownership or scope is unclear.
 
 These boundaries override any routed specialist skill.
 
@@ -26,7 +26,6 @@ These boundaries override any routed specialist skill.
 
 Load matching specialist skills when available:
 
-- Use Codex task tools to list and read today's tasks.
 - Use the runtime's native PR review surface for diff inspection only.
 - Use `version-control`'s stacks reference for stack mapping, ancestry, and safe restacking only.
 - Use `gh-fix-ci` or the repository's CI workflow for current-head failures.
@@ -34,11 +33,14 @@ Load matching specialist skills when available:
 
 ## 1. Identify Intended PRs
 
+For a named PR or stack, use the supplied scope and go directly to live evidence, regardless of age or origin.
+
+Only when asked to find PRs from today's Codex work, use the Codex task tools:
+
 1. Resolve "today" in the user's timezone.
 2. List bounded Codex tasks created or active today, then read relevant task messages and outcomes.
 3. Extract explicit PR URLs/numbers, repositories, branches, stack relationships, and intended actions.
 4. Deduplicate PRs and record why each belongs. Exclude incidental mentions.
-5. Ask before writes when task evidence leaves PR ownership or scope materially ambiguous.
 
 ## 2. Capture Live Evidence
 
@@ -54,23 +56,25 @@ Accept a check only when its SHA equals the current `headRefOid`. Treat older ru
 Count only GitHub-effective approvals; inspect dismissal state and the reviewed commit.
 Record dependencies from both the body and actual branch ancestry.
 
-## 3. Repair Bottom-Up
-
-1. Confirm the exact PR-head checkout, branch ownership, clean state, and repository rules before editing.
-2. Work from the bottom of the stack. Fix code, tests, CI, conflicts, and actionable feedback with the smallest scoped change.
-3. Run focused tests. Push only the authorized PR head; use force-with-lease for an authorized history rewrite.
-4. After every push, refresh `headRefOid`, rerun or await checks for that SHA, and re-audit reviews.
-5. Leave human threads untouched. Map addressed feedback to commits for the reviewer.
-
 For each parent-to-child edge, verify all three:
 
 - The child's `baseRefName` equals the parent's `headRefName`.
 - The child's `baseRefOid` equals the parent's current `headRefOid`.
 - The parent's `headRefOid` is an ancestor of the child's `headRefOid`.
 
-Repair or report any mismatch before calling the stack review-ready.
+Report any mismatch as a blocker to review readiness.
+
+## 3. Repair Bottom-Up When Requested
+
+1. Confirm the exact PR-head checkout, branch ownership, clean state, and repository rules before editing.
+2. Work from the bottom of the stack. Fix only the requested blockers. Report unrelated findings without changing them.
+3. Run focused tests. Push only the authorized PR head; use force-with-lease for an authorized history rewrite.
+4. After every push, refresh `headRefOid`, rerun or await checks for that SHA, and re-audit reviews and stack dependencies.
+5. Leave human threads untouched. Map addressed feedback to commits for the reviewer.
 
 ## 4. Make PR Metadata Train-Readable
+
+Edit titles and bodies only when the request includes metadata changes.
 
 Use the repository's title convention. Make each title state the concrete outcome
 and scope, even when read outside the stack. Avoid agent/process narration and
