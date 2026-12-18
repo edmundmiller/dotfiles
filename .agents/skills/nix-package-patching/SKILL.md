@@ -2,7 +2,7 @@
 name: nix-package-patching
 description: Updates Nix package pins, source hashes, and carried upstream patches. Use for package bumps, patch rebases, or upstream source changes packaged here.
 purpose: Maintain pinned upstream software and small local patch stacks in this dotfiles repository.
-applies_to: Packages under packages/ and patched overlays under overlays/.
+applies_to: Packages under packages/, patched overlays under overlays/, and patched upstream modules.
 update_when: Package discovery, package-harness, patch policy, or repository validation commands change.
 ---
 
@@ -81,6 +81,16 @@ git apply --check /path/to/0001-intent.patch
 Use plain patches only for text changes that require neither rename metadata nor binary payloads. If correctness depends on renames or binary patches, follow the target package guidance and switch the packaging flow to `git format-patch --binary` plus `git am`; do not force that change through Nix's ordinary `patches = [ ... ]` path.
 
 After splitting, deleting, or reordering patches, update both the Nix `patches` list and `package-harness.json`.
+
+## Patch a NixOS, nix-darwin or home-manager module
+
+To change an upstream module rather than a package, import `lib.my.patchModule { pkgs, root, module, patches; }` from `lib/patches.nix`. It disables the original (`disabledModules`) and imports a patched copy of the module's directory. Arguments:
+
+- `root`: the upstream tree, such as `inputs.nixpkgs`.
+- `module`: the file's path inside `root`, such as `"nixos/modules/services/x.nix"`.
+- `patches`: `-p1` diffs against `root`.
+
+Hunks outside that directory, fuzz, and reversed patches fail the build. `imports` cannot use module-argument `pkgs`, so pass a per-system package set from outside `config`. Keep the patches beside the importing module in `modules/<path>/patches/*.patch`; the patch-locality hook accepts that location. `modules/_tests/patched-module/check.nix` shows the pattern.
 
 ## Refresh hashes and lockfiles
 

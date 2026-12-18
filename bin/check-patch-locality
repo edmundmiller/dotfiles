@@ -5,8 +5,9 @@ for path in "$@"; do
   # Omarchy's manual Arch backports belong with their host recovery runbook.
   if [[ ! "$path" =~ ^(packages|overlays)/[^/]+/patches/[^/]+\.patch$ ]] &&
     [[ ! "$path" =~ ^skills/overlays/[^/]+/[^/]+\.patch$ ]] &&
+    [[ ! "$path" =~ ^modules/([^/]+/)+patches/[^/]+\.patch$ ]] &&
     [[ ! "$path" =~ ^hosts/meshify/omarchy/patches/[^/]+\.patch$ ]]; then
-    echo "Patch must live at packages/<name>/patches/*.patch, overlays/<name>/patches/*.patch, skills/overlays/<name>/*.patch, or hosts/meshify/omarchy/patches/*.patch: $path" >&2
+    echo "Patch must live at packages/<name>/patches/*.patch, overlays/<name>/patches/*.patch, modules/<path>/patches/*.patch, skills/overlays/<name>/*.patch, or hosts/meshify/omarchy/patches/*.patch: $path" >&2
     invalid=1
   fi
 done

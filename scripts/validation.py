@@ -130,6 +130,10 @@ CHECKS = {
         "modules/desktop/apps/streamdeck-neo.nix",
         "tests/test_streamdeck_neo.py",
     ],
+    "patched-module-tests": [
+        "lib/patches.nix",
+        "modules/_tests/patched-module/*",
+    ],
     "package-harness-tests": [
         "packages/package-harness/*",
         "packages/*/default.nix",

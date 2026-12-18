@@ -1097,6 +1097,8 @@
                 '';
               });
 
+              patched-module-tests = import ./modules/_tests/patched-module/check.nix { inherit lib pkgs; };
+
               package-harness-tests =
                 pkgs.runCommand "package-harness-tests"
                   {
