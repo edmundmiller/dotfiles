@@ -254,6 +254,18 @@
       "sourceMode": "0644"
     },
     {
+      "source": "config/ghostty/config",
+      "target": ".config/ghostty/config",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/kitty/kitty.conf",
+      "target": ".config/kitty/kitty.conf",
+      "mode": "0600",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/systemd/user/app-com.mitchellh.ghostty.service.d/override.conf",
       "target": ".config/systemd/user/app-com.mitchellh.ghostty.service.d/override.conf",
       "mode": "0644",
@@ -727,6 +739,10 @@
       "name": "tailscale",
       "manager": "repo",
       "command": "tailscale"
+    },
+    {
+      "name": "ttf-firacode-nerd",
+      "manager": "repo"
     },
     {
       "name": "webkitgtk-6.0",
