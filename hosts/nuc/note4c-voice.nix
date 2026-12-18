@@ -5,6 +5,7 @@
   ...
 }:
 let
+  serial = "/dev/amp-note4c-port/serial";
   python = pkgs.python3.withPackages (ps: [
     ps.pillow
     ps.pyserial
@@ -39,9 +40,13 @@ let
   };
 in
 {
+  systemd.paths.note4c-voice = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathExists = serial;
+  };
+
   systemd.services.note4c-voice = {
     description = "Note 4C production household push-to-talk (OpenRouter / ElevenLabs)";
-    wantedBy = [ "multi-user.target" ];
     wants = [ "network-online.target" ];
     after = [
       "network-online.target"
@@ -59,6 +64,8 @@ in
       PYTHONDONTWRITEBYTECODE = "1";
     };
     serviceConfig = {
+      # The export can disappear between a failed invocation and its retry.
+      ExecCondition = "${pkgs.coreutils}/bin/test -e ${serial}";
       ExecStart = "${pkgs.nodejs_24}/bin/node ${application}/voice/production-cli.ts --allow-device --allow-live-providers --production-host";
       LoadCredential = [
         "openrouter:${config.age.secrets.note4c-openrouter-api-key.path}"
@@ -89,7 +96,7 @@ in
         "AF_INET6"
       ];
       DevicePolicy = "closed";
-      DeviceAllow = [ "/dev/amp-note4c-port/serial rw" ];
+      DeviceAllow = [ "${serial} rw" ];
     };
   };
 }
