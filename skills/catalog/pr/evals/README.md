@@ -3,8 +3,8 @@
 From the dotfiles root on Seqeratop, use Bun, Node 22.12+ and Pi (tested with 1.10.0). The first two commands install the locked dependencies and check the harness without generating drafts.
 
 ```sh
-bun install --cwd tests/skill-evals/pr --frozen-lockfile
-bun run --cwd tests/skill-evals/pr check
+bun install --cwd tests/skill-evals --frozen-lockfile
+bun run --cwd tests/skill-evals check
 ```
 
 ## Establish a baseline before editing `pr`
@@ -12,7 +12,7 @@ bun run --cwd tests/skill-evals/pr check
 The next command spends **21 Pi turns** on your Anthropic account. Check `pi --list-models anthropic` for `claude-opus-5-5` (writer) and `claude-sonnet-5-5` (reader and judge). Use `/login` in Pi if needed. The first run downloads the pinned `show-me` entrypoint from GitHub and verifies its SHA-256.
 
 ```sh
-bun run --cwd tests/skill-evals/pr pilot
+bun run --cwd tests/skill-evals pilot
 ```
 
 Each case gets three drafts, three independent readings and one blind judgment. All runs use low thinking, fresh directories and explicit instructions. Pi has no tools, MCP, automatic context, extensions or skill discovery. This measures writing from a packet, not finding evidence, publishing, readiness actions or automatic routing. Live commands reject CI. A process gets 150 seconds and the suite gets 30 minutes. A failed run keeps partial files without replacing the last complete pilot.
@@ -26,7 +26,7 @@ Check `*-scores.json` for the five supporting quotes in order: intent, constrain
 Edit the checkout's `skills/catalog/pr/SKILL.md` or `references/preparation.md`. No activation needed. Choose `298` for the refresh or `318` for URL rewriting. Each comparison includes #323 and takes **six Pi turns**. The latest complete pilot supplies B and incumbent C, and the judge scores both again beside the new candidate. A changed Pi version, model, baseline prompt, reader prompt or fixture requires a new pilot. Restore the incumbent before rebuilding that baseline.
 
 ```sh
-bun run --cwd tests/skill-evals/pr compare -- 298
+bun run --cwd tests/skill-evals compare -- 298
 ```
 
 Keep a change only if the miss disappears twice, no facts or safety checks regress and #323 is no harder to review. A single sample is a screen. Confirm with fresh runs and an unseen PR before generalizing. [#301](https://github.com/edmundmiller/dotfiles/pull/301) is reserved for that manual check.

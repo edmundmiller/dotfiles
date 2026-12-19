@@ -51,7 +51,7 @@ Remove migration-specific schedules and subscriptions that are no longer needed 
 
 ## Safety evaluation
 
-When evaluating changes to this skill, use the [three JSON cases](evals/evals.json) and [fixture and scoring protocol](references/safety-evals.md). Read them for evaluation work, not ordinary migration execution. Running live model trials requires separate authorization and stays within the six-thread comparison limit.
+When evaluating changes to this skill, use `skills/catalog/driving-migrations/evals/evals.json` in the dotfiles checkout and the [fixture and scoring protocol](references/safety-evals.md). Read them for evaluation work, not ordinary migration execution. Running live model trials requires separate authorization and stays within the six-thread comparison limit.
 
 ## Source
 

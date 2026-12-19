@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "pr-skill-eval",
+      "name": "skill-evals",
       "devDependencies": {
         "vitest": "4.1.11",
         "vitest-evals": "0.16.1",

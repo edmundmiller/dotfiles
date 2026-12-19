@@ -9,8 +9,9 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { hash, read } from "./cases.mjs";
-import { preflight, models } from "./pi.mjs";
+import { read } from "./cases.mjs";
+import { hash } from "../../../../tests/skill-evals/replay.mjs";
+import { preflight, models } from "../../../../tests/skill-evals/pi.mjs";
 
 const [mode, ...args] = process.argv.slice(2).filter((arg) => arg !== "--");
 const compare = mode === "compare";
@@ -30,7 +31,7 @@ mkdirSync(cache, { recursive: true, mode: 0o700 });
 const latest = join(cache, "latest-pilot");
 if (compare && !existsSync(latest)) throw Error("Run pilot first.");
 const pilot = compare ? readFileSync(latest, "utf8") : undefined;
-const rev = JSON.parse(read("../../../skills/flake.lock")).nodes["humanlayer-skills"].locked.rev;
+const rev = JSON.parse(read("../../../flake.lock")).nodes["humanlayer-skills"].locked.rev;
 if (rev !== "3c2629142c5d437428269b1b722b08c0b87f574d")
   throw Error("Review new show-me revision and digest");
 const path = join(cache, "show-me.md");
@@ -63,7 +64,7 @@ writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2));
 console.log(`Review *-blind.md first, then scorecard.md in ${dir}`);
 const child = spawnSync(
   process.execPath,
-  ["node_modules/vitest/vitest.mjs", "run", "--config", "vitest.live.mjs"],
+  ["node_modules/vitest/vitest.mjs", "run", "--config", "vitest.live.mjs", "pr.eval.mjs"],
   {
     stdio: "inherit",
     timeout: deadline - Date.now(),

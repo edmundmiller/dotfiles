@@ -2,9 +2,9 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { cases, grade, instructions, reader } from "./cases.mjs";
+import { cases, grade, instructions, reader, plan } from "../../skills/catalog/pr/evals/cases.mjs";
 import { models, parseEvents, preflight } from "./pi.mjs";
-import { plan, replay } from "./replay.mjs";
+import { replay } from "./replay.mjs";
 
 it("checks the installed Pi CLI without calling a model", () => {
   expect(preflight(false).options).toEqual(

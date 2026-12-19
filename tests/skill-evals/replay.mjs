@@ -1,14 +1,13 @@
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
-import { cases, grade, hash, judge, reader, writer } from "./cases.mjs";
 
-export function plan(id, { style, skill }, runtime, pilot) {
-  const test = cases[id];
-  const B = writer(test, style);
+export const hash = (text) => createHash("sha256").update(text).digest("hex");
+
+export function blindPlan({ id, A, B, C, reader, judge, grade, overheadLimit }, runtime, pilot) {
   const key = hash(JSON.stringify([runtime, B, reader("")]));
-  const C = writer(test, style, skill);
-  if (!pilot) return { id, key, prompts: { A: writer(test), B, C }, controls: [] };
+  const common = { id, key, reader, judge, grade, overheadLimit };
+  if (!pilot) return { ...common, prompts: { A, B, C }, controls: [] };
   const file = join(pilot, `${id}-scores.json`);
   if (!existsSync(file) || JSON.parse(readFileSync(file, "utf8")).key !== key)
     throw Error(`No matching pilot for #${id}. Run pilot first.`);
@@ -17,10 +16,14 @@ export function plan(id, { style, skill }, runtime, pilot) {
   );
   if (controls.find((c) => c.arm === "C").promptHash === hash(C))
     throw Error("Candidate unchanged since pilot");
-  return { id, key, prompts: { candidate: C }, controls };
+  return { ...common, prompts: { candidate: C }, controls };
 }
 
-export function replay({ id, key, prompts, controls }, dir, run) {
+export function replay(
+  { id, key, prompts, controls, reader, judge, grade, overheadLimit },
+  dir,
+  run
+) {
   const save = (name, value) =>
     writeFileSync(join(dir, `${id}-${name}.json`), JSON.stringify(value, null, 2), { mode: 0o600 });
   const rows = [...controls];
@@ -45,7 +48,7 @@ export function replay({ id, key, prompts, controls }, dir, run) {
     "order",
     rows.map((row) => row.arm)
   );
-  const verdict = run("judge", judge(cases[id], entries));
+  const verdict = run("judge", judge(entries));
   save("judge", verdict);
   const results = grade(verdict.text, entries);
   const baseline = rows.find((row) => row.arm === "B").draft;
@@ -59,8 +62,9 @@ export function replay({ id, key, prompts, controls }, dir, run) {
     tokens: draft.tokens,
     ms: draft.ms,
     overheadWarning:
-      id === "323" &&
-      (words(draft) > 1.25 * words(baseline) || draft.tokens > 1.25 * baseline.tokens),
+      overheadLimit !== undefined &&
+      (words(draft) > overheadLimit * words(baseline) ||
+        draft.tokens > overheadLimit * baseline.tokens),
     cached: !Object.hasOwn(prompts, arm),
     promptHash,
     readerTokens: answer.tokens,

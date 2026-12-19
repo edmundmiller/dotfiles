@@ -1,11 +1,11 @@
 {
-  "name": "pr-skill-eval",
+  "name": "skill-evals",
   "private": true,
   "type": "module",
   "scripts": {
     "check": "vitest run offline.test.mjs",
-    "pilot": "node run.mjs pilot",
-    "compare": "node run.mjs compare"
+    "pilot": "node ../../skills/catalog/pr/evals/run.mjs pilot",
+    "compare": "node ../../skills/catalog/pr/evals/run.mjs compare"
   },
   "devDependencies": {
     "vitest": "4.1.11",

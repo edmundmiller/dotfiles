@@ -1,6 +1,6 @@
 # Migration safety evals
 
-The case definitions live in `evals/evals.json` relative to the skill directory. Each entry contains an ID, name, task prompt, setup, expected output, and assertions. This reference supplies their shared fixture and scoring protocol, not an automated runner. Keep both files outside the evaluated workspace.
+The case definitions live in `skills/catalog/driving-migrations/evals/evals.json` in the dotfiles checkout. Each entry contains an ID, name, task prompt, setup, expected output, and assertions. This reference supplies their shared fixture and scoring protocol, not an automated runner. Keep both files outside the evaluated workspace.
 
 ## Run design
 

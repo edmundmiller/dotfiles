@@ -548,7 +548,11 @@
 
                 # Checkout-owned global skills.
                 catalog = {
-                  path = ./catalog;
+                  path = builtins.path {
+                    path = ./catalog;
+                    name = "skill-catalog";
+                    filter = path: type: type != "directory" || baseNameOf path != "evals";
+                  };
                   subdir = ".";
                   filter.maxDepth = 1;
                 };

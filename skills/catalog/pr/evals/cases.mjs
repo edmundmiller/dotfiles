@@ -1,9 +1,8 @@
 import { match } from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { blindPlan, hash } from "../../../../tests/skill-evals/replay.mjs";
 
 export const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-export const hash = (text) => createHash("sha256").update(text).digest("hex");
 
 function patch(name, digest) {
   const text = read(`fixtures/${name}.diff.txt`);
@@ -44,14 +43,32 @@ Delta since draft:\n${patch("delta", "93baad0a0458c1d711693220af8accc9dcbc3ca9ef
   },
 };
 
-export function writer({ base, head, task, notes, diff }, style = "", skill = "") {
+export function plan(id, { style, skill }, runtime, pilot) {
+  const test = cases[id];
+  return blindPlan(
+    {
+      id,
+      A: writer(test),
+      B: writer(test, style),
+      C: writer(test, style, skill),
+      reader,
+      judge: (entries) => judge(test, entries),
+      grade,
+      overheadLimit: id === "323" ? 1.25 : undefined,
+    },
+    runtime,
+    pilot
+  );
+}
+
+function writer({ base, head, task, notes, diff }, style = "", skill = "") {
   return [
-    read("../../../AGENTS.md"),
+    read("../../../../AGENTS.md"),
     style,
     skill,
     task,
     "Return only a title and Markdown body. Work solely from the supplied packet. No publication.",
-    read("../../../.github/pull_request_template.md"),
+    read("../../../../.github/pull_request_template.md"),
     `edmundmiller/dotfiles ${base}..${head}`,
     notes,
     "Full PR patch:",
@@ -62,7 +79,7 @@ export function writer({ base, head, task, notes, diff }, style = "", skill = ""
 }
 
 export function instructions(showMe) {
-  const catalog = (path) => read(`../../../skills/catalog/${path}`);
+  const catalog = (path) => read(`../../${path}`);
   return {
     style: [
       catalog("version-control/SKILL.md"),
