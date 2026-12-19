@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/earendil-works/pi.git",
-  "ref": "v1.9.0",
+  "ref": "v1.10.0",
   "patches": [],
   "checks": [
     ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
