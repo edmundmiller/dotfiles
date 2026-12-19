@@ -7,10 +7,12 @@
 let
   inherit (builtins) filter isAttrs length;
   inherit (pkgs.lib)
+    all
     any
     concatMapStrings
     escapeShellArg
     findFirst
+    getName
     hasInfix
     splitString
     ;
@@ -95,6 +97,23 @@ let
     {
       test = host.modules.agents.mcp.servers.darkline.enable or false;
       msg = "${name} must enable the Darkline MCP server for its agents";
+    }
+    {
+      test =
+        all
+          (
+            pname:
+            any (package: getName package == pname) host.home-manager.users.${host.user.name}.home.packages
+          )
+          [
+            "bend"
+            "callstack-diff"
+            "coding-agent"
+            "darkline"
+            "fx"
+            "sgrep"
+          ];
+      msg = "${name} must install the agents toolbelt through the quoted \"user.packages\" sink";
     }
   ];
 
