@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+pin="$(dirname "${BASH_SOURCE[0]}")/../../../overlays/hunk/hunk-reviewed.json"
+source_ref=$(jq -er '.owner + "/" + .repo + "@" + .rev' "$pin")
+export XDG_CONFIG_HOME="$HOME/.config"
+installed="$XDG_CONFIG_HOME/hunk/extensions/installed"
+
+current() {
+  [[ -f $installed/hunk-reviewed/index.ts && -f $installed/records.json ]] &&
+    jq -e --arg ref "$source_ref" '.installs["hunk-reviewed"] | .source == $ref and .commit == ($ref | split("@")[1])' \
+      "$installed/records.json" >/dev/null
+}
+
+case ${1:-} in
+  check) current ;;
+  restore)
+    if ! current; then
+      /usr/bin/hunk extension install "$source_ref" --yes
+      current
+    fi
+    ;;
+  *) echo "Usage: setup-hunk check|restore" >&2; exit 2 ;;
+esac

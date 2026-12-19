@@ -626,6 +626,9 @@ check_system_state() {
   if [[ -f $SCRIPT_DIR/setup-bouncer ]]; then
     HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-bouncer" check || report_error "Bouncer setup missing or stale"
   fi
+  if [[ -f $SCRIPT_DIR/setup-hunk ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-hunk" check || report_error "Hunk Reviewed missing or stale"
+  fi
   if jq -e '.services[] | select(.setup == "hypr-computer" and .enabled != false)' "$MANIFEST" >/dev/null; then
     bash "$SCRIPT_DIR/setup-hypr-computer" check "$TARGET_HOME" || report_error "Hypr Computer install or MCP registrations missing or stale"
   fi
@@ -1292,6 +1295,9 @@ run_restore() {
   fi
   if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/setup-bouncer ]]; then
     HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-bouncer" restore
+  fi
+  if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/setup-hunk ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-hunk" restore
   fi
   run_service_setup_adapters
   restore_files

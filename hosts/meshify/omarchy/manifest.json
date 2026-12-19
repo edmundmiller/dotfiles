@@ -567,6 +567,11 @@
       "sha256": "fb446b6396fffffb71e3b71bf392e9ff0d085dd47a04473a1badaa8c4e6a6b55"
     },
     {
+      "name": "hunk",
+      "manager": "repo",
+      "command": "hunk"
+    },
+    {
       "name": "hypridle",
       "manager": "repo",
       "command": "hypridle"
