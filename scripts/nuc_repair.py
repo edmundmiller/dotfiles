@@ -73,6 +73,7 @@ def notify(action, run):
         token = json.load(response)["value"]
     endpoint = "https://family-ops-issues-dispatcher.edmund-a-miller.workers.dev/nuc"
     with urlopen(Request(endpoint, data=body, headers={"Authorization": "Bearer " + token,
+                 "User-Agent": f"dotfiles-nuc-repair/1.0 (+https://github.com/{REPO})",
                  "Content-Type": "application/json"}), timeout=115) as response:
         if action == "escalate":
             if response.status != 202:
