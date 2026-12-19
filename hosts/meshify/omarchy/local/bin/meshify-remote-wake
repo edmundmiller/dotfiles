@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+
+# Avoid a redundant modeset while a remote session is already viewing the lock.
+awake() {
+  timeout 3 hyprctl monitors -j | jq -e \
+    '[.[] | select(.disabled == false)] | length > 0 and all(.dpmsStatus)' >/dev/null
+}
+awake && exit 0
+
+# On this host the first wake after full DPMS-off can time out and leave both
+# outputs off. Retry once only after checking that they still need waking.
+for ((attempt=0; attempt<2; attempt++)); do
+  timeout 8 hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })' >/dev/null || true
+  awake && exit 0
+done
+echo 'Remote display wake failed' >&2
+exit 1

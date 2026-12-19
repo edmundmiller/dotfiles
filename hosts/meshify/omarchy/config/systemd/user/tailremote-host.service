@@ -1,0 +1,13 @@
+[Unit]
+Description=TailRemote host (local only)
+After=graphical-session.target pipewire.service wireplumber.service
+PartOf=graphical-session.target
+
+[Service]
+WorkingDirectory=%h/.local/share/tailremote
+ExecStart=%h/.local/bin/tailremote up --no-serve
+TimeoutStopSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target

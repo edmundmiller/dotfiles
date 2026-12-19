@@ -1,0 +1,87 @@
+#!/usr/bin/python3
+"""Allow only Edmund's Tailscale Serve identity to reach TailRemote."""
+
+import http.client
+import os
+import subprocess
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class AccessProxy(BaseHTTPRequestHandler):
+    # Serve overwrites this identity header. Never expose this listener on a
+    # network interface: direct callers could otherwise forge the header.
+    def proxy(self):
+        if self.headers.get_all("Tailscale-User-Login") != ["edmundmiller@github"]:
+            self.send_error(403, "Only Edmund's own Tailscale devices may connect")
+            return
+        if self.headers.get("Transfer-Encoding"):
+            self.send_error(400, "Content-Length required")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length < 0:
+                raise ValueError
+        except ValueError:
+            self.send_error(400, "Invalid Content-Length")
+            return
+
+        # TailRemote cannot enumerate powered-down outputs on this Hyprland
+        # version. Wake them only after Serve authenticates the owner.
+        if self.command == "GET" and (
+            self.path == "/" or self.path.startswith("/display/")
+            or self.path == "/api/status"
+        ):
+            try:
+                subprocess.run(
+                    [os.path.expanduser("~/.local/bin/meshify-remote-wake")],
+                    check=True, timeout=30,
+                )
+            except (OSError, subprocess.SubprocessError) as error:
+                self.log_error("Display wake failed: %s", error)
+                self.send_error(503, "Could not wake the display")
+                return
+
+        upstream = http.client.HTTPConnection("127.0.0.1", 7442, timeout=60)
+        hop_headers = {
+            "connection", "keep-alive", "proxy-authenticate",
+            "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade",
+        }
+        hop_headers.update(
+            value.strip().lower()
+            for value in self.headers.get("Connection", "").split(",")
+        )
+        try:
+            upstream.putrequest(self.command, self.path, skip_host=True,
+                                skip_accept_encoding=True)
+            for name, value in self.headers.items():
+                if name.lower() not in hop_headers:
+                    upstream.putheader(name, value)
+            upstream.putheader("Connection", "close")
+            upstream.endheaders()
+            while length:
+                chunk = self.rfile.read(min(length, 65536))
+                if not chunk:
+                    return
+                upstream.send(chunk)
+                length -= len(chunk)
+            response = upstream.getresponse()
+            self.send_response(response.status, response.reason)
+            for name, value in response.getheaders():
+                if name.lower() not in hop_headers:
+                    self.send_header(name, value)
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if self.command != "HEAD":
+                while chunk := response.read(65536):
+                    self.wfile.write(chunk)
+        except (OSError, http.client.HTTPException):
+            self.log_error("TailRemote connection interrupted")
+        finally:
+            upstream.close()
+            self.close_connection = True
+
+    do_GET = do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = proxy
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("127.0.0.1", 7444), AccessProxy).serve_forever()

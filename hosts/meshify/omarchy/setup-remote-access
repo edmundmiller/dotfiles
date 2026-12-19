@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 022
+
+[[ ${1:-} == restore || ${1:-} == check ]] || exit 2
+[[ -n $HOME && $HOME != / ]] || exit 2
+action=$1
+source_dir=$(realpath "$(dirname "$0")")
+revision=eaa6c5c97b4585b0eebc2dea0cb643da87209446
+patch=$source_dir/patches/tailremote-mobile-text.patch
+state=$HOME/.local/state/tailremote
+receipt=$state/installation.sha256
+digest=$(cat "$0" "$patch" | sha256sum | cut -d' ' -f1)
+retired=(
+  .config/systemd/user/meshify-phone-lock.service
+  .config/systemd/user/graphical-session.target.wants/meshify-phone-lock.service
+  .local/bin/meshify-phone-lock
+  .local/state/meshify-remote-access/meshify-phone-lock.before
+  .local/opt/meshify-lock
+)
+
+if [[ $action == restore ]]; then
+  if systemctl --user cat meshify-phone-lock.service >/dev/null 2>&1; then
+    systemctl --user disable --now meshify-phone-lock.service
+  fi
+  for path in "${retired[@]}"; do rm -rf -- "${HOME:?}/${path:?}"; done
+fi
+for path in "${retired[@]}"; do
+  [[ ! -e $HOME/$path && ! -L $HOME/$path ]] || {
+    echo "Retired VNC files remain: $path" >&2
+    exit 1
+  }
+done
+python3 "$source_dir/local/bin/meshify-steam-layout" "$action"
+
+current() {
+  [[ -x $HOME/.local/bin/tailremote && -f $receipt ]] || return 1
+  [[ $(head -n 1 "$receipt") == "$digest" ]] || return 1
+  tail -n +2 "$receipt" | (cd "$HOME" && sha256sum --check --status)
+}
+if current; then exit 0; fi
+[[ $action == restore ]] || {
+  echo 'TailRemote installation is missing or differs from the pinned build' >&2
+  exit 1
+}
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+timeout 120 git clone --revision="$revision" https://github.com/LewisOrton/tailremote.git "$work/source"
+git -C "$work/source" apply "$patch"
+# Audio is optional upstream. Require it for the declared Meshify build.
+pkg-config --exists libpipewire-0.3
+cmake -S "$work/source/linux" -B "$work/build" -G Ninja \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTAILREMOTE_VERSION=2.2.0 -DBUILD_TESTING=ON
+timeout 10m cmake --build "$work/build" -j 4
+ctest --test-dir "$work/build" --output-on-failure --timeout 60
+node --test "$work/source/tests/"*.test.mjs
+
+# Use the upstream asset pipeline with the same bundler as the verified build.
+mkdir "$work/tools"
+bun add --cwd "$work/tools" --ignore-scripts --exact esbuild@0.25.12
+ESBUILD_PATH="$work/tools/node_modules/.bin/esbuild" \
+  python3 "$work/source/scripts/minify-web.py" "$work/source/web"
+
+# Build and test before replacing the installed binary. Keep private host state.
+install -d "$HOME/.local/bin" "$HOME/.local/share/tailremote/web" "$state"
+if [[ -e $HOME/.local/bin/tailremote ]]; then
+  cp -p "$HOME/.local/bin/tailremote" "$state/tailremote.previous"
+fi
+install -m 0755 "$work/build/tailremote" "$HOME/.local/bin/tailremote.new"
+mv "$HOME/.local/bin/tailremote.new" "$HOME/.local/bin/tailremote"
+for file in "$work/source/web/"*; do
+  install -m 0644 "$file" "$HOME/.local/share/tailremote/web/"
+done
+install -m 0644 "$work/source/LICENSE" "$HOME/.local/share/tailremote/LICENSE.new"
+mv "$HOME/.local/share/tailremote/LICENSE.new" "$HOME/.local/share/tailremote/LICENSE"
+{
+  printf '%s\n' "$digest"
+  (cd "$HOME" && sha256sum .local/bin/tailremote .local/share/tailremote/web/* .local/share/tailremote/LICENSE)
+} > "$receipt"
+current

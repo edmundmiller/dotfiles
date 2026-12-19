@@ -243,6 +243,44 @@ routes because the NUC advertises `192.168.1.0/24` over Meshify's own LAN.
 with `--no-system`. Verify `ip route get 192.168.1.60` and `ip route get
 192.168.1.241` both show `dev enp5s0`.
 
+## iPhone remote unlock
+
+Open `https://meshify.cinnamon-rooster.ts.net:7443` in Safari with Tailscale
+connected. Select a display, tap the keyboard icon, type the desktop password,
+then tap **Enter** in the page's special-key toolbar. Edmund confirmed this
+unlocks the real Omarchy lock screen from his iPhone.
+
+`tailremote-access.service` starts the loopback-only TailRemote host with
+`--no-serve`. Tailscale Serve forwards HTTPS port 7443 to the loopback identity
+gate on 7444. The gate accepts exactly one Serve-supplied identity header for
+`edmundmiller@github`. Other users, missing or duplicate identities and tagged
+devices cannot connect. There is no Funnel listener. Never expose either
+loopback listener directly or point Serve at TailRemote's backend on 7442.
+`meshify-remote-wake` retries the host's DPMS wake once when needed.
+
+`manage restore` runs `setup-remote-access restore` to build TailRemote 2.2.0
+from pinned commit `eaa6c5c97b4585b0eebc2dea0cb643da87209446` with
+`patches/tailremote-mobile-text.patch`. The patch turns mobile text into
+Wayland key events, preserves ordinary keys after text entry, and adds the
+Enter button. Setup tests the native host and web client before installation.
+`manage check` verifies the installed hashes and build inputs without a
+network request. Upstream app updates replace local patches and cause check
+to fail. Run restore and restart both TailRemote user services after rebuilding
+an existing installation. The prior binary stays in
+`~/.local/state/tailremote/tailremote.previous`. Host settings and private state
+remain outside Git. `--no-system` skips builds and service changes.
+
+The custom VNC fallback is retired. Restore stops and disables
+`meshify-phone-lock.service`, then removes its unit, helper, helper backup and
+dedicated WayVNC installation. Check reports any surviving files or enabled
+service. This removal does not affect TailRemote's display-wake helper.
+
+The managed Steam keyboard guard closes a stuck host keyboard only during
+Remote Play with a game focused and the desktop unlocked. Restore also removes
+only standalone X's `SHOW_KEYBOARD` binding from Steam's desktop layout,
+preserving gamepad X and other controls. Check detects a Steam update that
+restores the binding. Restart Steam after that repair to reload its layout.
+
 ## Sources of truth
 
 - `manifest.json` declares file mappings and modes, packages, services, private

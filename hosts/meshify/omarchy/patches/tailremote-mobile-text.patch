@@ -1,0 +1,182 @@
+diff --git i/linux/include/tr_input.h w/linux/include/tr_input.h
+index 9976796..d24ecd0 100644
+--- i/linux/include/tr_input.h
++++ w/linux/include/tr_input.h
+@@ -47,6 +47,8 @@ void tr_input_mouse_move(tr_input_t *in, double norm_x, double norm_y);
+ void tr_input_mouse_button(tr_input_t *in, uint32_t button_index, bool down);
+ void tr_input_mouse_wheel(tr_input_t *in, double dx, double dy);
+ void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods);
++/* Commit UTF-8 text as keyboard events, including on a secure lock surface. */
++void tr_input_text(tr_input_t *in, const char *text);
+ void tr_input_release_all(tr_input_t *in);
+ 
+ /* Keep Hyprland / hypridle awake while a viewer session is active. */
+diff --git i/linux/src/host/tr_host_media.c w/linux/src/host/tr_host_media.c
+index 6eac67a..043c15f 100644
+--- i/linux/src/host/tr_host_media.c
++++ w/linux/src/host/tr_host_media.c
+@@ -220,6 +220,8 @@ static void handle_json_input(tr_session_t *s, const char *data, size_t len) {
+         if (code[0]) {
+             tr_input_key(in, code, strcmp(action, "down") == 0, mods);
+         }
++    } else if (strcmp(type, "text") == 0 && in) {
++        tr_input_text(in, tr_jv_str(tr_jv_get(root, "text"), ""));
+     }
+     tr_json_free(root);
+ }
+diff --git i/linux/src/tr_input_keyboard.c w/linux/src/tr_input_keyboard.c
+index 8307f27..a989dbb 100644
+--- i/linux/src/tr_input_keyboard.c
++++ w/linux/src/tr_input_keyboard.c
+@@ -1,6 +1,9 @@
+ #include "tr_input_keymap.h"
+ #include "tr_input_wayland_internal.h"
+ 
++#include <locale.h>
++#include <wchar.h>
++
+ bool tr_input_key_bitset_get(const uint64_t bits[4], uint32_t keycode) {
+     if (keycode >= 256) {
+         return false;
+@@ -204,6 +207,14 @@ static void keyboard_handle_keymap(void *data, struct wl_keyboard *kbd,
+         return;
+     }
+ 
++    /* The seat reports our temporary text keyboard too. Never adopt its
++     * one-shot mapping as the layout for subsequent physical-style keys. */
++    static const char text_keymap[] = "\"tailremote_text\"";
++    if (memmem(mapped, size, text_keymap, sizeof(text_keymap) - 1u)) {
++        munmap(mapped, size);
++        return;
++    }
++
+     const int rc = tr_xkb_load_keymap(&in->xkb, (const char *)mapped, size, in->pressed_keys);
+     munmap(mapped, size);
+     if (rc > 0) {
+@@ -319,6 +330,76 @@ int tr_input_upload_xkb_keymap(struct tr_input *in) {
+     return 0;
+ }
+ 
++void tr_input_text(tr_input_t *in, const char *text) {
++    if (!in || !text || !text[0] || strlen(text) > 4096u) return;
++
++    /* The web client commits at most 1024 UTF-16 units at a time. Use a
++     * thread-local UTF-8 locale without changing the host process's locale. */
++    locale_t utf8 = newlocale(LC_CTYPE_MASK, "C.UTF-8", (locale_t)0);
++    if (!utf8) return;
++    locale_t previous = uselocale(utf8);
++    wchar_t characters[1024];
++    mbstate_t state = {0};
++    const char *source = text;
++    size_t count = mbsrtowcs(characters, &source, 1024u, &state);
++    uselocale(previous);
++    freelocale(utf8);
++    if (count == (size_t)-1 || (source && *source)) return;
++
++    pthread_mutex_lock(&in->lock);
++    tr_input_sync_events_locked(in, false, true);
++    if (!in->vkbd_mgr || !in->seat || !in->display) goto done;
++
++    /* Text must be key events, not clipboard paste: secure lock surfaces
++     * deliberately reject paste. A separate one-level keymap also preserves
++     * literal case, punctuation and Unicode regardless of the active layout. */
++    for (size_t offset = 0; offset < count; offset += 128u) {
++        size_t batch = count - offset;
++        if (batch > 128u) batch = 128u;
++        int fd = memfd_create("tailremote-text-keymap", MFD_CLOEXEC);
++        if (fd < 0) break;
++        FILE *map = fdopen(fd, "w+");
++        if (!map) { close(fd); break; }
++        fprintf(map, "xkb_keymap { xkb_keycodes \"tailremote_text\" { "
++                     "minimum = 8; maximum = 255; ");
++        for (size_t i = 0; i < batch; ++i)
++            fprintf(map, "<T%03zu> = %zu; ", i, i + 38u);
++        fprintf(map, "}; xkb_types \"text\" { type \"ONE_LEVEL\" { "
++                     "modifiers = None; level_name[Level1] = \"Any\"; }; }; "
++                     "xkb_compatibility \"text\" {}; xkb_symbols \"text\" { ");
++        for (size_t i = 0; i < batch; ++i) {
++            uint32_t cp = (uint32_t)characters[offset + i];
++            uint32_t sym = cp < 0x100u ? cp : 0x01000000u | cp;
++            if (cp == '\n' || cp == '\r') sym = 0xff0du;
++            if (cp == '\t') sym = 0xff09u;
++            fprintf(map, "key <T%03zu> { type = \"ONE_LEVEL\", [ 0x%08x ] }; ", i, sym);
++        }
++        fprintf(map, "}; };%c", '\0');
++        if (fflush(map) || ferror(map)) { fclose(map); break; }
++        long size = ftell(map);
++        if (size <= 0) { fclose(map); break; }
++        rewind(map);
++        struct zwp_virtual_keyboard_v1 *keyboard =
++            zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(in->vkbd_mgr, in->seat);
++        if (!keyboard) { fclose(map); break; }
++        zwp_virtual_keyboard_v1_keymap(keyboard, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1,
++                                       fd, (uint32_t)size);
++        fclose(map);
++        zwp_virtual_keyboard_v1_modifiers(keyboard, 0, 0, 0, 0);
++        for (size_t i = 0; i < batch; ++i) {
++            uint32_t now = tr_input_now_ms();
++            zwp_virtual_keyboard_v1_key(keyboard, now, (uint32_t)i + 30u,
++                                        WL_KEYBOARD_KEY_STATE_PRESSED);
++            zwp_virtual_keyboard_v1_key(keyboard, now, (uint32_t)i + 30u,
++                                        WL_KEYBOARD_KEY_STATE_RELEASED);
++        }
++        zwp_virtual_keyboard_v1_destroy(keyboard);
++    }
++    wl_display_flush(in->display);
++done:
++    pthread_mutex_unlock(&in->lock);
++}
++
+ void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods) {
+     if (!in || !dom_code) {
+         return;
+@@ -387,4 +468,3 @@ void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods)
+     }
+     pthread_mutex_unlock(&in->lock);
+ }
+-
+diff --git i/tests/input-meta-focus.test.mjs w/tests/input-meta-focus.test.mjs
+index ef2200e..1169b39 100644
+--- i/tests/input-meta-focus.test.mjs
++++ w/tests/input-meta-focus.test.mjs
+@@ -231,6 +231,7 @@ test('unclaimed-focus window fallback refocuses stage and blocks overlays or foc
+ 
+ test('mobile UI mouseButton and keyBar hideBtn restore stage focus only when overlays are closed', () => {
+   let stageFocuses = 0;
++  const tappedKeys = [];
+   const stage = { focus() { stageFocuses++; } };
+   const panel = { open: false };
+   const connection = { hidden: true };
+@@ -282,7 +283,7 @@ test('mobile UI mouseButton and keyBar hideBtn restore stage focus only when ove
+       syncCursor() {},
+       hasModifier: () => false,
+       toggleModifier() {},
+-      keyTap() {},
++      keyTap(code) { tappedKeys.push(code); },
+       keyCombo() {},
+       mouseButtonDown() {},
+       mouseButtonUp() {},
+@@ -311,6 +312,11 @@ test('mobile UI mouseButton and keyBar hideBtn restore stage focus only when ove
+   globalThis.setTimeout = () => 0;
+   try {
+     softListeners.get('focus')();
++    const enter = keyBar.children[0].children.find((button) => button.textContent === 'Enter');
++    assert.ok(enter, 'the mobile keyboard exposes an Enter fallback');
++    enter.onclick();
++    assert.deepEqual(tappedKeys, ['Enter']);
++    assert.equal(keyBar.hidden, false);
+     const botRow = keyBar.children[1];
+     const hideBtn = botRow.children[botRow.children.length - 1];
+     hideBtn.onclick();
+diff --git i/web/mobile-ui.js w/web/mobile-ui.js
+index 208b573..da4a3ae 100644
+--- i/web/mobile-ui.js
++++ w/web/mobile-ui.js
+@@ -373,6 +373,7 @@ export function installMobileUI({
+     }
+     topRow.append(arrowGroup);
+     addTap(topRow, 'Delete', 'Del');
++    addTap(topRow, 'Enter', 'Enter');
+ 
+     /* Row 2: One-shot sticky modifiers (physical keyboard order) + Copy/Paste + pinned Dismiss */
+     const botRow = el('div', null, 'keyBarRow');

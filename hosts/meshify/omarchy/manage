@@ -632,6 +632,9 @@ check_system_state() {
   if [[ -f $SCRIPT_DIR/setup-hey ]]; then
     HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-hey" check || report_error "Native hey binaries missing or stale"
   fi
+  if [[ -f $SCRIPT_DIR/setup-remote-access ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-remote-access" check || report_error "Remote access setup missing or stale"
+  fi
   if jq -e '.services[] | select(.setup == "hypr-computer" and .enabled != false)' "$MANIFEST" >/dev/null; then
     bash "$SCRIPT_DIR/setup-hypr-computer" check "$TARGET_HOME" || report_error "Hypr Computer install or MCP registrations missing or stale"
   fi
@@ -1304,6 +1307,9 @@ run_restore() {
   fi
   if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/setup-hey ]]; then
     HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-hey" restore
+  fi
+  if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/setup-remote-access ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-remote-access" restore
   fi
   run_service_setup_adapters
   restore_files
