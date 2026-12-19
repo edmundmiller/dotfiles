@@ -501,7 +501,7 @@ jobs:
             expected=$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEPLOY_SHA" --jq '.parents[0].sha')
           fi
           [[ $expected =~ ^[0-9a-f]{40}$ ]]
-          active=$(tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'test "$(hostname)" = nuc && nixos-version --configuration-revision')
+          active=$(tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'hostname | grep -Fxq nuc && nixos-version --configuration-revision')
           [[ $active == "dotfiles=$expected;"* ]]
       - name: Verify HA-runtime email receiver after activation
         id: health
