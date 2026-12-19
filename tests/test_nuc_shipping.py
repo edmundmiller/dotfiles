@@ -601,14 +601,16 @@ gh() {
         self.assertIn('mise run nuc revision "$DEPLOY_SHA"\n', deployment)
         self.assertIn("inputs.expected_sha", deployment)
         self.assertIn("mise run nuc revision", deployment)
-        for name in (
-            "Fetch, build, activate and verify on the NUC",
-            "Record deployed revision",
+        for name, condition in (
+            ("Fetch, build, activate and verify on the NUC",
+             "steps.revision.outputs.operation == 'deploy' || steps.revision.outputs.operation == 'repair-service'"),
+            ("Record deployed revision", "steps.revision.outputs.operation == 'deploy'"),
         ):
             self.assertIn(
-                f"- name: {name}\n        if: steps.revision.outputs.operation == 'deploy'\n",
+                f"- name: {name}\n        if: {condition}\n",
                 deployment,
             )
+        self.assertIn("NUC_REPAIR_TRANSACTION: ${{ inputs.operation == 'repair-service' && 'true' || 'false' }}", deployment)
         for name in (
             "Check live orb pilot capacity before activation",
             "Verify live orb pilot backend",
