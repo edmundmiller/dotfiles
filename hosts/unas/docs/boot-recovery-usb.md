@@ -1,22 +1,26 @@
 ---
-purpose: Boot UNAS from the Lexar rescue USB and choose a headless recovery method.
+purpose: Boot UNAS from a verified rescue USB and choose a headless recovery method.
 applies_to: UNAS firmware boot selection and remote access to the live rescue system.
 entrypoint: Verify current media contents and a bootable rescue image before selecting USB boot.
 verification: Confirm the rescue hostname over SSH; firmware shortcuts still need confirmation on UNAS.
 update_when: The motherboard, firmware boot sequence, or rescue image changes.
 ---
 
-# Boot UNAS from the Lexar rescue USB
+# Boot UNAS from a verified rescue USB
 
-## Media status at BIOS acceptance, November 10, 2026
+## Check the stick before booting
 
-At BIOS acceptance, the Lexar contained the FAT32 `UNAS_BIOS` partition and the
-BIOS 2601 CAP, not a bootable rescue system. Its original full-device rescue image and checksum
-receipts remain preserved on NUC-local storage. Do not follow the boot steps
-below with BIOS-only media. Recheck the stick's current contents before use.
-Restoring that image or preparing a
-different rescue stick requires exact-device approval and verification; it was
-not part of the accepted BIOS update. Preserve the saved image unchanged.
+The Lexar ending in `PN9U` is reserved for the NUC. Use a separate stick for
+the NAS. On December 18, 2026, the image booted as USB media in a UEFI VM.
+SSH login worked, and the on-image instructions recovered a home file and
+both current and snapshot copies of a document from synthetic Btrfs storage.
+All four virtual disk checksums stayed unchanged. No physical stick was written.
+
+Look for `UNAS_RESCUE` on the whole USB device with `lsblk -f`. Neither the
+`UNAS_BIOS` volume used for BIOS 2601 nor `nixos-minimal-26.05-x86_64` identifies
+the custom image. Confirm the image checksum before relying on headless access.
+Keep the original full-device image and checksum receipts on the NUC unchanged.
+Writing the stick and rebooting the NAS each require explicit approval.
 
 See the [accepted firmware record](../README.md#accepted-firmware-update-november-10-2026).
 The boot instructions below apply only to verified bootable rescue media.
@@ -33,11 +37,11 @@ Do not use a guessed sequence of arrow keys without seeing the boot menu.
 
 ## Select the USB at startup
 
-1. Plug in the Lexar USB stick and connect Ethernet before powering on.
+1. Plug in the verified rescue stick and connect Ethernet before powering on.
 2. Power on and repeatedly tap **Delete** to enter BIOS.
 3. Press **F8** to open the boot menu.
-4. Select **UEFI: Lexar USB Flash Drive**, or the equivalent Lexar UEFI entry,
-   and press **Enter**. Prefer UEFI if both UEFI and legacy entries appear.
+4. Select the **UEFI** entry matching the rescue stick's model and press
+   **Enter**. Stop if you cannot distinguish it from other USB devices.
 
 Secure Boot must be disabled for this image. If the USB is missing from the
 menu, check the connection and firmware USB boot settings against the board's
@@ -55,18 +59,18 @@ name, look for `unas-rescue` in the router's DHCP leases and connect to that
 address. The rescue system generates fresh SSH host keys each boot; verify a
 changed fingerprint at the console rather than disabling host-key checking.
 
-This is a live rescue environment with Determinate Nix, SSH, and ZFS tools.
-It does not automatically install NixOS, format disks, or import NAS pools.
-Inspect the actual disks over SSH before choosing a repair. The configured
-`zroot` pool contains home directories as well as the OS, so wiping the OS
-disk is not a data-preserving reinstall.
+This live environment includes Determinate Nix, SSH, Btrfs and legacy ZFS tools.
+It does not automatically install NixOS, format disks or mount NAS data.
+The system NVMe holds homes and history alongside the OS. Follow the
+[read-only inspection steps](recovery-access.md#inspect-storage-without-changing-it)
+before choosing a repair.
 
 See the [image build instructions](../README.md#headless-recovery-usb) and
 `/etc/unas-recovery.txt` on the running USB for further recovery guidance.
 
 ## Choose a headless boot method
 
-You can first try powering on with the Lexar inserted and no monitor attached.
+You can first try powering on with the rescue stick inserted and no monitor attached.
 It will boot automatically if the firmware already prioritizes that USB.
 Without knowing the boot order, this cannot be guaranteed.
 
@@ -81,6 +85,4 @@ Use a monitor and keyboard for the current recovery if automatic USB boot
 does not work. For recurring headless recovery on a consumer motherboard,
 an IP KVM with virtual media avoids needing physical console access each time.
 
-The rescue image has passed UEFI and legacy USB boot tests in virtual machines,
-including SSH login and data-preservation checks. Those tests do not confirm
-UNAS's physical firmware shortcuts or boot order.
+VM tests cannot confirm the physical stick, firmware shortcuts or boot order.

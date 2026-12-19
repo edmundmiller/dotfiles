@@ -15,7 +15,10 @@
 
   networking.hostName = "unas-rescue";
   boot.loader.timeout = lib.mkForce 5;
-  boot.supportedFilesystems = [ "zfs" ];
+  boot.supportedFilesystems = [
+    "btrfs"
+    "zfs"
+  ];
   # Upstream's optional latest-kernel entry disables ZFS. Keep the LTS entry.
   specialisation = lib.mkForce { };
   # Discovery is safe; pool imports and disk writes require inspection first.
@@ -76,7 +79,7 @@
   '';
 
   environment.etc."unas-recovery.txt".text = ''
-    UNAS data-preserving reinstall
+    UNAS read-only recovery (Btrfs)
 
     This USB boots a live system with Ethernet DHCP, SSH, Btrfs, and ZFS tools.
     It does not reinstall, partition, format, mount data filesystems, or import
@@ -85,16 +88,26 @@
     First inspect lsblk -f, findmnt, and /dev/disk/by-id. Confirm filesystem
     types, device identities, and existing mounts against the actual hardware;
     do not infer them from an old configuration or a pool name alone.
-    The NVMe and bulk storage may use Btrfs, older ZFS pools, or a mixture
-    during migration. An OS disk may also contain home directories and history.
+    NVMe: unas-system (89097bd0-010c-4b38-b618-eeac591a617c), plus FAT /boot.
+    Both 16 TB HDDs: unas-bulk (28175add-006e-4f18-93aa-e9bea3400d02), RAID1.
+    Leave unas-preserve and the old datatank disk alone. Do not run the
+    ZFS-only hey unas-recover on this installation.
     Never run disko in format/destroy mode, wipefs, mkfs, zpool create, or any
     command that recreates an existing filesystem or pool.
 
-    Inspect existing filesystems read-only before planning any writes. An
-    authorized Btrfs inspection mount needs ro,rescue=nologreplay. Add subvolid=5
-    only when explicitly inspecting the filesystem top level. ro alone can
-    replay the tree log. Inspect ZFS discovery with zpool import, then use
-    verified pool identities for any separately authorized read-only imports.
+    After verifying identities, inspect the top levels separately as root.
+    Confirm both RAID members with btrfs filesystem show. Stop on missing
+    devices or unexpected mounts. ro alone can replay the tree log.
+      mkdir -p /mnt/system /mnt/bulk /mnt/esp
+      mount -o ro,rescue=nologreplay,subvolid=5 UUID=89097bd0-010c-4b38-b618-eeac591a617c /mnt/system
+      mount -o ro,rescue=nologreplay,subvolid=5 UUID=28175add-006e-4f18-93aa-e9bea3400d02 /mnt/bulk
+      mount -o ro UUID=EA30-1CBB /mnt/esp
+      findmnt -R /mnt/system; findmnt -R /mnt/bulk; findmnt /mnt/esp
+      ls -l /mnt/system/@nix/var/nix/profiles/system* /mnt/esp/loader/entries
+    Inspect @root, @home, @var, @legacy-zfs and @snapshots on system.
+    Read documents from /mnt/bulk/@docs, not @data/docs. Copy recovered
+    files to separate storage. Unmount each inspection mount when finished.
+
     Preserve Btrfs subvolumes and snapshots, ZFS datasets and snapshots, home
     data, installed SSH host keys, secrets, service state, and existing history.
     Reinstall into the existing mounted filesystems, without repartitioning.

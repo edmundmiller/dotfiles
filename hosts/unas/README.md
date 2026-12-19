@@ -273,9 +273,9 @@ hosts-vm` on x86_64 Linux with KVM to repeat the host suite.
 ## Headless recovery USB
 
 For the firmware key sequence, SSH connection, and remote-console options, see
-[Boot UNAS from the Lexar rescue USB](docs/boot-recovery-usb.md).
-At BIOS acceptance, the Lexar held the BIOS update file, not the rescue image.
-Verify its current contents and bootable rescue media before using those steps.
+[Boot UNAS from a verified rescue USB](docs/boot-recovery-usb.md).
+The Lexar is reserved for the NUC. The Btrfs image passed a UEFI VM recovery
+test on December 18, 2026. It still needs a separate stick and readback test.
 The older [redeployment guide](docs/redeploy-from-rescue.md) describes ZFS pool
 recovery. Do not apply its storage assumptions to the migrated Btrfs layout.
 

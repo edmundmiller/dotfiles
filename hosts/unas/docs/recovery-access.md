@@ -26,8 +26,10 @@ env -u NIXPKGS_CONFIG NIX_PATH= nix-build \
 
 The ISO is under `/tmp/unas-rescue-result/iso/`. Building source does not update
 an existing USB stick. Writing a verified USB device requires separate operator
-authorization, followed by a boot and login test of that physical media.
-Access tests against an older USB do not verify this new image.
+authorization. After writing, compare the SHA-256 of exactly the ISO byte count
+read back from the whole stick with the build. Boot that readback as USB media
+in a UEFI VM and check SSH before relying on it. A physical boot is a separate
+test and requires approval.
 
 ## Connect using an existing owner key
 
@@ -54,12 +56,26 @@ available, use the local console rather than weakening SSH policy.
 ## Inspect storage without changing it
 
 Read `/etc/unas-recovery.txt` on the running image. Inspect `lsblk -f`, `findmnt`,
-and `/dev/disk/by-id` before selecting any device. NVMe and bulk storage may use
-Btrfs, older ZFS pools, or a mixture during migration. A separately authorized
-Btrfs inspection mount needs `ro,rescue=nologreplay`. Add `subvolid=5` only when
-explicitly inspecting the filesystem top level. `ro` alone can replay the tree log.
-Preserve existing subvolumes, datasets, snapshots, host keys, secrets, and history.
-Do not format storage or assume the checkout describes the physical disks.
+and `/dev/disk/by-id` before selecting any device. Compare the UUIDs with
+[disko.nix](../disko.nix) and confirm both 16 TB members of `unas-bulk` with
+`btrfs filesystem show`. Stop on missing members, mismatched IDs or unexpected
+mounts. Leave `unas-preserve` and the old `datatank` disk alone.
+
+The on-image commands mount the Btrfs top levels with
+`ro,rescue=nologreplay,subvolid=5`. `ro` alone can replay the tree log.
+Check `findmnt` for `ro` on each mount before copying files elsewhere.
+
+| Inspection path                     | What to check                                                                                                                        |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `/mnt/system`                       | `@root`, `@home`, `@var`, `@legacy-zfs` and `@snapshots`                                                                             |
+| `/mnt/system/@nix/var/nix/profiles` | Inspect `system` and its generation link with `ls -l`. Absolute store links refer to the installed `@nix/store`, not the live store. |
+| `/mnt/esp/loader/entries`           | Boot entries on the NVMe FAT partition normally mounted at `/boot`                                                                   |
+| `/mnt/bulk`                         | `@docs`, `@backup`, media subvolumes, `@snapshots` and `@legacy-zfs-copy` are siblings of `@data`, not children.                     |
+
+Copy recovered files to separate storage and verify their contents. Unmount
+each inspection path when finished. These mounts do not form a chroot. Do not
+run `hey unas-recover`: it expects the retired ZFS layout. A repair or reinstall
+requires a separate plan and approval.
 
 ## Optional explicit public-key file
 
