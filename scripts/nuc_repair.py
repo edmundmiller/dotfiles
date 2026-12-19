@@ -1,0 +1,186 @@
+"""Dotfiles owns the allowed transformation. Pi supplies no shell, path or patch."""
+
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+WORKFLOW = ".github/workflows/deploy-nuc.yml"
+HEALTH = "Verify HA-runtime email receiver after activation"
+GOOD = r'''            probe_rc=0
+            curl -fsS --max-time 5 -o /dev/null -w "gatus:8084 HTTP %{http_code}\n" http://127.0.0.1:8084/health || probe_rc=$?
+            curl -fsS --max-time 5 -o /dev/null -w "ha-monitor:8124 HTTP %{http_code}\n" http://127.0.0.1:8124/health || probe_rc=$?
+            exit "$probe_rc"
+'''
+BAD = GOOD.replace("probe_rc", "status")
+
+
+def candidate(proposal, *, enabled, run, failed_steps, main, source):
+    """Only proposal comes from Pi. The owner reads the rest independently."""
+    if enabled != "probe-only" or not re.fullmatch(r"[0-9a-f]{40}", main):
+        raise ValueError("Disabled or stale deployment")
+    if (run["head_repository"]["full_name"] != "edmundmiller/dotfiles" or run["head_branch"] != "main"
+            or run["path"] != WORKFLOW or run["event"] != "workflow_dispatch" or run["head_sha"] != main
+            or run["display_title"] != f"Deploy NUC {main}" or run["conclusion"] != "failure"
+            or run["status"] != "completed" or failed_steps != [HEALTH]):
+        raise ValueError("Not an isolated health probe failure")
+    if proposal != {"fix": "zsh-probe-rc", "run": run["id"], "attempt": run["run_attempt"], "base": main}:
+        raise ValueError("Proposal does not match the failed attempt")
+    if source.count(BAD) != 1 or GOOD in source:
+        raise ValueError("No unique known regression")
+    return source.replace(BAD, GOOD)
+
+
+def restore_source(*, enabled, main, repair, parent, current):
+    """Only restore this workflow edit if it is still the exact deployed diff."""
+    if (enabled != "probe-only" or main != repair or not re.fullmatch(r"[0-9a-f]{40}", repair)
+            or parent.count(BAD) != 1 or GOOD in parent or current != parent.replace(BAD, GOOD)):
+        raise ValueError("Refusing to restore over a different change")
+    return parent
+
+
+REPO = "edmundmiller/dotfiles"
+API = f"repos/{REPO}"
+ACTIVE = "Confirm unchanged NUC generation for probe repair"
+MODE = "probe-only"
+
+
+def api(path, body=None):
+    args = ["gh", "api", path]
+    if body is not None:
+        args.extend(["--input", "-"])
+    return json.loads(subprocess.check_output(args, input=json.dumps(body) if body else None,
+                                              text=True, timeout=30))
+
+
+def source_at(sha):
+    return base64.b64decode(api(f"{API}/contents/{WORKFLOW}?ref={sha}")["content"]).decode()
+
+
+def notify(action, run):
+    body = json.dumps(dict(action=action, run=run["id"], attempt=run["run_attempt"], base=run["head_sha"])).encode()
+    query = urlencode({"audience": "incident-pi:" + hashlib.sha256(body).hexdigest()})
+    request = Request(os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&" + query,
+                      headers={"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
+    with urlopen(request, timeout=15) as response:
+        token = json.load(response)["value"]
+    endpoint = "https://family-ops-issues-dispatcher.edmund-a-miller.workers.dev/nuc"
+    with urlopen(Request(endpoint, data=body, headers={"Authorization": "Bearer " + token,
+                 "Content-Type": "application/json"}), timeout=115) as response:
+        if action == "escalate":
+            if response.status != 202:
+                raise ValueError("Escalation not accepted")
+            return
+        return json.loads(response.read(512))
+
+
+def steps(run, result):
+    jobs = api(f'{API}/actions/runs/{run["id"]}/attempts/{run["run_attempt"]}/jobs?per_page=100')
+    if len(jobs["jobs"]) != jobs["total_count"]:
+        raise ValueError("Incomplete run evidence")
+    return [step["name"] for job in jobs["jobs"] for step in job.get("steps", []) if step["conclusion"] == result]
+
+
+def check_host(sha, operation):
+    receipt = api(f"{API}/actions/workflows/deploy-nuc.yml/dispatches", {
+        "ref": "main", "inputs": {"operation": operation, "expected_sha": sha}, "return_run_details": True})
+    deadline = time.monotonic() + 660
+    while time.monotonic() < deadline:
+        check = api(f'{API}/actions/runs/{receipt["workflow_run_id"]}')
+        if check["status"] == "completed":
+            passed = steps(check, "success")
+            if (check["conclusion"] != "success" or check["head_sha"] != sha or ACTIVE not in passed
+                    or (operation == "repair-after" and HEALTH not in passed)):
+                raise ValueError("Unverified generation or health")
+            return
+        time.sleep(10)
+    raise TimeoutError("Probe verification timed out")
+
+
+def publish(expected, text, title):
+    mutation = "mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}"
+    data = {"branch": {"repositoryNameWithOwner": REPO, "branchName": "main"}, "expectedHeadOid": expected,
+            "message": {"headline": title}, "fileChanges": {"additions": [
+                {"path": WORKFLOW, "contents": base64.b64encode(text.encode()).decode()}]}}
+    return api("graphql", {"query": mutation, "variables": {"input": data}})["data"]["createCommitOnBranch"]["commit"]["oid"]
+
+
+def head():
+    return api(f"{API}/git/ref/heads/main")["object"]["sha"]
+
+
+def release(base, source, fixed, run):
+    check_host(base, "repair-before")
+    if api(f'{API}/actions/runs/{run["id"]}')["run_attempt"] != run["run_attempt"]:
+        raise ValueError("Superseded failure")
+    repair = publish(base, fixed, "Keep both NUC health checks working under zsh")
+    try:
+        check_host(repair, "repair-after")
+        if head() != repair or source_at(repair) != fixed:
+            raise ValueError("Unverified publication")
+    except Exception:
+        restored = restore_source(enabled=MODE, main=head(), repair=repair, parent=source, current=source_at(repair))
+        rollback = publish(repair, restored, "Restore NUC probe source after failed verification")
+        if head() != rollback or source_at(rollback) != source:
+            raise ValueError("Rollback unverified")
+        print("Restored exact previous workflow", rollback)
+        raise
+    print("Verified probe repair", repair)
+
+
+def replay(fixed, original):
+    # Execute only the fixed, allowlisted fragment with local stand-ins for both endpoints.
+    if fixed != original.replace(BAD, GOOD):
+        raise ValueError("Unexpected edit")
+    for fragment, failure, expected in [(BAD, 0, 1), (GOOD, 0, 0), (GOOD, 1, 22), (GOOD, 2, 22)]:
+        script = 'readonly status=0; n=0; fail=$1; curl() { n=$((n+1)); echo "$n"; if (( n == fail )); then return 22; fi; }\n'
+        result = subprocess.run(["bash", "-ec", script + fragment, "probe", str(failure)],
+                                capture_output=True, text=True, timeout=5)
+        if result.returncode != expected or (fragment == GOOD and result.stdout != "1\n2\n"):
+            raise ValueError("Unexpected probe behavior")
+    revision = hashlib.sha256(fixed.encode()).hexdigest()[:40]
+    if restore_source(enabled=MODE, main=revision, repair=revision, parent=original, current=fixed) != original:
+        raise ValueError("Restore failed")
+    print("Historical failure reproduced; live proposal verified both probes and each failure; source restored in memory")
+
+
+def main(command):
+    if command == "replay":
+        run = api(f"{API}/actions/runs/50195390989/attempts/1")
+    else:
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
+        if command == "escalate":
+            return notify("escalate", event)
+        run = api(f'{API}/actions/runs/{event["id"]}')
+        if run["run_attempt"] != event["run_attempt"]:
+            raise ValueError("Superseded attempt")
+    base = run["head_sha"]
+    source = source_at(base)
+    failed = steps(run, "failure")
+    receipt = Path(os.environ["RUNNER_TEMP"]) / "proposal.json"
+    if command == "release":
+        proposal = json.loads(receipt.read_text())
+    else:
+        action = "probe" if BAD in source and failed == [HEALTH] else "unknown"
+        proposal = notify("replay" if command == "replay" else action, run)
+    fixed = candidate(proposal, enabled=MODE, run=run, failed_steps=failed,
+                      main=base if command == "replay" else head(), source=source)
+    if command == "replay":
+        replay(fixed, source)
+    elif command == "propose":
+        receipt.write_text(json.dumps(proposal))
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print("fix=zsh-probe-rc", file=output)
+    elif command == "release":
+        release(base, source, fixed, run)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

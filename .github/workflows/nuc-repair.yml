@@ -1,0 +1,46 @@
+name: Incident Pi NUC repair
+on:
+  workflow_dispatch: {} # Fixed historical replay only. No writer or host access.
+  workflow_run:
+    workflows: [Deploy NUC, NUC rollout]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+jobs:
+  repair:
+    if: >-
+      github.repository == 'edmundmiller/dotfiles' && github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch == 'main' &&
+        !startsWith(github.event.workflow_run.display_title, 'Check NUC probe ') &&
+        contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)))
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Replay the isolated probe failure and restore its source
+        if: github.event_name == 'workflow_dispatch'
+        run: python3 scripts/nuc_repair.py replay
+      - name: Ask for a named proposal
+        if: github.event_name == 'workflow_run'
+        id: proposal
+        run: python3 scripts/nuc_repair.py propose
+      - name: Publish only the approved probe edit and verify the same host
+        if: steps.proposal.outputs.fix == 'zsh-probe-rc' && github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ secrets.DOTFILES_SHIP_TOKEN }}
+        run: python3 scripts/nuc_repair.py release
+      - name: Escalate an unresolved failure once
+        if: failure() && github.event_name == 'workflow_run'
+        run: python3 scripts/nuc_repair.py escalate
