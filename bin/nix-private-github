@@ -9,11 +9,17 @@ deploy_published=""
 ha_domains=0
 ha_restart_planned=0
 preserve_ha_requested=0
+repair_transaction=0
 deploy_source_owner="${SUDO_USER:-${USER:-unknown}}"
 deploy_allow_stale="${NIXOS_DEPLOY_ALLOW_STALE:-0}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --nuc-deploy-repair-transaction)
+      repair_transaction=1
+      preserve_ha_requested=1
+      shift
+      ;;
     --nuc-deploy-expected-main=*)
       deploy_expected_main="${1#*=}"
       if [[ ! "$deploy_expected_main" =~ ^[0-9a-f]{40}$ ]]; then
@@ -111,6 +117,10 @@ if [[ "$ha_domains" == 1 && ( -z "$deploy_published" || "$deploy_action" != swit
   echo 'HA domains require a published, HA-preserving switch' >&2
   exit 64
 fi
+if [[ "$repair_transaction" == 1 && ( -z "$deploy_expected_main" || "$deploy_action" != switch || "$ha_domains" == 1 ) ]]; then
+  echo 'Repair recovery requires an exact-main, HA-preserving whole-host switch' >&2
+  exit 64
+fi
 
 # These options bind the fetched source as well as live main. A matching approval
 # must not accidentally accompany another flake, a local tree, or rollback.
@@ -173,6 +183,8 @@ write_deploy_owner() {
   } >"$owner_file"
 }
 deploy_child_pid=""
+repair_started=0
+repair_interrupted=0
 # shellcheck disable=SC2329 # Invoked by signal traps.
 forward_deploy_signal() {
   local signal="$1"
@@ -181,6 +193,11 @@ forward_deploy_signal() {
   if [[ -n "$deploy_child_pid" ]] && kill -0 "$deploy_child_pid" 2>/dev/null; then
     kill -s "$signal" "$deploy_child_pid" 2>/dev/null || true
     wait "$deploy_child_pid" 2>/dev/null || true
+  fi
+  # Let the transaction check and restore its captured closure before exiting.
+  if [[ "$repair_transaction" == 1 && "$repair_started" == 1 ]]; then
+    repair_interrupted=1
+    return
   fi
   exit "$exit_code"
 }
@@ -314,15 +331,67 @@ fi
 
 write_deploy_owner
 
+# This fixed health contract never invokes a provider or mutates application data.
+repair_units=()
+repair_health() {
+  local port unit failed_units revision
+  for unit in home-assistant.service gatus.service gatus-email.service gatus-notion.service hass-health.timer tailscaled.service sshd.service; do
+    systemctl is-active --quiet "$unit" || return
+  done
+  for port in 8084 8124; do
+    curl -fsS --max-time 5 "http://127.0.0.1:$port/health" >/dev/null || return
+  done
+  curl -fsS --max-time 5 http://127.0.0.1:8123/manifest.json >/dev/null || return
+  for port in 8125 8126; do
+    curl -fsS --max-time 5 "http://127.0.0.1:$port/health" |
+      jq -e '.pending == 0 and .delivery_errors == 0 and .oldest_pending_seconds == 0 and .queue_used == 0' >/dev/null || return
+  done
+  if [[ "$(systemctl show note4c-voice.path -p LoadState --value)" == loaded ]]; then
+    systemctl is-active --quiet note4c-voice.path || return
+    if [[ ! -e /dev/amp-note4c-port/serial ]]; then
+      test "$(systemctl show note4c-voice.service -p ActiveState --value)" = inactive || return
+    fi
+  fi
+  revision=$(nixos-version --configuration-revision) || return
+  if [[ "$(readlink -f /run/current-system)" == "${target:-}" ]]; then
+    [[ "$revision" =~ ^dotfiles=$deploy_expected_main\;agents-workspace=[0-9a-f]{40}$ ]] || return
+    failed_units=$(systemctl --failed --plain --no-legend --no-pager) || return
+    test -z "$failed_units" || return
+    for unit in "${repair_units[@]}"; do
+      if [[ "$unit" == note4c-voice.service && ! -e /dev/amp-note4c-port/serial ]]; then continue; fi
+      systemctl is-active --quiet "$unit" || return
+    done
+  else
+    test "$revision" = "$old_revision" || return
+  fi
+  test "$(systemctl show home-assistant.service -p MainPID -p ActiveEnterTimestampMonotonic)" = "$ha_before"
+}
+
+repair_ready() {
+  local attempt deadline=$((SECONDS + 90))
+  for ((attempt=0; attempt<30 && SECONDS<deadline; attempt++)); do
+    if repair_health; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
+
 if [[ "$deploy_action" == switch ]]; then
   # Build and compare the entire selected generation under the existing host
   # deployment lock. Never disable restarts to hide an incompatible closure.
   old_system="$(readlink -f /run/current-system)"
-  printf 'configurationRevisionBefore=%s\n' "$(nixos-version --configuration-revision)"
+  old_revision="$(nixos-version --configuration-revision)"
+  printf 'configurationRevisionBefore=%s\n' "$old_revision"
   printf 'activeSystemBefore=%s\n' "$old_system"
   systemctl is-active --quiet home-assistant.service
   test "$(systemctl show home-assistant.service -p NeedDaemonReload --value)" = no
   ha_before="$(systemctl show home-assistant.service -p MainPID -p ActiveEnterTimestampMonotonic)"
+  if [[ "$repair_transaction" == 1 ]]; then
+    # Retain the actual active closure, not the failed source revision. A build
+    # refusal can leave the host several commits behind main.
+    repair_health
+    test -x "$old_system/bin/switch-to-configuration"
+  fi
   if [[ "$ha_domains" == 1 ]]; then
     target="$(nix build --no-link --print-out-paths --accept-flake-config --max-jobs 1 --expr "
       let source = builtins.getFlake \"github:edmundmiller/dotfiles/$deploy_published\";
@@ -392,6 +461,9 @@ if [[ "$deploy_action" == switch ]]; then
   if [[ -x /run/current-system/sw/bin/nuc-agent-restart-guard ]]; then
     /run/current-system/sw/bin/nuc-agent-restart-guard <<<"$plan"
   fi
+  if [[ "$repair_transaction" == 1 ]]; then
+    mapfile -t repair_units < <(grep -oE '[a-zA-Z0-9@_.:-]+\.service' <<<"$plan" | sort -u)
+  fi
 fi
 
 if [[ "$ha_domains" == 1 ]]; then
@@ -401,6 +473,7 @@ if [[ "$ha_domains" == 1 ]]; then
     exit 0
   fi
 fi
+repair_started=1
 "$@" &
 deploy_child_pid=$!
 set +e
@@ -408,6 +481,38 @@ wait "$deploy_child_pid"
 status=$?
 set -e
 deploy_child_pid=""
+if [[ "$repair_transaction" == 1 ]]; then
+  if [[ $status == 0 && "$repair_interrupted" == 0 ]] && test "$(readlink -f /run/current-system)" = "$target" && repair_ready; then
+    echo 'repair_transaction=verified'
+  else
+    # Recovery stays inside this switch's lock. Never overwrite a different
+    # generation, accept a caller-selected old path, or retry an ambiguous write.
+    current=$(readlink -f /run/current-system)
+    if [[ "$current" != "$old_system" && "$current" != "$target" ]]; then
+      echo 'repair_rollback=unconfirmed unexpected active closure' >&2
+      exit 65
+    fi
+    reverse_plan=$("$old_system/bin/switch-to-configuration" dry-activate)
+    if grep -Eq '(home-assistant|postgresql[^ ]*|dbus|bluetooth|networking|systemd-udevd|systemd-networkd|NetworkManager|systemd-resolved)\.service' <<<"$reverse_plan"; then
+      echo 'repair_rollback=unconfirmed reverse activation may interrupt HA' >&2
+      exit 65
+    fi
+    nuc-agent-restart-guard <<<"$reverse_plan"
+    if [[ -x "$target/sw/bin/nuc-agent-restart-guard" ]]; then
+      "$target/sw/bin/nuc-agent-restart-guard" <<<"$reverse_plan"
+    fi
+    if [[ -x "$old_system/sw/bin/nuc-agent-restart-guard" ]]; then
+      "$old_system/sw/bin/nuc-agent-restart-guard" <<<"$reverse_plan"
+    fi
+    nix-env --profile /nix/var/nix/profiles/system --set "$old_system"
+    "$old_system/bin/switch-to-configuration" switch
+    test "$(readlink -f /run/current-system)" = "$old_system"
+    repair_ready
+    echo 'repair_rollback=verified_previous_closure'
+    exit 65
+  fi
+fi
+repair_started=0
 if [[ $status != 0 && $deploy_action == switch ]]; then
   # A unit can fail after the new generation becomes active.
   printf 'configurationRevisionAfter=%s\n' "$(nixos-version --configuration-revision || echo unknown)"

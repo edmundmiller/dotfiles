@@ -29,15 +29,17 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@2cb76beab460be7e44442c7ebdcbc30b638416df
+        if: github.event_name == 'workflow_run'
       - name: Replay the isolated probe failure and restore its source
         if: github.event_name == 'workflow_dispatch'
         run: python3 scripts/nuc_repair.py replay
-      - name: Ask for a named proposal
+      - name: Attempt one scoped source repair before escalation
         if: github.event_name == 'workflow_run'
         id: proposal
         run: python3 scripts/nuc_repair.py propose
-      - name: Publish only the approved probe edit and verify the same host
-        if: steps.proposal.outputs.fix == 'zsh-probe-rc' && github.event_name == 'workflow_run'
+      - name: Independently admit, publish and verify the repair
+        if: contains(fromJSON('["zsh-probe-rc", "sandbox"]'), steps.proposal.outputs.fix) && github.event_name == 'workflow_run'
         env:
           GH_TOKEN: ${{ secrets.DOTFILES_SHIP_TOKEN }}
         run: python3 scripts/nuc_repair.py release

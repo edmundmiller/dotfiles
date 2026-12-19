@@ -16,6 +16,7 @@ on:
           - deploy
           - repair-before
           - repair-after
+          - repair-service
           - rollout
           - ha-reload
           - ha-diagnostics
@@ -444,12 +445,16 @@ jobs:
             exec sudo -n uv run --no-project --script - --network-sources
           ' < modules/services/hass/climate-entity-diagnostics.py
       - name: Fetch, build, activate and verify on the NUC
-        if: steps.revision.outputs.operation == 'deploy'
+        if: steps.revision.outputs.operation == 'deploy' || steps.revision.outputs.operation == 'repair-service'
         env:
           NUC_PRESERVE_HA: ${{ inputs.preserve_ha && 'true' || 'false' }}
+          NUC_REPAIR_TRANSACTION: ${{ inputs.operation == 'repair-service' && 'true' || 'false' }}
         shell: bash
         run: |
           set -euo pipefail
+          # Repair health checks and captured-closure recovery run inside the
+          # host guard's lock, before it reports success. Do not separate them
+          # into a later SSH session that has already released rollback custody.
           nixpkgs=$(jq -er '.nodes[.nodes[.root].inputs.nixpkgs].locked.rev' flake.lock)
           nix shell "github:NixOS/nixpkgs/$nixpkgs#mise" --command \
             env MISE_TRUSTED_CONFIG_PATHS="$PWD" mise run nuc revision "$DEPLOY_SHA"
