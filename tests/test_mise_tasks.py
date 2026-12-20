@@ -191,6 +191,7 @@ class MiseTasksTests(unittest.TestCase):
             'agent:context': [],
             'agent:start': ['agent-start'],
             'agent:sweep': ['agent-sweep'],
+            'asus': [],
             'bench': [],
             'check': [],
             'deploy': [],

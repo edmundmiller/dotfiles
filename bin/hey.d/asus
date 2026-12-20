@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#MISE description="Read and control Meshify's ASUS XG32UCWMG over DisplayPort"
+#MISE raw=true
+#MISE raw_args=true
+set -euo pipefail
+
+# Hyprland invokes this task outside mise. Serialize its recovery with manual switches.
+if [[ ${1-} == boost && -n ${XDG_RUNTIME_DIR-} ]]; then
+  exec 9>"$XDG_RUNTIME_DIR/asus-boost.lock"
+  flock -w 45 9
+fi
+exec "$(dirname "$0")/../hey-task-desktop" asus "$@"

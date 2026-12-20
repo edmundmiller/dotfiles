@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Only the monitor command belongs to dotfiles. Arch's hey-cli owns HEY mail.
+if [[ ${1-} == asus ]]; then
+  cd "$HOME/.config/dotfiles"
+  exec ./bin/hey "$@"
+fi
+exec /usr/bin/hey "$@"

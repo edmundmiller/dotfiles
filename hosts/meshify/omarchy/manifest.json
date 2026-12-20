@@ -48,6 +48,12 @@
       "sourceMode": "0644"
     },
     {
+      "source": "config/mise/conf.d/asus.toml",
+      "target": ".config/mise/conf.d/asus.toml",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/uwsm/env.d/90-pi-self-update",
       "target": ".config/uwsm/env.d/90-pi-self-update",
       "mode": "0644",
@@ -534,6 +540,11 @@
       "command": "chromium"
     },
     {
+      "name": "clang",
+      "manager": "repo",
+      "command": "clang"
+    },
+    {
       "name": "cmake",
       "manager": "repo",
       "command": "cmake"
@@ -542,6 +553,11 @@
       "name": "curl",
       "manager": "repo",
       "command": "curl"
+    },
+    {
+      "name": "ddcutil",
+      "manager": "repo",
+      "command": "ddcutil"
     },
     {
       "name": "git",
@@ -648,6 +664,11 @@
       "name": "pods",
       "manager": "repo",
       "command": "pods"
+    },
+    {
+      "name": "patch",
+      "manager": "repo",
+      "command": "patch"
     },
     {
       "name": "pipewire-alsa",

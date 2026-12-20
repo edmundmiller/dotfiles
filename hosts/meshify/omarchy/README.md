@@ -680,6 +680,36 @@ Set the TV output on the Deck under Settings → Display. For a 4K TV, choose
 
 ### ASUS XG32UCWMG on DP-3
 
+Run `hey asus` in a Meshify terminal for the active mode, Frame Rate Boost,
+brightness, contrast and input. The managed mise path reserves only `hey asus`
+outside the checkout; other commands still reach HEY mail. Requires `ddcutil`
+and System Setup → DDC/CI enabled. No ASUS software is required.
+
+Omarchy restore builds the Bend dispatcher and desktop tasks without Nix.
+After changing the Bend sources, run `hosts/meshify/omarchy/setup-hey restore`
+from the checkout. The Hyprland recovery hook uses the same desktop binary.
+
+```bash
+hey asus boost off     # Return from the 1080p/480 Hz mode to native resolution
+hey asus brightness 10
+hey asus contrast 80
+hey asus input dp      # dp, hdmi1, hdmi2, usb-c
+```
+
+Every five seconds Hyprland checks the awake panel's resolution in memory.
+At 1080p it runs `hey asus boost recover`, retrying every 30 seconds if needed.
+Only the awake ASUS on DisplayPort with both the 480 Hz mode list and the
+Boost flag set gets switched back. A 1080p game alone won't trigger it.
+Use `hey asus boost on` to keep Boost for this session until native mode
+returns. The physical button doesn't set that override.
+
+Omit the value to read. Changing input can disconnect DDC, so use the monitor
+to switch back if needed. Boost briefly blanks the panel. The CLI checks the
+advertised modes against bit 8 of VCP FD before changing it, following the
+[ASUS Windows library](https://github.com/ASUS-Display/asus-display-control/tree/b991646706a4c7386aa6dd5b67c115c78fc5e210/plugins/asus-display-control/server).
+If they disagree, use Gaming → Frame Rate Boost on the monitor. Boost off
+restores the 4K modes; DSC determines whether 240 Hz is available.
+
 | System Setup → DSC Support | Meshify direct DP 1.4                         | Mac via CalDigit TS5                                             |
 | -------------------------- | --------------------------------------------- | ---------------------------------------------------------------- |
 | On (current)               | `3840x2160@240`, scale 2; measured 240.016 Hz | Previously black or corrupt; bypass dock for ASUS                |

@@ -1,4 +1,5 @@
 import Base
+import ./asus.bend as Asus
 import ./os.bend as OS
 import ./posix.bend as Posix
 import ./task-context.bend as Context
@@ -32,11 +33,13 @@ type ContextDesktopTask is Data:
   BenchmarkZsh{mode: BenchmarkMode, args: List<&2, String>}
 
 type DesktopTask is Data:
+  Monitor{request: Asus.Request}
   ContextOperation{task: ContextDesktopTask}
   ConfigureCaches{mode: CacheMode}
 
 def spec() -> Cli.Cmd:
   TaskCli.tasks([
+    Asus.spec(),
     TaskCli.plain("ergodox:build", "Build Ergodox firmware"),
     TaskCli.plain("ergodox:edit", "Edit the Ergodox keymap"),
     TaskCli.task("ergodox:flash", "Flash Ergodox firmware", [Cli.arg("[HEX]", "Optional firmware file", [])]),
@@ -67,6 +70,11 @@ def cache_mode(apply: Bool) -> CacheMode:
       ApplyCaches{}
     case False{}:
       PreviewCaches{}
+
+def decode_asus(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
+  do Cli.Dec<DesktopTask>:
+    request : Asus.Request <- Asus.decode(m)
+    return Monitor{request}
 
 def decode_ergodox_build(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
   context_task(BuildFirmware{})
@@ -120,6 +128,7 @@ def decode_setup_caches(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
 # reports a task without a row, so names never need a match.
 def decode(+m: Cli.Matches) -> Cli.Dec(DesktopTask):
   Cli.route(DesktopTask, m, [
+    ("asus", decode_asus),
     ("ergodox:build", decode_ergodox_build),
     ("ergodox:edit", decode_ergodox_edit),
     ("ergodox:flash", decode_ergodox_flash),
@@ -452,6 +461,8 @@ def execute_context_task(ctx: Context.TaskContext, task: ContextDesktopTask) -> 
 
 def execute_desktop_task(task: DesktopTask) -> IO(Unit):
   match task:
+    case Monitor{request}:
+      Asus.execute(request)
     case ContextOperation{operation}:
       do IO<Unit>:
         ctx : Context.TaskContext <- Context.task_context()

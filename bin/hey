@@ -2,7 +2,10 @@
 set -euo pipefail
 
 # Run this checkout's package without changing the caller's task directory.
-root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+if ! command -v nix >/dev/null && [[ -x $HOME/.local/libexec/hey/hey ]]; then
+  exec "$HOME/.local/libexec/hey/hey" "$@"
+fi
 # Keep Nix's signal changes in a child, outside the eventual task process.
 output=$(nix build --no-link --print-out-paths --no-write-lock-file "$root#hey")
 exec "$output/bin/hey" "$@"
