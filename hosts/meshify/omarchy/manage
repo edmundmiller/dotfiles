@@ -1312,6 +1312,9 @@ run_restore() {
   restore_private_state
   restore_keyring_secrets
   restore_runtime_state
+  if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/setup-pi ]]; then
+    HOME="$TARGET_HOME" PI_CODING_AGENT_DIR="$TARGET_HOME/.pi/agent" "$SCRIPT_DIR/setup-pi"
+  fi
   run_check preserve
 }
 

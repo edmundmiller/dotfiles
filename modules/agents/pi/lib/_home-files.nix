@@ -8,6 +8,7 @@
   piSettingsValidated,
   piPermissionSystemConfig,
   promptLinks,
+  statusUi,
 }:
 
 let
@@ -46,14 +47,9 @@ promptLinks
   ".pi/agent/extensions/lib/review-screen.ts".source = "${piExtensions}/lib/review-screen.ts";
   ".pi/agent/extensions/generate-commit-message.ts".source =
     "${piExtensions}/generate-commit-message.ts";
-  ".pi/agent/extensions/sub-limits.ts".source = "${piExtensions}/sub-limits.ts";
-  ".pi/agent/extensions/pi-tool-display/config.json".text = builtins.toJSON {
-    registerReadToolOverride = false;
-    registerBashToolOverride = false;
-    registerToolOverrides = {
-      read = false;
-      bash = false;
-    };
+  ".pi/agent/extensions/sub-limits.ts" = {
+    enable = statusUi;
+    source = "${piExtensions}/sub-limits.ts";
   };
 
   ".pi/agent/extensions/prompt-url-widget.ts".source = "${piExtensions}/prompt-url-widget.ts";

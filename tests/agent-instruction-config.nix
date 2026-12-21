@@ -24,6 +24,7 @@ let
           pi = {
             enable = true;
             classifierModel = null;
+            packageProfiles = [ ];
             extraPackages = [ ];
             enabledModels = [ ];
             defaultProvider = null;

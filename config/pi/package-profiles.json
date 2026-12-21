@@ -1,0 +1,12 @@
+{
+  "desktop": ["~/.config/dotfiles/packages/pi-packages/pi-image-attachments"],
+  "coordination": [
+    { "source": "npm:pi-intercom@0.18.1", "skills": [] },
+    {
+      "source": "git:github.com/offline-ant/pi-semaphore",
+      "extensions": ["extensions/semaphore-locks.ts"],
+      "skills": []
+    }
+  ],
+  "diagnostics": ["npm:@howaboua/pi-observatory@0.0.6"]
+}

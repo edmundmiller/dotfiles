@@ -174,6 +174,25 @@ class ManageCliTest(unittest.TestCase):
         )
         return env
 
+    def test_pi_restore_uses_target_home_not_callers_agent(self) -> None:
+        self.write_minimal_module()
+        env = self.locked_install_environment()
+        env["PI_CODING_AGENT_DIR"] = str(self.root / "caller-agent")
+        setup = self.module / "setup-pi"
+        setup.write_text(
+            '#!/bin/sh\necho "$PI_CODING_AGENT_DIR" > "$HOME/agent-path"\n'
+        )
+        setup.chmod(0o755)
+        target = self.root / "alternate"
+        target.mkdir()
+        result = self.run_manage(
+            "restore", "--home", str(target), "--no-secrets", env=env
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            (target / "agent-path").read_text().strip(), str(target / ".pi/agent")
+        )
+
     def test_archive_restore_checks_drift_and_is_idempotent(self) -> None:
         self.write_minimal_module()
         env = self.locked_install_environment()

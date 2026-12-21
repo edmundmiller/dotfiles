@@ -1,0 +1,197 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# dependencies = ["json5"]
+# ///
+"""Apply the desktop Pi profile without Home Manager or replacing Omarchy's Pi."""
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import json5
+
+os.umask(0o077)
+root = Path(__file__).resolve().parents[3]
+config = root / "config/pi"
+packages = root / "packages"
+agent = Path(os.environ.get("PI_CODING_AGENT_DIR", Path.home() / ".pi/agent")).resolve()
+agent.mkdir(parents=True, exist_ok=True)
+
+
+def build(name, source, rev, patches):
+    # Cache patched sources outside discovery. A failed build leaves live links intact.
+    digest = hashlib.sha256(rev.encode())
+    for path in patches + (
+        [packages / "pistack/build.mjs", packages / "pistack/PI.md"]
+        if name == "pistack"
+        else []
+    ):
+        digest.update(path.read_bytes())
+    target = agent.parent / "builds" / f"{name}-{digest.hexdigest()[:16]}"
+    if target.exists():
+        return target
+    target.parent.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+
+        def run(*args):
+            subprocess.run(args, cwd=tmp, check=True, timeout=90)
+
+        run("git", "init", "-q")
+        run("git", "fetch", "-q", "--depth=1", source, rev)
+        run("git", "checkout", "-q", "--detach", rev)
+        run("git", "apply", *patches)
+        if name == "pistack":
+            run(
+                "node",
+                packages / "pistack/build.mjs",
+                tmp,
+                "out",
+                packages / "pistack/PI.md",
+            )
+            (Path(tmp) / "out").rename(target)
+        else:
+            shutil.rmtree(Path(tmp) / ".git")
+            Path(tmp).rename(target)
+    return target
+
+
+pstack = packages / "pistack"
+spec = json.loads((pstack / "package-harness.json").read_text())
+links = {
+    "packages/pistack": build(
+        "pistack", spec["source"], spec["ref"], [pstack / p for p in spec["patches"]]
+    ),
+    "packages/pi-github-tools": build(
+        "pi-github-tools",
+        "https://github.com/PriNova/pi-github-tools.git",
+        "bf229248c65fcbce77377c4b3918ddedfc80dcfd",
+        [packages / "pi-github-tools/patches/0001-use-host-peer-dependencies.patch"],
+    ),
+    "packages/pi-thimble": packages / "pi-packages/pi-thimble",
+    "keybindings.json": config / "keybindings.json",
+}
+for pattern in (
+    "extensions/*.ts",
+    "extensions/lib/*.ts",
+    "prompts/*.md",
+    "themes/dotfiles-*.json",
+):
+    for path in config.glob(pattern):
+        if not path.name.endswith(".test.ts"):
+            links[str(path.relative_to(config))] = path
+
+settings = agent / "settings.json"
+old = json.loads(settings.read_text()) if settings.exists() else {}
+profile = json5.loads(
+    (config / "settings.jsonc")
+    .read_text()
+    .replace("~/.pi/agent/packages/", "./packages/")
+)
+profile["shellCommandPrefix"] = 'eval "$(mise hook-env -s bash)"'
+profiles = json.loads((config / "package-profiles.json").read_text())
+for name in dict.fromkeys(old.get("dotfilesPackageProfiles", ["desktop"])):
+    profile["packages"] += profiles[name]
+profile["packages"] += [
+    "./packages/pi-github-tools",
+    "npm:@marckrenn/pi-sub-bar",
+    "git:github.com/Thinkscape/pi-status",
+]
+# sub-limits.ts already loads through extension discovery. Track managed entries
+# so a pin change or removal doesn't resurrect the old version as a user extra.
+state = agent / "dotfiles-packages.json"
+if state.exists():
+    previous = json.loads(state.read_text())
+else:
+    # Match the old defaults exactly, independent of future profile changes.
+    previous = [
+        "~/.config/dotfiles/packages/pi-packages/pi-image-attachments",
+        {"source": "npm:pi-intercom@0.18.1", "skills": []},
+        {
+            "source": "git:github.com/offline-ant/pi-semaphore",
+            "extensions": ["extensions/semaphore-locks.ts"],
+            "skills": [],
+        },
+        "npm:@howaboua/pi-observatory@0.0.6",
+        "npm:pi-tool-display",
+        "npm:@howaboua/pi-cache-hit-predictor@0.0.1",
+    ]
+    for prefix in ("git@gist.github.com:", "https://gist.github.com/"):
+        previous.append(
+            {
+                "source": f"git:{prefix}30c35e985b5ca59f8e6f69a66520d487.git",
+                "extensions": ["edit.ts"],
+                "skills": [],
+            }
+        )
+managed = profile["packages"].copy()
+for package in old.get("packages", []):
+    if package not in previous and package not in managed:
+        profile["packages"].append(package)
+# Earlier installs also loaded the edit gist directly, outside the package list.
+profile["extensions"] = [
+    path
+    for path in old.get("extensions", [])
+    if path != "./git/gist.github.com/null/30c35e985b5ca59f8e6f69a66520d487/edit.ts"
+]
+for path in (
+    "omarchy/extensions/web-fetch.ts",
+    "omarchy/extensions/footer.ts",
+    "omarchy-system-theme.ts",
+):
+    exclusion = f"-extensions/{path}"
+    if exclusion not in profile["extensions"]:
+        profile["extensions"].append(exclusion)
+
+binary = Path.home() / ".local/bin/qmd"
+if not shutil.which(str(binary)) and not shutil.which("qmd"):
+    prefix = agent.parent / "qmd"
+    subprocess.run(
+        [
+            "npm",
+            "install",
+            "--prefix",
+            prefix,
+            "--no-fund",
+            "--no-audit",
+            "@tobilu/qmd@2.9.0",
+        ],
+        check=True,
+        timeout=150,
+    )
+    target = prefix / "node_modules/.bin/qmd"
+    if not binary.is_symlink() or binary.readlink() != target:
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        binary.symlink_to(target)
+
+files = {
+    state.name: managed,
+    "extensions/pi-permission-system/config.json": json5.loads(
+        (config / "pi-permission-system.jsonc").read_text()
+    ),
+    "settings.json": old | profile,
+}
+backup = None
+for name, value in (links | files).items():
+    dest = agent / name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if name in links:
+        if dest.is_symlink() and dest.resolve() == value:
+            continue
+    else:
+        value = json.dumps(value, indent=2) + "\n"
+        if dest.is_file() and dest.read_text() == value:
+            continue
+    if dest.is_symlink() or dest.exists():
+        if backup is None:
+            backup = Path(tempfile.mkdtemp(prefix="pi-backup-", dir=agent.parent))
+            print("Pi backup:", backup)
+        (backup / name).parent.mkdir(parents=True, exist_ok=True)
+        dest.rename(backup / name)
+    if name in links:
+        dest.symlink_to(value)
+    else:
+        dest.write_text(value)

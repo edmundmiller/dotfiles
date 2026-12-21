@@ -175,12 +175,14 @@ let
       builtins.toJSON piPermissionParsedResult.value;
 
   desktopPiHost = ghosttyCfg.enable || config.modules.desktop.macos.enable || isDarwin;
+  packageProfiles = builtins.fromJSON (builtins.readFile "${configDir}/pi/package-profiles.json");
   settings = import ./lib/_settings.nix {
     inherit
       cfg
       lib
       piSettingsParsed
       ;
+    profilePackages = lib.concatMap (name: packageProfiles.${name}) (lib.unique cfg.packageProfiles);
     piGithubToolsPackage = pkgs.my.pi-github-tools;
     # https://mise.jdx.dev/agents.html: each Bash command gets the tools and
     # [env] of the directory it runs in, as an activated shell would.
@@ -298,6 +300,11 @@ in
         activation/rebuild remains non-fatal.
       '';
     };
+    packageProfiles = mkOption {
+      type = types.listOf (types.enum (builtins.attrNames packageProfiles));
+      default = lib.optional desktopPiHost "desktop";
+      description = "Pi package groups: desktop adds image attachments, coordination adds Intercom and semaphore locks, diagnostics enables Observatory recording.";
+    };
     extraPackages = mkOption {
       type = types.listOf (types.either types.str types.attrs);
       default = [ ];
@@ -327,6 +334,7 @@ in
     env.PATH = mkAfter [ "$HOME/.bun/bin" ];
     # PI_SKIP_VERSION_CHECK already set by llm-agents wrapper, but keep for bun-installed tools
     env.PI_SKIP_VERSION_CHECK = "1";
+    env.PI_EMPHASIS_GUIDANCE = "0";
     # Keep Pi pointed at the nix-managed agent root so package discovery,
     # settings.json, and permission policy files are loaded consistently.
     # Individual writable files (sessions, auth, cache) live alongside the
@@ -348,6 +356,7 @@ in
       { lib, ... }:
       {
         home.file = import ./lib/_home-files.nix {
+          statusUi = cfg.statusUi.enable;
           inherit
             builtins
             configDir
