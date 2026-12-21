@@ -36,6 +36,7 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       base: ${{ steps.plan.outputs.base }}
+      hosts_vm: ${{ steps.plan.outputs.hosts_vm }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,6 +46,12 @@ jobs:
         run: |
           VALIDATION_BASE=$(python3 scripts/candidate_ci.py base)
           printf 'base=%s\n' "$VALIDATION_BASE" >> "$GITHUB_OUTPUT"
+          selection=$(python3 scripts/validation.py --ci --platform hosts-vm --plan)
+          jq -er '
+            if .platform == "hosts-vm" then "hosts_vm=true"
+            elif has("platform") and .platform == null then "hosts_vm=false"
+            else error("Invalid host VM plan") end
+          ' <<< "$selection" >> "$GITHUB_OUTPUT"
 
   checks:
     name: Checks (Linux)
@@ -299,6 +306,7 @@ jobs:
   vm-hosts:
     name: Host VM Tests (Linux)
     needs: plan
+    if: needs.plan.outputs.hosts_vm == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -335,6 +343,7 @@ jobs:
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           LINUX_RESULT: ${{ needs.checks.result }}
+          HOSTS_REQUIRED: ${{ needs.plan.outputs.hosts_vm }}
           HOSTS_RESULT: ${{ needs.vm-hosts.result }}
           DARWIN_REQUIRED: ${{ github.event_name == 'workflow_dispatch' && inputs.darwin }}
           DARWIN_RESULT: ${{ needs.darwin.result }}
@@ -343,8 +352,7 @@ jobs:
         run: |
           test "$PLAN_RESULT" = success
           test "$LINUX_RESULT" = success
-          test "$HOSTS_RESULT" = success
-          for result in "$DARWIN_REQUIRED:$DARWIN_RESULT" "$SERVICES_REQUIRED:$SERVICES_RESULT"; do
+          for result in "$HOSTS_REQUIRED:$HOSTS_RESULT" "$DARWIN_REQUIRED:$DARWIN_RESULT" "$SERVICES_REQUIRED:$SERVICES_RESULT"; do
             case "$result" in
               true:success|false:skipped) ;;
               *) echo "Required check did not succeed: $result"; exit 1 ;;

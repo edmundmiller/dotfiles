@@ -320,7 +320,14 @@ PLATFORM_PATHS = {
         "config/*",
     ],
     "services-vm": ["modules/services/*"],
-    "hosts-vm": ["*"],
+    "hosts-vm": [
+        "hosts/*",
+        "modules/*",
+        "default.nix",
+        "packages/*.nix",
+        "config/*.nix",
+        "scripts/*.nix",
+    ],
     "nixos": ["hosts/nuc/*", "modules/*", "packages/*", "config/*"],
 }
 
@@ -550,7 +557,7 @@ def plan(root, args):
             args.ci
             and not args.full
             and not matches(
-                files,
+                (f for f in files if target != "hosts-vm" or not f.lower().endswith(".md")),
                 PLATFORM_PATHS[target]
                 + [
                     "flake.nix",

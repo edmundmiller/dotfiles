@@ -738,8 +738,9 @@ Local CLI fixtures cover failure-to-issue creation, label-at-open, repeated atte
 - HA-runtime email receiver checks,
 - changed-unit health.
 
-Every CI run requires `hey check --platform hosts-vm` alongside the portable
-checks. On x86_64 Linux with KVM, this boots small guests for the NUC restart
+CI requires `hey check --platform hosts-vm` for host, shared Nix and validation
+changes, and when there is no comparison base. Docs-only changes skip the job.
+On x86_64 Linux with KVM, this boots small guests for the NUC restart
 guard, UNAS disk recovery and the NUC's LAN advertisement. The routing test
 uses an isolated Headscale network and runs Meshify's Omarchy recovery script
 on a Linux guest. It never joins the home tailnet. Darwin, service VM and full
