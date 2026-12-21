@@ -1,0 +1,10 @@
+[Unit]
+Description=Meshify Gaming native Steam Remote Play
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+RuntimeDirectory=meshify-gaming
+ExecStart=/usr/local/lib/meshify-gaming/session
+TimeoutStopSec=90

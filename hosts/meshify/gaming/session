@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+name=meshify-gaming
+run=/run/$name
+rm -f /run/meshify-deck/start
+arping -D -q -c 3 -I enp5s0 192.168.1.59 || { echo 'Address check failed for .59'; exit 1; }
+ui=none
+if [[ -e /run/meshify-setup ]]; then ui=vnc; fi
+mkdir -m755 /dev/meshify-gaming
+trap '
+  if [[ -n ${id:-} ]]; then docker stop -t 60 "$id" >/dev/null || echo "Check container state"; fi
+  find /dev/meshify-gaming -maxdepth 1 -type c -delete
+  rmdir /dev/meshify-gaming
+' EXIT
+trap 'exit 0' TERM INT
+
+# Start no services until the macvlan has its own firewall. Host UFW does
+# not cover this interface. Keep the control password out of Docker inspect.
+id=$(docker run -d --rm --name "$name" --hostname "$name" --network "$name" --ip 192.168.1.59 \
+  --device nvidia.com/gpu=all --device /dev/fuse --device /dev/uinput --shm-size 2g \
+  --cap-drop MKNOD --device-cgroup-rule 'c 13:* rw' -v /dev/meshify-gaming:/dev/input:ro \
+  --cap-add SYS_NICE --memory=18g --memory-swap=20g \
+  -v /var/lib/meshify-gaming/home:/home/default -v /var/lib/meshify-gaming/games:/mnt/games \
+  -e PUID=1000 -e PGID=1000 -e UMASK=077 -e TZ=America/Chicago -e 'USER_LOCALES=en_US.UTF-8 UTF-8' \
+  -e DISPLAY=:55 -e DISPLAY_SIZEW=1920 -e DISPLAY_SIZEH=1080 -e DISPLAY_REFRESH=60 -e DISPLAY_VIDEO_PORT= \
+  -e NVIDIA_PATCH_VERSION= -e ENABLE_SUNSHINE=false -e ENABLE_EVDEV_INPUTS=false -e ENABLE_STEAM=true \
+  -e STEAM_ARGS= -e WEB_UI_MODE="$ui" -e PORT_VNC=5900 -e ENABLE_VNC_AUDIO=false --entrypoint /bin/bash \
+  "$(cat /usr/local/lib/meshify-gaming/image)" -ec '
+    until test -e /tmp/firewall-ready; do sleep 1; done
+    USER_PASSWORD=$(od -An -N32 -tx1 /dev/urandom | tr -d " \n")
+    export USER_PASSWORD
+    exec /entrypoint.sh')
+pid=$(docker inspect -f '{{.State.Pid}}' "$id")
+net=(nsenter -t "$pid" -n)
+"${net[@]}" nft -f - <<'NFT'
+table inet gaming {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iifname lo accept
+    ct state established,related accept
+    ip saddr { 192.168.1.60, 192.168.1.241 } tcp dport 27031-27036 accept
+    ip saddr { 192.168.1.60, 192.168.1.241 } udp dport 27031-27036 accept
+  }
+}
+NFT
+docker exec "$id" touch /tmp/firewall-ready
+if [[ $ui == vnc ]]; then
+  "${net[@]}" socat "UNIX-LISTEN:$run/login,user=edmundmiller,mode=0600,fork" TCP4:127.0.0.1:5900 &
+fi
+idle=$SECONDS
+while [[ $(docker inspect -f '{{.State.Running}}' "$id") == true ]]; do
+  if [[ $ui == vnc && -n $("${net[@]}" ss -Hlt 'sport = :5900') ]]; then
+    touch "$run/login-ready"
+  fi
+  if [[ -n $("${net[@]}" ss -Hlt 'sport = :27036') ]]; then
+    touch "$run/ready"
+  else
+    rm -f "$run/ready"
+  fi
+  # Steam keeps control sockets and runtime helpers open between games.
+  processes=$(docker top "$id" -eo args)
+  if [[ -e /run/meshify-setup ]] || grep -Eq 'reaper SteamLaunch|SteamLaunch AppId=|PathOfExile' <<<"$processes"; then
+    idle=$SECONDS
+  elif ((SECONDS - idle >= 900)); then
+    docker exec -u default "$id" /usr/games/steam -shutdown
+    sleep 15
+    exit 0
+  fi
+  sleep 10
+done
+exit 1

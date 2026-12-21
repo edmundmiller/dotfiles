@@ -1,0 +1,16 @@
+Port 2223
+AddressFamily inet
+HostKey /home/edmundmiller/.local/state/meshify-gaming/host
+PidFile none
+AuthorizedKeysFile /home/edmundmiller/.local/state/meshify-gaming/authorized_keys
+AllowUsers edmundmiller@192.168.1.60 edmundmiller@192.168.1.241
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+DisableForwarding yes
+PermitTTY no
+PermitUserRC no
+ForceCommand /usr/local/lib/meshify-gaming/request
+LoginGraceTime 15
+MaxAuthTries 2

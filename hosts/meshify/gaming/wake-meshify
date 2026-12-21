@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+state=$HOME/.local/state/meshify-gaming
+exec >"$state/launcher.log" 2>&1
+python3 - <<'PY'
+import socket
+
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    packet = b'\xff' * 6 + bytes.fromhex('a8:5e:45:51:a2:e0'.replace(':', '')) * 16
+    sock.sendto(packet, ('255.255.255.255', 9))
+PY
+deadline=$((SECONDS + 180))
+while ((SECONDS < deadline)); do
+  if timeout 12 ssh -F /dev/null -4 -T -p 2223 -o BatchMode=yes -o ConnectTimeout=4 \
+    -o IdentitiesOnly=yes -o IdentityAgent=none -i "$state/start" -o StrictHostKeyChecking=yes \
+    -o UserKnownHostsFile="$state/known_hosts" edmundmiller@meshify.local start; then
+    exit 0
+  fi
+  sleep 4
+done
+zenity --error --timeout=15 --text='Meshify Gaming did not start. Check Meshify and your home network.'
+exit 1

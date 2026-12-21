@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $(hostname -s) == meshify && $USER == edmundmiller ]]
+umask 077
+state=$HOME/.local/state/meshify-gaming
+mkdir -p "$state"
+if [[ ! -e $state/host ]]; then
+  ssh-keygen -q -t ed25519 -N '' -f "$state/host"
+fi
+
+# Never reseed a library Steam has started updating independently.
+apps=$HOME/.local/share/Steam/steamapps
+manifest=appmanifest_2694490.acf
+game='Path of Exile 2'
+if [[ ! -d $state/games ]]; then
+  grep -Eq '"StateFlags"[[:space:]]+"4"' "$apps/$manifest"
+  stage=$(mktemp -d "$state/seed.XXXXXXXX")
+  dest=$stage/GameLibrary/Steam/steamapps
+  mkdir -p "$dest/common"
+  cp "$apps/$manifest" "$dest/"
+  cp -a --reflink=always "$apps/common/$game" "$dest/common/"
+  cmp "$apps/$manifest" "$dest/$manifest"
+  mv -T "$stage" "$state/games"
+fi

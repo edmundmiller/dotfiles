@@ -1,0 +1,15 @@
+[Unit]
+Description=Steam Deck start-only listener
+After=network.target
+
+[Service]
+User=edmundmiller
+NoNewPrivileges=yes
+RuntimeDirectory=meshify-deck
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/sshd -D -e -f /usr/local/lib/meshify-gaming/sshd_config
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

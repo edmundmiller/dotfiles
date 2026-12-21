@@ -1,0 +1,7 @@
+# Only new virtual Steam gamepads, never the workstation's physical input tree.
+SUBSYSTEM!="input", GOTO="meshify_end"
+KERNEL!="event[0-9]*|js[0-9]*", GOTO="meshify_end"
+TEST!="/dev/meshify-gaming", GOTO="meshify_end"
+ACTION=="remove", RUN+="/usr/bin/rm -f /dev/meshify-gaming/%k"
+ACTION=="add", DEVPATH=="/devices/virtual/input/*", ATTRS{name}=="Microsoft X-Box 360 pad *", ENV{ID_INPUT_JOYSTICK}=="1", RUN+="/usr/bin/mknod -m 0600 /dev/meshify-gaming/%k c %M %m", RUN+="/usr/bin/chown 1000:1000 /dev/meshify-gaming/%k"
+LABEL="meshify_end"

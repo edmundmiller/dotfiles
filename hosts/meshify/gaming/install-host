@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+[[ $(hostname -s) == meshify && $USER == edmundmiller ]]
+./prepare
+state=$HOME/.local/state/meshify-gaming
+[[ -s $state/authorized_keys ]] || { echo 'Run ./pair with the Deck awake first.'; exit 1; }
+/usr/bin/sshd -t -f "$PWD/sshd_config"
+if systemctl is-active --quiet meshify-gaming.service; then
+  echo 'Stop the gaming session before installing.' >&2
+  exit 1
+fi
+sudo -v
+sudo pacman -S --needed nvidia-container-toolkit tigervnc socat
+sudo systemctl start docker.service
+sudo systemctl restart nvidia-cdi-refresh.service
+sudo nvidia-ctk cdi list | grep -F nvidia.com/gpu=all
+sudo timeout 1800 docker pull "$(cat image)"
+if ! sudo docker network inspect meshify-gaming >/dev/null 2>&1; then
+  sudo docker network create -d macvlan -o parent=enp5s0 --subnet=192.168.1.0/24 \
+    --ip-range=192.168.1.59/32 --gateway=192.168.1.254 meshify-gaming
+fi
+data=/var/lib/meshify-gaming
+sudo install -d -m700 "$data"
+sudo install -d -o edmundmiller -g edmundmiller -m700 "$data/home"
+if ! sudo test -d "$data/games"; then
+  stage=$(sudo mktemp -d "$data/seed.XXXXXXXX")
+  sudo cp -a --reflink=always "$state/games/." "$stage/"
+  sudo mv -T "$stage" "$data/games"
+fi
+lib=/usr/local/lib/meshify-gaming
+sudo install -d "$lib"
+sudo install -m755 request session "$lib/"
+sudo install -m644 image sshd_config "$lib/"
+sudo install -m644 85-meshify-gaming.rules /etc/udev/rules.d/
+sudo udevadm control --reload
+sudo install -m644 meshify-*.service meshify-gaming.path /etc/systemd/system/
+sudo systemctl daemon-reload
+for addr in 192.168.1.60 192.168.1.241; do
+  sudo ufw allow in on enp5s0 from "$addr" to any port 2223 proto tcp comment 'Deck gaming start'
+done
+sudo systemctl enable --now meshify-deck.service meshify-gaming.path
+sudo touch /run/meshify-setup
+trap 'sudo rm -f /run/meshify-setup; sudo systemctl stop meshify-gaming.service' EXIT
+sudo systemctl start meshify-gaming.service
+echo 'Waiting for the private Steam desktop. Sign in, enable Remote Play, exit Steam, then close the viewer.'
+for _ in {1..300}; do
+  if [[ -S /run/meshify-gaming/login && -e /run/meshify-gaming/login-ready ]]; then
+    vncviewer -SendClipboard=0 -AcceptClipboard=0 /run/meshify-gaming/login
+    exit 0
+  fi
+  if ! systemctl is-active --quiet meshify-gaming.service; then break; fi
+  sleep 2
+done
+echo 'Setup failed. Check journalctl -u meshify-gaming.service -b.' >&2
+exit 1
