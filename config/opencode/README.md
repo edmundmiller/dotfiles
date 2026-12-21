@@ -24,10 +24,20 @@ OpenCode-only skills use `~/.config/opencode/skills/`.
 
 ## Plugin Management
 
-Plugins are not currently deployed by this module. V1 plugins (DCP,
-smart-title, the old `tool/` scripts) were removed; restore them from Git
-history only after porting to the V2 plugin API. Add a plugin only after
-wiring its source and explicit `opencode.jsonc` registration.
+On macOS, the module deploys the native desktop plugins `pr-status` and
+BetterUI 0.7.3 to `~/Library/Application Support/rune-opencode/plugins/`.
+BetterUI requires desktop plugin contract 1.22, provided by OpenCode Dev
+build 1547. The app asks for native trust approval; BetterUI requests
+`server-write` to send card answers to the current chat. Submitted form
+values reach that chat's model, so do not enter secrets into cards.
+
+BetterUI's upstream skill is installed only to
+`~/.config/opencode/skills/betterui/`, after the shared skills activation
+replaces that directory. The plugin and skill use the same pinned release.
+
+These desktop plugins are separate from server plugins registered in
+`opencode.jsonc`. V1 plugins (DCP, smart-title, the old `tool/` scripts) were
+removed; restore them from Git history only after porting to the V2 plugin API.
 
 ### Plugin Cache & Updates
 

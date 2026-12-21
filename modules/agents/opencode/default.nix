@@ -11,6 +11,10 @@ let
   cfg = config.modules.agents.opencode;
   ghosttyCfg = config.modules.desktop.term.ghostty;
   inherit (config.dotfiles) configDir;
+  betteruiPlugin = pkgs.fetchzip {
+    url = "https://github.com/anak1n-twelf/rune-betterui/releases/download/v0.7.3/betterui-0.7.3.zip";
+    hash = "sha256-wCDK5+6y13w9OWaGEFeU1gk8FegELdZBYw6XSnLrbhI=";
+  };
 in
 {
   options.modules.agents.opencode = {
@@ -49,6 +53,11 @@ in
         # OpenCode Dev still reads desktop plugins from Rune's data directory.
         # The app asks once before running it, and again whenever its files change.
         home.file = lib.optionalAttrs isDarwin {
+          "Library/Application Support/rune-opencode/plugins/betterui" = {
+            source = betteruiPlugin;
+            # Keep one directory link: the plugin reader rejects file links outside its root.
+            force = true;
+          };
           "Library/Application Support/rune-opencode/plugins/pr-status" = {
             source = "${configDir}/opencode/rune-plugins/pr-status";
             recursive = true;
@@ -56,6 +65,16 @@ in
             force = true;
           };
         };
+
+        # The shared skill activation replaces this directory, so install the
+        # desktop-only skill afterwards without exposing it to other agents.
+        home.activation.opencode-betterui-skill = mkIf isDarwin (
+          lib.hm.dag.entryAfter [ "dotfiles-agent-skills" ] ''
+            ${pkgs.coreutils}/bin/install -D -m 0644 \
+              ${betteruiPlugin}/skill/betterui/SKILL.md \
+              ${lib.escapeShellArg "${opencodeConfigDir}/skills/betterui/SKILL.md"}
+          ''
+        );
 
         # Seed writable files once; OpenCode and the TUI settings dialog own them afterwards.
         home.activation.opencode-config-bootstrap = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
