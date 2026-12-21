@@ -25,6 +25,23 @@ class ManageCliTest(unittest.TestCase):
         self.home.mkdir()
         shutil.copy2(MANAGE, self.module / "manage")
 
+    def test_font_restore_rejects_bad_checksum_without_replacing_existing_font(self) -> None:
+        font = self.home / ".local/share/fonts/GeistMonoHighlight.ttf"
+        font.parent.mkdir(parents=True)
+        font.write_bytes(b"existing font")
+        curl = self.root / "curl"
+        curl.write_text('#!/bin/bash\nprintf "corrupted download" > "${@: -1}"\n')
+        curl.chmod(0o755)
+        result = subprocess.run(
+            ["bash", MANAGE.parent / "setup-geist-mono-highlight", "restore"],
+            env={**os.environ, "HOME": str(self.home), "PATH": f"{self.root}:/usr/bin:/bin"},
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(font.read_bytes(), b"existing font")
+
     def test_hypr_computer_rejects_other_hosts_before_installing(self) -> None:
         uname = self.root / "uname"
         uname.write_text("#!/bin/sh\necho nuc\n")

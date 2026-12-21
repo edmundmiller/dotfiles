@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Match packages/geist-mono-highlight/default.nix on this Nix-free host.
+digest=4c2c3160f36b814310eb8cbcedc7101cdba93599b560cbc9a7633f2a8e512c7f
+font=$HOME/.local/share/fonts/GeistMonoHighlight.ttf
+
+[[ ${1:-} == restore || ${1:-} == check ]] || exit 2
+if [[ $1 == check ]]; then
+  echo "$digest  $font" | sha256sum --check --quiet
+  exit
+fi
+
+if ! echo "$digest  $font" | sha256sum --check --quiet 2>/dev/null; then
+  mkdir -p "${font%/*}"
+  tmp=$(mktemp)
+  trap 'rm -f "$tmp"' EXIT
+  curl -fsSL --max-time 90 https://geist-mono-highlight.vercel.app/GeistMonoHighlight.ttf -o "$tmp"
+  echo "$digest  $tmp" | sha256sum --check
+  install -m644 "$tmp" "$font"
+fi
+fc-cache "${font%/*}"
