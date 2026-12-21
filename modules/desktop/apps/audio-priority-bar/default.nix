@@ -29,6 +29,13 @@ let
     concatStringsSep "\n" cfg.inputPriorities + "\n"
   );
 
+  # Blocks on CoreAudio change notifications so the sorter never polls.
+  audioDeviceWatch = pkgs.runCommandCC "audio-device-watch" { } ''
+    mkdir -p "$out/bin"
+    $CC -O2 -Wall -Werror -o "$out/bin/audio-device-watch" ${./audio-device-watch.c} \
+      -framework CoreAudio -framework CoreFoundation
+  '';
+
   inputPrioritySorter = pkgs.writeShellApplication {
     name = "audio-input-priority-sorter";
     runtimeInputs = [
@@ -37,6 +44,9 @@ let
     ];
     text = ''
       switch_audio="''${SWITCH_AUDIO_SOURCE_BIN:-${pkgs.switchaudio-osx}/bin/SwitchAudioSource}"
+      device_watch="''${AUDIO_DEVICE_WATCH_BIN:-${audioDeviceWatch}/bin/audio-device-watch}"
+      # Safety net for a missed notification; events drive normal switching.
+      fallback_seconds="''${AUDIO_SORTER_FALLBACK_SECONDS:-900}"
       mode="watch"
       priority_file=""
 
@@ -151,9 +161,25 @@ let
         exit
       fi
 
+      coproc WATCH { exec "$device_watch"; }
+      watch_fd="''${WATCH[0]}"
+      # Reconcile only after the listeners are registered, so no change is lost.
+      if ! read -r _ <&"$watch_fd"; then
+        echo "audio device watcher failed to start" >&2
+        exit 1
+      fi
+
       while true; do
         reconcile false || true
-        sleep 2
+        read_status=0
+        read -r -t "$fallback_seconds" _ <&"$watch_fd" || read_status=$?
+        if (( read_status == 0 )); then
+          # Plugging in a device emits a burst; settle before reconciling once.
+          while read -r -t 1 _ <&"$watch_fd"; do :; done
+        elif (( read_status <= 128 )); then
+          echo "audio device watcher exited" >&2
+          exit 1
+        fi
       done
     '';
   };

@@ -1,4 +1,4 @@
-# Pure Nix/build regression: keep the input sorter continuous and input-only.
+# Pure Nix/build regression: keep the input sorter event-driven and input-only.
 {
   darwinConfig,
   pkgs,
@@ -78,6 +78,13 @@ let
 
     echo "unexpected SwitchAudioSource arguments" >&2
     exit 64
+  '';
+
+  # Stands in for the CoreAudio listener: one "changed" line per queued event.
+  fakeDeviceWatch = pkgs.writeShellScript "fake-audio-device-watch" ''
+    set -euo pipefail
+    echo ready
+    exec cat "''${AUDIO_DEVICE_WATCH_TEST_EVENTS:?}"
   '';
 
   testPriorities = pkgs.writeText "audio-input-priority-test-list" ''
@@ -200,6 +207,48 @@ pkgs.runCommand "audio-priority-bar-regressions"
       jq --arg uid "$expected" 'select(.uid != $uid)' "$devices" > "$devices.remaining"
       mv "$devices.remaining" "$devices"
     done < "$TMPDIR/expected-input-order"
+
+    if grep -E '(^|[^a-z_])sleep ' '${program}' >/dev/null; then
+      echo "the sorter must wait for device events instead of sleeping in a poll loop" >&2
+      exit 1
+    fi
+
+    # Watch mode reconciles at startup and after device events, never while idle.
+    events="$TMPDIR/device-events"
+    mkfifo "$events"
+    exec 9<>"$events"
+    printf '%s\n' fallback > "$state"
+    : > "$log"
+    SWITCH_AUDIO_SOURCE_BIN='${fakeSwitchAudioSource}' \
+      SWITCH_AUDIO_TEST_STATE="$state" \
+      SWITCH_AUDIO_TEST_LOG="$log" \
+      AUDIO_DEVICE_WATCH_BIN='${fakeDeviceWatch}' \
+      AUDIO_DEVICE_WATCH_TEST_EVENTS="$events" \
+      '${program}' --watch --priorities-file '${testPriorities}' > "$TMPDIR/watch.out" 2>&1 &
+    sorter=$!
+    wait_for_state() {
+      for _ in $(seq 100); do
+        if [ "$(<"$state")" = "$1" ]; then return 0; fi
+        sleep 0.1
+      done
+      echo "watch mode never selected $1" >&2
+      cat "$TMPDIR/watch.out" >&2
+      exit 1
+    }
+    wait_for_state preferred
+    sleep 0.5
+    idle_calls="$(wc -l < "$log")"
+    sleep 3
+    if [ "$(wc -l < "$log")" -ne "$idle_calls" ]; then
+      echo "watch mode queried CoreAudio without a device event" >&2
+      exit 1
+    fi
+    printf '%s\n' fallback > "$state"
+    echo changed >&9
+    echo changed >&9
+    wait_for_state preferred
+    kill "$sorter"
+    exec 9>&-
 
     if grep -F -- '-t output' "$log" >/dev/null; then
       echo "the sorter attempted to inspect or modify an output device" >&2
