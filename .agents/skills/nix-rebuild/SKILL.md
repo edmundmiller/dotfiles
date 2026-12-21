@@ -14,13 +14,15 @@ again; leave unrelated pending drift alone. Confirm the target with
 Sudo availability is host-specific. When `hey re` needs a password (Seqeratop),
 start it yourself; do not tell the user to run it:
 
-1. Open a pane under your own block:
-   `rex split -b "$REX_BLOCK" --split=below --focus=false --json`.
-2. Start the rebuild there: `rex send --submit -b BLOCK 'hey re'`.
-3. Tell the user to type the password in that pane.
-4. Wait for its `hey re: exit N` line with the Rex wait tool (see the `rex`
-   skill's "Waiting on panes"), not by polling `rex capture`.
-5. Verify the result, then close the pane with `rex block close BLOCK`.
+1. Run the rebuild as its own pane under your block, so the pane closes when
+   it exits:
+   `rex split -b "$REX_BLOCK" --split=below --focus=false --json -c "$PWD" -- hey re`.
+2. Tell the user to type the password in that pane.
+3. Wait for its exit with `rex wait BLOCK` or Pi's `rex_terminals_waitForExit`,
+   not by polling `rex capture`. The verdict is the last line of the
+   `hey re: log:` file it prints.
+4. Verify the result. If Rex kept the pane after a failure, close it with
+   `rex block close BLOCK` once you have read the log.
 
 NUC operations follow `docs/runbooks/deploy-nuc.md` through `hey nuc`;
 `hey nuc-wt build` prepares isolated build evidence without activation.
