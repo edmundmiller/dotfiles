@@ -478,6 +478,16 @@ on the NUC. Losing contact doesn't prove sleep. The observer checks whether
 the kernel's successful suspend counter advanced when Meshify returns.
 `wake-meshify` remains an explicit action on the NUC, never part of monitoring.
 
+Keep the [private Amp receiver](https://ampcode.com/threads/T-01a29671-e962-7113-8106-86fdc38da3bf)
+pinned and unarchived. [Receiver source](../standby/meshify-alert.ts) is a
+recovery copy for that orb only. A replacement needs a new owner thread ID,
+webhook and private credential handoff to the NUC. Confirm a test ID in the
+receiver ledger: HTTP success alone means Amp queued the event. Tests never
+start an investigation or push. Real incidents allow one push attempt per ID;
+if delivery is uncertain, check the receiver thread before retrying manually.
+
+### Display blanking
+
 The panel stayed powered for over ten minutes after a secure lock in testing.
 At 340 seconds hypridle turns off a still-lit display if the session is securely
 locked and blanking is allowed. Display blanking is independent of suspend.
