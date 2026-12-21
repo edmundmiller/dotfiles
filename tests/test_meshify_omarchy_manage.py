@@ -651,6 +651,14 @@ assert.equal(merged.items['install.ai.amp'].label, 'Install Amp');
         for target in (config, self.home / ".config/blip/bridge.conf"):
             self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
 
+        # OpenSSH expands %d from passwd, even with -F and a temporary HOME.
+        probe = self.root / "locked"
+        config.write_text(
+            config.read_text().replace("%d/.local/bin/meshify-ssh-locked", str(probe))
+        )
+        probe.write_text("#!/bin/sh\nexit 1\n")
+        probe.chmod(0o755)
+
         def effective_options(host: str) -> dict[str, str]:
             result = subprocess.run(
                 ["ssh", "-F", str(config), "-G", host],
@@ -673,6 +681,9 @@ assert.equal(merged.items['install.ai.amp'].label, 'Install Amp');
                 "/.1password/agent.sock"
             )
         )
+        probe.write_text("#!/bin/sh\nexit 0\n")
+        self.assertEqual(effective_options("github.com")["identityagent"], "none")
+        self.assertEqual(effective_options(bridge["host"]), blip)
 
     def test_restore_recovers_declared_steamwebhelper_mute(self) -> None:
         self.write_minimal_module()

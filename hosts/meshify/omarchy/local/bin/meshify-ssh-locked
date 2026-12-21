@@ -1,0 +1,10 @@
+#!/bin/bash
+
+# Services started before the desktop may lack its compositor environment.
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$UID}"
+if [[ -z ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
+  HYPRLAND_INSTANCE_SIGNATURE=$(hyprctl -j instances 2>/dev/null | jq -er 'if length == 1 then .[0].instance else empty end') || exit 2
+  export HYPRLAND_INSTANCE_SIGNATURE
+fi
+
+exec /usr/share/omarchy/bin/omarchy-hyprland-session-locked

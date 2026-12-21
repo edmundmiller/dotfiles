@@ -1255,10 +1255,16 @@ dialogs, and temporary automated-unlock suppression after repeated denials.
 The managed bridge now uses `transport=openssh` and the `blip-mac` SSH alias.
 That alias uses only the existing `~/.ssh/blip_ed25519` key, with
 `IdentityAgent none`, `IdentitiesOnly yes`, and `BatchMode yes`. It precedes
-`Host *` because OpenSSH uses the first value for each option. Other hosts,
-including GitHub, retain their 1Password agent and approval requirements.
+`Host *` because OpenSSH uses the first value for each option.
 The dedicated connection has its own multiplexing socket. No shell restart
 is needed because new bridge processes reread the configuration.
+
+New OpenSSH invocations using this config skip the agent and interactive
+prompts when Hyprland reports a locked screen. Background jobs without a
+session signature use the sole running Hyprland instance. If detection is
+inconclusive, normal approvals apply. Jobs that need 1Password must retry
+after unlock. The rule cannot cancel queued prompts or control clients that
+override these settings, contact the agent directly, or start after unlock.
 
 The live key returned `pong` for `ssh blip-mac ping` and rejected
 `ssh blip-mac true` with exit 64, confirming the Mac's `blip-dispatch`

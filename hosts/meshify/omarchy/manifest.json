@@ -36,6 +36,12 @@
       "sourceMode": "0644"
     },
     {
+      "source": "local/bin/meshify-ssh-locked",
+      "target": ".local/bin/meshify-ssh-locked",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
       "source": "config/ssh/config",
       "target": ".ssh/config",
       "mode": "0600",
