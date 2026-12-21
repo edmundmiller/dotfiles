@@ -46,6 +46,10 @@ on:
       recovery_recipient:
         description: Open Wearables only; ephemeral RSA public key (SPKI DER base64). No private keys or readings.
         type: string
+      recovery_diagnostics:
+        description: Open Wearables only; encrypted source freshness and ingestion diagnostics, without measurements
+        type: boolean
+        default: false
       note4c_host_sha:
         description: Independent paths only; exact approved active dotfiles revision, not the workflow revision
         type: string
@@ -300,12 +304,13 @@ jobs:
         if: inputs.operation == 'open-wearables-review'
         env:
           RECOVERY_RECIPIENT: ${{ inputs.recovery_recipient }}
+          RECOVERY_MODE: ${{ inputs.recovery_diagnostics && '--diagnose' || '' }}
         shell: bash
         run: |
           set -euo pipefail
           test -n "$RECOVERY_RECIPIENT"
           # Encrypt before writing anything to disk. Neither readings nor trends enter public logs/artifacts.
-          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'sudo -n uv run --offline --no-project python -' < scripts/open-wearables-review.py |
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "sudo -n uv run --offline --no-project python - $RECOVERY_MODE" < scripts/open-wearables-review.py |
             node scripts/open-wearables-envelope.mjs > "$RUNNER_TEMP/recovery.json"
       - uses: actions/upload-artifact@v4
         if: inputs.operation == 'open-wearables-review'
