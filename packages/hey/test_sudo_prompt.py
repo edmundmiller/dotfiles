@@ -70,10 +70,16 @@ class NativeSudoPromptTests(unittest.TestCase):
             "    log.write(json.dumps([pathlib.Path(sys.argv[0]).name, sys.argv[1:]]) + '\\n')\n"
         )
         self.executable(
-            "sudo", common +
+            "sudo",
+            # The keepalive refresh runs in the background; stop it quietly.
+            "import sys\n"
+            "if sys.argv[1:] == ['-n', '-v']: raise SystemExit(1)\n" + common +
             "if sys.argv[1:] == ['-n', 'true']:\n"
             "    assert os.environ['NIX_CONFIG'] == 'original-config'\n"
             "    raise SystemExit(int(os.environ.get('HEY_CACHED', '1')))\n"
+            "if sys.argv[1:] == ['-v']:\n"
+            "    assert os.environ['NIX_CONFIG'] == 'original-config'\n"
+            "    raise SystemExit(0)\n"
             "assert os.environ['NIX_CONFIG'] == 'fixture-only-token'\n"
             "raise SystemExit(int(os.environ.get('HEY_TASK_EXIT', '0')))\n"
         )
@@ -111,11 +117,12 @@ class NativeSudoPromptTests(unittest.TestCase):
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
         )
 
-    def run_with_terminal_stderr(self, argv, **kwargs):
-        """Run with stderr on a pseudo-terminal; return the result and the terminal bytes."""
+    def run_with_terminal_stderr(self, argv, terminal_stdin=False, **kwargs):
+        """Run with stderr (and optionally stdin) on a pseudo-terminal; return the result and the terminal bytes."""
         controller, terminal = pty.openpty()
         try:
-            result = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=terminal, timeout=15, **kwargs)
+            stdin = terminal if terminal_stdin else subprocess.DEVNULL
+            result = subprocess.run(argv, stdin=stdin, stdout=subprocess.PIPE, stderr=terminal, timeout=15, **kwargs)
             written = b""
             while select.select([controller], [], [], 0.2)[0]:
                 written += os.read(controller, 4096)
@@ -138,6 +145,45 @@ class NativeSudoPromptTests(unittest.TestCase):
             position = written.find(report, position)
             self.assertNotEqual(position, -1, (report, written))
             position += len(report)
+
+    def status(self, state, kind="", message="hey"):
+        kind = b":kind=" + kind.encode() if kind else b""
+        return b"\x1b]7501;state=" + state.encode() + b":id=hey:app=hey" + kind + b":msg=" + base64.b64encode(message.encode()) + b"\x1b\\"
+
+    def test_terminal_password_prompt_reports_blocked_on_auth_before_the_command(self):
+        result, written = self.run_with_terminal_stderr([self.binary], terminal_stdin=True, env=self.env, cwd=self.root)
+        self.assertEqual(result.returncode, 0, written)
+        self.assertEqual(self.commands(), [
+            ["sudo", ["-n", "true"]], ["sudo", ["-v"]], ["sudo", ["darwin-rebuild", "switch", "a b"]]
+        ])
+        self.assertFalse(self.state.exists())
+        position = 0
+        for report in (
+            self.status("working"),
+            self.status("blocked", "auth", "sudo password needed in this terminal"),
+            self.status("working"),
+            self.status("done", message="hey finished"),
+        ):
+            position = written.find(report, position)
+            self.assertNotEqual(position, -1, (report, written))
+            position += len(report)
+
+    def test_terminal_with_cached_credentials_runs_without_blocking(self):
+        self.env["HEY_CACHED"] = "0"
+        result, written = self.run_with_terminal_stderr([self.binary], terminal_stdin=True, env=self.env, cwd=self.root)
+        self.assertEqual(result.returncode, 0, written)
+        self.assertEqual(self.commands(), [
+            ["sudo", ["-n", "true"]], ["sudo", ["darwin-rebuild", "switch", "a b"]]
+        ])
+        self.assertIn(self.status("done", message="hey finished"), written)
+        self.assertNotIn(b"state=blocked", written)
+
+    def test_terminal_opt_out_does_not_probe_or_block(self):
+        self.env["HEY_REX"] = "0"
+        result, written = self.run_with_terminal_stderr([self.binary], terminal_stdin=True, env=self.env, cwd=self.root)
+        self.assertEqual(result.returncode, 0, written)
+        self.assertEqual(self.commands(), [["sudo", ["darwin-rebuild", "switch", "a b"]]])
+        self.assertNotIn(b"state=blocked", written)
 
     def commands(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]

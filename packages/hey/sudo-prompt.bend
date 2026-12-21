@@ -106,18 +106,6 @@ def run_selected(prompt: Bool, sudo: String, args: List<&2, String>, path: Strin
         result : OS.ProcessResult <- scoped_process(sudo <> args, path, config, False{})
         OS.check(result)
 
-def run_sudo_command(+sudo: String, args: List<&2, String>, +config: String) -> IO(Unit):
-  do IO<Unit>:
-    current : String <- OS.env("PATH")
-    +path : String <- Privilege.privileged_path(["/run/wrappers/bin", "/run/current-system/sw/bin", "/nix/var/nix/profiles/default/bin"], current)
-    enabled : String <- OS.env("HEY_REX")
-    +session : String <- OS.env("REX_SESSION")
-    anchor : String <- OS.env("REX_BLOCK")
-    terminal : Bool <- Posix.stdin_terminal()
-    eligible : Bool = Bool.and(Bool.not(String.eq(enabled, "0")), Bool.and(Bool.not(String.is_empty(session)), Bool.not(terminal)))
-    prompt : Bool <- needs_prompt(eligible, sudo, path)
-    run_selected(prompt, sudo, args, path, config, session, anchor)
-
 def keep_sudo_alive(sudo: String, path: String) -> IO(Unit):
   do IO<Unit>:
     pid : U32 <- Posix.process_id()
@@ -130,19 +118,56 @@ def primed_result(sudo: String, path: String, result: OS.ProcessResult) -> IO(Un
     case OS.ProcessResult{0, out, error}:
       keep_sudo_alive(sudo, path)
     case result:
-      IO.print_err("hey: sudo is not cached; the rebuild will ask again once the lock frees")
+      IO.print_err("hey: sudo is not cached; the rebuild will ask again")
+
+# Asks for the password with `sudo -v` while reporting blocked on auth, so the
+# terminal can show that hey waits on the user.
+def prime_password(+sudo: String, +path: String, notice: String, reason: String) -> IO(Unit):
+  do IO<Unit>:
+    IO.print_err(notice)
+    Resources.report_status("blocked", "auth", reason)
+    result : OS.ProcessResult <- OS.run(["/usr/bin/env", "PATH=" ++ path, sudo, "-v"], False{})
+    Resources.report_status("working", "", "")
+    primed_result(sudo, path, result)
 
 def prime_uncached(+sudo: String, +path: String, cached: Bool) -> IO(Unit):
   match cached:
     case True{}:
       keep_sudo_alive(sudo, path)
     case False{}:
+      prime_password(sudo, path, "hey: enter your sudo password now; hey keeps it cached and continues once the lock frees", "sudo password needed while waiting for the evaluation lock")
+
+def prime_inline_uncached(+sudo: String, +path: String, cached: Bool) -> IO(Unit):
+  match cached:
+    case True{}:
+      IO.pure(Unit, Unit{})
+    case False{}:
+      prime_password(sudo, path, "hey: sudo needs your password", "sudo password needed in this terminal")
+
+# A terminal caller types sudo's password inline. Prime it first so the wait
+# reports blocked on auth; a cached ticket runs the command unchanged.
+def prime_inline(+sudo: String, +path: String, terminal: Bool) -> IO(Unit):
+  match terminal:
+    case False{}:
+      IO.pure(Unit, Unit{})
+    case True{}:
       do IO<Unit>:
-        IO.print_err("hey: enter your sudo password now; hey keeps it cached and continues once the lock frees")
-        Resources.report_status("blocked", "auth", "sudo password needed while waiting for the evaluation lock")
-        result : OS.ProcessResult <- OS.run(["/usr/bin/env", "PATH=" ++ path, sudo, "-v"], False{})
-        Resources.report_status("working", "", "")
-        primed_result(sudo, path, result)
+        probe : OS.ProcessResult <- OS.run(["/usr/bin/env", "PATH=" ++ path, sudo, "-n", "true"], True{})
+        prime_inline_uncached(sudo, path, succeeded(probe))
+
+def run_sudo_command(+sudo: String, args: List<&2, String>, +config: String) -> IO(Unit):
+  do IO<Unit>:
+    current : String <- OS.env("PATH")
+    +path : String <- Privilege.privileged_path(["/run/wrappers/bin", "/run/current-system/sw/bin", "/nix/var/nix/profiles/default/bin"], current)
+    enabled : String <- OS.env("HEY_REX")
+    +session : String <- OS.env("REX_SESSION")
+    anchor : String <- OS.env("REX_BLOCK")
+    +terminal : Bool <- Posix.stdin_terminal()
+    +allowed : Bool = Bool.not(String.eq(enabled, "0"))
+    eligible : Bool = Bool.and(allowed, Bool.and(Bool.not(String.is_empty(session)), Bool.not(terminal)))
+    prompt : Bool <- needs_prompt(eligible, sudo, path)
+    prime_inline(sudo, path, Bool.and(allowed, terminal))
+    run_selected(prompt, sudo, args, path, config, session, anchor)
 
 def prime_terminal(+sudo: String, terminal: Bool) -> IO(Unit):
   match terminal:
