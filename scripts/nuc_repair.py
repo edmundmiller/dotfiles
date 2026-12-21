@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -81,14 +82,26 @@ def notify(action, run, scope=None):
     with urlopen(request, timeout=15) as response:
         token = json.load(response)["value"]
     endpoint = "https://family-ops-issues-dispatcher.edmund-a-miller.workers.dev/nuc"
-    with urlopen(Request(endpoint, data=body, headers={"Authorization": "Bearer " + token,
-                 "User-Agent": f"dotfiles-nuc-repair/1.0 (+https://github.com/{REPO})",
-                 "Content-Type": "application/json"}), timeout=115) as response:
-        if action == "escalate":
-            if response.status != 202:
-                raise ValueError("Escalation not accepted")
-            return
-        return json.loads(response.read(64_001))
+    request = Request(endpoint, data=body, headers={"Authorization": "Bearer " + token,
+                      "User-Agent": f"dotfiles-nuc-repair/1.0 (+https://github.com/{REPO})",
+                      "Content-Type": "application/json"})
+    for attempt in range(9):
+        try:
+            with urlopen(request, timeout=115) as response:
+                if action == "escalate":
+                    if response.status != 202:
+                        raise ValueError("Escalation not accepted")
+                    return
+                return json.loads(response.read(64_001))
+        except HTTPError as error:
+            # Retry only the owner's explicit pre-claim refusal. A timeout,
+            # duplicate claim or unknown response could already own work.
+            if (action not in ("probe", "sandbox", "unknown", "replay") or attempt == 8
+                    or error.code != 503 or error.headers.get("Retry-After") != "15"
+                    or error.headers.get("x-incident-pi-admission") != "unclaimed"):
+                raise
+            error.close()
+            time.sleep(15)
 
 
 def jobs(run):
@@ -299,6 +312,20 @@ def main(command):
             return notify("escalate", event)
         run = api(f'{API}/actions/runs/{event["id"]}')
         if run["run_attempt"] != event["run_attempt"]:
+            # A green wake-up or skipped deploy is not recovery. Only a newer
+            # exact deployment with activation and both receiver checks passed
+            # can dismiss old work, before any repair publication starts.
+            if (run["run_attempt"] > event["run_attempt"] and run["id"] == event["id"]
+                    and run["head_sha"] == event["head_sha"]
+                    and run["head_repository"]["full_name"] == REPO and run["head_branch"] == "main"
+                    and run["path"] == WORKFLOW and run["event"] == "workflow_dispatch"
+                    and run["display_title"] == event["display_title"] == f'Deploy NUC {run["head_sha"]}'
+                    and run["status"] == "completed" and run["conclusion"] == "success"
+                    and {"Fetch, build, activate and verify on the NUC", HEALTH,
+                         "Verify HA-runtime Notion receiver after activation", "Record deployed revision"}
+                    .issubset(steps(run, "success"))):
+                print("Failure superseded by verified deployment rerun", run["id"], run["run_attempt"])
+                return
             raise ValueError("Superseded attempt")
     base = run["head_sha"]
     source = source_at(base)
