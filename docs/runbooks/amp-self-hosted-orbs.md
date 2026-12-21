@@ -90,9 +90,9 @@ cloning under `amp-orbs` before creating
 separately from container-backend tests. Clean up only disposable test resources.
 
 Keep the existing Meshify runner, default provider and public-portal settings
-unchanged. Do not add a suspend inhibitor or change Hypridle. The provider is
-available only while Meshify is awake; lingering starts its account at boot,
-but does not prevent host suspend. Its retained orb disks are not backed up by
+unchanged. The provider is available only while Meshify is awake. Lingering
+starts its account at boot. Meshify's idle check defers automatic suspend for
+running orbs, not for the controller alone. Its retained orb disks are not backed up by
 this setup. Publish valuable work before relying on them for recovery.
 
 ## UNAS storage and activation gates
@@ -151,7 +151,7 @@ Assessment on 2026-11-08 used the official
   availability instead of adding build and image churn.
 - Meshify suspended after 15 idle minutes at the time of this assessment.
   Its [current idle policy](../../hosts/meshify/omarchy/README.md#idle-display-policy)
-  powers down only the OLED. Manual suspend still takes the provider offline.
+  checks for running orbs and other work before automatic suspend. Manual suspend still takes the provider offline.
   The NixOS configuration records AMD hardware, but is not evidence of the
   currently booted OS.
 - Personal and `the-millers` workspace provider inventories were both empty.

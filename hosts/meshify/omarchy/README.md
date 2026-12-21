@@ -438,12 +438,29 @@ it for sensitive browsing.
 
 Leave **Stay Awake** off (`omarchy toggle idle allow-idle`). Omarchy starts the
 screensaver after 150 seconds and locks after 300. Lock Screen Explorer should
-power down the OLED 30 seconds later. Meshify stays available to remote jobs
-without local input. Manual suspend remains available.
+power down the OLED 30 seconds later. After **15 minutes without input**, Hypridle
+checks for work every minute until it can suspend or input resumes. A running
+local orb counts even if its CPU is idle. The provider, paused orbs and an open
+Steam library don't count. Manual suspend remains available.
+
+Run `timeout 12s ~/.local/bin/meshify-idle-check` to see the first blocker
+without suspending. The check requires a secure lock, honors inhibitors and
+looks for runner jobs, recent Amp turns (five minutes), games, SSH, Remote Play,
+media, capture, common build/backup tools and CPU, GPU, disk or network activity.
+It checks playback for digital silence in memory because Chrome can leave an
+empty stream open. Failed checks defer sleep. Quiet jobs can escape detection;
+wrap those in `systemd-inhibit --what=idle:sleep --mode=block COMMAND`.
+
+`journalctl -t meshify-idle --since yesterday` shows the first blocker on
+each automatic check, probe errors, timeouts and `ready for suspend`. Manual
+checks don't write to that log. A ready result only means the check passed.
+Confirm actual sleep and wake times with `journalctl -k -g 'PM: suspend'`.
+No entries means the check didn't run, for example when input reset the timer
+or an idle inhibitor prevented Hypridle from reaching the timeout.
 
 The panel stayed powered for over ten minutes after a secure lock in testing.
 At 340 seconds hypridle turns off a still-lit display if the session is securely
-locked and blanking is allowed. This replaces the old 15-minute suspend timer.
+locked and blanking is allowed. Display blanking is independent of suspend.
 Check for `enabled: true` in idle status, `blankMs: 30000` in lock status,
 and one hypridle process:
 

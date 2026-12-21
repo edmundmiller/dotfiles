@@ -84,6 +84,12 @@
       "sourceMode": "0644"
     },
     {
+      "source": "local/bin/meshify-idle-check",
+      "target": ".local/bin/meshify-idle-check",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
       "source": "config/hypr/input.lua",
       "target": ".config/hypr/input.lua",
       "mode": "0644",
