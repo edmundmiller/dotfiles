@@ -1205,6 +1205,28 @@
                     touch $out
                   '';
 
+              arch-review-tests =
+                pkgs.runCommand "arch-review-tests"
+                  {
+                    src = lib.fileset.toSource {
+                      root = ./.;
+                      fileset = lib.fileset.unions [
+                        ./modules/agents/arch-review
+                        ./tests/test_arch_review.py
+                      ];
+                    };
+                    nativeBuildInputs = [
+                      pkgs.git
+                      pkgs.python3
+                    ];
+                  }
+                  ''
+                    export HOME=$TMPDIR
+                    cd "$src"
+                    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests/test_arch_review.py
+                    touch $out
+                  '';
+
               orb-setup-tests =
                 pkgs.runCommand "orb-setup-tests"
                   {
@@ -1680,6 +1702,12 @@
                       ${self.packages.${system}.discrawl-backup}/bin/discrawl-backup
                     touch "$out"
                   '';
+
+              arch-review-darwin-assertions = import ./modules/agents/arch-review/_tests/eval-darwin.nix {
+                macTraitorConfig = self.darwinConfigurations."MacTraitor-Pro";
+                seqeratopConfig = self.darwinConfigurations.Seqeratop;
+                inherit pkgs;
+              };
 
               darwin-tailscaled-owner-assertions = import ./modules/services/tailscale/_tests/eval-darwin.nix {
                 darwinConfig = self.darwinConfigurations."MacTraitor-Pro";

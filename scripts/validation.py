@@ -226,6 +226,10 @@ CHECKS = {
         "tests/test_pi_update.py",
         "tests/test_codex_model_config.py",
     ],
+    "arch-review-tests": [
+        "modules/agents/arch-review/*",
+        "tests/test_arch_review.py",
+    ],
     "agent-skills-marker-migration-tests": [
         "skills/scripts/adopt-legacy-agent-skills.py",
         "tests/test_agent_skills_marker_migration.py",
@@ -295,6 +299,7 @@ DARWIN_CHECKS = [
     "audio-priority-bar-regressions",
     "screentime-backup-darwin-assertions",
     "discrawl-backup-darwin-assertions",
+    "arch-review-darwin-assertions",
     "darwin-tailscaled-owner-assertions",
     "tinybar-darwin-assertions",
     "dji-mic-mini-receiver-mute-regressions",
