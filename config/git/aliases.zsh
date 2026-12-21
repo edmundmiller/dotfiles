@@ -209,9 +209,12 @@ alias gL='gl --stat'
 alias gp='git push'
 # Pull: in a jj repo, fetch and rebase @'s branch onto trunk (carries
 # uncommitted work, like --autostash); elsewhere a plain rebasing pull.
+# Finds .jj in zsh: `jj root` adds ~17 ms to every pull in a git repo.
 unalias gpl 2>/dev/null || true
 gpl() {
-  if command jj root >/dev/null 2>&1; then
+  local dir=$PWD
+  while [[ $dir != / && ! -d $dir/.jj ]]; do dir=${dir:h}; done
+  if [[ -d $dir/.jj ]]; then
     command jj git fetch && command jj rebase --skip-emptied -o 'trunk()'
   else
     git pull --rebase --autostash "$@"

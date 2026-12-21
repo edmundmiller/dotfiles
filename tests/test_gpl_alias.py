@@ -74,8 +74,10 @@ def test_gpl_rebases_jj_work_onto_fetched_trunk(env, tmp_path, upstream):
     run(env, work, "jj", "new")
     (work / "uncommitted").write_text("uncommitted")
     publish(env, seed, "upstream")
+    nested = work / "nested" / "deeper"
+    nested.mkdir(parents=True)
 
-    gpl(env, work)
+    gpl(env, nested)
 
     assert (work / "upstream").read_text() == "upstream"
     assert (work / "committed").read_text() == "committed"
