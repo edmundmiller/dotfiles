@@ -287,7 +287,7 @@ jobs:
         if: inputs.operation == 'ha-reload' && (inputs.ha_monitor || inputs.orb_pilot || inputs.recover_orb_pilot)
         run: exit 64
       - uses: DeterminateSystems/nix-installer-action@2cb76beab460be7e44442c7ebdcbc30b638416df
-        if: inputs.operation != 'open-wearables-review' && (inputs.operation == 'rollout' || steps.revision.outputs.operation != '')
+        if: inputs.operation == 'rollout' || steps.revision.outputs.operation != ''
       - name: Join tailnet with short-lived GitHub identity
         if: inputs.operation == 'rollout' || steps.revision.outputs.operation != ''
         uses: tailscale/github-action@d1b6cd204f8dceda5b3eaad7f1f767be390056cd # v4
