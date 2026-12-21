@@ -31,6 +31,7 @@ on:
           - gatus-email-diagnostic
           - gatus-email-client-diagnostic
           - nix-source-recovery
+          - open-wearables-review
           - orb-diagnostics
           - orb-memory-reclaim
           - note4c-voice-diagnostics
@@ -292,6 +293,20 @@ jobs:
           audience: ${{ vars.TS_AUDIENCE }}
           tags: tag:github-nuc-deploy
           ping: ${{ inputs.operation != 'ha-climate-recurrence' && 'nuc.cinnamon-rooster.ts.net' || '' }}
+      - name: Read Open Wearables recovery without changing the host
+        if: inputs.operation == 'open-wearables-review'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'sudo -n uv run --offline --no-project python -' < scripts/open-wearables-review.py > "$RUNNER_TEMP/recovery.json"
+          python3 -m json.tool "$RUNNER_TEMP/recovery.json"
+      - uses: actions/upload-artifact@v4
+        if: inputs.operation == 'open-wearables-review'
+        with:
+          name: open-wearables-recovery
+          path: ${{ runner.temp }}/recovery.json
+          retention-days: 1
+          if-no-files-found: error
       - name: Run one approved synthetic email pair before production activation
         if: inputs.operation == 'gatus-email-acceptance' || inputs.operation == 'gatus-email-client-acceptance'
         env:
