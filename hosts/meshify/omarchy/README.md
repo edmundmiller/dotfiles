@@ -1077,6 +1077,12 @@ the preference on a fresh home without copying account state into Git.
 `manage check` reports a missing or re-enabled tray preference. Exit Epic before
 restoring a changed preference so the running app cannot overwrite it.
 
+### Private postgame reviews
+
+`rocketleague-post-session.service` starts one private Amp Desktop review five minutes after Rocket League exits if a replay or completed Stats API match was recorded. Reopening the game resets the countdown. The review runs without changing displays or game mode.
+
+Restore installs the watcher and enables the service. Set up Amp Desktop's runner and register `~/src/rocketleague-analysis-post-session` separately using the analysis repo's `docs/coaching/post-session-reports.md`. Keep credentials and game data outside dotfiles. After updating the watcher in the analysis repo, run its installer and sync both installed files back to this manifest's source paths.
+
 ### Gameplay memory recording
 
 `rocket-league-memory-sample.timer` checks every 30 seconds and records a JSON

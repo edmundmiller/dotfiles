@@ -362,6 +362,18 @@
       "sourceMode": "0644"
     },
     {
+      "source": "config/systemd/user/rocketleague-post-session.service",
+      "target": ".config/systemd/user/rocketleague-post-session.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "local/lib/rocketleague-analysis/watch_post_session.py",
+      "target": ".local/lib/rocketleague-analysis/watch_post_session.py",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/voxtype/config.toml",
       "target": ".config/voxtype/config.toml",
       "mode": "0644",
@@ -849,6 +861,11 @@
       "name": "rocket-league-memory-sample.timer",
       "setup": "none",
       "commands": ["python3"]
+    },
+    {
+      "name": "rocketleague-post-session.service",
+      "setup": "none",
+      "commands": ["python", "pgrep", "amp", "mise", "notify-send"]
     },
     {
       "name": "meshify-play-ssh.service",
