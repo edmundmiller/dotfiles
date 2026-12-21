@@ -4,6 +4,8 @@
 import json
 import os
 import subprocess
+import sys
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -97,19 +99,34 @@ def audible(index):
             monitor.terminate()
 
 
-def blocker():
+def policy_blocker():
     idle = json.loads(output("omarchy-shell", "idle", "status"))
-    if not idle["enabled"] or idle["stayAwake"] or idle["appInhibitors"]:
-        return "Stay Awake or application inhibitor"
-    lock = json.loads(output("omarchy-shell", "lock", "status"))
-    if not lock["secure"] or lock["displayBlankingSuppressed"]:
-        return "desktop active"
+    if idle["stayAwake"]:
+        return "Stay Awake"
+    system = None
     for item in json.loads(output("systemd-inhibit", "--list", "--json=short")):
         if item["mode"].startswith("block") and {"idle", "sleep"}.intersection(
             item["what"].split(":")
         ):
-            return "system inhibitor"
+            if item.get("comm") == "systemd-inhibit":
+                return "explicit systemd-inhibit"
+            system = "system inhibitor: " + item.get("comm", "unknown")[:32]
+    if system:
+        return system
+    if idle["appInhibitors"]:
+        return "application inhibitor: " + idle["appInhibitors"][0]["app"][:48]
+    if not idle["enabled"]:
+        return "automatic idle disabled"
+    lock = json.loads(output("omarchy-shell", "lock", "status"))
+    if not lock["secure"] or lock["displayBlankingSuppressed"]:
+        return "desktop not securely blanked"
 
+
+def blocker():
+    return policy_blocker() or work_blocker()
+
+
+def work_blocker():
     # Rootless Podman keeps conmon under the dedicated account even when all
     # container processes use mapped UIDs. The provider itself stays up 24/7.
     # Filtering ps by user fails when the provider is absent or stopped.
@@ -133,7 +150,7 @@ def blocker():
         return "orb or provider job: " + ", ".join(sorted(active))
     if runner_busy():
         return "Amp runner activity"
-    if jobs & {
+    running = jobs & {
         "reaper",
         "gamescope",
         "wineserver",
@@ -147,8 +164,9 @@ def blocker():
         "pacman",
         "make",
         "cargo",
-    }:
-        return "game or background job"
+    }
+    if running:
+        return "game or background job: " + ", ".join(sorted(running))
     if any(
         c["class"].startswith("steam_app_")
         for c in json.loads(output("hyprctl", "-j", "clients"))
@@ -203,7 +221,57 @@ def blocker():
             return "GPU work or streaming"
 
 
+def observation(input_state):
+    if input_state == "active":
+        return "active", "recent input"
+    policy = policy_blocker()
+    if policy in ("Stay Awake", "explicit systemd-inhibit"):
+        return "busy", policy
+    work = work_blocker()
+    if work:
+        return "busy", work
+    clients = json.loads(output("hyprctl", "-j", "clients"))
+    for client in clients:
+        if client.get("inhibitingIdle"):
+            return "quiet", "Wayland inhibitor: " + client["class"][:48]
+    return "quiet", policy or "no blocker detected"
+
+
+def observe(input_state):
+    try:
+        state, reason = observation(input_state)
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+    ) as exc:
+        state, reason = "error", f"standby probe: {type(exc).__name__}"
+    snapshot = {
+        "timestamp": int(time.time()),
+        "state": state,
+        "reason": " ".join(reason.split())[:120],
+        "suspend_count": int(Path("/sys/power/suspend_stats/success").read_text()),
+    }
+    target = Path(os.environ["XDG_RUNTIME_DIR"]) / "meshify-standby.json"
+    with tempfile.NamedTemporaryFile(mode="w", dir=target.parent, delete=False) as tmp:
+        print(json.dumps(snapshot), file=tmp)
+    os.replace(tmp.name, target)
+    if state != "active":
+        print(state, snapshot["reason"])
+
+
 if __name__ == "__main__":
+    if (
+        len(sys.argv) == 3
+        and sys.argv[1] == "--observe"
+        and sys.argv[2] in ("active", "idle")
+    ):
+        observe(sys.argv[2])
+        raise SystemExit(0)
+    if len(sys.argv) != 1:
+        raise SystemExit("usage: meshify-idle-check [--observe active|idle]")
     reason = blocker()
     print(reason or "ready for suspend")
     raise SystemExit(int(bool(reason)))

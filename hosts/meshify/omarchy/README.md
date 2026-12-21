@@ -458,6 +458,26 @@ Confirm actual sleep and wake times with `journalctl -k -g 'PM: suspend'`.
 No entries means the check didn't run, for example when input reset the timer
 or an idle inhibitor prevented Hypridle from reaching the timeout.
 
+### Independent standby watchdog
+
+`meshify-standby.service` observes Wayland input even when an app inhibits
+idle. It records no keystrokes or window titles. After 150 seconds without
+input it samples work once a minute, independently of Hypridle. Only Hypridle
+can request automatic suspend. The watchdog never bypasses an inhibitor.
+
+Read `cat "$XDG_RUNTIME_DIR/meshify-standby.json"` for the latest sample or
+`journalctl --user -u meshify-standby --since today` for idle observations.
+Recent input, manual Stay Awake and detected work suppress alerts. A quiet
+desktop can still show a blocking application, Wayland window class, system
+inhibitor or missing lock. A failed check reports an error or a stale sample.
+
+The NUC reads this snapshot over the pinned SSH connection every five minutes.
+After 30 continuous minutes of reachable quiet, stale or failed checks, it
+reports an incident to Amp. Check `~/.local/bin/meshify-standby-observer status --json`
+on the NUC. Losing contact doesn't prove sleep. The observer checks whether
+the kernel's successful suspend counter advanced when Meshify returns.
+`wake-meshify` remains an explicit action on the NUC, never part of monitoring.
+
 The panel stayed powered for over ten minutes after a secure lock in testing.
 At 340 seconds hypridle turns off a still-lit display if the session is securely
 locked and blanking is allowed. Display blanking is independent of suspend.
@@ -1188,7 +1208,8 @@ port 2222. Tailscale SSH cannot connect the tagged NUC to a user-owned desktop;
 neither machine's tags or ownership are changed. `meshify-play-ssh.service`
 instead runs an unprivileged listener bound only to that Tailscale address.
 It permits the dedicated NUC key only from `100.112.179.64` and forces
-`meshify-play-dispatch`, which accepts exactly `check` and `start`. Shell access,
+`meshify-play-dispatch`, which accepts exactly `check`, `start` and `standby`.
+`standby` only reads the watchdog snapshot from the user runtime directory. Shell access,
 password authentication, PTYs, forwarding, and user SSH startup scripts are
 disabled. The NUC task bypasses its normal SSH config and 1Password agent, uses
 `~/.ssh/meshify_play_ed25519`, and pins the server key through

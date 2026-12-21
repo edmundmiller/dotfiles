@@ -33,6 +33,23 @@ class MeshifyIdleTest(unittest.TestCase):
                 )
                 self.assertEqual(busy(), age < 300)
 
+    def test_input_watchdog_separates_stuck_inhibitors_from_useful_work(self):
+        observe = runpy.run_path(str(CHECK))["observation"]
+        with patch.dict(
+            observe.__globals__,
+            output=lambda *_: '[{"inhibitingIdle":true,"class":"browser"}]',
+            policy_blocker=lambda: "desktop not securely blanked",
+            work_blocker=lambda: None,
+        ):
+            self.assertEqual(observe("active"), ("active", "recent input"))
+            self.assertEqual(observe("idle"), ("quiet", "Wayland inhibitor: browser"))
+            observe.__globals__["work_blocker"] = lambda: "media playing"
+            self.assertEqual(observe("idle"), ("busy", "media playing"))
+            observe.__globals__["policy_blocker"] = lambda: "Stay Awake"
+            self.assertEqual(observe("idle"), ("busy", "Stay Awake"))
+            observe.__globals__["policy_blocker"] = lambda: "explicit systemd-inhibit"
+            self.assertEqual(observe("idle"), ("busy", "explicit systemd-inhibit"))
+
     def test_only_a_quiet_locked_desktop_can_suspend(self):
         blocker = runpy.run_path(str(CHECK))["blocker"]
         quiet = {

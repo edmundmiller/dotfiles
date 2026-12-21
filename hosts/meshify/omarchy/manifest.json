@@ -90,6 +90,18 @@
       "sourceMode": "0755"
     },
     {
+      "source": "config/quickshell/meshify-standby/shell.qml",
+      "target": ".config/quickshell/meshify-standby/shell.qml",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/systemd/user/meshify-standby.service",
+      "target": ".config/systemd/user/meshify-standby.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/hypr/input.lua",
       "target": ".config/hypr/input.lua",
       "mode": "0644",
@@ -971,6 +983,11 @@
       "name": "rocketleague-post-session.service",
       "setup": "none",
       "commands": ["python", "pgrep", "amp", "mise", "notify-send"]
+    },
+    {
+      "name": "meshify-standby.service",
+      "setup": "none",
+      "commands": ["qs", "python3", "timeout"]
     },
     {
       "name": "meshify-play-ssh.service",

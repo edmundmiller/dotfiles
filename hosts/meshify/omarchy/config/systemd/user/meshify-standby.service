@@ -1,0 +1,14 @@
+[Unit]
+Description=Observe Meshify input and standby blockers independently of Hypridle
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+ExecStart=/usr/bin/qs -p %h/.config/quickshell/meshify-standby/shell.qml
+Restart=always
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target
