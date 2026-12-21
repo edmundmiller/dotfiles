@@ -43,6 +43,9 @@ on:
           - headset-probe-quiet
           - headset-probe-tone
           - note4c-independent-paths
+      recovery_recipient:
+        description: Open Wearables only; ephemeral RSA public key (SPKI DER base64). No private keys or readings.
+        type: string
       note4c_host_sha:
         description: Independent paths only; exact approved active dotfiles revision, not the workflow revision
         type: string
@@ -284,7 +287,7 @@ jobs:
         if: inputs.operation == 'ha-reload' && (inputs.ha_monitor || inputs.orb_pilot || inputs.recover_orb_pilot)
         run: exit 64
       - uses: DeterminateSystems/nix-installer-action@2cb76beab460be7e44442c7ebdcbc30b638416df
-        if: inputs.operation == 'rollout' || steps.revision.outputs.operation != ''
+        if: inputs.operation != 'open-wearables-review' && (inputs.operation == 'rollout' || steps.revision.outputs.operation != '')
       - name: Join tailnet with short-lived GitHub identity
         if: inputs.operation == 'rollout' || steps.revision.outputs.operation != ''
         uses: tailscale/github-action@d1b6cd204f8dceda5b3eaad7f1f767be390056cd # v4
@@ -295,11 +298,15 @@ jobs:
           ping: ${{ inputs.operation != 'ha-climate-recurrence' && 'nuc.cinnamon-rooster.ts.net' || '' }}
       - name: Read Open Wearables recovery without changing the host
         if: inputs.operation == 'open-wearables-review'
+        env:
+          RECOVERY_RECIPIENT: ${{ inputs.recovery_recipient }}
         shell: bash
         run: |
           set -euo pipefail
-          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'sudo -n uv run --offline --no-project python -' < scripts/open-wearables-review.py > "$RUNNER_TEMP/recovery.json"
-          python3 -m json.tool "$RUNNER_TEMP/recovery.json"
+          test -n "$RECOVERY_RECIPIENT"
+          # Encrypt before writing anything to disk. Neither readings nor trends enter public logs/artifacts.
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'sudo -n uv run --offline --no-project python -' < scripts/open-wearables-review.py |
+            node scripts/open-wearables-envelope.mjs > "$RUNNER_TEMP/recovery.json"
       - uses: actions/upload-artifact@v4
         if: inputs.operation == 'open-wearables-review'
         with:
