@@ -404,6 +404,12 @@
       "sourceMode": "0755"
     },
     {
+      "source": "local/bin/rocket-league-tournament",
+      "target": ".local/bin/rocket-league-tournament",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
       "source": "local/bin/meshify-play-dispatch",
       "target": ".local/bin/meshify-play-dispatch",
       "mode": "0755",
