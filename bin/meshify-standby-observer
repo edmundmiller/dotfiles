@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Observe Meshify standby without controlling its power state or using HA."""
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+
+
+def observer_paths():
+    """Keep credentials and bounded observer state outside the checkout."""
+    home = Path.home()
+    state = Path(os.environ.get("XDG_STATE_HOME", home / ".local/state"))
+    config = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
+    return state / "meshify-standby-observer", config / "meshify-standby-observer/alert.json"
+
+
+def read_observer_state(directory):
+    """Read the last atomic state snapshot; retain no sample history."""
+    try:
+        return json.loads((directory / "state.json").read_text())
+    except FileNotFoundError:
+        return {}
+
+
+def save_observer_state(directory, state):
+    """Replace one private JSON snapshot while the observer lock is held."""
+    temporary = directory / "state.tmp"
+    temporary.write_text(json.dumps(state, separators=(",", ":")) + "\n")
+    temporary.replace(directory / "state.json")
+
+
+def sample_meshify_standby():
+    """Use meshify:play's pinned identity and host key for the exact standby command."""
+    source = Path(__file__).resolve()
+    known_hosts = source.parent / "meshify-play-known-hosts"
+    if not known_hosts.exists():
+        known_hosts = source.parent.parent / "hosts/nuc/meshify-play-known-hosts"
+    command = [
+        "ssh", "-F", "/dev/null", "-T", "-p", "2222",
+        "-oBatchMode=yes", "-oIdentityAgent=none", "-oIdentitiesOnly=yes",
+        "-oConnectTimeout=5", "-oStrictHostKeyChecking=yes", "-oUpdateHostKeys=no",
+        "-oGlobalKnownHostsFile=/dev/null", f"-oUserKnownHostsFile={known_hosts}",
+        "-i", str(Path.home() / ".ssh/meshify_play_ed25519"),
+        "edmundmiller@100.81.11.67", "standby",
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, timeout=15, check=False)
+        if result.returncode == 0:
+            try:
+                data = json.loads(result.stdout)
+                if (
+                    not isinstance(data, dict)
+                    or type(data.get("timestamp")) is not int
+                    or data["timestamp"] < 0
+                    or data.get("state") not in ("active", "busy", "quiet", "error")
+                    or not isinstance(data.get("reason"), str)
+                    or type(data.get("suspend_count")) is not int
+                    or data["suspend_count"] < 0
+                ):
+                    raise ValueError("invalid standby schema")
+                return {
+                    "reachable": True, "timestamp": data["timestamp"],
+                    "state": data["state"], "reason": data["reason"][:240],
+                    "suspend_count": data["suspend_count"],
+                }
+            except (ValueError, UnicodeError):
+                return {"reachable": True, "state": "error", "reason": "Invalid standby JSON"}
+    except subprocess.TimeoutExpired:
+        pass
+    # SSH failure alone cannot distinguish a rejected command from an offline host.
+    try:
+        with socket.create_connection(("100.81.11.67", 2222), timeout=5):
+            return {"reachable": True, "state": "error", "reason": "Standby SSH command failed"}
+    except OSError:
+        return {"reachable": False, "state": "unreachable", "reason": "Standby endpoint unreachable; sleep unconfirmed"}
+
+
+def record_standby_sample(previous, observation, now):
+    """Require 30 continuous reachable minutes; only a fresh count increase confirms suspend."""
+    state = dict(previous)
+    observation = dict(observation)
+    fresh = observation["reachable"] and "timestamp" in observation
+    if fresh and not -60 <= now - observation["timestamp"] <= 180:
+        observation.update(state="stale", reason="Standby timestamp is stale or ahead of the NUC clock")
+        fresh = False
+    count = observation.get("suspend_count") if fresh else None
+    old_count = previous.get("suspend_count")
+    count_changed = count is not None and old_count is not None and count != old_count
+    if count is not None:
+        state["suspend_count"] = count
+        if old_count is not None and count > old_count:
+            state["suspend_confirmed_at"] = now
+    gap = not 0 < now - previous.get("sampled_at", now) <= 450
+    unhealthy = observation["reachable"] and observation["state"] in ("quiet", "error", "stale")
+    if not unhealthy or gap or count_changed:
+        state["continuous_since"] = None
+        state["incident"] = None
+        state.pop("delivery", None)
+    if unhealthy and not count_changed:
+        if state.get("continuous_since") is None:
+            state["continuous_since"] = now
+        if now - state["continuous_since"] >= 1800 and not state.get("incident"):
+            state["incident"] = {
+                "id": str(uuid.uuid4()), "started_at": state["continuous_since"],
+                "detected_at": now, "acknowledged_at": None,
+                "reason": observation["reason"].strip() or f"Meshify remains {observation['state']}",
+                "minutes": (now - state["continuous_since"]) // 60,
+            }
+    state.update(sampled_at=now, observation=observation)
+    return state
+
+
+def standby_status(state, now):
+    """Expose a stable incident ID for deduplication without changing observer state."""
+    stale = not 0 <= now - state.get("sampled_at", now - 451) <= 450
+    incident = state.get("incident")
+    return {
+        "observation": None, "continuous_since": None,
+        "suspend_confirmed_at": None, "incident": None,
+        **state, "observer_stale": stale,
+        "notify": bool(incident and incident["acknowledged_at"] is None and not stale),
+    }
+
+
+class RejectAlertRedirects(urllib.request.HTTPRedirectHandler):
+    """Never forward a bearer token through an HTTP redirect."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def read_alert_credentials(path):
+    """Read the HTTPS webhook secret without printing its URL or token."""
+    credentials = json.loads(path.read_text())
+    url = urllib.parse.urlsplit(credentials["url"])
+    if (
+        url.scheme != "https" or not url.hostname or url.username or url.password
+        or not isinstance(credentials.get("token"), str) or not credentials["token"]
+        or "\n" in credentials["token"] or "\r" in credentials["token"]
+    ):
+        raise ValueError("invalid alert credentials")
+    return credentials
+
+
+def post_standby_alert(credentials_path, incident_id, reason, minutes, test=False):
+    """POST one idempotent alert; only a 2xx response counts as acceptance."""
+    try:
+        credentials = read_alert_credentials(credentials_path)
+        body = json.dumps({"id": incident_id, "reason": reason, "minutes": minutes, "test": test}).encode()
+        request = urllib.request.Request(
+            credentials["url"], data=body, method="POST",
+            headers={"Authorization": "Bearer " + credentials["token"],
+                     "Idempotency-Key": incident_id, "Content-Type": "application/json"},
+        )
+        with urllib.request.build_opener(RejectAlertRedirects).open(request, timeout=15) as response:
+            return 200 <= response.status < 300
+    except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError):
+        return False
+
+
+def main():
+    """Offer read-only status, exact-ID acknowledgment, sampling and webhook setup."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("status", "sample", "test-alert"):
+        child = sub.add_parser(name)
+        child.add_argument("--json", action="store_true", help="JSON is also the default output")
+    sub.add_parser("ack").add_argument("incident_id")
+    sub.add_parser("configure-alert").add_argument("file", type=Path)
+    args = parser.parse_args()
+    directory, credentials_path = observer_paths()
+    now = int(time.time())
+    if args.command == "status":
+        print(json.dumps(standby_status(read_observer_state(directory), now)))
+        return 0
+    if args.command == "configure-alert":
+        credentials = read_alert_credentials(args.file)
+        credentials_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        temporary = credentials_path.with_suffix(".tmp")
+        with open(temporary, "w", opener=lambda path, flags: os.open(path, flags, 0o600)) as output:
+            json.dump(credentials, output)
+        temporary.chmod(0o600)
+        temporary.replace(credentials_path)
+        print(json.dumps({"configured": True}))
+        return 0
+    if args.command == "test-alert":
+        incident_id = "test-" + str(uuid.uuid4())
+        accepted = post_standby_alert(credentials_path, incident_id, "Meshify observer delivery test", 0, test=True)
+        print(json.dumps({"id": incident_id, "accepted": accepted, "test": True}))
+        return 0 if accepted else 1
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with (directory / "observer.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = read_observer_state(directory)
+        if args.command == "ack":
+            incident = state.get("incident")
+            if not incident or incident["id"] != args.incident_id:
+                print("Meshify incident mismatch: run status and use its current incident ID", file=sys.stderr)
+                return 2
+            if incident["acknowledged_at"] is None:
+                incident["acknowledged_at"] = now
+            save_observer_state(directory, state)
+        else:
+            observation = sample_meshify_standby()
+            now = int(time.time())
+            state = record_standby_sample(state, observation, now)
+            save_observer_state(directory, state)
+            if standby_status(state, now)["notify"]:
+                incident = state["incident"]
+                accepted = post_standby_alert(
+                    credentials_path, incident["id"], incident["reason"], incident["minutes"],
+                )
+                state["delivery"] = {"attempted_at": now, "accepted": accepted}
+                if accepted:
+                    incident["acknowledged_at"] = int(time.time())
+                save_observer_state(directory, state)
+        print(json.dumps(standby_status(state, int(time.time()))))
+    return 0
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, TypeError):
+        print("Meshify observer failed: check private state/config files and rerun status", file=sys.stderr)
+        sys.exit(1)

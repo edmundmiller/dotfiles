@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+#MISE description="Install or remove the independent NUC Meshify standby observer user timer"
+#MISE raw=true
+set -euo pipefail
+
+if [[ $(hostname -s) != nuc || $(id -un) != emiller ]]; then
+  printf 'Run this installer as emiller on the NUC.\n' >&2
+  exit 2
+fi
+
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}
+repo_root=${MISE_PROJECT_ROOT:-$(realpath "$(dirname "$0")/../../..")}
+runtime="$HOME/.local/share/meshify-standby-observer"
+units="$HOME/.config/systemd/user"
+command_path="$HOME/.local/bin/meshify-standby-observer"
+unit=meshify-standby-observer
+
+case ${1:-install} in
+  install)
+    python=$(command -v python3)
+    ssh_directory=$(dirname "$(command -v ssh)")
+    command -v wake-meshify >/dev/null
+    test -r "$HOME/.ssh/meshify_play_ed25519"
+    for file in "$units/$unit.service" "$units/$unit.timer"; do
+      if [[ -e $file ]] && ! grep -q '^# Managed by meshify observer-install$' "$file"; then
+        printf 'Refusing to replace unmanaged unit: %s\n' "$file" >&2
+        exit 1
+      fi
+    done
+    if [[ -e $command_path || -L $command_path ]]; then
+      if [[ $(readlink "$command_path") != "$runtime/meshify-standby-observer" ]]; then
+        printf 'Refusing to replace unmanaged command: %s\n' "$command_path" >&2
+        exit 1
+      fi
+    fi
+    if [[ -e $units/$unit.timer ]]; then
+      systemctl --user stop "$unit.timer" "$unit.service"
+    fi
+    install -d -m 700 "$runtime"
+    install -d "$units" "$HOME/.local/bin"
+    install -m 700 "$repo_root/bin/meshify-standby-observer" "$runtime/meshify-standby-observer"
+    install -m 600 "$repo_root/hosts/nuc/meshify-play-known-hosts" "$runtime/meshify-play-known-hosts"
+    ln -sfn "$runtime/meshify-standby-observer" "$command_path"
+    cat > "$units/$unit.service" <<EOF
+# Managed by meshify observer-install
+[Unit]
+Description=Observe Meshify standby independently of Home Assistant
+
+[Service]
+Type=oneshot
+ExecStart=$python $runtime/meshify-standby-observer sample --json
+Environment=PATH=$ssh_directory:/run/current-system/sw/bin
+UMask=0077
+TimeoutStartSec=50
+NoNewPrivileges=yes
+PrivateTmp=yes
+StandardOutput=null
+EOF
+    cat > "$units/$unit.timer" <<'EOF'
+# Managed by meshify observer-install
+[Unit]
+Description=Sample Meshify standby every five minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00
+OnStartupSec=30s
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+EOF
+    systemctl --user daemon-reload
+    systemctl --user enable --now "$unit.timer"
+    systemctl --user start "$unit.service"
+    printf 'Installed. Inspect with: %s status --json\n' "$command_path"
+    ;;
+  uninstall)
+    for file in "$units/$unit.service" "$units/$unit.timer"; do
+      if [[ -e $file ]] && ! grep -q '^# Managed by meshify observer-install$' "$file"; then
+        printf 'Refusing to remove unmanaged unit: %s\n' "$file" >&2
+        exit 1
+      fi
+    done
+    systemctl --user disable --now "$unit.timer"
+    systemctl --user stop "$unit.service"
+    rm -f "$units/$unit.service" "$units/$unit.timer"
+    if [[ $(readlink "$command_path" || true) == "$runtime/meshify-standby-observer" ]]; then
+      rm -f "$command_path"
+    fi
+    rm -f "$runtime/meshify-standby-observer" "$runtime/meshify-play-known-hosts"
+    rmdir "$runtime" 2>/dev/null || true
+    systemctl --user daemon-reload
+    printf 'Removed observer and timer. Private state and alert credentials are retained.\n'
+    ;;
+  *) printf 'Usage: %s [install|uninstall]\n' "$0" >&2; exit 2 ;;
+esac

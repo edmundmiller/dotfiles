@@ -206,6 +206,7 @@ class MiseTasksTests(unittest.TestCase):
             'ergodox:flash': ['ergodox-flash'],
             'ergodox:info': ['ergodox-info'],
             'gc': [],
+            'meshify:observer-install': [],
             'meshify:play': ['meshify-play'],
             'mole:upgrade': ['mole-upgrade'],
             'nuc': [],
