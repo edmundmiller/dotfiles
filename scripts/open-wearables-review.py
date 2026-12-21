@@ -34,10 +34,6 @@ WITH connection AS (
  AND e.end_datetime >= current_date - 34 AND e.end_datetime <= now()
  AND e.start_datetime < e.end_datetime
  GROUP BY ds.id, e.end_datetime::date
-), sources AS (
- SELECT metric, source, row_number() OVER (
- PARTITION BY metric ORDER BY count(*) DESC, max(date) DESC, source) AS priority
- FROM daily GROUP BY metric, source
 ), raw AS (
  SELECT CASE t.code WHEN 'resting_heart_rate' THEN 'restingHeartRate' ELSE 'hrv' END AS metric,
  ds.id AS source, ds.device_type::text AS device_type, d.recorded_at AS observed, d.created_at AS arrived,
@@ -58,32 +54,50 @@ WITH connection AS (
  AND e.category = 'sleep' AND e.end_datetime >= current_date - 34 AND e.end_datetime <= now()
 ), diagnostics AS (
  SELECT r.metric, row_number() OVER (PARTITION BY r.metric ORDER BY r.source) AS source,
- r.device_type AS "deviceType", coalesce(bool_or(s.priority = 1), false) AS selected,
+ r.source AS key, r.device_type AS "deviceType",
  count(DISTINCT observed::date) AS days,
  count(DISTINCT observed::date) FILTER (WHERE eligible) AS "eligibleDays",
  max(observed::date) AS latest,
  max(observed::date) FILTER (WHERE eligible) AS "eligibleLatest",
  max(arrived) AS "latestArrival"
- FROM raw r LEFT JOIN sources s ON s.metric = r.metric AND s.source = r.source
+ FROM raw r
  GROUP BY r.metric, r.source, r.device_type
 )
 SELECT json_build_object('through', current_date, 'connections', (SELECT count(*) FROM connection),
  'syncFresh', (SELECT count(*) = 1 AND max(last_synced_at) BETWEEN now() - interval '24 hours' AND now() FROM connection),
  'sources', (SELECT coalesce(json_agg(diagnostics), '[]') FROM diagnostics),
- 'daily', (SELECT coalesce(json_agg(json_build_object('metric', d.metric, 'date', d.date, 'value', d.value)), '[]')
- FROM daily d JOIN sources s USING (metric, source) WHERE s.priority = 1));
+ 'daily', (SELECT coalesce(json_agg(json_build_object('metric', d.metric, 'source', d.source, 'date', d.date, 'value', d.value)), '[]')
+ FROM daily d));
 ROLLBACK;
 """
+
+
+def selected_sources(evidence):
+    today = date.fromisoformat(evidence["through"])
+    days_by_source = {}
+    for reading in evidence["daily"]:
+        observed = date.fromisoformat(reading["date"])
+        if today - timedelta(days=34) <= observed <= today:
+            days_by_source.setdefault((reading["metric"], reading["source"]), set()).add(observed)
+    choices = {}
+    for (metric, source), days in days_by_source.items():
+        latest = max(days)
+        rank = (latest < today - timedelta(days=1), -len(days), -latest.toordinal(), source)
+        if metric not in choices or rank < choices[metric][0]:
+            choices[metric] = (rank, source)
+    return {metric: choice[1] for metric, choice in choices.items()}
 
 
 def summarize(evidence, now):
     if evidence["connections"] != 1:
         raise ValueError("Recovery requires exactly one Apple connection")
     today = date.fromisoformat(evidence["through"])
+    selected = selected_sources(evidence)
     trends = []
     for metric in ("sleepHours", "restingHeartRate", "hrv"):
         readings = {date.fromisoformat(r["date"]): float(r["value"]) for r in evidence["daily"]
-                    if r["metric"] == metric and today - timedelta(days=34) <= date.fromisoformat(r["date"]) <= today}
+                    if r["metric"] == metric and r["source"] == selected.get(metric)
+                    and today - timedelta(days=34) <= date.fromisoformat(r["date"]) <= today}
         recent = [v for d, v in readings.items() if (today - d).days < 7]
         baseline = [v for d, v in readings.items() if (today - d).days >= 7]
         latest = max(readings) if readings else None
@@ -99,17 +113,50 @@ def summarize(evidence, now):
 
 def diagnostics(evidence):
     # Never export measurements, names, source IDs, user IDs or raw journal lines.
-    report = {key: evidence[key] for key in ("through", "connections", "syncFresh", "sources")}
+    report = {key: evidence[key] for key in ("through", "connections", "syncFresh")}
+    selected = selected_sources(evidence)
+    report["sources"] = [{**{k: v for k, v in row.items() if k != "key"},
+                          "selected": selected.get(row["metric"]) == row["key"]} for row in evidence["sources"]]
     revision = subprocess.run(["git", "-C", "/var/lib/open-wearables", "rev-parse", "HEAD"],
                               text=True, capture_output=True, timeout=10)
     report["serverRevision"] = revision.stdout.strip() if revision.returncode == 0 else None
     report["logs"] = []
+    imports = {}
+    outcomes = {}
     for container in ("backend__open-wearables", "celery-worker__open-wearables"):
         result = subprocess.run(["journalctl", "-t", container, "--since", "7 days ago",
                                  "-n", "20000", "--no-pager", "-o", "json"],
                                 text=True, capture_output=True, timeout=20)
         events = [json.loads(line) for line in result.stdout.splitlines()] if result.returncode == 0 else []
         messages = [str(event.get("MESSAGE", "")).lower() for event in events]
+        for event in events:
+            message = str(event.get("MESSAGE", ""))
+            try:
+                item = json.JSONDecoder().raw_decode(message[message.index("{"):])[0]
+            except (ValueError, TypeError):
+                continue
+            if not isinstance(item, dict) or item.get("provider") != "apple":
+                continue
+            timestamp = datetime.fromtimestamp(int(event["__REALTIME_TIMESTAMP"]) / 1e6, timezone.utc).isoformat()
+            action = item.get("action")
+            if action in ("apple_sdk_import_complete", "apple_sdk_records_dropped", "apple_sdk_validation_failed", "apple_sdk_import_failed"):
+                day = timestamp[:10]
+                counts = imports.setdefault(day, {"day": day, "completed": 0, "incomingRecords": 0,
+                    "incomingSleep": 0, "sleepSaved": 0, "dropped": 0, "validationFailures": 0, "importFailures": 0})
+                counts["completed"] += action == "apple_sdk_import_complete"
+                for field, key in (("incoming_records", "incomingRecords"), ("incoming_sleep", "incomingSleep"),
+                                   ("sleep_saved", "sleepSaved"), ("dropped_count", "dropped")):
+                    counts[key] += int(item.get(field, 0) or 0)
+                counts["validationFailures"] += action == "apple_sdk_validation_failed"
+                counts["importFailures"] += action == "apple_sdk_import_failed"
+            if action == "sdk_logs_received":
+                data_type = str(item.get("native_data_type") or item.get("data_type") or "").lower()
+                metric = "restingHeartRate" if "resting" in data_type and "heart" in data_type else \
+                         "sleepHours" if "sleep" in data_type else "hrv" if "variability" in data_type else None
+                if metric and (metric not in outcomes or timestamp > outcomes[metric]["at"]):
+                    outcomes[metric] = {"metric": metric, "at": timestamp,
+                        "success": item.get("success") if isinstance(item.get("success"), bool) else None,
+                        "records": item.get("record_count") if isinstance(item.get("record_count"), int) else None}
         batch = [event for event, message in zip(events, messages)
                  if "apple_sdk_batch_received" in message or "apple sync batch received" in message]
         report["logs"].append({"container": container, "readable": result.returncode == 0, "lines": len(events),
@@ -121,6 +168,13 @@ def diagnostics(evidence):
     queue = subprocess.run(["podman", "exec", "redis__open-wearables", "redis-cli", "llen", "sdk_sync"],
                            text=True, capture_output=True, timeout=10)
     report["queued"] = int(queue.stdout.strip()) if queue.returncode == 0 and queue.stdout.strip().isdigit() else None
+    report["imports"] = sorted(imports.values(), key=lambda row: row["day"])
+    report["deviceOutcomes"] = list(outcomes.values())
+    storage = subprocess.run(["podman", "exec", "backend__open-wearables", "printenv", "RAW_PAYLOAD_STORAGE"],
+                             text=True, capture_output=True, timeout=10)
+    mode = storage.stdout.strip()
+    report["rawStorage"] = mode if mode in ("disabled", "log", "s3") else \
+                           "disabled" if storage.returncode == 1 and not storage.stderr else "unknown"
     return report
 
 
