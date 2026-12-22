@@ -1738,8 +1738,18 @@ let
       msg = "Winding Down scene doesn't set wall lamp to reasonable low-light ambience";
     }
     {
-      test = (sleepScene.entities."light.essentials_a19_a60_5" or null) == "off";
-      msg = "Sleep scene doesn't turn off wall lamp";
+      test =
+        let
+          sleepMode = "switch.adaptive_lighting_sleep_mode_living_space";
+        in
+        !(builtins.hasAttr sleepMode sleepScene.entities)
+        && builtins.all (id: (sleepScene.entities.${id} or null) == "off") [
+          "light.essentials_a19_a60_3"
+          "light.essentials_a19_a60_4"
+          "light.essentials_a19_a60_5"
+        ]
+        && hasActionTarget sleepScript.sequence "switch.turn_on" sleepMode;
+      msg = "Sleep must turn off both nightstands and the wall lamp separately from Adaptive Lighting sleep mode";
     }
     {
       test = (goodMorningScene.entities."light.essentials_a19_a60_5" or null) == "on";

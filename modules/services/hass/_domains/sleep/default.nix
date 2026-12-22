@@ -36,6 +36,36 @@
 let
   inherit (import ../../_lib.nix) ensureEnabled notificationPalette;
 
+  sleepLights = [
+    "light.kitchen_trashcan"
+    "light.kitchen_dishwasher"
+    "light.essentials_a19_a60_3"
+    "light.essentials_a19_a60_4"
+    "light.essentials_a19_a60_5"
+    "light.living_room_couch_lamp"
+    "light.nanoleaf_multicolor_hd_ls"
+    "light.smart_night_light_w"
+  ];
+  waitForLightsOff = {
+    wait_template = "{{ sleep_lights | reject('is_state', 'off') | list | count == 0 }}";
+    timeout.seconds = 5;
+    continue_on_timeout = false;
+  };
+  stillBedtime = {
+    condition = "state";
+    entity_id = "input_boolean.goodnight";
+    state = "on";
+  };
+  retrySleepLights = {
+    "if" = "{{ sleep_lights | select('is_state', 'on') | list | count > 0 }}";
+    "then" = [
+      {
+        action = "light.turn_off";
+        target.entity_id = "{{ sleep_lights | select('is_state', 'on') | list }}";
+      }
+    ];
+  };
+
   bedtimePhones = [
     "notify.mobile_app_edmunds_iphone"
     "notify.mobile_app_monicas_iphone"
@@ -432,22 +462,14 @@ in
         icon = "mdi:sleep";
         entities = {
           "input_boolean.goodnight" = "on";
-          "switch.adaptive_lighting_sleep_mode_living_space" = "on";
           "switch.desk_monitor" = "off";
           "switch.desk_pop" = "off";
           "switch.kitchen_dog_fountain" = "off";
           "switch.plant_glow_light" = "off";
           "switch.living_room_top_plant_light" = "off";
           "cover.smartwings_window_covering" = "closed";
-          "light.kitchen_trashcan" = "off";
-          "light.kitchen_dishwasher" = "off";
-          "light.essentials_a19_a60_3" = "off";
-          "light.essentials_a19_a60_4" = "off";
-          "light.essentials_a19_a60_5" = "off";
-          "light.living_room_couch_lamp" = "off";
-          "light.nanoleaf_multicolor_hd_ls" = "off";
-          "light.smart_night_light_w" = "off";
-        };
+        }
+        // lib.genAttrs sleepLights (_: "off");
       }
 
       # Wake — end of sleep cycle. Resets schedule helpers for the next night.
@@ -543,6 +565,22 @@ in
           {
             action = "script.tv_off_if_on";
           }
+          # Adaptive Lighting sends turn_on to bulbs still reporting on at the mode change.
+          { variables.sleep_lights = sleepLights; }
+          (waitForLightsOff // { continue_on_timeout = true; })
+          stillBedtime
+          retrySleepLights
+          waitForLightsOff
+          stillBedtime
+          {
+            action = "switch.turn_on";
+            target.entity_id = "switch.adaptive_lighting_sleep_mode_living_space";
+          }
+          { delay.seconds = 5; }
+          stillBedtime
+          retrySleepLights
+          waitForLightsOff
+          stillBedtime
           {
             action = "input_boolean.turn_on";
             target.entity_id = "input_boolean.sleep_done";
