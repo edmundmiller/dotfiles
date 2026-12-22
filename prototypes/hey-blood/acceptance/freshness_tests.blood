@@ -1,0 +1,155 @@
+namespace acceptance
+
+// Use real Git history, but only local transport, disposable HOME and no user config.
+priv fn repo_command(home: str, cwd: str, tool: str, args: Vec<str>) -> std.sys.Command needs { std.sys.Env } {
+    let cmd = std.sys.command(tool)
+    cmd.cwd = cwd.clone()
+    cmd.args = args.clone()
+    let path = std.sys.Env.var("PATH") ?? ""
+    cmd.env = .Some(["HOME=$home", "PATH=$path", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
+        "GIT_ALLOW_PROTOCOL=file", "GIT_AUTHOR_NAME=Fixture", "GIT_AUTHOR_EMAIL=fixture@example.invalid",
+        "GIT_COMMITTER_NAME=Fixture", "GIT_COMMITTER_EMAIL=fixture@example.invalid"])
+    cmd.timeout_ns = 5000000000
+    move cmd
+}
+
+priv fn git(home: str, cwd: str, args: Vec<str>) -> str needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let result = std.sys.Process.run_status(repo_command(home, cwd, "git", args))?
+    assert result.status is .Code { code: 0 }
+    result.stdout.trim()
+}
+
+priv fn history(home: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } fails { std.sys.IoError } {
+    let remote = "$home/remote"
+    let root = "$home/checkout with spaces"
+    let _ = git(home, home, ["init", "-q", "-b", "main", remote.clone()])?
+    let setup = repo_command(home, remote, "mkdir", ["-p", "packages/hey", "$home/active"])
+    assert std.sys.Process.run_status(setup)?.status is .Code { code: 0 }
+    std.sys.write_text("$remote/packages/hey/default.nix", "")?
+    std.sys.write_text("$remote/flake.nix", "{}\n")?
+    let _ = git(home, remote, ["add", "."])?
+    let _ = git(home, remote, ["commit", "-qm", "base"])?
+    let _ = git(home, home, ["clone", "-q", remote.clone(), root.clone()])?
+    for message in ["upstream one", "upstream two"] {
+        let _ = git(home, remote, ["commit", "--allow-empty", "-qm", message.clone()])?
+    }
+    move root
+}
+
+priv fn advisory(home: str, root: str) -> str needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let here = std.sys.Env.var("PWD") ?? ""
+    let cmd = repo_command(home, root, "$here/bin/advisory", ["advisory", "a b", ""])
+    let result = std.sys.Process.run_status(cmd)?
+    assert result.status is .Code { code: 23 }
+    assert result.stdout == "[run][advisory][a b][]"
+    result.stderr.clone()
+}
+
+test "freshness warns on clean main without pulling and stays quiet after explicit update" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey freshness")?
+        defer { tmp.close_quiet() }
+        let home = tmp.path()
+        let root = history(home)?
+        let base = git(home, root, ["rev-parse", "HEAD"])?
+        let warning = advisory(home, root)?
+        assert warning.contains("2 commit(s) behind origin/main (branch main)")
+        assert warning.contains("git -C '$root' fetch origin")
+        assert warning.contains("merge --ff-only origin/main")
+        assert git(home, root, ["rev-parse", "HEAD"])? == base
+        assert git(home, root, ["status", "--porcelain"])?.is_empty()
+        let _ = git(home, root, ["merge", "--ff-only", "origin/main"])?
+        assert advisory(home, root)?.is_empty()
+        let _ = git(home, root, ["commit", "-qm", "unpublished", "--allow-empty"])?
+        assert advisory(home, root)?.is_empty()
+    }
+}
+
+test "dirty divergent branches and detached HEAD retain local work and get no update command" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey freshness")?
+        defer { tmp.close_quiet() }
+        let home = tmp.path()
+        let root = history(home)?
+        let base = git(home, root, ["rev-parse", "HEAD"])?
+        for branch in ["main", "feature", "detached"] {
+            let _ = git(home, root, ["checkout", "--detach", base.clone()])?
+            if branch != "detached" { let _ = git(home, root, ["checkout", "-B", branch.clone()])? }
+            let _ = git(home, root, ["commit", "-qm", "local $branch", "--allow-empty"])?
+            let local = git(home, root, ["rev-parse", "HEAD"])?
+            std.sys.write_text("$root/untracked", "keep me")?
+            let before = git(home, root, ["status", "--porcelain"])?
+            let warning = advisory(home, root)?
+            let label = if branch == "detached" { "detached HEAD" } else { "branch $branch" }
+            assert warning.contains(label) && warning.contains("dirty checkout")
+            assert warning.contains("2 commit(s) behind") && warning.contains("1 commit(s) ahead of origin/main")
+            assert !warning.contains("to update explicitly")
+            assert git(home, root, ["rev-parse", "HEAD"])? == local
+            assert git(home, root, ["status", "--porcelain"])? == before
+            assert std.sys.Fs.read_text("$root/untracked")? == "keep me"
+        }
+    }
+}
+
+test "Python startup settings cannot trap the advisory or change the task environment" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey startup")?
+        defer { tmp.close_quiet() }
+        let root = tmp.path()
+        let here = std.sys.Env.var("PWD") ?? ""
+        std.sys.write_text("$root/sitecustomize.py", "open('startup-ran', 'w').close()\n")?
+        let cmd = std.sys.command("$here/bin/terminal")
+        cmd.cwd = root.clone()
+        cmd.env = .Some(["HOME=$root", "PYTHONINSPECT=1", "PYTHONPATH=$root", "HEY_FRESHNESS=0"])
+        cmd.args = ["all", "$here/bin/advisory", "startup"]
+        cmd.timeout_ns = 3000000000
+        let result = std.sys.Process.run_status(cmd)?
+        assert result.status is .Code { code: 23 }
+        assert result.stderr == "1\r\n$root\r\n"
+        assert !std.sys.Fs.exists("$root/startup-ran")?
+    }
+}
+
+test "linked worktrees share the fetch budget until expiry" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey freshness")?
+        defer { tmp.close_quiet() }
+        let home = tmp.path()
+        let root = history(home)?
+        let other = "$home/worktree"
+        assert advisory(home, root)?.contains("2 commit(s) behind")
+        let _ = git(home, "$home/remote", ["commit", "-qm", "three", "--allow-empty"])?
+        let _ = git(home, root, ["worktree", "add", "--detach", other.clone(), "HEAD"])?
+        assert advisory(home, other)?.contains("2 commit(s) behind")
+        assert !std.sys.Fs.exists("$other/hey-freshness")?
+        std.sys.write_text("$root/.git/hey-freshness", "{\"attempt\":0}")?
+        assert advisory(home, other)?.contains("3 commit(s) behind")
+    }
+}
+
+test "active system is independent of the built result and stale source history" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey freshness")?
+        defer { tmp.close_quiet() }
+        let home = tmp.path()
+        let root = history(home)?
+        let base = git(home, root, ["rev-parse", "HEAD"])?
+        let _ = advisory(home, root)?
+        let _ = git(home, root, ["merge", "--ff-only", "origin/main"])?
+        let head = git(home, root, ["rev-parse", "HEAD"])?
+        let setup = repo_command(home, root, "/bin/sh", ["-ec", "mkdir \"$$HOME/built\"; ln -s \"$$HOME/built\" result"])
+        assert std.sys.Process.run_status(setup)?.status is .Code { code: 0 }
+        let current = "{\"configurationRevision\":\"$head\"}"
+        let metadata = "$home/active/darwin-version.json"
+        std.sys.write_text("$home/built/darwin-version.json", current)?
+        std.sys.write_text(metadata, "{\"configurationRevision\":\"$base\"}")?
+        let warning = "active system ${base[0..12]} is 2 commit(s) behind this checkout"
+        assert advisory(home, root)?.contains(warning)
+        std.sys.write_text(metadata, current)?
+        assert advisory(home, root)?.is_empty()
+        std.sys.write_text(metadata, "{\"configurationRevision\":\"$base\"}")?
+        let _ = git(home, root, ["remote", "remove", "origin"])?
+        let missing = advisory(home, root)?
+        assert missing.contains("cannot compare") && missing.contains(warning)
+    }
+}

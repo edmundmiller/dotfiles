@@ -72,8 +72,8 @@ elif [[ $family == all ]]; then
     # Exercise the production launcher against pinned, disposable targets.
     fixture_dispatch() {
         define_path HEY_MISE "$2" > paths.h
-        define_path HEY_PYTHON /bin/true >> paths.h
-        define_path HEY_FRESHNESS /unused >> paths.h
+        define_path HEY_PYTHON "${3:-/bin/true}" >> paths.h
+        define_path HEY_FRESHNESS "${4:-/unused}" >> paths.h
         clang -O2 -I. "$source_dir/launcher.c" dispatch.a -o "$suite/bin/$1" -pthread -lm -ldl
     }
     launch="$work/launcher"
@@ -87,6 +87,11 @@ elif [[ $family == all ]]; then
     chmod +x "$target"
     clang -O2 -Wall -Wextra "$source_dir/fixtures/exec.c" -o "$suite/bin/state"
     fixture_dispatch forward "$suite/bin/state"
+    # Redirect only the active system observation; never inspect the build host.
+    awk '/^CURRENT_SYSTEM = / { $0 = "CURRENT_SYSTEM = Path(os.environ[\"HOME\"]) / \"active\""; seen++ }
+         { print } END { if (seen != 1) exit 1 }' \
+        "${HEY_BUILD_FRESHNESS:-$source_dir/../../packages/hey/freshness.py}" > "$suite/bin/advisory.py"
+    fixture_dispatch advisory "$suite/bin/state" "${HEY_BUILD_PYTHON:-$(command -v python3)}" "$suite/bin/advisory.py"
     fixture_dispatch route "$target"
     fixture_dispatch missing "$suite/no-such-mise"
     printf '%s\n' 'echo forbidden' > "$suite/invalid"

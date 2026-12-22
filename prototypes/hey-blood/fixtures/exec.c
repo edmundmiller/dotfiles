@@ -40,7 +40,11 @@ int main(int argc, char **argv) {
     return 125;
   }
   const char *op = argv[2];
-  if (!strcmp(op, "fds")) {
+  if (!strcmp(op, "advisory")) {
+    for (int i = 1; i < argc; ++i) printf("[%s]", argv[i]);
+  } else if (!strcmp(op, "startup")) {
+    printf("%s\n%s\n", getenv("PYTHONINSPECT"), getenv("PYTHONPATH"));
+  } else if (!strcmp(op, "fds")) {
     for (int fd = 3; fd < 256; fd++)
       if (fcntl(fd, F_GETFD) >= 0) printf("%d\n", fd);
   } else if (!strcmp(op, "pipe")) {

@@ -87,6 +87,7 @@ pkgs.stdenvNoCC.mkDerivation {
   nativeBuildInputs = [
     blood
     pkgs.clang
+    pkgs.gitMinimal
   ];
   dontConfigure = true;
   dontBuild = true;
