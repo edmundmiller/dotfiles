@@ -1,0 +1,243 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# dependencies = []
+# ///
+"""Pair a dotfiles review map with a local Rex Pi pane and dedicated Hunk tab."""
+
+import getpass
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path.home() / ".config/dotfiles"
+BIN = Path("/etc/profiles/per-user") / getpass.getuser() / "bin"
+
+
+def run(*args, data=None):
+    result = subprocess.run(
+        args,
+        cwd=ROOT,
+        input=data,
+        capture_output=True,
+        text=True,
+        timeout=8,
+        env={
+            **os.environ,
+            "PATH": f"{BIN}:/usr/bin:/bin",
+            "GIT_LITERAL_PATHSPECS": "1",
+        },
+    )
+    if result.returncode:
+        raise ValueError(f"{Path(args[0]).name} {args[1]} failed; check the paired tab")
+    return result.stdout
+
+
+def rex(*args, data=None):
+    return run(BIN / "rex", "--autostart=false", *args, data=data)
+
+
+def terminal(block, method):
+    return json.loads(rex("block", "call", "-s", block, "-b", block, method, "{}"))
+
+
+def pi_target(block, expected=None):
+    fg = terminal(block, "process")["foreground"]
+    reports = terminal(block, "program_status")["records"]
+    states = [
+        r["state"]
+        for r in reports
+        if r.get("app") == "pi" and (r.get("owner") or {}).get("pid") == fg["pid"]
+    ]
+    if (
+        not states
+        or fg.get("argv0") != "pi"
+        or Path(fg["cwd"]).resolve() != ROOT.resolve()
+        or (expected is not None and fg["pid"] != expected)
+    ):
+        raise ValueError("Pi changed or moved; pair again from dotfiles")
+    return fg["pid"], states[0]
+
+
+def review_stats():
+    rows = run(
+        "git", "diff", "--no-ext-diff", "--no-renames", "--numstat", "-z", "HEAD", "--"
+    )
+    stats = []
+    for row in rows.split("\0"):
+        if not row:
+            continue
+        a, d, path = row.split("\t", 2)
+        if not path.isprintable():
+            raise ValueError("Unsupported control character in Git path")
+        if a != "-":
+            stats.append(f"{int(a)}\t{int(d)}\t{path}\n")
+    return "".join(stats)
+
+
+def hunk_session(block, pi):
+    blocks = json.loads(rex("block", "ls", "-s", pi, "--json"))["blocks"]
+    pane = next((b for b in blocks if b["block_id"] == block), None)
+    if not pane:
+        return None
+    pid = terminal(block, "process")["foreground"]["pid"]
+    sessions = json.loads(run(BIN / "hunk", "session", "list", "--json"))["sessions"]
+    matched = [
+        s
+        for s in sessions
+        if s["pid"] == pid and s["repoRoot"] == str(ROOT) and s["cwd"] == str(ROOT)
+    ]
+    if len(matched) != 1:
+        raise ValueError("Hunk not ready or worktree changed; press g")
+    return matched[0], pane["window_id"]
+
+
+def open_scope(req, current, paths):
+    if current:
+        session, window = current
+        if set(paths) != {f["path"] for f in session["files"]}:
+            state = session["snapshot"]["state"]
+            if state["liveCommentCount"] or state["reviewNoteCount"]:
+                raise ValueError(
+                    "Open notes: finish this review before switching scope"
+                )
+            run(
+                BIN / "hunk",
+                "session",
+                "reload",
+                session["sessionId"],
+                "--json",
+                "--",
+                "diff",
+                "--watch",
+                "HEAD",
+                "--",
+                *paths,
+            )
+            updated = hunk_session(req["hunk"], req["pi"])
+            if not updated or {f["path"] for f in updated[0]["files"]} != set(paths):
+                raise ValueError("Hunk scope differs; check paths before review")
+        rex("window", "focus", "-s", req["pi"], window)
+        return req["hunk"]
+    made = json.loads(
+        rex(
+            "run",
+            "-s",
+            req["pi"],
+            "--json",
+            "--cwd",
+            str(ROOT),
+            "--label",
+            "hunk-review",
+            "--shell=none",
+            "--",
+            str(BIN / "hunk"),
+            "diff",
+            "--watch",
+            "HEAD",
+            "--",
+            *paths,
+        )
+    )
+    return made["block_ids"][0]
+
+
+def human_notes(session):
+    return json.loads(
+        run(
+            BIN / "hunk",
+            "session",
+            "comment",
+            "list",
+            session["sessionId"],
+            "--type",
+            "user",
+            "--json",
+        )
+    )["comments"]
+
+
+def open_files(notes):
+    counts = {}
+    for note in notes:
+        path = note["filePath"]
+        counts[path] = counts.get(path, 0) + 1
+    return counts
+
+
+def handle(req):
+    action = req["action"]
+    stats = review_stats()
+    result = {"stats": stats, "open": {}, "message": "Updated"}
+    current = hunk_session(req.get("hunk"), req["pi"]) if req.get("hunk") else None
+    if action == "open":
+        valid = {row.split("\t", 2)[2] for row in stats.splitlines()}
+        paths = req["paths"]
+        if not isinstance(paths, list) or not paths or not set(paths) <= valid:
+            raise ValueError("Selection changed; refresh with g and reselect")
+        result.update(hunk=open_scope(req, current, paths), message="Hunk opened")
+        if current and current[0]["snapshot"]["state"]["liveCommentCount"]:
+            result["open"] = open_files(human_notes(current[0]))
+        return result
+    if not current:
+        result.update(message="Open Hunk with h or p", hunk="")
+        return result
+    session, _ = current
+    notes = human_notes(session)
+    result["open"] = open_files(notes)
+    result["message"] = f"{len(notes)} human notes in Hunk"
+    return result
+
+
+def launch():
+    pi = os.environ["REX_BLOCK"]
+    pid, state = pi_target(pi)
+    args = {
+        "pi": pi,
+        "pid": pid,
+        "status": state,
+        "hunk": os.environ.get("HUNK_BLOCK", ""),
+        "pins": "\n".join(sys.argv[1:]),
+        "stats": review_stats(),
+    }
+    if args["hunk"] and not hunk_session(args["hunk"], pi):
+        raise ValueError("Hunk block not found in this session")
+    board = rex(
+        "block",
+        "new",
+        "-b",
+        pi,
+        "--ratio",
+        "35",
+        "--focus=false",
+        "--label",
+        "review-map",
+        "dev.dotfiles.review.map",
+    ).strip()
+    print(board, flush=True)
+    rex("block", "call", "-b", board, "pair", "-", data=json.dumps(args))
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--request"]:
+        try:
+            print(json.dumps(handle(json.load(sys.stdin))))
+        except (
+            ValueError,
+            KeyError,
+            TypeError,
+            OSError,
+            subprocess.TimeoutExpired,
+        ) as error:
+            print(
+                json.dumps(
+                    {
+                        "error": str(error)
+                        if type(error) is ValueError
+                        else "Review bridge unavailable; check pairing"
+                    }
+                )
+            )
+    else:
+        launch()

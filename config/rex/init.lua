@@ -9,6 +9,14 @@
 -- Leaf is opt-in; Nix loads the pinned native palette without its installer.
 -- @rexLeaf@
 
+-- Local Mac review bridge. Older servers can still load the rest of the keymap.
+if rex.plugin and os.getenv("HOME") == "/Users/emiller" then
+  local previous = package.path
+  package.path = os.getenv("HOME") .. "/.config/dotfiles/config/rex/?/init.lua;" .. previous
+  rex.plugin({ name = "review-map", module = "review-map" })
+  package.path = previous
+end
+
 -- Frontier dashboard palette (exploration branch feat/custom-rex-dashboard).
 -- pcall: a removed worktree must not break the rest of this config.
 package.path = "/Users/edmundmiller/.t3/worktrees/frontier/t3-21eef87f-e606e7340aec8a1d/dashboard/rex/?.lua;" .. package.path
