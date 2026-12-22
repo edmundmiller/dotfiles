@@ -43,6 +43,7 @@ in
           export PATH=${
             lib.makeBinPath [
               pkgs.coreutils
+              pkgs.diffutils
               pkgs.gnugrep
               pkgs.jq
               pkgs.systemd

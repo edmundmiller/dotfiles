@@ -86,11 +86,11 @@ Declarative HA configuration belongs to Family Ops Alchemy under
 PostgreSQL and backups. The former `--ha-reload` shipping request and
 `operation=ha-reload` refuse writes, including requests for older source revisions.
 
-The ownership cutover remains pending. Do not deploy the host-removal patch
-alone: HA startup requires the canonical Alchemy release links first. Before
-cutover, obtain separate publication, deployment and live-write approvals,
-verify an identical live/source baseline and a recoverable backup, preserve UI
-include files and config-entry identities, and arrange exactly one writer.
+HA startup requires the accepted handoff, durable Alchemy state and canonical
+release links. Never deploy a host-removal patch to an unadopted host. First
+adoption requires explicit publication, deployment and live-write authority,
+an identical live/source baseline and a recoverable backup, preserved UI
+include files and config-entry identities, and exactly one writer.
 
 Full NUC deployments, including continuous rollout, let NixOS restart HA when
 the selected generation requires it. Do not ask for separate restart approval.

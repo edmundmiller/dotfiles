@@ -172,6 +172,9 @@ class NucShippingTests(unittest.TestCase):
         self.assertNotEqual(self.workflow_shell("Require successful main CI for this exact commit").returncode, 0)
 
     def test_retired_workflow_and_direct_reload_refuse(self):
+        workflow = (ROOT / ".github/workflows/deploy-nuc.yml").read_text()
+        self.assertNotIn("modules/services/hass/dashboard.yaml", workflow)
+        self.assertNotIn("lovelace/config", workflow)
         result = self.workflow_shell("Refuse retired dotfiles HA reload")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Family Ops Alchemy", result.stderr)

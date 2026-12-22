@@ -2,7 +2,7 @@
 
 NixOS module for Home Assistant with Matter, PostgreSQL recorder, Homebridge, and Tailscale access.
 
-Declarative configuration has moved locally to `edmundmiller/family-ops`, under `infra/home-assistant/`, through Alchemy. This patch is not a completed live cutover. The native runtime, secrets, database, backups and host services stay here. Before deploying this patch, complete the separately approved ownership handoff. HA startup refuses missing external release links. Older configuration instructions below are historical until updated for that owner.
+Declarative configuration belongs to `edmundmiller/family-ops`, under `infra/home-assistant/`, through Alchemy. The native runtime, secrets, database, backups and host services stay here. HA startup requires the accepted handoff receipt, durable Alchemy state and canonical release links. Dotfiles no longer generates or reloads HA YAML, refreshes its dashboard, sweeps files or assigns device areas.
 
 ## Inspect health and traces
 
@@ -382,16 +382,17 @@ HA state lives in `/var/lib/hass` and is backed up nightly by restic (see `hosts
 | ---------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
 | Device pairings (Zigbee, BLE, Matter, HomeKit) | `/var/lib/hass/.storage/`                                          | ❌ No — must restore from backup                                                   |
 | Integration configs (API keys, tokens)         | `/var/lib/hass/.storage/`                                          | ❌ No                                                                              |
-| Entity/device registry (names, areas, IDs)     | `/var/lib/hass/.storage/core.*_registry`                           | Partial — `devices.yaml` + `apply-devices.py` can reassign areas                   |
+| Entity/device registry (names, areas, IDs)     | `/var/lib/hass/.storage/core.*_registry`                           | No; restore from backup, preserving identities and assignments                     |
 | Automations (UI-created)                       | `/var/lib/hass/automations.yaml`                                   | ❌ No                                                                              |
-| Automations (Nix-declared)                     | `_domains/*.nix`                                                   | ✅ Yes — rebuilt from Nix                                                          |
-| HA config (recorder, helpers)                  | `default.nix`                                                      | ✅ Yes — rebuilt from Nix                                                          |
+| Declarative automations                        | Family Ops `infra/home-assistant/config/_domains/`                 | Family Ops Alchemy owns the release                                                |
+| HA config (recorder, helpers)                  | Family Ops `infra/home-assistant/`                                 | Family Ops Alchemy owns the release                                                |
 | HTTP config (port, trusted proxies)            | `/var/lib/hass/.storage/http`                                      | ❌ No — manage under Settings > System > Network; restore from backup              |
 | Extra components (ecobee, cast, etc.)          | `default.nix`                                                      | ✅ Yes — rebuilt from Nix                                                          |
 | Recorder history (energy, temps, states)       | PostgreSQL (`hass` db), dumped to `/var/backup/hass/recorder.dump` | ❌ No — restore the nightly restic dump                                            |
 | Marketplace integrations                       | `/var/lib/hass/custom_components/`                                 | Partial — Marketplace is built in; downloaded integrations may need reinstallation |
-| Blueprints (Nix-managed)                       | `blueprints/`                                                      | ✅ Yes                                                                             |
-| Lovelace dashboards                            | `/var/lib/hass/.storage/lovelace*`                                 | ❌ No                                                                              |
+| Declarative blueprints and dashboard           | Family Ops `infra/home-assistant/config/`                          | Family Ops Alchemy owns the release                                                |
+| UI-created Lovelace dashboards                 | `/var/lib/hass/.storage/lovelace*`                                 | No; restore from backup                                                            |
+| Alchemy custody and immutable releases         | `/var/lib/family-ops-home-assistant`                               | No; restore durable state from backup                                              |
 
 ### Backup Schedule
 
@@ -402,29 +403,16 @@ HA state lives in `/var/lib/hass` and is backed up nightly by restic (see `hosts
 
 ### Recovery Procedure
 
-1. **Restore `/var/lib/hass` from restic:**
-
-   ```bash
-   # List snapshots
-   sudo restic snapshots --compact
-
-   # Restore latest
-   sudo restic restore latest --target / --include /var/lib/hass
-
-   # Or restore a specific snapshot
-   sudo restic restore <snapshot-id> --target / --include /var/lib/hass
-   ```
-
-2. **Rebuild NixOS** (restores Nix-managed config):
-
-   ```bash
-   hey nuc
-   ```
-
-3. **Reapply device areas** (if registries were reset):
-   ```bash
-   ssh nuc "sudo python3 /var/lib/hass/apply-devices.py /var/lib/hass/devices.yaml"
-   ```
+1. Restore a selected restic snapshot into a disposable staging directory and
+   verify `/var/lib/hass`, `/var/lib/family-ops-home-assistant` and the recorder
+   archive before changing the running system.
+2. With explicit recovery authority and downtime, restore HA state and its
+   matching Alchemy custody together. Preserve config-entry, entity, device and
+   area identities, UI includes and canonical release links. Never overwrite a
+   running registry or substitute new Alchemy state.
+3. Recover PostgreSQL as described below, then verify startup admission, runtime
+   health and identity preservation through protected CI. Rebuilding NixOS
+   restores the native runtime; it does not recreate the Alchemy handoff or YAML.
 
 ### What Can't Be Recovered
 
@@ -435,7 +423,9 @@ If backups are lost AND HA storage is gone, you'd need to:
 - Recreate Lovelace dashboards
 - Re-download HACS community integrations
 
-The Nix config rebuilds everything else: components, input helpers, scenes, scripts, blueprints, and Nix-declared automations.
+Nix rebuilds the native runtime and components. Family Ops retains declarative
+helpers, scenes, scripts, blueprints and automations; its durable custody must
+also be recovered before startup.
 
 ### PostgreSQL recorder backup
 
@@ -466,14 +456,10 @@ Restic covers `/var/lib/hass` nightly (see schedule above). The native backup in
 
 ## Declarative Device Management
 
-`devices.yaml` maps devices to areas and room icons. `apply-devices.py` applies both via the HA WebSocket API:
-
-```bash
-# Run manually
-ssh nuc "sudo python3 /var/lib/hass/apply-devices.py /var/lib/hass/devices.yaml"
-```
-
-The script is idempotent — it creates missing areas and only updates devices whose area differs. It also runs automatically as a systemd oneshot after HA starts (`hass-apply-devices.service`).
+Family Ops retains `devices.yaml` as the declarative area and room-icon source.
+The migration preserves the existing registry without reapplying it. The former
+`apply-devices.py` and `hass-apply-devices.service` are retired; device assignment
+changes require a separately approved registry migration through the new owner.
 
 ### Shared electrical supply: Dishwasher and Trashcan
 
