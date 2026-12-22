@@ -164,20 +164,6 @@ in
           AccuracySec = "10s";
         };
       };
-
-      services.home-assistant.config.script =
-        lib.genAttrs
-          [
-            "get_ready_for_bed"
-            "goodnight"
-            "good_morning"
-            "apply_climate_policy"
-            "apply_ecobee_profile"
-            "apply_ecobee_target"
-          ]
-          (_: {
-            trace.stored_traces = 20;
-          });
     }
   );
 }

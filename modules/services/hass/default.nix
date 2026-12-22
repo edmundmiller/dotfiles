@@ -9,7 +9,6 @@ with lib;
 with lib.my;
 let
   cfg = config.modules.services.hass;
-  homeAssistantHost = "192.168.1.222";
 
   # Build a Home Assistant component while skipping manifest dependency checks.
   # These checks fail due to Python version mismatches between the build environment
@@ -134,25 +133,8 @@ let
 in
 {
   imports = [
-    ./_domains/airpurifier.nix
-    ./_domains/ambient.nix
-    ./_domains/aranet.nix
-    ./_domains/cleaning.nix
-    ./_domains/climate.nix
-    ./_domains/conversation.nix
-    ./_domains/pets.nix
-    ./_domains/pura.nix
-    ./_domains/reolink.nix
-    ./_domains/lighting.nix
-    ./_domains/media.nix
-    ./_domains/modes.nix
-    ./_domains/sleep
-    ./_domains/tv.nix
-    ./_domains/vacation.nix
     ./_observability.nix
-    ./_reload.nix
-    ./sweep-unmanaged.nix
-    ./validate-config.nix
+    ./_family-ops.nix
   ];
 
   options.modules.services.hass = {
@@ -255,15 +237,6 @@ in
     };
   };
 
-  options.services = optionalAttrs (!isDarwin) {
-    home-assistant.config = mkOption {
-      # nixpkgs injects HTTP defaults even without an explicit http block.
-      # HA has migrated these settings to Settings > System > Network.
-      apply =
-        haConfig: if cfg.enable && haConfig != null then removeAttrs haConfig [ "http" ] else haConfig;
-    };
-  };
-
   config = optionalAttrs (!isDarwin) (
     mkIf cfg.enable {
 
@@ -295,6 +268,19 @@ in
           # Aranet4 CO2 sensor (Bluetooth LE)
           "aranet"
           "bluetooth"
+          # YAML no longer drives nixpkgs' dependency/capability inference.
+          "default_config"
+          "event"
+          "homeassistant"
+          "homekit"
+          "lovelace"
+          "recorder"
+          "template"
+          "intent_script"
+          "shell_command"
+          "sun"
+          "time"
+          "webhook"
         ]
         ++ optionals cfg.matter.enable [ "matter" ]
         ++ cfg.extraComponents;
@@ -343,65 +329,8 @@ in
             })
           ];
 
-        config = {
-          default_config = { };
-
-          homeassistant = {
-            internal_url = "http://${homeAssistantHost}:8123";
-            external_url = "https://homeassistant.cinnamon-rooster.ts.net";
-            latitude = "!secret latitude";
-            longitude = "!secret longitude";
-            elevation = "!secret elevation";
-            radius = 30; # smaller than the 33 m Parking Lot zone so Home wins overlaps
-          };
-
-          # Siri/Home bridge for existing Apple Home voice phrases/scenes.
-          # Add these script accessories to Apple Home scenes (for example,
-          # the existing "Good Night" scene) so Siri routes into HA routines.
-          homekit = {
-            advertise_ip = [ homeAssistantHost ];
-            filter.include_entities = [
-              "script.get_ready_for_bed"
-              "script.goodnight"
-              "script.good_morning"
-            ];
-            entity_config = {
-              "script.get_ready_for_bed".name = "HA Get Ready for Bed";
-              "script.goodnight".name = "HA Good Night";
-              "script.good_morning".name = "HA Good Morning";
-            };
-          };
-
-          recorder = mkIf cfg.postgres.enable {
-            db_url = "postgresql://@/${cfg.postgres.database}";
-          };
-
-          # Lovelace: YAML-managed dashboard
-          lovelace = {
-            resource_mode = "yaml";
-            # nixpkgs' Home Assistant module declares dashboards.nixos-lovelace
-            # with a null default unless services.home-assistant.lovelaceConfig
-            # is used. Home Assistant rejects null dashboard entries, so provide
-            # our YAML dashboard at that key instead of adding a second key.
-            dashboards.nixos-lovelace = {
-              mode = "yaml";
-              filename = "ui-lovelace.yaml";
-              title = "Home";
-              icon = "mdi:view-dashboard";
-              show_in_sidebar = true;
-            };
-          };
-
-          schedule = { };
-
-          # Base automation list — domain files append via mkAfter
-          automation = [ ];
-
-          # Allow UI-created automations/scenes/scripts alongside declarative ones
-          "automation ui" = "!include automations.yaml";
-          "scene ui" = "!include scenes.yaml";
-          "script ui" = "!include scripts.yaml";
-        };
+        # Family Ops Alchemy owns YAML. Preserve HA's mutable UI/state files.
+        config = null;
       };
 
       # Decrypt hass-secrets.age → HA secrets.yaml (owner: hass)
@@ -417,50 +346,11 @@ in
         "f ${config.services.home-assistant.configDir}/scripts.yaml 0644 hass hass"
       ];
 
-      # Symlink Nix-managed YAML files into HA config dir
+      # Secret material remains host-owned, outside the Alchemy bundle/state.
       systemd.tmpfiles.settings."10-hass-nix-yaml" = {
-        "${config.services.home-assistant.configDir}/devices.yaml" = {
-          "L+".argument = "${./devices.yaml}";
-        };
-        "${config.services.home-assistant.configDir}/ui-lovelace.yaml" = {
-          "L+".argument = "${./dashboard.yaml}";
-        };
         "${config.services.home-assistant.configDir}/secrets.yaml" = {
           "L+".argument = config.age.secrets.hass-secrets.path;
         };
-      };
-
-      # Keep Adaptive Lighting schema in-repo only. Symlinking nested paths under
-      # /var/lib/hass trips systemd-tmpfiles unsafe-path checks during deploys.
-
-      # Apply declarative device→area assignments after HA starts
-      systemd.services.hass-apply-devices = {
-        description = "Apply declarative device→area assignments from devices.yaml";
-        wantedBy = [ "multi-user.target" ];
-        after = [ "home-assistant.service" ];
-        requires = [ "home-assistant.service" ];
-        serviceConfig = {
-          Type = "oneshot";
-          RemainAfterExit = true;
-          ExecStartPre = [
-            "${pkgs.systemd}/bin/systemd-tmpfiles --create --remove --prefix ${config.services.home-assistant.configDir}/devices.yaml"
-            # Use /manifest.json — public endpoint that doesn't trigger auth warnings
-            "${pkgs.bash}/bin/bash -c 'for i in $(seq 1 60); do ${pkgs.curl}/bin/curl -so /dev/null -w \"%%{http_code}\" http://127.0.0.1:8123/manifest.json 2>/dev/null | grep -q \"200\" && exit 0; sleep 2; done; echo \"HA not ready after 120s\"; exit 1'"
-          ];
-          ExecStart =
-            let
-              py = pkgs.python3.withPackages (ps: [ ps.websockets ]);
-            in
-            "${py}/bin/python3 ${./apply-devices.py} ${./devices.yaml}";
-        };
-      };
-
-      # Nix-managed blueprints (symlinked into HA config dir by NixOS module)
-      services.home-assistant.blueprints = {
-        automation = [
-          ./blueprints/automation/custom/media_idle_auto_off.yaml
-          ./blueprints/automation/custom/toggle_routine.yaml
-        ];
       };
 
       # Matter Server

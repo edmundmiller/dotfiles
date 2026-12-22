@@ -813,32 +813,14 @@
                   "post-rewrite"
                 ];
               };
-              ha-automation-assertions = {
+              ha-runtime-ownership = {
                 enable = system == "x86_64-linux";
-                name = "ha-automation-assertions";
+                name = "ha-runtime-ownership";
                 entry = toString (
-                  pkgs.writeShellScript "ha-automation-assertions" ''
-                    failures=$(nix eval '.#checks.${system}.ha-automation-assertions.passthru.failures' --json 2>/dev/null)
+                  pkgs.writeShellScript "ha-runtime-ownership" ''
+                    failures=$(nix eval '.#checks.${system}.ha-runtime-ownership.passthru.failures' --json)
                     if [ "$failures" != "[]" ]; then
-                      echo "HA automation assertions failed:" >&2
-                      echo "$failures" | ${pkgs.jq}/bin/jq -r '.[].msg' | sed 's/^/  FAIL: /' >&2
-                      exit 1
-                    fi
-                  ''
-                );
-                language = "system";
-                pass_filenames = false;
-                files = "modules/services/hass/";
-                stages = [ "pre-push" ];
-              };
-              ha-apply-devices-assertions = {
-                enable = system == "x86_64-linux";
-                name = "ha-apply-devices-assertions";
-                entry = toString (
-                  pkgs.writeShellScript "ha-apply-devices-assertions" ''
-                    failures=$(nix eval '.#checks.${system}.ha-apply-devices-assertions.passthru.failures' --json 2>/dev/null)
-                    if [ "$failures" != "[]" ]; then
-                      echo "HA apply-devices assertions failed:" >&2
+                      echo "HA runtime ownership assertions failed:" >&2
                       echo "$failures" | ${pkgs.jq}/bin/jq -r '.[].msg' | sed 's/^/  FAIL: /' >&2
                       exit 1
                     fi
@@ -1751,8 +1733,8 @@
                   ''
                     export PYTHONDONTWRITEBYTECODE=1
                     python3 ${./modules/services/hass/_tests/test_hass_health.py} ${./modules/services/hass/hass-health.py}
-                    python3 ${./modules/services/hass/_tests/test_reload_config.py} ${./modules/services/hass/reload-config.py}
                     python3 ${./modules/services/hass/_tests/test_monitor_gatus_incident.py} ${./modules/services/hass/monitor-gatus.py}
+                    python3 ${./modules/services/hass/_tests/test_family_ops_handoff.py} ${./modules/services/hass/require-family-ops.sh} ${pkgs.jq}/bin/jq ${./modules/services/hass/retire-native.sh}
                     touch "$out"
                   '';
             }
@@ -1815,29 +1797,8 @@
                 '';
             }
             // lib.optionalAttrs (system == "x86_64-linux") {
-              # HA config validation is now done at build time on the NUC via
-              # validate-config.nix (uses HA's own check_config). The JSON schema
-              # in schemas/adaptive-lighting.json is kept as agent reference only.
-
-              # Pure Nix eval: assert structural properties of HA automation config.
-              # Catches regressions like removed time guards without a VM.
-              ha-automation-assertions = import ./modules/services/hass/_tests/eval-automations.nix {
-                nixosConfig = self.nixosConfigurations.nuc;
-                inherit pkgs;
-              };
-
-              ha-behavior-tests = import ./modules/services/hass/_tests/behavior-tests.nix {
-                nixosConfig = self.nixosConfigurations.nuc;
-                inherit pkgs;
-              };
-
-              ha-robot-cleaning-tests = import ./modules/services/hass/_tests/robot-cleaning-tests.nix {
-                nixosConfig = self.nixosConfigurations.nuc;
-                inherit pkgs;
-              };
-
-              # Pure Nix eval: assert hass-apply-devices stays deploy-safe.
-              ha-apply-devices-assertions = import ./modules/services/hass/_tests/eval-apply-devices.nix {
+              # Declarative behavior tests moved with their config to Family Ops.
+              ha-runtime-ownership = import ./modules/services/hass/_tests/eval-runtime-ownership.nix {
                 nixosConfig = self.nixosConfigurations.nuc;
                 inherit pkgs;
               };

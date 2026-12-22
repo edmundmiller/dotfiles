@@ -10,6 +10,7 @@ ha_domains=0
 ha_restart_planned=0
 preserve_ha_requested=0
 repair_transaction=0
+ha_retirement=0
 deploy_source_owner="${SUDO_USER:-${USER:-unknown}}"
 deploy_allow_stale="${NIXOS_DEPLOY_ALLOW_STALE:-0}"
 
@@ -195,7 +196,7 @@ forward_deploy_signal() {
     wait "$deploy_child_pid" 2>/dev/null || true
   fi
   # Let the transaction check and restore its captured closure before exiting.
-  if [[ "$repair_transaction" == 1 && "$repair_started" == 1 ]]; then
+  if [[ ( "$repair_transaction" == 1 || "$ha_retirement" == 1 ) && "$repair_started" == 1 ]]; then
     repair_interrupted=1
     return
   fi
@@ -364,7 +365,9 @@ repair_health() {
   else
     test "$revision" = "$old_revision" || return
   fi
-  test "$(systemctl show home-assistant.service -p MainPID -p ActiveEnterTimestampMonotonic)" = "$ha_before"
+  if [[ "$ha_restart_planned" == 0 ]]; then
+    test "$(systemctl show home-assistant.service -p MainPID -p ActiveEnterTimestampMonotonic)" = "$ha_before"
+  fi
 }
 
 repair_ready() {
@@ -404,6 +407,18 @@ if [[ "$deploy_action" == switch ]]; then
   else
     target="$(nix build --no-link --print-out-paths --accept-flake-config --max-jobs 1 \
       "github:edmundmiller/dotfiles/${deploy_approved}#nixosConfigurations.nuc.config.system.build.toplevel")"
+  fi
+  if [[ -f "$old_system/etc/home-assistant/configuration.yaml" && -x "$target/etc/home-assistant/family-ops-retirement" ]]; then
+    # Only the first ownership-changing switch needs this transaction. The
+    # target's immutable guard requires accepted Alchemy custody and closed
+    # legacy-writer fences before activation, and survives a rollback.
+    test -n "$deploy_expected_main"
+    test "$preserve_ha_requested" == 0
+    ha_retirement=1
+    retirement_guard=$(readlink -f "$target/etc/home-assistant/family-ops-retirement")
+    "$retirement_guard" check
+    repair_health
+    test -x "$old_system/bin/switch-to-configuration"
   fi
   test -f "$old_system/etc/systemd/system/home-assistant.service"
   for service in home-assistant.service gatus.service gatus-email.service gatus-notion.service; do
@@ -481,9 +496,10 @@ wait "$deploy_child_pid"
 status=$?
 set -e
 deploy_child_pid=""
-if [[ "$repair_transaction" == 1 ]]; then
-  if [[ $status == 0 && "$repair_interrupted" == 0 ]] && test "$(readlink -f /run/current-system)" = "$target" && repair_ready; then
-    echo 'repair_transaction=verified'
+if [[ "$repair_transaction" == 1 || "$ha_retirement" == 1 ]]; then
+  if [[ $status == 0 && "$repair_interrupted" == 0 ]] && test "$(readlink -f /run/current-system)" = "$target" && repair_ready \
+    && { [[ "$ha_retirement" == 0 ]] || "$retirement_guard" verify; }; then
+    if [[ "$ha_retirement" == 1 ]]; then echo 'ha_retirement=verified'; else echo 'repair_transaction=verified'; fi
   else
     # Recovery stays inside this switch's lock. Never overwrite a different
     # generation, accept a caller-selected old path, or retry an ambiguous write.
@@ -493,7 +509,8 @@ if [[ "$repair_transaction" == 1 ]]; then
       exit 65
     fi
     reverse_plan=$("$old_system/bin/switch-to-configuration" dry-activate)
-    if grep -Eq '(home-assistant|postgresql[^ ]*|dbus|bluetooth|networking|systemd-udevd|systemd-networkd|NetworkManager|systemd-resolved)\.service' <<<"$reverse_plan"; then
+    if { [[ "$ha_retirement" == 0 ]] && grep -Eq 'home-assistant\.service' <<<"$reverse_plan"; } \
+      || grep -Eq '(postgresql[^ ]*|dbus|bluetooth|networking|systemd-udevd|systemd-networkd|NetworkManager|systemd-resolved)\.service' <<<"$reverse_plan"; then
       echo 'repair_rollback=unconfirmed reverse activation may interrupt HA' >&2
       exit 65
     fi
@@ -504,11 +521,19 @@ if [[ "$repair_transaction" == 1 ]]; then
     if [[ -x "$old_system/sw/bin/nuc-agent-restart-guard" ]]; then
       "$old_system/sw/bin/nuc-agent-restart-guard" <<<"$reverse_plan"
     fi
+    if [[ "$ha_retirement" == 1 ]]; then
+      "$retirement_guard" fences
+    fi
     nix-env --profile /nix/var/nix/profiles/system --set "$old_system"
     "$old_system/bin/switch-to-configuration" switch
     test "$(readlink -f /run/current-system)" = "$old_system"
+    if [[ "$ha_retirement" == 1 ]]; then
+      # Native preStart can restore Nix links. Preserve Alchemy custody and
+      # identical bytes without restarting the fenced native writers.
+      "$retirement_guard" restore-links
+    fi
     repair_ready
-    echo 'repair_rollback=verified_previous_closure'
+    if [[ "$ha_retirement" == 1 ]]; then echo 'ha_retirement_rollback=verified_previous_closure'; else echo 'repair_rollback=verified_previous_closure'; fi
     exit 65
   fi
 fi

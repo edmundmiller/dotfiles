@@ -1,13 +1,19 @@
 # Home Assistant
 
+- Declarative YAML belongs to Family Ops Alchemy under `infra/home-assistant/`.
+  Keep the native runtime, agenix, filesystem provisioning, PostgreSQL and
+  restic here. Preserve UI include files, config entries and `.storage`.
+- Cutover is pending. Publishing, deploying this host patch and live HA writes
+  each need Edmund's explicit approval. Never deploy this patch alone:
+  `_family-ops.nix` refuses startup without the separately installed Alchemy links.
+- Keep the Nix YAML writer, orphan sweeper, reloader and device-area writer absent.
+  The retired `--ha-reload` route refuses writes; use the Family Ops release gate.
 - Credentials are runtime-only. Use the `hass-config-flow` skill for API access;
   avoid tokens in SSH command arguments or printed state.
 - Native HA backup integration is intentionally disabled: nightly restic covers
   `/var/lib/hass`; see [README.md](README.md). Removing that config is not a fix.
-- For automation, script or scene changes alone, use `scripts/nuc_shipping.py` with `request --ha-reload` at the published task SHA. Keep that SHA when main advances. Leave package pins and unrelated host changes alone.
-- For full NUC deployments, let NixOS restart HA when needed without asking for separate approval. Isolate unrelated drift and verify [HA and receiver health](../../../docs/runbooks/deploy-nuc.md#ha-preservation-and-configuration-reloads) afterward.
 - `.storage` is HA's state database, not an editing interface. Use supported APIs
-  for live state and config-entry operations; Nix remains declarative source.
+  for live state and config-entry operations.
 - ZHA uses ZBT-2; sleepy devices need a mesh router before pairing. See
   [Zigbee mesh](docs/zigbee-mesh.md).
 - `hass-cli info` uses a deprecated endpoint; do not treat its failure as an HA
@@ -15,8 +21,7 @@
 - For `climate.master_suite` unavailability, follow the
   [recurrence capture procedure](README.md#climate-recurrence-diagnostics).
 
-For domain work, use [_domains guidance](_domains/AGENTS.md) and the
-`home-assistant-best-practices` / `hass-declarative` skills. Architecture research
+For domain work, use the Family Ops sources and their scoped guidance. Architecture research
 has an optional [targeted guide](docs/public-config-patterns.md).
 
 Run `hey check modules/services/hass` for infrastructure or custom-component

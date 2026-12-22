@@ -142,13 +142,11 @@ class ValidationTests(unittest.TestCase):
 
     def test_ha_changes_select_linux_contract_and_runtime_checks(self):
         checks = {
-            "ha-automation-assertions",
-            "ha-behavior-tests",
-            "ha-robot-cleaning-tests",
+            "ha-runtime-ownership",
         }
         paths = (
-            "modules/services/hass/_domains/aranet.nix",
-            "modules/services/hass/_tests/test_good_morning.py",
+            "modules/services/hass/_family-ops.nix",
+            "modules/services/hass/_tests/test_family_ops_handoff.py",
             "hosts/nuc/default.nix",
             "scripts/validation.py",
         )

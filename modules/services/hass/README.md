@@ -2,6 +2,8 @@
 
 NixOS module for Home Assistant with Matter, PostgreSQL recorder, Homebridge, and Tailscale access.
 
+Declarative configuration has moved locally to `edmundmiller/family-ops`, under `infra/home-assistant/`, through Alchemy. This patch is not a completed live cutover. The native runtime, secrets, database, backups and host services stay here. Before deploying this patch, complete the separately approved ownership handoff. HA startup refuses missing external release links. Older configuration instructions below are historical until updated for that owner.
+
 ## Inspect health and traces
 
 After deployment, `hass-health` provides read-only health checks and trace access.

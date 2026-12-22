@@ -81,21 +81,16 @@ Both commands require the matched five-stage aggregate set, volume70 readback an
 
 ## HA preservation and configuration reloads
 
-For automation, script and scene changes alone, add `--ha-reload` to the shipping
-request (`operation=ha-reload`). Use the exact published task SHA even if main
-advances. GitHub checks that SHA's main-push CI. Under the deployment lock the
-NUC checks that it descends from both the running host and the last deployed
-domain revision and remains on main. No new approval or package pin is needed.
+Declarative HA configuration belongs to Family Ops Alchemy under
+`infra/home-assistant/`. Dotfiles retains the native runtime, secrets, storage,
+PostgreSQL and backups. The former `--ha-reload` shipping request and
+`operation=ha-reload` refuse writes, including requests for older source revisions.
 
-This builds a NixOS generation from the running host revision with just those
-three domains replaced from the requested SHA. The usual protected-unit and
-dry-activation guards still apply. Identical YAML skips activation. Otherwise
-`nixos-version --configuration-revision` retains the host base and
-`/etc/home-assistant/domain-revision` records the domain source until a full
-deploy catches up. Verify the accepted changes against the private reload
-receipt, unchanged PID/start and HA and receiver health. A failed check never
-authorizes a fallback to a full deployment. Use the ordinary path for changes
-that also require helpers, integrations, packages or other host configuration.
+The ownership cutover remains pending. Do not deploy the host-removal patch
+alone: HA startup requires the canonical Alchemy release links first. Before
+cutover, obtain separate publication, deployment and live-write approvals,
+verify an identical live/source baseline and a recoverable backup, preserve UI
+include files and config-entry identities, and arrange exactly one writer.
 
 Full NUC deployments, including continuous rollout, let NixOS restart HA when
 the selected generation requires it. Do not ask for separate restart approval.
@@ -109,8 +104,7 @@ receiver units, protected runtime overrides, pending HA daemon reloads and
 failed plans. It rechecks main and the running generation before switching.
 Unpinned worktree activation remains unavailable.
 
-Domain-only reloads always require continuity. For a full deployment that must
-keep HA running, use `--preserve-ha`, the workflow input `preserve_ha=true`
+For a full deployment that must keep HA running, use `--preserve-ha`, the workflow input `preserve_ha=true`
 or `NUC_PRESERVE_HA=true` with `hey nuc revision`. These refuse changes to
 HA's unit or plans that could interrupt HA or its dependencies.
 
@@ -120,20 +114,12 @@ HA, its health timer and both alert receivers. A failed deployment or health
 check follows the normal GitHub issue reporting path. Inspect uncertain
 dispatches before retrying.
 
-Only automation, script and scene configuration, including labeled domain keys,
-can change without changing the HA unit. `hass-reload-config.service` validates
-the configuration through HA's API after switch, then calls only changed domains'
-`automation.reload`, `script.reload` or `scene.reload` services. Core YAML,
-packages, integration dependencies, themes, Lovelace and HA unit changes remain
-restart-requiring. Reloading a domain can cancel its running actions, but does
-not restart the HA process. Inspect this oneshot's result as well as HA health.
-
-The reload helper retains per-domain applied hashes in its private systemd state
-directory. Before each reload POST it records a pending operation. An uncertain
-or failed response blocks automatic replay, including on the next deployment.
-Inspect the local receipt and HA state before an authorized manual retry; do not
-delete the receipt merely to make deployment green. Credentials and raw API
-responses are not exported.
+Family Ops validates each immutable release before activation and reloads only
+changed automation, script and scene domains. Core YAML and assets require
+separate restart approval; device-file changes refuse pending registry adoption.
+An uncertain activation blocks replay. Inspect the Alchemy receipt and HA state
+before an authorized retry; never clear a receipt merely to make deployment green.
+The old Nix reloader, sweeper and device-area writer remain retired.
 
 The system-level climate capture hook can install without a changed HA package.
 Actual HomeKit connection/characteristic internals still require HA-side

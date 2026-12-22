@@ -191,6 +191,64 @@ fixture
 invoke 64 --nuc-deploy-repair-transaction "${published[@]}"
 BASELINE_FAILED_UNIT=gatus-email.service invoke rejected --nuc-deploy-repair-transaction "${approved[@]}"
 
+retirement_fixture() {
+  fixture
+  export RETIREMENT_CHECK_FAIL=0 RETIREMENT_VERIFY_FAIL=0 COMMAND_STATUS=0
+  FAKE_AFTER_REVISION="dotfiles=$sha;agents-workspace=$agents"
+  HA_AFTER=restarted
+  FAKE_ACTIVATION_PLAN='would restart home-assistant.service'
+  mkdir -p "$FIXTURE_ROOT"/{active,target}/etc/home-assistant
+  touch "$FIXTURE_ROOT/active/etc/home-assistant/configuration.yaml"
+  printf '[Service]\nExecStart=/alchemy/ha\n' >"$FIXTURE_ROOT/target/etc/systemd/system/home-assistant.service"
+  printf '#!%s\n' "$BASH" >"$FIXTURE_ROOT/target/etc/home-assistant/family-ops-retirement"
+  cat >>"$FIXTURE_ROOT/target/etc/home-assistant/family-ops-retirement" <<'EOF'
+set -euo pipefail
+! flock -n "$NIXOS_DEPLOY_LOCK_FILE" true
+case $1 in
+  check) test "$RETIREMENT_CHECK_FAIL" = 0 ;;
+  verify) test "$RETIREMENT_VERIFY_FAIL" = 0 ;;
+  fences) touch "$COMMAND_MARKER.fenced-recovery" ;;
+  restore-links) test -f "$COMMAND_MARKER.restored"; touch "$COMMAND_MARKER.custody-restored" ;;
+  *) exit 64 ;;
+esac
+EOF
+  chmod +x "$FIXTURE_ROOT/target/etc/home-assistant/family-ops-retirement"
+}
+for mode in success activation-failure health-failure custody-failure unexpected-generation; do
+  retirement_fixture
+  status=0
+  if [[ $mode == activation-failure || $mode == unexpected-generation ]]; then COMMAND_STATUS=4; fi
+  if [[ $mode == health-failure ]]; then REPAIR_HEALTH_FAIL=1; fi
+  if [[ $mode == custody-failure ]]; then RETIREMENT_VERIFY_FAIL=1; fi
+  if [[ $mode == unexpected-generation ]]; then UNEXPECTED_ACTIVE=1; fi
+  "$wrapper" "${approved[@]}" >"$tmp/output" 2>"$tmp/error" || status=$?
+  if [[ $mode == success ]]; then
+    test "$status" = 0
+    grep -Fxq ha_retirement=verified "$tmp/output"
+    test ! -e "$COMMAND_MARKER.profile"
+  elif [[ $mode == unexpected-generation ]]; then
+    test "$status" = 65
+    test ! -e "$COMMAND_MARKER.profile"
+  else
+    test "$status" = 65
+    grep -Fxq ha_retirement_rollback=verified_previous_closure "$tmp/output"
+    test -f "$COMMAND_MARKER.custody-restored"
+    test -f "$COMMAND_MARKER.fenced-recovery"
+  fi
+done
+retirement_fixture
+RETIREMENT_CHECK_FAIL=1 invoke rejected "${approved[@]}"
+retirement_fixture
+invoke rejected "${published[@]}"
+invoke rejected "${preserved[@]}"
+retirement_fixture
+COMMAND_HOLD=1 "$wrapper" "${approved[@]}" >"$tmp/first.out" 2>"$tmp/first.err" & pid=$!
+wait_ready
+kill "$pid"; wait "$pid" || true; pid=''
+grep -Fxq ha_retirement_rollback=verified_previous_closure "$tmp/first.out"
+test -f "$COMMAND_MARKER.custody-restored"
+unset COMMAND_STATUS
+
 fixture
 status=0
 COMMAND_STATUS=4 FAKE_AFTER_REVISION="dotfiles=$sha;agents-workspace=$newer" \

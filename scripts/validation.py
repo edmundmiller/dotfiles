@@ -62,7 +62,6 @@ CHECKS = {
         "scripts/candidate_ci.py",
         "tests/test_candidate_ci.py",
         "scripts/ci_check_cache.py",
-        "scripts/ci_dependency_cache.py",
         "tests/test_ci_check_cache.py",
         "scripts/renovate_admission.py",
         "tests/test_renovate_admission.py",
@@ -275,17 +274,7 @@ PACKAGE_BUILD_CHECKS = {
 }
 
 LINUX_CHECKS = {
-    "ha-automation-assertions": [
-        "modules/services/hass/*",
-        "hosts/nuc/*",
-        "scripts/validation.py",
-    ],
-    "ha-behavior-tests": [
-        "modules/services/hass/*",
-        "hosts/nuc/*",
-        "scripts/validation.py",
-    ],
-    "ha-robot-cleaning-tests": [
+    "ha-runtime-ownership": [
         "modules/services/hass/*",
         "hosts/nuc/*",
         "scripts/validation.py",

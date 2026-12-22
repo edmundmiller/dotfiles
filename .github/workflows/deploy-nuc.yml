@@ -296,9 +296,11 @@ jobs:
           persist-credentials: false
           # Rollout needs main's history for ancestry, trailers and coalescing.
           fetch-depth: 0
-      - name: Keep host setup out of isolated HA reloads
-        if: inputs.operation == 'ha-reload' && (inputs.ha_monitor || inputs.orb_pilot || inputs.recover_orb_pilot)
-        run: exit 64
+      - name: Refuse retired dotfiles HA reload
+        if: inputs.operation == 'ha-reload'
+        run: |
+          echo "HA configuration belongs to Family Ops Alchemy; dotfiles HA reload is retired" >&2
+          exit 64
       - name: Validate Family Ops adoption source before host access
         if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff'
         env:
