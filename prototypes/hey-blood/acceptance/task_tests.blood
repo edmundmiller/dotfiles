@@ -147,3 +147,22 @@ test "trailing help never enters forwarded tasks even after a literal separator"
         }
     }
 }
+
+test "end of options quotes operands and unknown options never reach tools" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey operands")?
+        defer { tmp.close_quiet() }
+        let root = tmp.path()
+        fixture(root)?
+        for value in ["hello", "-h", "--help", "--", "-x", "-"] {
+            let _ = task(root, ["search", "--", value.clone()], "", 0, "$root/nested|nix|search|nixpkgs|$value\n")?
+        }
+        let _ = task(root, ["search", "-"], "", 0, "$root/nested|nix|search|nixpkgs|-\n")?
+        let _ = task(root, ["show", "--"], "", 0, "$root|nix|flake|show\n")?
+        let _ = task(root, ["gc", "--keep-generations", "--"], "", 0, "$root/nested|nix-store|--gc\n")?
+        let _ = task(root, ["nuc:logs", "--", "-h"], "", 0, "$root/nested|ssh|nuc|sudo journalctl -u '-h' -n 50\n")?
+        let _ = task(root, ["update", "--", "-h"], "", 0, "$root|nix|flake|update|-h\n")?
+        let invalid: Vec<Vec<str>> = [["nuc:logs", "--unknown"], ["nuc:logs", "-1"], ["unas:recover", "-x", "system"], ["gc", "--", "--keep-generations"], ["search", "-x"], ["deploy", "--unknown"]]
+        for args in invalid { let _ = task(root, args, "", 2, "")? }
+    }
+}

@@ -111,12 +111,13 @@ fn run_plain_task(task: str) needs { Host, std.sys.Fs } fails { Exit } {
     }
 }
 
-fn main_task(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
-    let task = args[0].clone()
+fn main_task(raw: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    let task = raw[0].clone()
     let usage = task_usage(task)
     if task_summary(task).is_empty() { die(2, "Usage: hey <task>\nUnknown task: $task")? }
+    if task_requests_help(raw) { Host.print(0, "$usage\n"); return }
+    let args = task_operands(raw, usage)?
     let arg = args.get_cloned(1) ?? ""
-    if arg == "--help" || arg == "-h" { Host.print(0, "$usage\n"); return }
     if task.starts_with("agent:") {
         let command: Vec<str> = ["agent-run", task[6..task.len()].clone()]
         append_args(mut command, args.slice(1, args.len()))
@@ -159,7 +160,7 @@ fn main_task(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exi
             checked(["ssh", "nuc", "sudo journalctl$unit -n $n"])?
         },
         "search" | "shell" | "pi:update" | "nuc:service" | "deploy" | "deploy:dry" => {
-            if args.len() != 2 || arg.starts_with("-") { die(2, usage)? }
+            if args.len() != 2 { die(2, usage)? }
             match task {
                 "search" => checked(["nix", "search", "nixpkgs", arg])?,
                 "shell" => checked(["nix", "shell", "nixpkgs#$arg"])?,

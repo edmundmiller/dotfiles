@@ -58,8 +58,8 @@ fn update_inputs(args: Vec<str>) needs { Host, std.sys.Fs } fails { Exit } {
     for i in 1..args.len() {
         let arg = args[i].clone()
         if !literal && arg == "--" { literal = true; continue }
-        if !literal && (arg == "-o" || arg == "--override") && !override { override = true; continue }
-        if (!literal && arg.starts_with("-")) || arg == "!" { die(2, "Usage: hey update [-o] [INPUTS]...")? }
+        if !literal && (arg == "-o" || arg == "--override") { override = true; continue }
+        if (!literal && option_word(arg)) || arg == "!" { die(2, "Usage: hey update [-o] [INPUTS]...")? }
         specs.push(arg)
     }
     if override && specs.is_empty() { die(2, "Usage: hey update -o INPUT@REV or INPUT=URI")? }

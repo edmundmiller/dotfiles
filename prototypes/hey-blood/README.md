@@ -46,6 +46,9 @@ Neither a model verdict nor a passing fixture proves real host effects.
 With Blood 0.0.19, Bend 2.0.40, Clang and Python on PATH:
 
 ```sh
+# With a prior Bend package and a candidate output, compare exit status,
+# help selection and exact argv against a PATH containing only fixtures.
+bash prototypes/hey-blood/compare-arguments "$bend_out/libexec/hey" "$out/libexec/hey"
 python3 -B packages/hey/test_hey.py
 HEY_TEST_DISPATCH_BUILD="$PWD/prototypes/hey-blood/build" python3 -B packages/hey/test_hey.py
 ```

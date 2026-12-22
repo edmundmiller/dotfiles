@@ -116,18 +116,80 @@ fn project_root() -> str needs { Host, std.sys.Fs } fails { Exit } {
 
 // Raw tasks reserve help anywhere, including after "--". The checkout's
 // activation guard relies on this before letting a help request bypass it.
-fn task_requests_help(args: Vec<str>) -> bool {
-    let forwarded = match args[0] {
+fn forwards_arguments(task: str) -> bool {
+    match task {
         "rebuild" | "test" | "agent:adopt" | "agent:checkpoint" | "agent:complete" |
         "agent:start" | "agent:sweep" | "qa-changed" | "reclaim-mac-development" |
         "ztest" | "zbench" | "zbench:check" | "zbench:compare" | "zbench:save" => true,
         _ => false,
     }
+}
+
+fn task_requests_help(args: Vec<str>) -> bool {
+    let forwarded = forwards_arguments(args[0])
     for i in 1..args.len() {
-        if !forwarded && args[i] == "--" { break }
-        if args[i] == "--help" || args[i] == "-h" { return true }
+        let word = args[i]
+        if !forwarded && word == "--" { break }
+        if word == "--help" || word == "-h" || (!forwarded && word.starts_with("-h")) { return true }
     }
     false
+}
+
+// Expand short flag clusters only for tasks declaring short options. Once a
+// value-taking option appears, the rest of the word is its literal value.
+fn expand_short_options(args: Vec<str>) -> Vec<str> {
+    let name = args[0]
+    if name != "sup" && name != "update" { return args.clone() }
+    let out: Vec<str> = [name.clone()]
+    let literal = false
+    for i in 1..args.len() {
+        let word = args[i]
+        if word == "--" { literal = true }
+        if literal || !word.starts_with("-") || word.starts_with("--") || word.len() < 3 {
+            out.push(word.clone())
+            continue
+        }
+        let j: u64 = 1
+        while j < word.len() {
+            let tail = word[j..word.len()]
+            if name == "sup" && tail.starts_with("a") { out.push("-a") }
+            else if name == "update" && tail.starts_with("o") { out.push("-o") }
+            else if name == "sup" && tail.starts_with("H") && tail.len() > 1 {
+                let start: u64 = if tail.starts_with("H=") { 2 } else { 1 }
+                out.push("--host=${tail[start..tail.len()]}")
+                break
+            } else { out.push("-$tail"); break }
+            j += 1
+        }
+    }
+    move out
+}
+
+fn option_word(word: str) -> bool { word.len() > 1 && word.starts_with("-") }
+
+// Run after help detection. Keep "--" and all subsequent bytes on raw tasks;
+// parsers with value-taking options consume their own separator.
+fn task_operands(args: Vec<str>, usage: str) -> Vec<str> needs { Host } fails { Exit } {
+    let name = args[0]
+    if forwards_arguments(name) || name == "update" { return args.clone() }
+    let result: Vec<str> = [name.clone()]
+    let literal = false
+    let flag = match name {
+        "gc" => "--keep-generations",
+        "setup-caches" => "--apply",
+        _ => "",
+    }
+    for i in 1..args.len() {
+        let word = args[i]
+        if !literal && word == "--" { literal = true; continue }
+        if !flag.is_empty() && !literal && word == flag {
+            if result.len() == 1 { result.push(word.clone()) }
+            continue
+        }
+        if !flag.is_empty() || (!literal && option_word(word)) { die(2, usage)? }
+        result.push(word.clone())
+    }
+    move result
 }
 
 fn run_task(family: str) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random } fails { Exit } {
@@ -137,6 +199,7 @@ fn run_task(family: str) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random }
         args.push(stream(0))
     }
     if args.is_empty() { die(2, "Usage: hey-task <task>")? }
+    args = expand_short_options(args)
     if task_requests_help(args) { args = [args[0].clone(), "--help"] }
     match family {
         "prepare" => match args[0] {

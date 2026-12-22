@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Compare only disposable tool calls. Do not inherit the caller's PATH or HOME.
+set -euo pipefail
+reference=${1:?provide absolute path to Bend libexec/hey}
+candidate=${2:?provide absolute path to Blood libexec/hey}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+for tool in nix ssh mise git bash nix-store agent-run grep; do
+    # shellcheck disable=SC2016 # Expand the fixture's argv, not the driver's.
+    printf '%s\n' '#!/bin/sh' 'printf "%s\\0" "$0" "$@" >> "$HOME/calls"' 'exit 41' > "$tool"
+    chmod +x "$tool"
+done
+run() {
+    local binary=$1 output=$2 status=0
+    shift 2
+    : > calls
+    env -i PATH="$tmp" HOME="$tmp" MISE_PROJECT_ROOT="$tmp" "$binary" "$@" >stdout 2>stderr || status=$?
+    printf '%s\n' "$status" > "$output"
+    if grep -q 'Usage:' stdout; then printf 'help\n' >> "$output"; fi
+    cp calls "$output.calls"
+}
+compare() {
+    local family=$1
+    shift
+    run "$reference/$family" before "$@"
+    run "$candidate/$family" after "$@"
+    if ! cmp before after || ! cmp before.calls after.calls; then
+        printf 'argument contract differs: %q ' "$family" "$@" >&2
+        exit 1
+    fi
+    printf 'passed: %s %s\n' "$family" "$*"
+}
+for word in hello -h --help -- - -x; do compare task search -- "$word"; done
+compare task search -
+compare task search --bad
+compare task search hello --
+compare task search --help=1
+compare task search --bad -h
+compare task show --
+compare task update -- -h
+compare task update -
+compare task update -oh
+compare task gc --keep-generations --
+compare task gc -- --keep-generations
+compare task nuc:logs --unknown
+compare task nuc:logs -- -h
+compare task nuc:logs -1
+compare task nuc:service -- -x
+compare task unas:recover -x foo
+compare task deploy --unknown
+compare task agent:start -- foo
+compare task rebuild switch --help
+compare task test -- switch -h
+compare desktop zbench --foo --help
+compare desktop ergodox:flash --bad
+compare prepare agents:prepare --workspace -foo
+compare prepare sup -ah
+compare prepare sup --host --
+compare nuc nuc --bad
+compare snapshot nuc:worktree --bad

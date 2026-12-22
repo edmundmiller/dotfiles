@@ -52,19 +52,19 @@ fn setup_xcode(args: Vec<str>) needs { Host, std.sys.Fs } fails { Exit } {
         i += 1
         if !literal && arg == "--" { literal = true; continue }
         if !literal && (arg == "--help" || arg == "-h") { Host.print(0, "$usage\n"); return }
-        if !literal && arg == "--apply" && !apply { apply = true; continue }
-        if !literal && arg == "--prompt-admin" && !dialog { dialog = true; continue }
+        if !literal && arg == "--apply" { apply = true; continue }
+        if !literal && arg == "--prompt-admin" { dialog = true; continue }
         if !literal && (arg == "--install-to" || arg.starts_with("--install-to=")) {
             if !dest.is_empty() { die(2, usage)? }
             if arg == "--install-to" {
-                if i >= args.len() || args[i].starts_with("-") { die(2, usage)? }
+                if i >= args.len() || option_word(args[i]) { die(2, usage)? }
                 dest = args[i].clone()
                 i += 1
             } else { dest = arg[13..arg.len()].clone() }
             if dest.is_empty() { die(2, usage)? }
             continue
         }
-        if (!literal && arg.starts_with("-")) || !app.is_empty() || arg.is_empty() { die(2, usage)? }
+        if (!literal && option_word(arg)) || !app.is_empty() || arg.is_empty() { die(2, usage)? }
         app = arg
     }
     if app.is_empty() { die(2, usage)? }
