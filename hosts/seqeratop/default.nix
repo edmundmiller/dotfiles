@@ -184,6 +184,7 @@
       };
 
       desktop.macos.enable = true;
+      desktop.macos.loadwatch.enable = true;
 
       desktop = {
         apps.audioPriorityBar.enable = true;
