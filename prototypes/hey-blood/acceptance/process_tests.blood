@@ -229,3 +229,23 @@ test "absolute paths expand home and resolve symlinks before normalizing missing
         assert !std.sys.Fs.exists("$root/New.app")?
     }
 }
+
+test "snapshot identifiers are distinct canonical random RFC 4122 UUIDs" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey uuid")?
+        defer { tmp.close_quiet() }
+        let previous = ""
+        for _ in 0..2 {
+            let result = process_probe(tmp.path(), ["uuid", "snapshot"])?
+            assert result.status is .Code { code: 0 }
+            let id = result.stdout
+            assert id.len() == 36 && id != previous
+            assert id[14..15] == "4" && "89ab".contains(id[19..20])
+            for i in 0..36 {
+                if i == 8 || i == 13 || i == 18 || i == 23 { assert id.byte(i) == 45 }
+                else { assert "0123456789abcdef".contains(id[i..i + 1]) }
+            }
+            previous = id.clone()
+        }
+    }
+}

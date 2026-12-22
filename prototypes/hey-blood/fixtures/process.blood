@@ -3,12 +3,12 @@ namespace hey
 // Linked only into the disposable acceptance binary, never a task family.
 @export("hey_probe")
 pub fn hey_probe(_family: [u8]) -> u32 {
-    provide { Host } {
+    provide { Host, std.sys.Host } {
         probe() catch { Exit { code } => return code.to_u32() + 1 }
     }
 }
 
-priv fn probe() -> u32 needs { Host } fails { Exit } {
+priv fn probe() -> u32 needs { Host, std.sys.Random } fails { Exit } {
     if Host.count() < 2 { return 3 }
     Host.arg(0)
     let mode = stream(0)
@@ -20,6 +20,10 @@ priv fn probe() -> u32 needs { Host } fails { Exit } {
     if mode == "finish" || mode == "fail" || mode == "transfer" {
         let owner: Ownership = if mode == "transfer" { .Transferred } else { .Owned }
         finish_resource(args, owner, if mode == "fail" { 23 } else { 0 })?
+        return 1
+    }
+    if mode == "uuid" {
+        Host.print(0, nonce()?)
         return 1
     }
     if mode == "absolute" {
