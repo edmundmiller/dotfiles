@@ -65,8 +65,8 @@ path. No PATH lookup or environment reconstruction is involved.
 The routing model requires `Proved` for seven laws over 145 states and 144
 edges (nine first-word cases, lengths 0–16, opaque tail indices). It rejects
 mutations to listing, help insertion and operand order. The activation model
-requires exploration and controller conformance over 10 reachable states and
-15 edges, and detects bypassing the resolved-output check. These are finite
+requires exploration and controller conformance over 20 reachable states and
+25 edges including confirmed release and cleanup failure, and detects bypassing the resolved-output check. These are finite
 proofs, not symbolic results for unbounded inputs or proofs of syscall effects.
 The OS tests use disposable fixtures; no real activation is exercised.
 Apple Silicon macOS was exercised. Linux, including the 1 GiB limit test,

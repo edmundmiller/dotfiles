@@ -63,11 +63,11 @@ fn transition(phase: Activation, event: Outcome) -> Activation needs { Host } fa
 
 // Called only inside the evaluation lease. No failed operation may advance
 // the controller, and sudo is reachable only through the matched output gate.
-fn prebuilt(ctx: Rebuild) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+fn prebuilt(ctx: Rebuild, sudo: str, mut phase: Activation) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
     let tmp = std.r#test.TempDir.with_prefix("hey-system") catch { std.sys.IoError { .. } => { die(1, "Cannot create system staging directory")?; return } }
     defer { tmp.close_quiet() }
     let flake = "${tmp.path()}/flake"
-    let phase = transition(.Acquire, .Locked)?
+    if !(phase is .Build) { die(1, "Evaluation lease required")? }
     let json = build_system(ctx, ["--out-link", "${tmp.path()}/system"], true)?
     phase = transition(phase, .Built)?
     let system = validate_system(json)?
@@ -79,8 +79,8 @@ fn prebuilt(ctx: Rebuild) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit }
     let command: Vec<str> = [program, "--flake", "$flake#hey"]
     append_args(mut command, ctx.flags)
     append_args(mut command, ["--impure", ctx.action.clone()])
-    sudo_command(mac_sudo(), command, ctx.config)?
-    let _ = transition(phase, .Activated)?
+    sudo_command(sudo, command, ctx.config)?
+    phase = transition(phase, .Activated)?
 }
 
 fn passthrough(args: Vec<str>) -> bool {
@@ -103,7 +103,6 @@ fn run_platform(ctx: Rebuild, darwin: bool) needs { Host, std.sys.Fs, std.sys.En
                 Host.print(0, "${built.path}\n")
                 return
             }
-            if ctx.action == "switch" || ctx.action == "check" { prebuilt(ctx)?; return }
         }
         let program = current_rebuild()
         if Host.executable(program) == 0 {
@@ -146,6 +145,52 @@ fn archive_system(root: str, config: str, options: Vec<str>, darwin: bool) needs
     }
 }
 
+fn interrupted(code: u8) -> Outcome {
+    if code == 130 || code == 143 { .Cancelled } else { .Failed }
+}
+
+fn report_pressure(darwin: bool) needs { Host } fails { Exit } {
+    let report = memory_report(memory_values(), evaluator_lines(Host.pid())?, darwin, false)
+    for line in report { Host.print(1, "$line\n") }
+}
+
+// The terminal transition requires the actual release result, not just the
+// outcome of sudo. A cleanup error cannot replace the original failure.
+fn prebuilt_with_lease(ctx: Rebuild, label: str, sudo: str) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    let phase: Activation = .Acquire
+    let lease = acquire_lease(label, sudo) catch {
+        Exit { code } => {
+            let _ = transition(phase, interrupted(code))?
+            fail Exit { code }
+        }
+    }
+    phase = transition(phase, .Locked)?
+    let status: u8 = 0
+    try {
+        report_pressure(true)?
+        prebuilt(ctx, sudo, mut phase)?
+    } catch {
+        Exit { code } => {
+            status = code
+            phase = transition(phase, interrupted(code))?
+        }
+    }
+    if !(phase is .ReleaseSuccess || phase is .ReleaseAbort) {
+        release_lease(lease)?
+        die(1, "Unexpected prebuilt cleanup phase")?
+    }
+    release_lease(lease) catch {
+        Exit { code } => {
+            let _ = transition(phase, .ReleaseFailed)?
+            if status != 0 { fail Exit { code: status } }
+            fail Exit { code }
+        }
+    }
+    phase = transition(phase, .Released)?
+    if status != 0 { fail Exit { code: status } }
+    if !(phase is .Done) { die(1, "Prebuilt activation did not complete")? }
+}
+
 fn system_task(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
     let root = project_root()?
     let os = platform()
@@ -171,15 +216,19 @@ fn system_task(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { E
     if darwin { checked(["bash", "$root/bin/hey.d/.lib/wait-homebrew-idle.sh"])? }
     let host = requested_host()
     let sudo = if action == "build" { "" } else if darwin { mac_sudo() } else { "sudo" }
-    let lease = acquire_lease("hey $action $host", sudo)?
+    let label = "hey $action $host"
     let ctx = Rebuild { root: root.clone(), host, config, action: action.clone(), flags, args: args.slice(start, args.len()) }
-    try {
-        let report = memory_report(memory_values(), evaluator_lines(Host.pid())?, darwin, false)
-        for line in report { Host.print(1, "$line\n") }
-        run_platform(ctx, darwin)?
-    } catch {
-        Exit { code } => { release_lease(lease, code)?; return }
+    if darwin && (action == "switch" || action == "check") && !passthrough(ctx.args) {
+        prebuilt_with_lease(ctx, label, sudo)?
+    } else {
+        let lease = acquire_lease(label, sudo)?
+        try {
+            report_pressure(darwin)?
+            run_platform(ctx, darwin)?
+        } catch {
+            Exit { code } => { release_lease(lease, code)?; return }
+        }
+        release_lease(lease)?
     }
-    release_lease(lease)?
     if action == "switch" { unpublished(root, "hey re: activated commits not on origin/main; push them before another checkout rebuilds:")? }
 }

@@ -10,6 +10,12 @@ pub fn hey_safety(family: [u8]) -> u32 {
 }
 
 priv fn safety_fixture(family: str) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    if family == "activation" {
+        let root = env("HOME")
+        let ctx = Rebuild { root: root.clone(), host: "Fixture", config: "", action: "switch", flags: [], args: [] }
+        prebuilt_with_lease(ctx, "fixture", "$root/fake-sudo")?
+        return
+    }
     if family == "build-output" {
         let json = build_output(["--json", "--no-link", "literal argument"], "child-only-config")?
         Host.print(0, "$json\n")

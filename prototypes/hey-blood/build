@@ -110,7 +110,7 @@ elif [[ $family == all ]]; then
     # The ROM stub lives on the test PATH; never invoke a real monitor implicitly.
     define_path HEY_ROM hey-fixture-rom > paths.h
     define_path HEY_MV /usr/bin/false >> paths.h
-    for driver in build-output guards sudo lease; do
+    for driver in build-output guards sudo lease activation; do
         clang -O2 -Dhey_task=hey_safety "-DHEY_FAMILY=\"$driver\"" -I. -I"${HEY_HEADERS:-$source_dir/../../packages/hey}" \
             "$source_dir/task_host.c" probe.a -o "$suite/bin/$driver" -pthread -lm -ldl
     done

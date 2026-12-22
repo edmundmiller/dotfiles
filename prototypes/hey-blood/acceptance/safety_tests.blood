@@ -50,3 +50,40 @@ test "a redirected build streams diagnostics and never treats failed JSON output
         }
     }
 }
+
+test "production prebuilt controller holds the lease through sudo and releases after every result" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey activation")?
+        defer { tmp.close_quiet() }
+        let home = tmp.path()
+        let here = std.sys.Env.var("PWD") ?? ""
+        let path = std.sys.Env.var("PATH") ?? ""
+        let lease = "$home/cache/hey/system-eval.lock"
+        let guard = "#!/bin/sh\nset -eu\ntest -s \"$$LEASE/owner.nuon\" || exit 90\n"
+        let json = "printf '[{\"drvPath\":\"/fixture.drv\",\"outputs\":{\"out\":\"%s\"}}]\\n' \"$$out\"\n"
+        std.sys.write_text("$home/nix", "${guard}out=$$HOME\ncase \"$$*\" in\n *'#darwinConfigurations.Fixture.system') echo build >>trace; case $$MODE in fail) exit 37;; cancel) exit 130;; invalid) out=$$HOME/missing;; esac;;\n *'#darwinConfigurations.hey.system') echo resolve >>trace; if [ \"$$MODE\" = mismatch ]; then out=$$HOME/other; fi;;\n *) exit 91;;\nesac\n$json")?
+        std.sys.write_text("$home/fake-sudo", "${guard}echo sudo >>trace\nif [ \"$$MODE\" = denied ]; then exit 43; fi\n")?
+        std.sys.write_text("$home/activate", "")?
+        let setup = std.sys.command("chmod")
+        setup.cwd = home.clone()
+        setup.args = ["755", "nix", "fake-sudo"]
+        assert std.sys.Process.run_status(setup)?.status is .Code { code: 0 }
+        let cases: Vec<(str, u8, str)> = [
+            ("fail", 37, "build\n"), ("cancel", 130, "build\n"), ("invalid", 1, "build\n"),
+            ("mismatch", 1, "build\nresolve\n"), ("denied", 43, "build\nresolve\nsudo\n"),
+            ("success", 0, "build\nresolve\nsudo\n"),
+        ]
+        for (mode, code, trace) in cases {
+            std.sys.write_text("$home/trace", "")?
+            let cmd = std.sys.command("$here/bin/activation")
+            cmd.cwd = home.clone()
+            cmd.args = ["switch"]
+            cmd.env = .Some(["HOME=$home", "XDG_CACHE_HOME=$home/cache", "LEASE=$lease", "PATH=$home:$path", "MODE=$mode", "HEY_REX=0"])
+            cmd.timeout_ns = 10000000000
+            let result = std.sys.Process.run_status(cmd)?
+            assert result.status == std.sys.Exit.Code { code }
+            assert std.sys.Fs.read_text("$home/trace")? == trace
+            assert !std.sys.Fs.exists(lease)?
+        }
+    }
+}

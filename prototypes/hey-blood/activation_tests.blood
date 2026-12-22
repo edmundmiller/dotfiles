@@ -10,6 +10,7 @@ priv struct History {
     matched: bool = false,
     activated: bool = false,
     stopped: bool = false,
+    cleanup_failed: bool = false,
 }
 
 @derive(Copy)
@@ -18,7 +19,10 @@ priv struct Protocol { bypass: bool }
 impl verify.Model<History, hey.Outcome> for Protocol {
     fn init(_m: Self, mut out: Vec<History>) { out.push(.{}) }
     fn actions(m: Self, s: History, mut out: Vec<hey.Outcome>) {
-        if s.stopped || s.activated { return }
+        if s.stopped || s.activated {
+            if s.locked && !s.cleanup_failed { out.push(.Released); out.push(.ReleaseFailed) }
+            return
+        }
         out.push(.Failed)
         out.push(.Cancelled)
         if !s.locked { out.push(.Locked) }
@@ -41,16 +45,17 @@ impl verify.Model<History, hey.Outcome> for Protocol {
             .Activated => next.activated = true,
             .Failed => next.stopped = true,
             .Cancelled => next.stopped = true,
+            .Released => next.locked = false,
+            .ReleaseFailed => next.cleanup_failed = true,
         }
-        if next.stopped || next.activated { next.locked = false }
         .Some(next)
     }
     fn check(_m: Self, s: History, mut broken: Vec<verify.FailureId>) {
         if s.activated && (!s.built || !s.valid || !s.matched || s.stopped) {
             broken.push(verify.FailureId.invariant("activation", .Custom("unverified system")))
         }
-        if (s.stopped || s.activated) && s.locked {
-            broken.push(verify.FailureId.invariant("cleanup", .Custom("held lock")))
+        if s.cleanup_failed && !s.locked {
+            broken.push(verify.FailureId.invariant("cleanup", .Custom("unconfirmed release")))
         }
     }
 }
@@ -61,6 +66,7 @@ impl verify.Named<hey.Outcome> for Protocol {
             .Locked => "lock", .Built => "build", .Validated => "validate",
             .Matched => "resolve", .Activated => "activate",
             .Failed => "fail", .Cancelled => "cancel",
+            .Released => "released", .ReleaseFailed => "release failed",
         }
     }
 }
@@ -82,8 +88,11 @@ impl verify.Sut<History, hey.Outcome> for Controller {
             .Validate => sut.observed.built = true,
             .Resolve => sut.observed.valid = true,
             .Activate => sut.observed.matched = true,
-            .Done => { sut.observed.activated = true; sut.observed.locked = false },
+            .ReleaseSuccess => sut.observed.activated = true,
+            .ReleaseAbort => sut.observed.stopped = true,
+            .Done => sut.observed.locked = false,
             .Aborted => { sut.observed.stopped = true; sut.observed.locked = false },
+            .CleanupFailed => sut.observed.cleanup_failed = true,
         }
     }
     fn observe(sut: Self) -> History { sut.observed }
@@ -92,7 +101,7 @@ impl verify.Sut<History, hey.Outcome> for Controller {
 test "prebuilt controller conforms to every build, validation and resolution gate" {
     let spec = verify.spec<Protocol, History, hey.Outcome>(Protocol { bypass: false })
     let report = spec.try_explore(.{ name: "prebuilt" })
-    assert report.verdict is .Proved { stats: .Graph { states, edges, .. } } && states == 10 && edges == 15
+    assert report.verdict is .Proved { stats: .Graph { states, edges, .. } } && states == 20 && edges == 25
     let sut = Controller { phase: .Acquire, observed: .{} }
     assert spec.try_conform(report.space, mut sut, .{}) is .Proved { .. }
 }

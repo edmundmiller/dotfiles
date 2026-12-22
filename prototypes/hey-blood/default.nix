@@ -94,6 +94,7 @@ pkgs.stdenvNoCC.mkDerivation {
     blood
     pkgs.clang
     pkgs.gitMinimal
+    pkgs.jq
   ];
   dontConfigure = true;
   dontBuild = true;
