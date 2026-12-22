@@ -94,9 +94,9 @@ Board.methods.pair = {
 local function request(self,action,paths)
   local s=self.state
   if not s.piBlock then s.message='Launch from Pi with bridge.py'; return end
-  local reply=callBridge({action=action,paths=paths,pi=s.piBlock,pid=s.pid,hunk=s.hunk})
+  local reply=callBridge({action=action,paths=paths,pi=s.piBlock,pid=s.pid,hunk=s.hunk,sent=s.sent})
   if reply.error then s.message=reply.error; return end
-  s.hunk,s.message=reply.hunk or s.hunk,reply.message
+  s.hunk,s.sent,s.message=reply.hunk or s.hunk,reply.sent or s.sent,reply.message
   s.open=reply.open
   if reply.stats~=s.stats then
     s.stats=reply.stats
@@ -126,6 +126,7 @@ function Board.keys:p()
   request(self,'open',paths)
 end
 function Board.keys:g() request(self,'refresh') end
+function Board.keys:r() request(self,'dispatch') end
 
 Board.methods.snapshot = {description='Read the selected review scope',args={},run=function(self)
   local _,g = selected(self.state)
@@ -140,7 +141,7 @@ function Board:draw(frame)
   local rule = dim(' '..string.rep('─',66))
   line(1,ice(' REVIEW MAP'),dim('     /   DOTFILES      '),bold('PI  '),(pi=='blocked' and gold or mint)(pi))
   line(2,rule)
-  line(3,gold(' h'),dim(' Hunk   '),gold('p'),dim(' pins   '),gold('g'),dim(' refresh   '))
+  line(3,gold(' h'),dim(' Hunk   '),gold('p'),dim(' pins   '),gold('g'),dim(' refresh   '),gold('r'),dim(' send human notes to Pi'))
   if not g then line(5,dim(s.message or ' No text changes loaded')); return end
   line(4,bold(' '..n..' files    '),mint('+'..a),rose('   -'..d),dim('     HEAD snapshot   /   '),s.locks and gold('locks included') or gold(hidden..' lock lines hidden'))
   line(6,dim('   AREA             CHURN                             FILES   LINES'))
@@ -180,4 +181,5 @@ function Board:draw(frame)
   for _ in pairs(s.open or {}) do unresolved=unresolved+1 end
   line(y+2,rose(' ! '..unresolved..' files with notes'),dim('   ·   g refreshes Git + Hunk'))
   line(y+3,ice(' '..(s.message or 'Ready')))
+  line(y+4,dim(' Before r, leave the Pi editor empty.'))
 end
