@@ -75,3 +75,63 @@ test "pinned mise ignores PATH and missing or invalid targets never fall back to
         }
     }
 }
+
+fn exec_state(mode: str, operation: str) -> std.sys.Output needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let here = std.sys.Env.var("PWD") ?? ""
+    let cmd = std.sys.command("$here/bin/state")
+    cmd.args = [mode.clone(), "$here/bin/forward", operation.clone()]
+    cmd.timeout_ns = 10000000000
+    std.sys.Process.run_status(cmd)?
+}
+
+test "dispatcher preserves ignored fault signals, blocked mask and pending SIGPIPE" {
+    provide { std.sys.Host } {
+        let cases: Vec<(str, str)> = [
+            ("default", "0 0 0 0\n"),
+            ("ignore", "1 1 0 0\n"),
+            ("pending", "0 0 1 1\n"),
+            ("ignore-pending", "1 1 1 1\n"),
+            ("limit", "0 0 0 0\n"),
+        ]
+        for (mode, expected) in cases {
+            let result = exec_state(mode, "signals")?
+            assert result.status is .Code { code: 23 }
+            assert result.stdout == expected
+        }
+        assert exec_state("default", "pipe")?.status is .Signal { number: 13 }
+        assert exec_state("ignore-pipe", "pipe")?.status is .Code { code: 23 }
+    }
+}
+
+test "dispatcher retains only the caller descriptor and passes all terminal streams" {
+    provide { std.sys.Host } {
+        let result = exec_state("fds", "fds")?
+        assert result.status is .Code { code: 23 }
+        assert result.stdout == "17\n"
+        let here = std.sys.Env.var("PWD") ?? ""
+        let cmd = std.sys.command("$here/bin/terminal")
+        cmd.args = ["all", "$here/bin/forward", "tty"]
+        cmd.timeout_ns = 10000000000
+        let terminal = std.sys.Process.run_status(cmd)?
+        assert terminal.status is .Code { code: 23 }
+        assert terminal.stderr == "1 1 1\r\n"
+    }
+}
+
+test "dispatcher exec keeps the PID and exchanges data before EOF" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey exec")?
+        defer { tmp.close_quiet() }
+        let here = std.sys.Env.var("PWD") ?? ""
+        let cmd = std.sys.command("/bin/sh")
+        cmd.cwd = tmp.path().clone()
+        cmd.args = ["-ec", "mkfifo input output; \"$$1\" live <input >output & pid=$$!; exec 3>input 4<output; read -r observed <&4; echo \"$$pid $$observed\"; echo interactive >&3; read -r reply <&4; echo \"$$reply\"; kill -TERM \"$$pid\"; wait \"$$pid\"", "test", "$here/bin/forward"]
+        cmd.timeout_ns = 10000000000
+        let result = std.sys.Process.run_status(cmd)?
+        assert result.status is .Code { code: 143 }
+        let lines = result.stdout.trim().split("\n")
+        assert lines.len() == 2 && lines[1] == "interactive"
+        let ids = lines[0].split(" ")
+        assert ids.len() == 2 && !ids[0].is_empty() && ids[0] == ids[1]
+    }
+}

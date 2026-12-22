@@ -1,0 +1,17 @@
+namespace acceptance
+
+test "Linux forwards a long help invocation under a one GiB address space limit" {
+    provide { std.sys.Host } {
+        let short = exec_state("memory", "task")?
+        assert short.status is .Code { code: 23 }
+        assert short.stdout == "0 0 0 0\n"
+        let here = std.sys.Env.var("PWD") ?? ""
+        let cmd = std.sys.command("$here/bin/state")
+        cmd.args = ["memory", "$here/bin/forward", "help", "task"]
+        for _ in 0..100000 { cmd.args.push("x") }
+        cmd.timeout_ns = 10000000000
+        let result = std.sys.Process.run_status(cmd)?
+        assert result.status is .Code { code: 23 }
+        assert result.stdout == "0 0 0 0\n"
+    }
+}

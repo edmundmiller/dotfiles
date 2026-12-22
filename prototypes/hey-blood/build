@@ -85,6 +85,8 @@ elif [[ $family == all ]]; then
     target="$suite/"$'mise "\\\n\ré'
     printf '%s\n' '#!/bin/sh' 'printf "%s\\0" "$@"' > "$target"
     chmod +x "$target"
+    clang -O2 -Wall -Wextra "$source_dir/fixtures/exec.c" -o "$suite/bin/state"
+    fixture_dispatch forward "$suite/bin/state"
     fixture_dispatch route "$target"
     fixture_dispatch missing "$suite/no-such-mise"
     printf '%s\n' 'echo forbidden' > "$suite/invalid"
@@ -99,7 +101,10 @@ elif [[ $family == all ]]; then
     clang -O2 -Dhey_task=hey_probe '-DHEY_FAMILY="process"' -I. -I"${HEY_HEADERS:-$source_dir/../../packages/hey}" \
         "$source_dir/task_host.c" probe.a -o "$suite/bin/process" -pthread -lm -ldl
     terminal_libs=()
-    if [[ $(uname -s) == Linux ]]; then terminal_libs+=(-lutil); fi
+    if [[ $(uname -s) == Linux ]]; then
+        terminal_libs+=(-lutil)
+        cp "$source_dir/fixtures/linux_dispatch_tests.blood" "$suite/"
+    fi
     clang -O2 -Wall -Wextra "$source_dir/fixtures/terminal.c" -o "$suite/bin/terminal" "${terminal_libs[@]}"
     (cd "$suite" && blood test && blood check && blood lint ./*_tests.blood)
 else
