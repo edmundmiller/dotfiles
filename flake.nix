@@ -1282,6 +1282,7 @@
                       toolingHey
                       toolingHey.blood
                     ]
+                    ++ lib.optionals pkgs.stdenv.isDarwin [ pkgs.darwin.shell_cmds ]
                     ++ lib.optionals pkgs.stdenv.isLinux [ pkgs.util-linux ];
                   }
                   ''

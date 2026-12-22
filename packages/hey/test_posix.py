@@ -15,6 +15,9 @@ SOURCE = Path(__file__).resolve().parent
 class NativeFilesystemTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        if drivers := os.environ.get("HEY_TEST_DRIVERS"):
+            cls.binary = Path(drivers) / "process"
+            return
         cls.build = tempfile.TemporaryDirectory(prefix="hey filesystem build ")
         cls.addClassCleanup(cls.build.cleanup)
         source = Path(cls.build.name)

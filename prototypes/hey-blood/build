@@ -123,7 +123,7 @@ elif [[ $family == all ]]; then
     (cd "$suite" && blood test && blood check && blood lint ./*_tests.blood)
     if [[ -n ${HEY_TEST_DRIVERS:-} ]]; then
         mkdir -p "$HEY_TEST_DRIVERS"
-        cp "$suite/bin"/{build-output,guards,sudo,lease} "$HEY_TEST_DRIVERS/"
+        cp "$suite/bin"/{build-output,guards,sudo,lease,process} "$HEY_TEST_DRIVERS/"
     fi
 else
     link_task "$family" "$output"

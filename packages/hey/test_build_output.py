@@ -27,7 +27,6 @@ class NativeBuildOutputTests(unittest.TestCase):
         for path in SOURCE.iterdir():
             if path.suffix in (".bend", ".c", ".h"):
                 shutil.copy2(path, cls.source)
-        shutil.copy2(SOURCE / "build", cls.source)
         cls.monitor = cls.source / "rom"
         cls.monitor.write_text(
             f"#!{sys.executable}\n"
@@ -42,6 +41,7 @@ class NativeBuildOutputTests(unittest.TestCase):
         if drivers := os.environ.get("HEY_TEST_DRIVERS"):
             cls.binary = Path(drivers) / "build-output"
             return
+        shutil.copy2(SOURCE / "build", cls.source)
         (cls.source / "build-output-driver.bend").write_text(
             'import Base\n'
             'import ./build-output.bend as BuildOutput\n'

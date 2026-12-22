@@ -14,17 +14,52 @@ let
 in
 candidate
 // {
-  # Building the candidate already runs both isolated Blood suites. Also
-  # exercise the installed entrypoints without invoking a host operation.
-  tests = pkgs.runCommand "hey-native" { } ''
-    export HOME="$TMPDIR"
-    export HEY_FRESHNESS=0
-    for family in task desktop macos prepare nuc snapshot; do
-      test -x "${candidate}/libexec/hey/$family"
-    done
-    ${candidate}/bin/hey-task search --help | grep -F 'Usage: hey search'
-    ${candidate}/bin/hey-task-prepare agents:prepare --help | grep -F -- '--workspace'
-    ${candidate}/bin/agent-run --help >/dev/null
-    touch "$out"
-  '';
+  # The package runs Blood tests. Independently replay the existing scenarios
+  # with the candidate drivers and a closed compiler dependency set (no Bend).
+  tests =
+    pkgs.runCommand "hey-native"
+      {
+        nativeBuildInputs = [
+          candidate.blood
+          pkgs.clang
+          pkgs.git
+          pkgs.jq
+          pkgs.python3
+        ];
+        src = lib.fileset.toSource {
+          root = ../..;
+          fileset = lib.fileset.unions [
+            ../../prototypes/hey-blood
+            ../../bin/hey
+            ../../bin/prune-nuc-deploy-snapshots
+            ../../bin/write-nuc-deploy-revision
+            (lib.fileset.fileFilter (file: file.hasExt "py" || file.hasExt "h" || file.hasExt "sh") ./.)
+          ];
+        };
+      }
+      ''
+        export HOME="$TMPDIR"
+        cp -R "$src" source
+        chmod -R u+w source
+        cd source
+        export HEY_VERIFY_SOURCE=${candidate.verify}
+        export HEY_TEST_BLOOD_SOURCE="$PWD/prototypes/hey-blood"
+        export HEY_TEST_DISPATCH_BUILD="$HEY_TEST_BLOOD_SOURCE/build"
+        export HEY_TEST_TASK_BINARY=${candidate}/libexec/hey/task
+        export HEY_TEST_PREPARE_BINARY=${candidate}/libexec/hey/prepare
+        export HEY_TEST_ROM=${lib.getExe unstable.rom}
+        export HEY_TEST_LAUNCHER="$PWD/bin/hey"
+        export HEY_TEST_DRIVERS="$TMPDIR/drivers"
+        substituteInPlace "$HEY_TEST_BLOOD_SOURCE/package.blood" \
+          --replace-fail 'source: .Blood' 'source: .Path { path: "pkg/verify" }'
+        bash "$HEY_TEST_DISPATCH_BUILD" "$TMPDIR/controllers" /unused/mise all
+        python3 -B -m unittest discover -v -s packages/hey
+        for family in task desktop macos prepare nuc snapshot; do
+          test -x "${candidate}/libexec/hey/$family"
+        done
+        ${candidate}/bin/hey-task search --help | grep -F 'Usage: hey search'
+        ${candidate}/bin/hey-task-prepare agents:prepare --help | grep -F -- '--workspace'
+        ${candidate}/bin/agent-run --help >/dev/null
+        touch "$out"
+      '';
 }

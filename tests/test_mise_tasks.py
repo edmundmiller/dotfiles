@@ -1434,7 +1434,6 @@ class RebuildSourceGuardTests(unittest.TestCase):
         os.close(controller)
         return process.wait(timeout=30), screen_rows(output)
 
-    @unittest.skipUnless(shutil.which("script"), "script(1) required")
     def test_terminal_shows_phases_warnings_and_verdict_while_the_log_keeps_everything(self):
         steps = "".join(f"Activating step{n}\\n" for n in range(40))
         output = (
@@ -1460,7 +1459,6 @@ class RebuildSourceGuardTests(unittest.TestCase):
         for n in range(40):
             self.assertIn(f"Activating step{n}\n", transcript)
 
-    @unittest.skipUnless(shutil.which("script"), "script(1) required")
     def test_terminal_keeps_everything_after_an_error_and_the_failing_tail(self):
         output = "Activating quiet\\nerror: builder for x failed\\nlast 2 log lines:\\n> boom\\n"
         status, rows = self.run_at_terminal(STUB_OUTPUT=output, STUB_EXIT="3")
@@ -1470,7 +1468,6 @@ class RebuildSourceGuardTests(unittest.TestCase):
             self.assertIn(line, rows)
         self.assertTrue(rows[-1].startswith("hey re: exit 3; full log: "))
 
-    @unittest.skipUnless(shutil.which("script"), "script(1) required")
     def test_verbose_terminal_shows_every_line(self):
         status, rows = self.run_at_terminal(STUB_OUTPUT="Activating quiet\\n", HEY_REBUILD_VERBOSE="1")
         self.assertEqual(status, 0, rows)

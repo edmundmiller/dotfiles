@@ -18,6 +18,9 @@ SOURCE = Path(__file__).resolve().parent
 class NativeProcessTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        if drivers := os.environ.get("HEY_TEST_DRIVERS"):
+            cls.binary = Path(drivers) / "process"
+            return
         cls.temp = tempfile.TemporaryDirectory(prefix="hey process build ")
         cls.addClassCleanup(cls.temp.cleanup)
         cls.source = Path(cls.temp.name)
