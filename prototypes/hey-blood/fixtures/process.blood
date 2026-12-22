@@ -20,13 +20,17 @@ priv fn probe() -> u32 needs { Host } fails { Exit } {
     let options: Command = match mode {
         "capture" => .{},
         "inherit" => .{ mode: 0 },
-        "file" => .{ mode: 0, input: env("HEY_TEST_INPUT") },
+        "file" | "file-scoped" => .{ mode: 0, input: env("HEY_TEST_INPUT") },
         "scoped" => .{ key: "HEY_PROBE", value: "child-only" },
         "unscoped" => .{ key: "HEY_PROBE", unset: true },
         _ => return 3,
     }
     let result = execute(args, options)?
-    if mode != "inherit" && mode != "file" {
+    if mode == "file-scoped" && result.code == 0 {
+        let next = execute(args, .{ mode: 0 })?
+        return next.code.to_u32() + 1
+    }
+    if mode != "inherit" && mode != "file" && mode != "file-scoped" {
         Host.print(0, result.out)
         Host.print(1, "${result.err}\n")
     }

@@ -69,3 +69,70 @@ test "invalid UTF-8 stdout is discarded without hiding an existing failure" {
         }
     }
 }
+
+test "file input leaves parent stdin intact and keeps arbitrary bytes and paths literal" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey process")?
+        defer { tmp.close_quiet() }
+        let root = tmp.path()
+        let here = std.sys.Env.var("PWD") ?? ""
+        let source = "$root/input ' $$() data"
+        let cmd = std.sys.command("/bin/sh")
+        cmd.cwd = root.clone()
+        cmd.timeout_ns = 10000000000
+        cmd.args = ["-ec", "printf 'binary\\000\\377\\nfile input' >\"$$1\"; printf 'parent stdin remains available' | HEY_TEST_INPUT=\"$$1\" \"$$2\" file-scoped /bin/sh -ec 'test \"$$#\" = 1 && test \"$$1\" = literal; cat >>seen' target literal; od -An -tx1 -v seen; od -An -tx1 -v \"$$1\"", "test", source, "$here/bin/process"]
+        let result = std.sys.Process.run_status(cmd)?
+        assert result.status is .Code { code: 0 }
+        let payload = "62696e61727900ff0a66696c6520696e707574"
+        let parent = "706172656e7420737464696e2072656d61696e7320617661696c61626c65"
+        assert result.stdout.replace(" ", "").replace("\n", "") == "$payload$parent$payload"
+    }
+}
+
+test "file input still reaches the child when fd zero was closed" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey process")?
+        defer { tmp.close_quiet() }
+        let here = std.sys.Env.var("PWD") ?? ""
+        std.sys.write_text(tmp.join("input")?, "replacement stdin")?
+        let cmd = std.sys.command("/bin/sh")
+        cmd.cwd = tmp.path().clone()
+        cmd.args = ["-ec", "exec 0<&-; HEY_TEST_INPUT=input exec \"$$1\" file cat", "test", "$here/bin/process"]
+        cmd.timeout_ns = 10000000000
+        let result = std.sys.Process.run_status(cmd)?
+        assert result.status is .Code { code: 0 }
+        assert result.stdout == "replacement stdin"
+    }
+}
+
+test "invalid executable bytes never fall back to the shell via PATH or absolute name" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey process")?
+        defer { tmp.close_quiet() }
+        let target = tmp.join("target")?
+        std.sys.write_text(target, "echo forbidden\n")?
+        let chmod = std.sys.command("chmod")
+        chmod.args = ["755", target.clone()]
+        assert std.sys.Process.run_status(chmod)?.status is .Code { code: 0 }
+        for name in ["target", target] {
+            let result = process_probe(tmp.path(), ["inherit", name.clone()])?
+            assert result.status is .Code { code: 126 }
+            assert result.stdout.is_empty()
+        }
+    }
+}
+
+test "capture drains alternating half MiB streams before waiting for exit" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey process")?
+        defer { tmp.close_quiet() }
+        let out = "o"
+        let err = "e"
+        for _ in 0..13 { out = "$out$out"; err = "$err$err" }
+        let result = process_probe(tmp.path(), ["capture", "/bin/sh", "-c", "i=0; while [ $$i -lt 64 ]; do printf %s \"$$1\"; printf %s \"$$2\" >&2; i=$$((i+1)); done", "probe", out.clone(), err.clone()])?
+        for _ in 0..6 { out = "$out$out"; err = "$err$err" }
+        assert result.status is .Code { code: 0 }
+        assert result.stdout == out
+        assert result.stderr == "$err\n"
+    }
+}
