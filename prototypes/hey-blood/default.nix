@@ -1,9 +1,15 @@
-# Standalone experiment. Nothing in the host configuration selects this build.
+# Pinned Blood toolchain and native hey package. Also buildable with nix build -f.
 {
   pkgs ? import (builtins.getFlake (toString ../..)).inputs.nixpkgs {
     overlays = [ ];
     config = { };
   },
+  misePath ? pkgs.lib.getExe pkgs.mise,
+  rom ?
+    (import (builtins.getFlake (toString ../..)).inputs.nixpkgs-unstable {
+      overlays = [ ];
+      config = { };
+    }).rom,
 }:
 let
   inherit (pkgs) lib stdenv;
@@ -104,12 +110,28 @@ pkgs.stdenvNoCC.mkDerivation {
         fileset = lib.fileset.fileFilter (file: file.hasExt "h") ../../packages/hey;
       }
     }
-    bash build "$out/bin/hey-blood" ${lib.getExe pkgs.mise}
-    bash build "$TMPDIR/controllers" ${lib.getExe pkgs.mise} all ${lib.getExe' pkgs.coreutils "mv"}
-    mv "$TMPDIR/controllers/task" "$out/bin/hey-task"
+    export HEY_BUILD_ROM=${lib.getExe rom}
+    bash build "$out/bin/hey" ${lib.escapeShellArg misePath}
+    bash build "$out/libexec/hey" ${lib.escapeShellArg misePath} all ${lib.getExe' pkgs.coreutils "mv"}
+    ln -s hey "$out/bin/hey-blood"
+    ln -s ../libexec/hey/task "$out/bin/hey-task"
     for family in prepare desktop macos nuc snapshot; do
-      mv "$TMPDIR/controllers/$family" "$out/bin/hey-task-$family"
+      ln -s "../libexec/hey/$family" "$out/bin/hey-task-$family"
     done
+    cp ${../../bin/agent-run} "$out/libexec/hey/agent-run.py"
+    printf '%s\n' '#!${pkgs.stdenvNoCC.shell}' \
+      "exec ${lib.getExe pkgs.python3} \"$out/libexec/hey/agent-run.py\" \"\$@\"" > "$out/bin/agent-run"
+    chmod +x "$out/bin/agent-run"
   '';
-  passthru = { inherit blood; };
+  passthru = { inherit blood verify; };
+  meta = {
+    mainProgram = "hey";
+    description = "Compatibility spelling for project-local mise tasks";
+    license = lib.licenses.mit;
+    platforms = [
+      "aarch64-darwin"
+      "aarch64-linux"
+      "x86_64-linux"
+    ];
+  };
 }
