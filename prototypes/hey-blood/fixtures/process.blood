@@ -1,0 +1,39 @@
+namespace hey
+
+// Linked only into the disposable acceptance binary, never a task family.
+@export("hey_probe")
+pub fn hey_probe(_family: [u8]) -> u32 {
+    provide { Host } {
+        probe() catch { Exit { code } => return code.to_u32() + 1 }
+    }
+}
+
+priv fn probe() -> u32 needs { Host } fails { Exit } {
+    if Host.count() < 2 { return 3 }
+    Host.arg(0)
+    let mode = stream(0)
+    let args: Vec<str> = []
+    for i in 1..Host.count() {
+        Host.arg(i)
+        args.push(stream(0))
+    }
+    let options: Command = match mode {
+        "capture" => .{},
+        "inherit" => .{ mode: 0 },
+        "file" => .{ mode: 0, input: env("HEY_TEST_INPUT") },
+        "scoped" => .{ key: "HEY_PROBE", value: "child-only" },
+        "unscoped" => .{ key: "HEY_PROBE", unset: true },
+        _ => return 3,
+    }
+    let result = execute(args, options)?
+    if mode != "inherit" && mode != "file" {
+        Host.print(0, result.out)
+        Host.print(1, "${result.err}\n")
+    }
+    if mode == "scoped" || mode == "unscoped" {
+        let next = execute(args, .{})?
+        Host.print(0, next.out)
+        if next.code != 0 { return next.code.to_u32() + 1 }
+    }
+    result.code.to_u32() + 1
+}

@@ -69,6 +69,12 @@ elif [[ $family == all ]]; then
     cp "$source_dir"/acceptance/*.blood "$suite/"
     mkdir "$suite/bin"
     cp "$output"/{task,prepare,macos,desktop,nuc,snapshot} "$suite/bin/"
+    # Rebuild after linking all production binaries: the probe is test-only.
+    cp "$source_dir/fixtures/process.blood" .
+    blood lint process.blood
+    blood build hey --emit staticlib --emit-header dispatch.h -o probe.a
+    clang -O2 -Dhey_task=hey_probe '-DHEY_FAMILY="process"' -I. -I"${HEY_HEADERS:-$source_dir/../../packages/hey}" \
+        "$source_dir/task_host.c" probe.a -o "$suite/bin/process" -pthread -lm -ldl
     (cd "$suite" && blood test && blood check && blood lint ./*_tests.blood)
 else
     link_task "$family" "$output"

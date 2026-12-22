@@ -1,0 +1,71 @@
+namespace acceptance
+
+priv fn process_probe(root: str, args: Vec<str>) -> std.sys.Output needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    let here = std.sys.Env.var("PWD") ?? ""
+    assert here.starts_with("/")
+    let cmd = std.sys.command("$here/bin/process")
+    cmd.cwd = root.clone()
+    cmd.args = args.clone()
+    cmd.env = .Some(["HOME=$root", "PATH=$root", "HEY_PROBE=parent-value", "HEY_TEST_INPUT=$root/input"])
+    cmd.timeout_ns = 10000000000
+    std.sys.Process.run_status(cmd)?
+}
+
+test "process captures literal argv, cwd, environment and separate diagnostics on failure" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey process")?
+        defer { tmp.close_quiet() }
+        let root = tmp.path()
+        let result = process_probe(root, ["capture", "/bin/sh", "-c", "printf '%s\\n' \"$$PWD\" \"$$HEY_PROBE\" \"$$@\"; printf diagnostic >&2; exit 23", "probe", "a b", "", "$$(false)", "line\nbreak", "é"])?
+        assert result.status is .Code { code: 23 }
+        assert result.stdout == "$root\nparent-value\na b\n\n$$(false)\nline\nbreak\né\n"
+        assert result.stderr == "diagnostic\n"
+    }
+}
+
+test "environment replacement and removal affect only the first child and never argv" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey process")?
+        defer { tmp.close_quiet() }
+        for mode in ["scoped", "unscoped"] {
+            let result = process_probe(tmp.path(), [mode.clone(), "/bin/sh", "-c", "test \"$$#\" = 1 && test \"$$1\" = literal || exit 9; echo \"$${HEY_PROBE-absent}\"", "probe", "literal"])?
+            let expected = if mode == "scoped" { "child-only" } else { "absent" }
+            assert result.status is .Code { code: 0 }
+            assert result.stdout == "$expected\nparent-value\n"
+        }
+    }
+}
+
+test "child signal and missing executable have distinct shell statuses" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey process")?
+        defer { tmp.close_quiet() }
+        assert process_probe(tmp.path(), ["inherit", "/bin/sh", "-c", "kill -TERM $$$$"])?.status is .Code { code: 143 }
+        assert process_probe(tmp.path(), ["inherit", "missing"])?.status is .Code { code: 127 }
+    }
+}
+
+test "missing file input prevents child startup" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey process")?
+        defer { tmp.close_quiet() }
+        let result = process_probe(tmp.path(), ["file", "/bin/sh", "-c", "echo forbidden >ran"])?
+        assert result.status is .Code { code: 126 }
+        assert result.stderr.contains("cannot read subprocess input")
+        assert !std.sys.Fs.exists(tmp.join("ran")?)?
+    }
+}
+
+test "invalid UTF-8 stdout is discarded without hiding an existing failure" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey process")?
+        defer { tmp.close_quiet() }
+        for code in ["0", "23"] {
+            let result = process_probe(tmp.path(), ["capture", "/bin/sh", "-c", "printf '\\377'; exit $code"])?
+            let expected: u8 = if code == "0" { 126 } else { 23 }
+            assert result.status == std.sys.Exit.Code { code: expected }
+            assert result.stdout.is_empty()
+            assert result.stderr.contains("stdout is not valid UTF-8")
+        }
+    }
+}
