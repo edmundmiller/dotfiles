@@ -18,6 +18,9 @@ SOURCE = Path(__file__).resolve().parent
 class NativeSudoPromptTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        if drivers := os.environ.get("HEY_TEST_DRIVERS"):
+            cls.binary = Path(drivers) / "sudo"
+            return
         cls.build = tempfile.TemporaryDirectory(prefix="hey sudo build ")
         cls.addClassCleanup(cls.build.cleanup)
         source = Path(cls.build.name)

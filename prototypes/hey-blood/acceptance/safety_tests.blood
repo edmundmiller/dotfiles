@@ -1,0 +1,52 @@
+namespace acceptance
+
+test "evaluation lease releases the lock on success or task failure" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey lease")?
+        defer { tmp.close_quiet() }
+        let home = tmp.path()
+        let here = std.sys.Env.var("PWD") ?? ""
+        let path = std.sys.Env.var("PATH") ?? ""
+        for mode in ["finish", "fail"] {
+            let cmd = std.sys.command("$here/bin/lease")
+            cmd.cwd = home.clone()
+            cmd.args = [mode.clone()]
+            cmd.env = .Some(["HOME=$home", "PATH=$path", "XDG_CACHE_HOME=$home/cache"])
+            cmd.timeout_ns = 10000000000
+            let result = std.sys.Process.run_status(cmd)?
+            let expected: u8 = if mode == "fail" { 23 } else { 0 }
+            assert result.status == std.sys.Exit.Code { code: expected }
+            assert result.stdout == "acquired\n"
+            assert std.sys.Fs.exists("$home/cache/hey")?
+            assert !std.sys.Fs.exists("$home/cache/hey/system-eval.lock")?
+        }
+    }
+}
+
+test "a redirected build streams diagnostics and never treats failed JSON output as success" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey output")?
+        defer { tmp.close_quiet() }
+        let home = tmp.path()
+        let here = std.sys.Env.var("PWD") ?? ""
+        let stub = tmp.join("nix")?
+        std.sys.write_text(stub, "#!/bin/sh\n[ \"$$NIX_CONFIG\" = child-only-config ] || exit 90\n[ \"$$#\" = 6 ] && [ \"$$*\" = 'build --log-format raw --json --no-link literal argument' ] || exit 91\necho diagnostic >&2\necho '[{}]'\nexit \"$$STATUS\"\n")?
+        let chmod = std.sys.command("chmod")
+        chmod.args = ["755", stub]
+        assert std.sys.Process.run_status(chmod)?.status is .Code { code: 0 }
+        for status in ["0", "37"] {
+            let cmd = std.sys.command("$here/bin/build-output")
+            cmd.env = .Some(["HOME=$home", "PATH=$home", "STATUS=$status", "NIX_CONFIG=parent"])
+            cmd.timeout_ns = 10000000000
+            let result = std.sys.Process.run_status(cmd)?
+            assert result.stderr == "diagnostic\n"
+            if status == "0" {
+                assert result.status is .Code { code: 0 }
+                assert result.stdout == "[{}]\n"
+            } else {
+                assert result.status is .Code { code: 37 }
+                assert result.stdout.is_empty()
+            }
+        }
+    }
+}

@@ -39,6 +39,9 @@ class NativeBuildOutputTests(unittest.TestCase):
             "os.execvp('nix', ['nix', 'build', '--log-format', 'internal-json', *sys.argv[5:]])\n"
         )
         cls.monitor.chmod(0o755)
+        if drivers := os.environ.get("HEY_TEST_DRIVERS"):
+            cls.binary = Path(drivers) / "build-output"
+            return
         (cls.source / "build-output-driver.bend").write_text(
             'import Base\n'
             'import ./build-output.bend as BuildOutput\n'
@@ -85,6 +88,8 @@ class NativeBuildOutputTests(unittest.TestCase):
             "raise SystemExit(int(os.environ.get('HEY_TEST_BUILD_EXIT', '0')))\n"
         )
         self.nix.chmod(0o755)
+        if os.environ.get("HEY_TEST_DRIVERS"):
+            (self.root / "hey-fixture-rom").symlink_to(self.monitor)
 
     def run_build(self):
         return subprocess.run([self.binary], env=self.env, capture_output=True, text=True, timeout=15)

@@ -99,12 +99,21 @@ elif [[ $family == all ]]; then
     fixture_dispatch invalid "$suite/invalid"
     popd >/dev/null
     rm -rf "$launch"
-    # Rebuild after linking all production binaries: the probe is test-only.
+    # Rebuild after linking production binaries: probes never enter the package.
+    cp "$source_dir/fixtures/safety.blood" .
+    blood lint safety.blood
     cp "$source_dir/fixtures/process.blood" .
     blood lint process.blood
     blood build hey --emit staticlib --emit-header dispatch.h -o probe.a
     clang -O2 -Dhey_task=hey_probe '-DHEY_FAMILY="process"' -I. -I"${HEY_HEADERS:-$source_dir/../../packages/hey}" \
         "$source_dir/task_host.c" probe.a -o "$suite/bin/process" -pthread -lm -ldl
+    # The ROM stub lives on the test PATH; never invoke a real monitor implicitly.
+    define_path HEY_ROM hey-fixture-rom > paths.h
+    define_path HEY_MV /usr/bin/false >> paths.h
+    for driver in build-output guards sudo lease; do
+        clang -O2 -Dhey_task=hey_safety "-DHEY_FAMILY=\"$driver\"" -I. -I"${HEY_HEADERS:-$source_dir/../../packages/hey}" \
+            "$source_dir/task_host.c" probe.a -o "$suite/bin/$driver" -pthread -lm -ldl
+    done
     terminal_libs=()
     if [[ $(uname -s) == Linux ]]; then
         terminal_libs+=(-lutil)
@@ -112,6 +121,10 @@ elif [[ $family == all ]]; then
     fi
     clang -O2 -Wall -Wextra "$source_dir/fixtures/terminal.c" -o "$suite/bin/terminal" "${terminal_libs[@]}"
     (cd "$suite" && blood test && blood check && blood lint ./*_tests.blood)
+    if [[ -n ${HEY_TEST_DRIVERS:-} ]]; then
+        mkdir -p "$HEY_TEST_DRIVERS"
+        cp "$suite/bin"/{build-output,guards,sudo,lease} "$HEY_TEST_DRIVERS/"
+    fi
 else
     link_task "$family" "$output"
 fi

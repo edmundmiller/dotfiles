@@ -1,0 +1,76 @@
+namespace hey
+
+// Only linked into disposable test drivers. No path to real sudo or a host rebuild.
+@export("hey_safety")
+pub fn hey_safety(family: [u8]) -> u32 {
+    provide { Host, std.sys.Host } {
+        safety_fixture(std.text.from_utf8_slice(family) ?? return 3) catch { Exit { code } => return code.to_u32() + 1 }
+        1
+    }
+}
+
+priv fn safety_fixture(family: str) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    if family == "build-output" {
+        let json = build_output(["--json", "--no-link", "literal argument"], "child-only-config")?
+        Host.print(0, "$json\n")
+        return
+    }
+    if family == "sudo" {
+        let sudo = env("HEY_TEST_SUDO")
+        if sudo.is_empty() { die(2, "Missing sudo fixture")? }
+        sudo_command(sudo, ["darwin-rebuild", "switch", "a b"], "fixture-only-token")?
+        return
+    }
+    if Host.count() == 0 { die(2, "Missing fixture mode")? }
+    Host.arg(0)
+    let mode = stream(0)
+    if family == "guards" {
+        let root = env("MISE_PROJECT_ROOT")
+        if root.is_empty() { die(2, "Missing checkout fixture")? }
+        match mode {
+            "lock" => check_flake_lock(root)?,
+            "skills" => check_skills(root)?,
+            "unpublished" => unpublished(root, "UNPUBLISHED")?,
+            "evaluators" => { for line in evaluator_lines(0)? { Host.print(0, "$line\n") } },
+            "auth" => {
+                checked(["nix", "probe"], .{ mode: 0, key: "NIX_CONFIG", value: config_with_token()? })?
+                checked(["observer"])?
+            },
+            _ => die(2, "Unknown guard")?,
+        }
+        return
+    }
+    if mode == "memory" {
+        for value in memory_values() { Host.print(0, "$value ") }
+        return
+    }
+    if mode == "warnings" || mode == "report" {
+        Host.arg(1)
+        let name = stream(0)
+        let values: Vec<u64> = match name {
+            "healthy" => [1000, 500, 1000, 500, 0],
+            "swap84" => [1000, 500, 1000, 840, 0],
+            "swap85" => [1000, 500, 1000, 850, 0],
+            "low" => [1000, 50, 0, 0, 0],
+            "large-swap" => [4000000000, 2000000000, 4000000000, 3400000000, 0],
+            "fractional-threshold" => [1005, 100, 0, 0, 0],
+            "critical" => [1000, 500, 0, 0, 4],
+            "warn" => [1000, 500, 0, 0, 2],
+            "darwin-swap-only" => [36864, 8000, 9216, 8682, 1],
+            "darwin-pressure" => [36864, 8000, 7168, 6754, 2],
+            "darwin-no-swap" => [36864, 8000, 0, 0, 1],
+            "linux-swap-high" => [36864, 8000, 9216, 8682, 0],
+            _ => [1000, 500, 0, 0, 0],
+        }
+        let others: Vec<str> = []
+        if name == "evaluator" { others.push("123 nix build .#darwinConfigurations.X.system") }
+        for line in memory_report(values, others, name.starts_with("darwin"), mode == "warnings") { Host.print(0, "$line\n") }
+        return
+    }
+    let sudo = if mode == "privileged" { env("HEY_TEST_SUDO") } else { "" }
+    let lease = acquire_lease("fixture evaluation", sudo)?
+    if mode == "release-hold" { release_lease(lease)? }
+    Host.print(0, "acquired\n")
+    if mode == "privileged" || mode == "hold" || mode == "release-hold" { let _ = Host.read_line() }
+    if mode != "release-hold" { release_lease(lease, if mode == "fail" { 23 } else { 0 })? }
+}

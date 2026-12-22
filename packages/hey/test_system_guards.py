@@ -14,6 +14,9 @@ SOURCE = Path(__file__).resolve().parent
 class NativeSystemGuardTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        if drivers := os.environ.get("HEY_TEST_DRIVERS"):
+            cls.binary = Path(drivers) / "guards"
+            return
         cls.build = tempfile.TemporaryDirectory(prefix="hey guard build ")
         cls.addClassCleanup(cls.build.cleanup)
         source = Path(cls.build.name)
