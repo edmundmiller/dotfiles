@@ -1060,6 +1060,13 @@
             (lib.optionalAttrs (system == "x86_64-linux") (deploy-rs.lib.${system}.deployChecks self.deploy))
             // {
               hey-native = toolingHey.tests;
+              # Keep the original acceptance baseline independent of the Blood build.
+              hey-bend-reference =
+                (pkgs.callPackage ./packages/hey/bend-reference.nix {
+                  mise = toolingMise;
+                  inherit unstable;
+                  my = self.packages.${system};
+                }).tests;
 
               callstack-diff = self.packages.${system}.callstack-diff.overrideAttrs (old: {
                 pname = "callstack-diff-checks";
