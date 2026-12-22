@@ -178,8 +178,7 @@ fn system_task(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { E
         for line in report { Host.print(1, "$line\n") }
         run_platform(ctx, darwin)?
     } catch {
-        Exit { code } => { release_lease(lease) catch { Exit { .. } => Host.print(1, "hey: cannot release $lease\n") }
-            fail Exit { code } }
+        Exit { code } => { release_lease(lease, code)?; return }
     }
     release_lease(lease)?
     if action == "switch" { unpublished(root, "hey re: activated commits not on origin/main; push them before another checkout rebuilds:")? }

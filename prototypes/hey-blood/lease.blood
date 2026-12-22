@@ -96,8 +96,8 @@ fn write_owner(path: str, label: str) needs { Host, std.sys.Fs } fails { Exit } 
     write_file("$path/owner.nuon", "{pid: $pid, started: ${std.json.encode(start)}, label: ${std.json.encode(label)}, cwd: ${std.json.encode(cwd)}, acquired: ${std.json.encode(now)}}")?
 }
 
-fn release_lease(path: str) needs { Host } fails { Exit } {
-    checked(["rm", "-rf", "--", path.clone()])?
+fn release_lease(path: str, status: u8 = 0) needs { Host } fails { Exit } {
+    finish_resource(["rm", "-rf", "--", path.clone()], .Owned, status)?
 }
 
 fn acquire_lease(label: str, sudo: str) -> str needs { Host, std.sys.Fs } fails { Exit } {
@@ -112,7 +112,7 @@ fn acquire_lease(label: str, sudo: str) -> str needs { Host, std.sys.Fs } fails 
         let result = execute(["mkdir", path.clone()], .{})?
         if result.code == 0 {
             write_owner(path, label) catch {
-                Exit { code } => { release_lease(path)?; fail Exit { code } }
+                Exit { code } => { release_lease(path, code)?; fail Exit { code } }
             }
             return move path
         }

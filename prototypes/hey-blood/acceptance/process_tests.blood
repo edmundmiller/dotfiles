@@ -169,3 +169,35 @@ test "inherited stdout delivers both replies before stdin closes" {
         assert result.stdout == "ready\ninteractive\n"
     }
 }
+
+test "owned resources are released on success and failure but not after transfer" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey cleanup")?
+        defer { tmp.close_quiet() }
+        for mode in ["finish", "fail", "transfer"] {
+            let resource = tmp.join(mode)?
+            let setup = std.sys.command("mkdir")
+            setup.args = [resource.clone()]
+            assert std.sys.Process.run_status(setup)?.status is .Code { code: 0 }
+            std.sys.write_text("$resource/owned", "temporary data")?
+            let result = process_probe(tmp.path(), [mode.clone(), "/bin/sh", "-c", "PATH=/usr/bin:/bin; rm -rf -- \"$$1\"", "test", resource.clone()])?
+            let expected: u8 = if mode == "fail" { 23 } else { 0 }
+            assert result.status == std.sys.Exit.Code { code: expected }
+            if mode == "transfer" { assert std.sys.Fs.read_text("$resource/owned")? == "temporary data" }
+            else { assert !std.sys.Fs.exists(resource)? }
+        }
+    }
+}
+
+test "cleanup failure replaces success but never masks a task failure" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey cleanup")?
+        defer { tmp.close_quiet() }
+        for mode in ["finish", "fail"] {
+            let result = process_probe(tmp.path(), [mode.clone(), "/bin/sh", "-c", "exit 37"])?
+            let expected: u8 = if mode == "fail" { 23 } else { 37 }
+            assert result.status == std.sys.Exit.Code { code: expected }
+            assert result.stderr.contains("cleanup command /bin/sh failed with status 37")
+        }
+    }
+}

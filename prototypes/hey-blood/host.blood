@@ -67,6 +67,21 @@ fn execute(args: Vec<str>, options: Command) -> Process needs { Host } fails { E
     Process { code, out: stream(0), err: stream(1) }
 }
 
+@derive(Copy)
+enum Ownership { Owned, Transferred }
+
+// Once a worker takes ownership, even a lost reply must not trigger cleanup.
+fn finish_resource(command: Vec<str>, owner: Ownership, status: u8) needs { Host } fails { Exit } {
+    if owner is .Owned {
+        let cleanup = execute(command, .{ mode: 0 })?
+        if cleanup.code != 0 {
+            Host.print(1, "hey: cleanup command ${command[0]} failed with status ${cleanup.code}\n")
+            if status == 0 { fail Exit { code: cleanup.code } }
+        }
+    }
+    if status != 0 { fail Exit { code: status } }
+}
+
 fn output(args: Vec<str>) -> str needs { Host } fails { Exit } {
     let result = execute(args, .{})?
     if result.code != 0 { die(result.code, result.err)? }

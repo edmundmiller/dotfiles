@@ -17,6 +17,11 @@ priv fn probe() -> u32 needs { Host } fails { Exit } {
         Host.arg(i)
         args.push(stream(0))
     }
+    if mode == "finish" || mode == "fail" || mode == "transfer" {
+        let owner: Ownership = if mode == "transfer" { .Transferred } else { .Owned }
+        finish_resource(args, owner, if mode == "fail" { 23 } else { 0 })?
+        return 1
+    }
     let options: Command = match mode {
         "capture" => .{},
         "inherit" => .{ mode: 0 },

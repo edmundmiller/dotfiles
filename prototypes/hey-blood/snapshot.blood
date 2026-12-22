@@ -118,12 +118,11 @@ fn snapshot(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Rando
     // Until the complete command is rendered the client owns the lease. After
     // submission, only the worker can safely release it (including lost SSH).
     let job = Snapshot { root, directory, revision, release, id, local }
+    let cleanup = transport(local, ["bash", "-c", job.release.clone()])
     let command = prepare_operation(job, src, action, target) catch {
-        Exit { code } => {
-            let _ = execute(transport(local, ["bash", "-c", job.release.clone()]), .{ mode: 0 })?
-            fail Exit { code }
-        }
+        Exit { code } => { finish_resource(cleanup, .Owned, code)?; return }
     }
-    checked(transport(local, ["bash", "-c", command]))?
+    let submission = execute(transport(local, ["bash", "-c", command]), .{ mode: 0 })?
+    finish_resource(cleanup, .Transferred, submission.code)?
     if action == "switch" || action == "test" { post_deploy(local)? }
 }
