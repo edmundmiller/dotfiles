@@ -128,13 +128,16 @@ class OrbDispatchTests(unittest.TestCase):
         cases += [(8, 2, name, containers, available, cpus, 20 * 1024 ** 2, accepted)
             for name, containers, available, cpus, accepted in (
                 ("NUC first orb", {}, 10 * gib // 1024, 8, True),
-                ("NUC first orb headroom short", {}, 10 * gib // 1024 - 1, 8, False),
+                ("NUC first orb rounds down", {}, 10 * gib // 1024 - 1, 8, 7),
+                ("NUC minimum short", {}, 4 * gib // 1024 - 1, 8, False),
                 ("NUC second orb", {"amp-existing": large}, large_required_kib, 8, True),
-                ("NUC second orb headroom short", {"amp-existing": large}, large_required_kib - 1, 8, False),
+                ("NUC second orb minimum", {"amp-existing": large}, 23 * gib // 2 // 1024, 8, 2),
+                ("NUC second orb short", {"amp-existing": large}, 23 * gib // 2 // 1024 - 1, 8, False),
                 ("NUC aggregate cap", {"amp-existing": dict(large, memory=8 * gib + 1)}, 30 * gib // 1024, 8, False),
                 ("NUC third orb", {"amp-one": small, "amp-two": small}, 30 * gib // 1024, 8, False),
                 ("NUC resume grows stopped target", {"amp-test": dict(small, running=False), "amp-existing": small}, 23 * gib // 2 // 1024, 8, True),
-                ("NUC rejected resume leaves target intact", {"amp-test": dict(small, running=False)}, 10 * gib // 1024 - 1, 8, False),
+                ("NUC resume shrinks stopped target", {"amp-test": dict(large, running=False)}, 6 * gib // 1024, 8, 4),
+                ("NUC rejected resume leaves target intact", {"amp-test": dict(small, running=False)}, 4 * gib // 1024 - 1, 8, False),
                 ("NUC running target unchanged", {"amp-test": small}, 1, 8, True),
                 ("NUC CPU reserve", {}, 30 * gib // 1024, 5, False),
                 ("NUC aggregate CPU cap", {"amp-existing": dict(large, cpu=3000000000)}, 30 * gib // 1024, 12, False),
@@ -211,12 +214,13 @@ elif args[0] != 'exec':
                         DOTFILES_ORB_MEMORY_GIB=str(memory_gib),
                         ORB_OPERATION='spawn', ORB_IMAGE='fixture', ORB_TOKEN='fixture'),
                     capture_output=True, text=True, timeout=5)
-                self.assertEqual(result.returncode == 0, accepted, result.stderr)
+                self.assertEqual(result.returncode == 0, bool(accepted), result.stderr)
                 after = json.loads(state.read_text())
                 if accepted:
                     self.assertTrue(after['amp-test']['running'])
                     if not containers.get('amp-test', {}).get('running', False):
-                        self.assertEqual(after['amp-test']['memory'], memory_gib * gib)
+                        expected_gib = memory_gib if accepted is True else accepted
+                        self.assertEqual(after['amp-test']['memory'], expected_gib * gib)
                         self.assertEqual(after['amp-test']['cpu'], 2000000000)
                     else:
                         self.assertEqual(after['amp-test'], containers['amp-test'])

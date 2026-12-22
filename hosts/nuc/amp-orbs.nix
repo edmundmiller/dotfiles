@@ -19,7 +19,10 @@ in
 {
   imports = [ ../_amp-orbs.nix ];
 
-  # Two 8-GiB orbs at most; dispatcher retains CPU and host-memory reserves.
+  # Bound ARC before mounting the ZFS root so orb admission has RAM to reserve.
+  boot.kernelParams = [ "zfs.zfs_arc_max=2147483648" ];
+
+  # Up to two orbs, each capped at 8 GiB subject to available host memory.
   systemd.user.units."amp-orb-provider.service".text = lib.mkForce (
     builtins.readFile ../../config/amp-orbs/provider.service
     + ''

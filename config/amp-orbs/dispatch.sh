@@ -97,7 +97,7 @@ check_capacity() {
   local count=1 assigned_memory=$((memory_gib * 1024 * 1024 * 1024)) assigned_cpu=2000000000
   # Repeated spawn of an already running orb allocates no additional resources.
   if [[ $target_running == true ]]; then return; fi
-  local remaining=$assigned_memory
+  local remaining=0 budget_gib
   # Include every running container in this dedicated account, not just labels.
   running_orbs=$(podman ps --format '{{.Names}}')
   while IFS= read -r running; do
@@ -122,7 +122,12 @@ check_capacity() {
   [[ $available =~ ^[0-9]+$ ]] || fail "cannot determine available host memory"
   # MemAvailable already excludes current usage. Reserve all remaining container
   # allowances as well as 2 GiB for host services; low current use is not spare RAM.
-  ((available * 1024 >= remaining + 2 * 1024 * 1024 * 1024)) || fail "insufficient memory for orb limits plus 2 GiB host headroom"
+  budget_gib=$(((available * 1024 - remaining) / 1073741824 - 2))
+  ((budget_gib >= 2)) || fail "insufficient memory for orb limits plus 2 GiB host headroom (available: $available KiB, running orbs can grow by $remaining bytes)"
+  if ((budget_gib < memory_gib)); then
+    memory_gib=$budget_gib
+    echo "amp-orbs: limiting $ORB_ID to $memory_gib GiB to preserve host headroom" >&2
+  fi
 }
 
 case "$ORB_OPERATION" in
