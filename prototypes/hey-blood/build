@@ -75,6 +75,9 @@ elif [[ $family == all ]]; then
     blood build hey --emit staticlib --emit-header dispatch.h -o probe.a
     clang -O2 -Dhey_task=hey_probe '-DHEY_FAMILY="process"' -I. -I"${HEY_HEADERS:-$source_dir/../../packages/hey}" \
         "$source_dir/task_host.c" probe.a -o "$suite/bin/process" -pthread -lm -ldl
+    terminal_libs=()
+    if [[ $(uname -s) == Linux ]]; then terminal_libs+=(-lutil); fi
+    clang -O2 -Wall -Wextra "$source_dir/fixtures/terminal.c" -o "$suite/bin/terminal" "${terminal_libs[@]}"
     (cd "$suite" && blood test && blood check && blood lint ./*_tests.blood)
 else
     link_task "$family" "$output"

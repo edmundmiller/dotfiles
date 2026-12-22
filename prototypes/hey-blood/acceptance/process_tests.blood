@@ -136,3 +136,36 @@ test "capture drains alternating half MiB streams before waiting for exit" {
         assert result.stderr == "$err\n"
     }
 }
+
+test "the child sees a terminal on all inherited streams and propagates exit 37" {
+    provide { std.sys.Host } {
+        let here = std.sys.Env.var("PWD") ?? ""
+        let cmd = std.sys.command("$here/bin/terminal")
+        cmd.env = .Some(["HEY_PROGRAM_STATUS=0"])
+        cmd.args = ["all", "$here/bin/process", "inherit", "/bin/sh", "-c", "test -t 0 && test -t 1 && test -t 2 || exit 9; echo terminal; exit 37"]
+        cmd.timeout_ns = 10000000000
+        let result = std.sys.Process.run_status(cmd)?
+        assert result.status is .Code { code: 37 }
+        assert result.stderr == "terminal\r\n"
+        assert result.stdout.is_empty()
+    }
+}
+
+test "inherited stdout delivers both replies before stdin closes" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey pipes")?
+        defer { tmp.close_quiet() }
+        let here = std.sys.Env.var("PWD") ?? ""
+        let cmd = std.sys.command("/bin/sh")
+        cmd.cwd = tmp.path().clone()
+        // The driver cannot send the input until it has read the greeting,
+        // and cannot send EOF until it has received the echoed line.
+        let child = "echo ready; read -r line; echo \"$$line\"; if read -r more; then exit 9; fi; exit 0"
+        let driver = "mkfifo input output; \"$$1\" inherit /bin/sh -c \"$$2\" <input >output & pid=$$!; exec 3>input 4<output; read -r greeting <&4; echo \"$$greeting\"; echo interactive >&3; read -r reply <&4; echo \"$$reply\"; exec 3>&-; wait \"$$pid\""
+        cmd.args = ["-ec", driver, "test", "$here/bin/process", child]
+        cmd.timeout_ns = 10000000000
+        let result = std.sys.Process.run_status(cmd)?
+        assert result.status is .Code { code: 0 }
+        assert result.stdout == "ready\ninteractive\n"
+    }
+}
