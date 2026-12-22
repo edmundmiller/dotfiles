@@ -121,3 +121,29 @@ test "dry NUC deploy takes guarded route and keep-generations never deletes prof
         let _ = task(root, ["gc", "--keep-generations"], "", 0, "$root/nested|nix-store|--gc\n")?
     }
 }
+
+test "trailing help never enters forwarded tasks even after a literal separator" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("hey help")?
+        defer { temp.close_quiet() }
+        let root = temp.path()
+        let here = std.sys.Env.var("PWD") ?? ""
+        fixture(root)?
+        for name in ["rebuild", "test", "agent:adopt", "agent:checkpoint", "agent:complete", "agent:start", "agent:sweep", "qa-changed", "reclaim-mac-development", "ztest", "zbench", "zbench:check", "zbench:compare", "zbench:save"] {
+            let family = if name.starts_with("z") { "desktop" } else { "task" }
+            for flag in ["--help", "-h"] {
+                let cmd = std.sys.command("$here/bin/$family")
+                cmd.cwd = root.clone()
+                cmd.env = .Some(["PATH=$root", "HOME=$root", "MISE_PROJECT_ROOT=$root"])
+                cmd.args = [name.clone(), "switch", flag.clone()]
+                if flag == "-h" { cmd.args = [name.clone(), "--", "switch", flag.clone(), "tail"] }
+                cmd.timeout_ns = 3000000000
+                let result = std.sys.Process.run_status(cmd)?
+                assert result.status is .Code { code: 0 }
+                assert result.stdout.contains("Usage: hey") && result.stdout.contains(name)
+                assert result.stderr.is_empty()
+                assert !std.sys.Fs.exists("$root/log")?
+            }
+        }
+    }
+}

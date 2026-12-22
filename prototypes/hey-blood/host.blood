@@ -114,6 +114,22 @@ fn project_root() -> str needs { Host, std.sys.Fs } fails { Exit } {
     ""
 }
 
+// Raw tasks reserve help anywhere, including after "--". The checkout's
+// activation guard relies on this before letting a help request bypass it.
+fn task_requests_help(args: Vec<str>) -> bool {
+    let forwarded = match args[0] {
+        "rebuild" | "test" | "agent:adopt" | "agent:checkpoint" | "agent:complete" |
+        "agent:start" | "agent:sweep" | "qa-changed" | "reclaim-mac-development" |
+        "ztest" | "zbench" | "zbench:check" | "zbench:compare" | "zbench:save" => true,
+        _ => false,
+    }
+    for i in 1..args.len() {
+        if !forwarded && args[i] == "--" { break }
+        if args[i] == "--help" || args[i] == "-h" { return true }
+    }
+    false
+}
+
 fn run_task(family: str) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random } fails { Exit } {
     let args: Vec<str> = []
     for i in 0..Host.count() {
@@ -121,6 +137,7 @@ fn run_task(family: str) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random }
         args.push(stream(0))
     }
     if args.is_empty() { die(2, "Usage: hey-task <task>")? }
+    if task_requests_help(args) { args = [args[0].clone(), "--help"] }
     match family {
         "prepare" => match args[0] {
             "sup" => sup(args)?,
