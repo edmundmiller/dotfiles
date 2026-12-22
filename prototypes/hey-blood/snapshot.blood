@@ -93,7 +93,7 @@ fn snapshot(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Rando
     let action = args.get_cloned(1) ?? "dry-activate"
     let target = args.get_cloned(2) ?? "nuc"
     let names: Vec<str> = ["nuc", "nuc-buzz-scintillate", "nuc-buzz-scintillate-finn", "nuc-buzz-scintillate-finn-amosburton", "nuc-buzz-scintillate-finn-amosburton-anne"]
-    if action == "-h" || action == "--help" { Host.print(0, "$usage\n"); return }
+    if action == "-h" || action == "--help" { Host.print(0, "Usage: hey nuc-wt [MODE] [CONFIGURATION]\nMODE: dry-activate (default), test, switch, build, vm or validate\nCONFIGURATION: NUC configuration, default nuc\n"); return }
     if args[0] != "nuc:worktree" || args.len() > 3 || !valid_action(action) || !names.contains(target) { die(2, usage)? }
     let root = project_root()?
     let src = observe_source(root, activating(action))?

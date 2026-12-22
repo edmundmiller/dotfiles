@@ -120,7 +120,7 @@ fn nuc(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
     let usage = "Usage: hey nuc [auto|local|wt|worktree|dry-activate|test|switch|build|vm|validate|revision <SHA> [exact|published]]; hey nuc-wt [mode] [configuration]"
     if args[0] != "nuc" { die(2, usage)? }
     let mode = args.get_cloned(1) ?? "auto"
-    if mode == "--help" || mode == "-h" { Host.print(0, "$usage\n"); return }
+    if mode == "--help" || mode == "-h" { Host.print(0, "Usage: hey nuc [MODE] [TARGET] [GUARD]\nMODE: auto (default), local, wt, worktree, dry-activate, test, switch, build, vm, validate or revision\nTARGET: worktree action or exact revision, default switch\nGUARD: exact (default) or published\n"); return }
     if mode == "revision" {
         let revision = args.get_cloned(2) ?? ""
         let guard = args.get_cloned(3) ?? "exact"

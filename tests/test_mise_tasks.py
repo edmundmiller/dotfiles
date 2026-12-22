@@ -57,8 +57,29 @@ class AgentContextTaskTests(unittest.TestCase):
 
 def compile_native_tasks(destination, boundaries, *, fake_platform=False):
     source = destination.parent / "native-task-source"
-    shutil.copytree(ROOT / "packages/hey", source)
     replacements = boundaries | {"/usr/bin/env": shutil.which("env")}
+    if blood := os.environ.get("HEY_TEST_BLOOD_SOURCE"):
+        shutil.copytree(blood, source, ignore=shutil.ignore_patterns(".blood", "*.a", "*.h"))
+        for path in source.glob("*.blood"):
+            text = path.read_text()
+            for original, replacement in replacements.items():
+                text = text.replace(original, str(replacement))
+            path.write_text(text)
+        if fake_platform:
+            host = source / "task_host.c"
+            text = host.read_text()
+            original = "  set_text(info.sysname);"
+            if text.count(original) != 1:
+                raise RuntimeError("Blood platform boundary changed; update the fixture")
+            host.write_text(text.replace(original, """  const char *fixture = getenv("TEST_OS");
+  set_text(fixture && !strcmp(fixture, "macos") ? "Darwin" : "Linux");"""))
+        subprocess.run(
+            ["bash", str(source / "build"), str(destination), "/unused/mise", "task"],
+            env=os.environ | {"HEY_HEADERS": str(ROOT / "packages/hey")},
+            check=True,
+        )
+        return
+    shutil.copytree(ROOT / "packages/hey", source)
     for path in source.glob("*.bend"):
         text = path.read_text()
         for original, replacement in replacements.items():
@@ -914,8 +935,8 @@ exec "$@"
 
 
 @unittest.skipUnless(
-    shutil.which("bend") and shutil.which("clang") and shutil.which("bash"),
-    "Bend, clang and bash required",
+    shutil.which("blood" if os.environ.get("HEY_TEST_BLOOD_SOURCE") else "bend") and shutil.which("clang") and shutil.which("bash"),
+    "Native compiler, clang and bash required",
 )
 class SystemRebuildTests(unittest.TestCase):
     """Run native rebuild policy with remapped host and privilege boundaries."""

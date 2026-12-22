@@ -51,7 +51,7 @@ fn task_usage(task: str) -> str {
         "search" => " <QUERY>", "shell" => " <PACKAGE>", "rebuild" => " [ACTION] [ARGS]...",
         "update" => " [-o|--override] [INPUTS]...", "pi:update" => " <VERSION>",
         "deploy" | "deploy:dry" => " <HOST>", "unas:recover" => " <ROOT> <SYSTEM>",
-        "unas" => " [remote|local]", "gc" => " [--keep-generations]",
+        "unas" => " [MODE] (remote or local)", "gc" => " [--keep-generations]",
         "nuc:service" => " <SERVICE>", "nuc:logs" => " [UNIT] [LINES]",
         "qa-changed" | "reclaim-mac-development" | "test" => " [ARGS]...",
         _ if task.starts_with("agent:") => " [ARGS]...",

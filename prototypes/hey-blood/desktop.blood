@@ -168,7 +168,13 @@ fn configure_caches(apply: bool) needs { Host, std.sys.Fs, std.sys.Env } fails {
 fn desktop(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
     let task = args[0].clone()
     if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
-        Host.print(0, "Usage: hey-task $task\n")
+        let parameters = match task {
+            "ergodox:flash" => " [HEX]",
+            "zbench" | "zbench:save" => " [ARGS]...",
+            "setup-caches" => " [--apply]",
+            _ => "",
+        }
+        Host.print(0, "Usage: hey-task $task$parameters\n")
         return
     }
     if task == "setup-caches" {
