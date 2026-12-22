@@ -82,3 +82,24 @@ test "shell quoting preserves a large multiline argument and prevents substituti
         assert !std.sys.Fs.exists(marker)?
     }
 }
+
+test "template substitutions are literal, non-overlapping and do not rescan inserted text" {
+    assert "".replace("key", "value") == ""
+    assert "aaaaa".replace("aa", "b") == "bba"
+    let literal = "literal $$() ' \\ text"
+    assert "__RELEASE__ and __RELEASE__".replace("__RELEASE__", literal) == "$literal and $literal"
+    assert "key".replace("key", "key inside replacement") == "key inside replacement"
+    assert shell_quote("é\n'quoted'") == "'é\n'\\''quoted'\\'''"
+}
+
+test "large worker templates preserve every substitution and both boundaries" {
+    let source = ""
+    let expected = "prefix\n"
+    for _ in 0..2500 {
+        source.push("line __VALUE__ literal\n")
+        expected.push("line a b '$$x' literal\n")
+    }
+    expected.push("suffix\n")
+    let expanded = source.replace("__VALUE__", "a b '$$x'")
+    assert "prefix\n${expanded}suffix\n" == expected
+}
