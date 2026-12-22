@@ -119,8 +119,11 @@ def job_log(job):
     # Logs remain in a disposable runner file, never in a model request or
     # artifact. Only fixed predicates cross the sandbox boundary.
     with tempfile.TemporaryFile() as output:
-        subprocess.run(["gh", "api", f'{API}/actions/jobs/{job["id"]}/logs'],
-                       stdout=output, stderr=subprocess.DEVNULL, timeout=30, check=True)
+        try:
+            subprocess.run(["gh", "api", f'{API}/actions/jobs/{job["id"]}/logs', "--allow-escape-sequences"],
+                           stdout=output, stderr=subprocess.DEVNULL, timeout=30, check=True)
+        except subprocess.CalledProcessError as error:
+            raise RuntimeError(f'Cannot fetch job {job["id"]} log (gh exit {error.returncode}); details suppressed') from None
         if output.tell() > 4_000_000:
             return ""
         output.seek(0)
@@ -128,7 +131,13 @@ def job_log(job):
 
 
 def failure_observation(run):
-    failed = [job for job in jobs(run) if job["conclusion"] == "failure"]
+    run_jobs = jobs(run)
+    if (len(run_jobs) == 2 and run["path"] == WORKFLOW
+            and any(job["name"] == "wait-for-ci" and job["conclusion"] in
+                    ("failure", "timed_out", "startup_failure") for job in run_jobs)
+            and any(job["name"] == "deploy" and job["conclusion"] == "skipped" for job in run_jobs)):
+        return "ci-gate-failure"
+    failed = [job for job in run_jobs if job["conclusion"] == "failure"]
     if len(failed) == 1:
         logs = job_log(failed[0])
         if "protected unit gatus.service would change; refusing activation" in logs:
@@ -227,12 +236,14 @@ def service_scope(run):
             or run["path"] not in (WORKFLOW, ".github/workflows/nuc-rollout.yml")
             or run["status"] != "completed" or run["conclusion"] not in ("failure", "timed_out", "startup_failure")):
         raise ValueError("Not a current, trusted deployment failure")
+    observation = failure_observation(run)
+    if observation == "ci-gate-failure":
+        raise ValueError("CI gate failed before host access; service repair is not applicable")
     files = api(f"{API}/commits/{base}")["files"]
     if len(files) >= 300:
         raise ValueError("Incomplete source selection evidence")
     paths = [f["filename"] for f in files if f["status"] != "removed" and
              re.fullmatch(r"(?:hosts/nuc|modules/services)/(?:[\w-]+/)*[\w-]+\.nix", f["filename"])]
-    observation = failure_observation(run)
     selected = {"protected-gatus-change": service.HOST, "absent-serial-device": service.VOICE}.get(observation)
     if selected:
         # A rollout can span several commits; the failing service need not be

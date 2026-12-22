@@ -2,14 +2,71 @@ import hashlib
 import io
 import json
 import os
+import subprocess
+import sys
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
 from scripts.nuc_repair import (BAD, GOOD, HEALTH, WORKFLOW, PendingHostCheck, candidate,
-                                check_host, main, notify, restore_source, release, release_service, replay)
+                                check_host, failure_observation, main, notify, restore_source,
+                                release, release_service, replay)
 from scripts.nuc_service_repair import HOST, VOICE, HEADER, scope, admit
+
+
+class LogReaderTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        gh = root / "gh"
+        gh.write_text(f"#!{sys.executable}\n" + r'''
+import os, sys
+assert sys.argv[1:3] == ["api", "repos/edmundmiller/dotfiles/actions/jobs/17/logs"]
+if "--allow-escape-sequences" not in sys.argv[3:]:
+    sys.exit("the response contains terminal escape sequences")
+if os.environ.get("REPAIR_LOG_FAILURE") == "1":
+    sys.stdout.write("repair_rollback=verified_previous_closure\n")
+    sys.stderr.write("untrusted diagnostic: synthetic-secret\x1b[31m\n")
+    sys.exit(4)
+sys.stdout.buffer.write(b"\x1b[31mprotected unit gatus.service would change; refusing activation\x1b[0m\n"
+                      b"repair_rollback=verified_previous_closure\n\xff")
+''')
+        gh.chmod(0o755)
+        environment = patch.dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"],
+                                 REPAIR_LOG_FAILURE="0")
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def test_colored_logs_preserve_evidence_without_printing_untrusted_bytes(self):
+        result = subprocess.run([sys.executable, "-c", r'''
+from unittest.mock import patch
+from scripts.nuc_repair import job_log, failure_observation
+assert job_log(dict(id=17)) == ("\x1b[31mprotected unit gatus.service would change; refusing activation\x1b[0m\n"
+                                "repair_rollback=verified_previous_closure\n\ufffd")
+with patch("scripts.nuc_repair.jobs", return_value=[dict(id=17, conclusion="failure")]):
+    assert failure_observation(dict(id=42)) == "protected-gatus-change"
+'''], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr, "")
+
+    def test_failed_fetch_rejects_partial_evidence_and_suppresses_untrusted_diagnostics(self):
+        with patch.dict(os.environ, REPAIR_LOG_FAILURE="1"):
+            result = subprocess.run([sys.executable, "-c", '''
+from scripts.nuc_repair import job_log
+try:
+    job_log(dict(id=17))
+except RuntimeError as error:
+    assert str(error) == "Cannot fetch job 17 log (gh exit 4); details suppressed"
+else:
+    raise AssertionError("Failed fetch accepted partial evidence")
+'''], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr, "")
 
 
 class RepairTest(unittest.TestCase):
@@ -24,6 +81,40 @@ class RepairTest(unittest.TestCase):
                              conclusion="failure", status="completed")
         self.inputs = dict(enabled="probe-only", run=self.run_data, failed_steps=[HEALTH], main=self.sha,
                            source=self.before.replace(GOOD, BAD))
+
+    def test_ci_gate_only_failure_stops_before_logs_source_selection_or_service_repair(self):
+        for conclusion in ("failure", "timed_out", "startup_failure"):
+            run_jobs = [dict(id=17, name="wait-for-ci", conclusion=conclusion, steps=[
+                dict(name="Wait for exact-main CI in GitHub", conclusion=conclusion)]),
+                dict(id=18, name="deploy", conclusion="skipped", steps=[])]
+            with (self.subTest(conclusion=conclusion),
+                  patch.dict(os.environ, GITHUB_EVENT_PATH="event.json", RUNNER_TEMP="unused"),
+                  patch.object(Path, "read_text", return_value=json.dumps({"workflow_run": self.run_data})),
+                  patch("scripts.nuc_repair.api", side_effect=lambda path: self.run_data
+                        if path.endswith("/actions/runs/42") else self.fail("Unexpected service source selection")),
+                  patch("scripts.nuc_repair.head", return_value=self.sha),
+                  patch("scripts.nuc_repair.source_at", return_value=self.before),
+                  patch("scripts.nuc_repair.jobs", return_value=run_jobs),
+                  patch("scripts.nuc_repair.job_log", side_effect=AssertionError("Unexpected log fetch")),
+                  patch("scripts.nuc_repair.notify", side_effect=AssertionError("Unexpected model request")),
+                  patch("scripts.nuc_repair.publish", side_effect=AssertionError("Unexpected write"))):
+                with self.assertRaisesRegex(ValueError, "CI gate failed before host access"):
+                    main("propose")
+
+    def test_ci_gate_classification_requires_explicitly_skipped_deployment(self):
+        gate = dict(id=17, name="wait-for-ci", conclusion="failure")
+        for run_jobs, expected in [
+            ([gate], "protected-gatus-change"),
+            ([gate, dict(id=18, name="deploy", conclusion="cancelled")], "protected-gatus-change"),
+            ([gate, dict(id=18, name="deploy", conclusion="failure")], "build-or-activation-failure"),
+            ([gate | dict(conclusion="success"), dict(id=18, name="deploy", conclusion="failure")],
+             "protected-gatus-change"),
+        ]:
+            with (self.subTest(jobs=run_jobs),
+                  patch("scripts.nuc_repair.jobs", return_value=run_jobs),
+                  patch("scripts.nuc_repair.job_log", return_value=
+                        "protected unit gatus.service would change; refusing activation")):
+                self.assertEqual(failure_observation(self.run_data), expected)
 
     def test_verified_successful_rerun_dismisses_old_work_before_proposal_or_release(self):
         recovered = self.run_data | dict(run_attempt=3, conclusion="success")
