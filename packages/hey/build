@@ -58,6 +58,7 @@ cflags=(
   "-DHEY_STACK_BASE_WORDS=$stack_words"
   "-DHEY_MISE=\"$(literal "$mise")\""
   "-DHEY_MV=\"$(literal "$move")\""
+  "-DHEY_ROM=\"$(literal "${HEY_BUILD_ROM:-rom}")\""
 )
 if [[ $entrypoint != main.bend ]]; then
   cflags+=("-DHEY_PROGRAM_STATUS")

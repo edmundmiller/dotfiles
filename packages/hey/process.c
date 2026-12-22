@@ -11,7 +11,7 @@ static void hey_process_append(char **data, size_t *length, const char *chunk, s
   (*data)[*length] = 0;
 }
 
-static Term hey_process_run_impl(Env e, Term *f, IoWork *w, char **environment, const char *source) {
+static Term hey_process_run_impl(Env e, Term *f, IoWork *w, char **environment, const char *source, bool live_stderr) {
   size_t count = 0, capacity = 8;
   char **argv = io_mem(calloc(capacity, sizeof(char *)));
   Term xs = f[0];
@@ -58,7 +58,7 @@ static Term hey_process_run_impl(Env e, Term *f, IoWork *w, char **environment, 
     input_error = error != 0;
   }
   if (error == 0 && capture) {
-    for (int i = 0; i < 2 && error == 0; i++) {
+    for (int i = 0; i < (live_stderr ? 1 : 2) && error == 0; i++) {
       if (pipe(pipes[i]) != 0) { error = errno; break; }
       for (int j = 0; j < 2 && error == 0; j++) {
         if (pipes[i][j] < 3) {
@@ -138,11 +138,11 @@ static Term hey_process_run_impl(Env e, Term *f, IoWork *w, char **environment, 
 
 #ifdef CID(run)
 static Term hey_process_run(Env e, Term *f, IoWork *w) {
-  return hey_process_run_impl(e, f, w, environ, NULL);
+  return hey_process_run_impl(e, f, w, environ, NULL, false);
 }
 #endif
 
-static Term hey_process_environment_impl(Env e, Term *f, IoWork *w, bool set_value) {
+static Term hey_process_environment_impl(Env e, Term *f, IoWork *w, bool set_value, bool live_stderr) {
   u64 name_length, value_length = 0;
   char *name = io_cstr(e, f[2], &name_length);
   char *value = set_value ? io_cstr(e, f[3], &value_length) : NULL;
@@ -163,7 +163,7 @@ static Term hey_process_environment_impl(Env e, Term *f, IoWork *w, bool set_val
     snprintf(entry, name_length + value_length + 2, "%s=%s", name, value);
     environment[next++] = entry;
   }
-  Term result = hey_process_run_impl(e, f, w, environment, NULL);
+  Term result = hey_process_run_impl(e, f, w, environment, NULL, live_stderr);
   free(entry);
   free(environment);
   free(name);
@@ -173,13 +173,19 @@ static Term hey_process_environment_impl(Env e, Term *f, IoWork *w, bool set_val
 
 #ifdef CID(run_with_environment)
 static Term hey_process_run_with_environment(Env e, Term *f, IoWork *w) {
-  return hey_process_environment_impl(e, f, w, true);
+  return hey_process_environment_impl(e, f, w, true, false);
+}
+#endif
+
+#ifdef CID(run_stdout_with_environment)
+static Term hey_process_run_stdout_with_environment(Env e, Term *f, IoWork *w) {
+  return hey_process_environment_impl(e, f, w, true, true);
 }
 #endif
 
 #ifdef CID(run_without_environment)
 static Term hey_process_run_without_environment(Env e, Term *f, IoWork *w) {
-  return hey_process_environment_impl(e, f, w, false);
+  return hey_process_environment_impl(e, f, w, false, false);
 }
 #endif
 
@@ -191,7 +197,7 @@ static Term hey_process_run_with_input(Env e, Term *f, IoWork *w) {
     fputs("hey: invalid subprocess input path\n", stderr);
     exit(126);
   }
-  Term result = hey_process_run_impl(e, f, w, environ, source);
+  Term result = hey_process_run_impl(e, f, w, environ, source, false);
   free(source);
   return result;
 }
@@ -203,6 +209,9 @@ static void __attribute__((constructor)) hey_process_use(void) {
 #endif
 #ifdef CID(run_with_environment)
   io_eff(CID(run_with_environment), hey_process_run_with_environment);
+#endif
+#ifdef CID(run_stdout_with_environment)
+  io_eff(CID(run_stdout_with_environment), hey_process_run_stdout_with_environment);
 #endif
 #ifdef CID(run_without_environment)
   io_eff(CID(run_without_environment), hey_process_run_without_environment);

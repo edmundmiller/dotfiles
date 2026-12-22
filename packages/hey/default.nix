@@ -10,6 +10,7 @@
   my,
   python3,
   stdenvNoCC,
+  unstable,
 }:
 
 let
@@ -84,7 +85,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
       HEY_BUILD_PYTHON=${lib.getExe python3} \
       HEY_BUILD_FRESHNESS=${./freshness.py} \
       bash build hey ${misePath}
-    HEY_GENERATED_C=${generated}/task.c bash build hey-task ${misePath} task-main.bend
+    HEY_BUILD_ROM=${lib.getExe unstable.rom} HEY_GENERATED_C=${generated}/task.c bash build hey-task ${misePath} task-main.bend
     HEY_GENERATED_C=${generated}/desktop.c bash build hey-desktop ${misePath} desktop-main.bend
     HEY_GENERATED_C=${generated}/macos.c bash build hey-macos ${misePath} macos-main.bend ${lib.getExe' coreutils "mv"}
     HEY_GENERATED_C=${generated}/prepare.c bash build hey-prepare ${misePath} prepare-main.bend
@@ -157,6 +158,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
         HEY_GENERATED_C=${generated}/hey.c HEY_TEST_LAUNCHER=${../../bin/hey} python3 -B test_hey.py
         python3 -B -m unittest test_freshness
         python3 -B test_process.py
+        HEY_TEST_ROM=${lib.getExe unstable.rom} python3 -B test_build_output.py
         python3 -B test_posix.py
         python3 -B test_tasks.py
         python3 -B test_sup_tasks.py

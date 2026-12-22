@@ -4,6 +4,7 @@ import ./posix.bend as Posix
 import ./resources.bend as Resources
 import ./task-context.bend as Context
 import ./system-policy.bend as Policy
+import ./build-output.bend as BuildOutput
 import ./system-guards.bend as Guards
 import ./evaluation-lock.bend as Lock
 import ./sudo-prompt.bend as Sudo
@@ -94,8 +95,8 @@ def build_host_system(ctx: DarwinContext, args: List<&2, String>, link: List<&2,
     case DarwinContext{root, host, config, rebuild, sudo}:
       do IO<DarwinSystem>:
         IO.print_err("building the system configuration...")
-        argv : List<&2, String> = List.append(&2, String, ["nix", "build", "--json"], List.append(&2, String, link, List.append(&2, String, args, [root ++ "#darwinConfigurations." ++ host ++ ".system"])))
-        result : OS.ProcessResult <- OS.run_with_environment(OS.linear_arguments(argv), True{}, "NIX_CONFIG", config)
+        argv : List<&2, String> = "--json" <> List.append(&2, String, link, List.append(&2, String, args, [root ++ "#darwinConfigurations." ++ host ++ ".system"]))
+        result : OS.ProcessResult <- BuildOutput.run_build_output(argv, config)
         +json : String <- OS.output_value(result)
         derivation : String <- Guards.json_field(json, ".[0].drvPath | select(type == \"string\" and length > 0)")
         +output : String <- Guards.json_field(json, ".[0].outputs.out | select(type == \"string\" and length > 0)")

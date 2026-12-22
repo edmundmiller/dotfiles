@@ -102,6 +102,22 @@ terminal reports to its nearest ancestor's tty, as the agent status hook does.
 Nested tasks stay quiet. Set `HEY_PROGRAM_STATUS=0` to disable reports.
 The dispatcher execs mise and reports nothing.
 
+## Build output
+
+Mac system builds use ROM's dependency tree when stderr is a terminal and
+the caller is not an agent (`AGENT=1`, `PI_CODING_AGENT=true` or `CLAUDECODE=1`).
+Agents and redirected builds get plain Nix logs instead. Logs stream live to
+stderr; Nix's JSON stdout remains private to hey's system validation. Build
+failures retain their exit status and cannot proceed to activation.
+
+Set `HEY_BUILD_OUTPUT=plain` to disable ROM, or `HEY_BUILD_OUTPUT=rom` to force
+it; unset or `auto` selects the behavior above. ROM is pinned through the
+existing nixpkgs-unstable input and bundled as a hey runtime dependency; the
+installed task uses its store path, not PATH. NixOS/NUC rebuild output is unchanged.
+
+ROM itself offers `--format plain` for append-only presentation, but no
+structured agent-output API; its `--json` flag selects JSON **input**, not output.
+
 ## Build and check
 
 Nix pins Bend 2.0.40 and compiles the dispatcher and task programs to native code:

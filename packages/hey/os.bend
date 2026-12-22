@@ -9,6 +9,13 @@ def run(argv: List<String>, capture: Bool) -> IO(ProcessResult):
 def run_with_environment(argv: List<String>, capture: Bool, name: String, value: String) -> IO(ProcessResult):
   import "./process.c"
 
+# Capture stdout while leaving stderr live; environment overrides remain child-only.
+def run_stdout_with_environment(argv: List<String>, capture: Bool, name: String, value: String) -> IO(ProcessResult):
+  import "./process.c"
+
+def build_monitor_program() -> IO(String):
+  import "./toolchain.c"
+
 def run_without_environment(argv: List<String>, capture: Bool, name: String) -> IO(ProcessResult):
   import "./process.c"
 

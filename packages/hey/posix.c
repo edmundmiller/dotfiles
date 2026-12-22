@@ -227,6 +227,12 @@ static Term hey_system_memory(Env e, Term *f, IoWork *w) {
 }
 #endif
 
+#ifdef CID(stderr_terminal)
+static Term hey_stderr_terminal(Env e, Term *f, IoWork *w) {
+  return term_pak(isatty(STDERR_FILENO) ? CID(True) : CID(False), 0);
+}
+#endif
+
 #ifdef CID(stdin_terminal)
 static Term hey_stdin_terminal(Env e, Term *f, IoWork *w) {
   return term_pak(isatty(STDIN_FILENO) ? CID(True) : CID(False), 0);
@@ -506,6 +512,9 @@ static void __attribute__((constructor)) hey_posix_use(void) {
 #endif
 #ifdef CID(system_memory)
   io_eff(CID(system_memory), hey_system_memory);
+#endif
+#ifdef CID(stderr_terminal)
+  io_eff(CID(stderr_terminal), hey_stderr_terminal);
 #endif
 #ifdef CID(stdin_terminal)
   io_eff(CID(stdin_terminal), hey_stdin_terminal);

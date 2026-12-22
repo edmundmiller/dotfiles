@@ -30,6 +30,9 @@ def list_directories(path: String) -> IO(List<&2, String>):
 def list_entries(path: String) -> IO(List<&2, String>):
   import "./posix.c"
 
+def stderr_terminal() -> IO(Bool):
+  import "./posix.c"
+
 def stdin_terminal() -> IO(Bool):
   import "./posix.c"
 

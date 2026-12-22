@@ -1040,7 +1040,7 @@ exit "${TEST_ACTIVATION_EXIT:-0}"
         subprocess.run(["git", "init", "--quiet", str(self.flake)], env=self.env, check=True)
         subprocess.run(["git", "-C", str(self.flake), "add", "flake.lock", "flake.nix"], env=self.env, check=True)
         self.host_build = (
-            "build --json --out-link {link} --no-write-lock-file "
+            "build --log-format raw --json --out-link {link} --no-write-lock-file "
             f"{self.flake}#darwinConfigurations.TestHost.system"
         )
 
@@ -1110,7 +1110,7 @@ exit "${TEST_ACTIVATION_EXIT:-0}"
         build, resolve, activate, flake_system = self.operations()
         # The full host config is evaluated exactly once, by the caller.
         self.assertEqual(build[:2], ("nix", "0"))
-        link = build[2].split()[3]
+        link = build[2].split()[5]
         self.assertEqual(build[2], self.host_build.format(link=link))
         self.assertEqual(Path(link).name, "system")
         # The caller confirms the generated flake resolves to that system.
@@ -1144,7 +1144,7 @@ exit "${TEST_ACTIVATION_EXIT:-0}"
         self.assertEqual(code, 0, stderr)
         self.assertEqual(
             self.operations(),
-            [("nix", "0", f"build --json --out-link {self.flake}/result "
+            [("nix", "0", f"build --log-format raw --json --out-link {self.flake}/result "
               "--no-write-lock-file -L "
               f"{self.flake}#darwinConfigurations.TestHost.system")],
         )
@@ -1167,7 +1167,7 @@ exit "${TEST_ACTIVATION_EXIT:-0}"
         build, activate = self.operations()
         self.assertEqual(
             build,
-            ("nix", "0", "build --json --no-link --no-write-lock-file "
+            ("nix", "0", "build --log-format raw --json --no-link --no-write-lock-file "
              f"{self.flake}#darwinConfigurations.TestHost.system"),
         )
         self.assertEqual(
@@ -1175,6 +1175,25 @@ exit "${TEST_ACTIVATION_EXIT:-0}"
             ("darwin-rebuild", "1",
              f"--flake {self.flake}#TestHost --no-write-lock-file changelog"),
         )
+
+    def test_build_failure_streams_diagnostics_and_never_activates(self):
+        self.executable("nix", '''
+case "$1" in
+  eval) echo aarch64-darwin ;;
+  flake) ;;
+  build)
+    printf "nix\\t0\\t%s\\n" "$*" >> "$TEST_LOG"
+    echo 'builder failed before activation' >&2
+    exit 37 ;;
+esac
+''')
+        code, stdout, stderr = self.rebuild("switch")
+        self.assertEqual(code, 37, stderr)
+        self.assertIn("builder failed before activation", stderr)
+        self.assertEqual(stdout, "")
+        self.assertEqual(len(self.operations()), 1, self.operations())
+        self.assertEqual(self.operations()[0][:2], ("nix", "0"))
+        self.assertFalse(self.lock.exists())
 
     def test_activation_failure_propagates_and_releases_lock(self):
         self.env["TEST_ACTIVATION_EXIT"] = "43"
