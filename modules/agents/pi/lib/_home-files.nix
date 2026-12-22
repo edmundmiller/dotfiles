@@ -59,6 +59,12 @@ promptLinks
     enable = statusUi;
     source = "${piExtensions}/sub-limits.ts";
   };
+  # pi-sub-bar reads this preset; without it the default boxed widget wraps.
+  ".pi/agent/pi-sub-bar-settings.json" = {
+    enable = statusUi;
+    source = "${configDir}/pi/pi-sub-bar-settings.json";
+  };
+  ".pi/agent/extensions/compact-footer.ts".source = "${piExtensions}/compact-footer.ts";
 
   ".pi/agent/extensions/prompt-url-widget.ts".source = "${piExtensions}/prompt-url-widget.ts";
   ".pi/overwatch/config.json".text = ''

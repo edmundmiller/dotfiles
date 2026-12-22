@@ -111,7 +111,7 @@
   },
   "displayThemes": [],
   "displayUserTheme": null,
-  "pinnedProvider": "codex",
+  "pinnedProvider": null,
   "keybindings": {
     "cycleProvider": "ctrl+alt+p",
     "toggleResetFormat": "ctrl+alt+r"
