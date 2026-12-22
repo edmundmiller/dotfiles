@@ -347,7 +347,7 @@ jobs:
           source=$(jq -er .storePath <<< "$source_json")
           [[ "$source" == /nix/store/* && "$source" != *$'\n'* ]]
           sudo -n flock --nonblock /run/lock/nixos-deploy.lock \
-            uv run --offline --no-project python "$source/infra/home-assistant/capture.py" \
+            uv run --no-project --with pyyaml==6.0.3 python "$source/infra/home-assistant/capture.py" \
             --family-sha "$1" --dotfiles-sha "$2" --admission "$3"
           NUC
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
