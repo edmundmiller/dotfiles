@@ -20,6 +20,7 @@ on:
           - rollout
           - ha-reload
           - ha-family-ops-capture
+          - ha-family-ops-backup
           - ha-diagnostics
           - ha-homekit-retry
           - ha-homebridge-recovery
@@ -45,10 +46,10 @@ on:
           - headset-probe-tone
           - note4c-independent-paths
       family_ops_sha:
-        description: HA first-adoption capture only; exact green Family Ops main source SHA
+        description: HA first-adoption checks only; exact green Family Ops main source SHA
         type: string
       family_ops_admission:
-        description: HA capture only; short-lived base64 operator CI receipt, not a credential
+        description: HA first-adoption checks only; short-lived base64 operator CI receipt, not a credential
         type: string
       recovery_recipient:
         description: Open Wearables only; ephemeral RSA public key (SPKI DER base64). No private keys or readings.
@@ -297,8 +298,8 @@ jobs:
       - name: Keep host setup out of isolated HA reloads
         if: inputs.operation == 'ha-reload' && (inputs.ha_monitor || inputs.orb_pilot || inputs.recover_orb_pilot)
         run: exit 64
-      - name: Validate Family Ops capture source before host access
-        if: inputs.operation == 'ha-family-ops-capture'
+      - name: Validate Family Ops inspection source before host access
+        if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup'
         env:
           FAMILY_OPS_SHA: ${{ inputs.family_ops_sha }}
           HA_ADMISSION: ${{ inputs.family_ops_admission }}
@@ -327,33 +328,40 @@ jobs:
           audience: ${{ vars.TS_AUDIENCE }}
           tags: tag:github-nuc-deploy
           ping: ${{ inputs.operation != 'ha-climate-recurrence' && 'nuc.cinnamon-rooster.ts.net' || '' }}
-      - name: Capture HA adoption baseline without changing configuration or state
-        if: inputs.operation == 'ha-family-ops-capture'
+      - name: Verify HA adoption prerequisites without changing live configuration or state
+        if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup'
         env:
           FAMILY_OPS_SHA: ${{ inputs.family_ops_sha }}
           HA_ADMISSION: ${{ inputs.family_ops_admission }}
+          HA_OPERATION: ${{ inputs.operation }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "$FAMILY_OPS_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ ${#HA_ADMISSION} -le 4096 && "$HA_ADMISSION" =~ ^[A-Za-z0-9+/=]+$ ]]
+          [[ "$HA_OPERATION" == ha-family-ops-capture || "$HA_OPERATION" == ha-family-ops-backup ]]
           # Keep the existing workflow_ref-bound OIDC route and shared host lock.
           # No credentials leave NUC. Only fingerprints and bounded metadata return.
-          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "bash -s -- '$FAMILY_OPS_SHA' '$DEPLOY_SHA' '$HA_ADMISSION'" <<'NUC' | tee "$RUNNER_TEMP/ha-adoption-capture.json"
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "bash -s -- '$FAMILY_OPS_SHA' '$DEPLOY_SHA' '$HA_ADMISSION' '$HA_OPERATION'" <<'NUC' | tee "$RUNNER_TEMP/ha-adoption-capture.json"
           set -euo pipefail
           test "$(hostname)" = nuc
+          case "$4" in
+            ha-family-ops-capture) program=capture.py ;;
+            ha-family-ops-backup) program=backup.py ;;
+            *) exit 64 ;;
+          esac
           source_json=$(sudo -n nix-private-github nix flake prefetch --json "github:edmundmiller/family-ops/$1")
           source=$(jq -er .storePath <<< "$source_json")
           [[ "$source" == /nix/store/* && "$source" != *$'\n'* ]]
           sudo -n flock --nonblock /run/lock/nixos-deploy.lock \
-            uv run --no-project --with pyyaml==6.0.3 python "$source/infra/home-assistant/capture.py" \
+            uv run --no-project --with pyyaml==6.0.3 python "$source/infra/home-assistant/$program" \
             --family-sha "$1" --dotfiles-sha "$2" --admission "$3"
           NUC
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: inputs.operation == 'ha-family-ops-capture' && success()
+        if: (inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup') && success()
         with:
-          name: ha-adoption-capture-${{ inputs.family_ops_sha }}
+          name: ha-adoption-${{ inputs.operation == 'ha-family-ops-backup' && 'backup' || 'capture' }}-${{ inputs.family_ops_sha }}
           path: ${{ runner.temp }}/ha-adoption-capture.json
           if-no-files-found: error
           retention-days: 7
