@@ -47,6 +47,9 @@ on:
       family_ops_sha:
         description: HA first-adoption capture only; exact green Family Ops main source SHA
         type: string
+      family_ops_admission:
+        description: HA capture only; short-lived base64 operator CI receipt, not a credential
+        type: string
       recovery_recipient:
         description: Open Wearables only; ephemeral RSA public key (SPKI DER base64). No private keys or readings.
         type: string
@@ -298,7 +301,22 @@ jobs:
         if: inputs.operation == 'ha-family-ops-capture'
         env:
           FAMILY_OPS_SHA: ${{ inputs.family_ops_sha }}
-        run: '[[ "$FAMILY_OPS_SHA" =~ ^[0-9a-f]{40}$ ]]'
+          HA_ADMISSION: ${{ inputs.family_ops_admission }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_ACTOR" == edmundmiller && "$GITHUB_TRIGGERING_ACTOR" == edmundmiller ]]
+          [[ "$FAMILY_OPS_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ ${#HA_ADMISSION} -le 4096 && "$HA_ADMISSION" =~ ^[A-Za-z0-9+/=]+$ ]]
+          # The owner verifies private Family CI using their existing GitHub
+          # connection. This receipt records that assertion; it is not signed proof.
+          base64 --decode <<< "$HA_ADMISSION" | jq -e \
+            --arg family "$FAMILY_OPS_SHA" --arg dotfiles "$DEPLOY_SHA" --argjson now "$(date +%s)" '
+              .version == 1 and .mode == "operator" and .actor == "edmundmiller" and
+              .["family-ops"].sha == $family and .dotfiles.sha == $dotfiles and
+              (.verifiedAt | type) == "number" and
+              ($now - .verifiedAt >= 0 and $now - .verifiedAt <= 600)
+            ' > /dev/null
       - uses: DeterminateSystems/nix-installer-action@2cb76beab460be7e44442c7ebdcbc30b638416df
         if: inputs.operation == 'rollout' || steps.revision.outputs.operation != ''
       - name: Join tailnet with short-lived GitHub identity
@@ -313,14 +331,16 @@ jobs:
         if: inputs.operation == 'ha-family-ops-capture'
         env:
           FAMILY_OPS_SHA: ${{ inputs.family_ops_sha }}
+          HA_ADMISSION: ${{ inputs.family_ops_admission }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "$FAMILY_OPS_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ ${#HA_ADMISSION} -le 4096 && "$HA_ADMISSION" =~ ^[A-Za-z0-9+/=]+$ ]]
           # Keep the existing workflow_ref-bound OIDC route and shared host lock.
           # No credentials leave NUC. Only fingerprints and bounded metadata return.
-          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "bash -s -- '$FAMILY_OPS_SHA' '$DEPLOY_SHA'" <<'NUC' | tee "$RUNNER_TEMP/ha-adoption-capture.json"
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "bash -s -- '$FAMILY_OPS_SHA' '$DEPLOY_SHA' '$HA_ADMISSION'" <<'NUC' | tee "$RUNNER_TEMP/ha-adoption-capture.json"
           set -euo pipefail
           test "$(hostname)" = nuc
           source_json=$(sudo -n nix-private-github nix flake prefetch --json "github:edmundmiller/family-ops/$1")
@@ -328,7 +348,7 @@ jobs:
           [[ "$source" == /nix/store/* && "$source" != *$'\n'* ]]
           sudo -n flock --nonblock /run/lock/nixos-deploy.lock \
             uv run --offline --no-project python "$source/infra/home-assistant/capture.py" \
-            --family-sha "$1" --dotfiles-sha "$2"
+            --family-sha "$1" --dotfiles-sha "$2" --admission "$3"
           NUC
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: inputs.operation == 'ha-family-ops-capture' && success()
