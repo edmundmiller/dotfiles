@@ -708,10 +708,8 @@
                 emilkowalski = {
                   path = inputs.emilkowalski-skills.outPath;
                   subdir = "skills";
-                  filter = {
-                    maxDepth = 2;
-                    nameRegex = "^(animation-vocabulary|apple-design|emil-design-eng|review-animations)$";
-                  };
+                  # All upstream skills are selected below.
+                  filter.maxDepth = 2;
                 };
 
                 shadcn-improve = {
@@ -1009,17 +1007,74 @@
                 write-discoverable-code.from = "modem";
                 write-discoverable-code.path = "write-discoverable-code";
 
+                animate.from = "emilkowalski";
+                animate.path = "animate";
+
+                animate-expo.from = "emilkowalski";
+                animate-expo.path = "animate-expo";
+
+                animation-performance.from = "emilkowalski";
+                animation-performance.path = "animation-performance";
+
                 animation-vocabulary.from = "emilkowalski";
                 animation-vocabulary.path = "animation-vocabulary";
 
                 apple-design.from = "emilkowalski";
                 apple-design.path = "apple-design";
 
+                ask-emil.from = "emilkowalski";
+                ask-emil.path = "ask-emil";
+
+                ask-sonner.from = "emilkowalski";
+                ask-sonner.path = "ask-sonner";
+
+                break-ui.from = "emilkowalski";
+                break-ui.path = "break-ui";
+
+                choreograph.from = "emilkowalski";
+                choreograph.path = "choreograph";
+
                 emil-design-eng.from = "emilkowalski";
                 emil-design-eng.path = "emil-design-eng";
 
+                find-animation-opportunities.from = "emilkowalski";
+                find-animation-opportunities.path = "find-animation-opportunities";
+
+                fix-layout-shift.from = "emilkowalski";
+                fix-layout-shift.path = "fix-layout-shift";
+
+                gestures.from = "emilkowalski";
+                gestures.path = "gestures";
+
+                improve-animations.from = "emilkowalski";
+                improve-animations.path = "improve-animations";
+
+                interrupt-ui.from = "emilkowalski";
+                interrupt-ui.path = "interrupt-ui";
+
+                learn-taste.from = "emilkowalski";
+                learn-taste.path = "learn-taste";
+
+                mobile-native.from = "emilkowalski";
+                mobile-native.path = "mobile-native";
+
+                pick-ui-library.from = "emilkowalski";
+                pick-ui-library.path = "pick-ui-library";
+
+                prototype.from = "emilkowalski";
+                prototype.path = "prototype";
+
+                remove-animations.from = "emilkowalski";
+                remove-animations.path = "remove-animations";
+
                 review-animations.from = "emilkowalski";
                 review-animations.path = "review-animations";
+
+                ui-research.from = "emilkowalski";
+                ui-research.path = "ui-research";
+
+                write-swift.from = "emilkowalski";
+                write-swift.path = "write-swift";
 
                 improve.from = "shadcn-improve";
                 improve.path = "improve";
