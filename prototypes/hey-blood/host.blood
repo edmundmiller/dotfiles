@@ -19,6 +19,8 @@ extern service Host {
     fn executable(path: [u8]) -> u8 = "hey_executable"
     fn read_line() -> u8 = "hey_read_line"
     fn hostname() = "hey_hostname"
+    fn account_home(name: [u8]) -> u8 = "hey_account_home"
+    fn real_path(path: [u8]) -> u8 = "hey_real_path"
     fn cwd() -> u8 = "hey_cwd"
     fn chdir(path: [u8]) -> u8 = "hey_chdir"
     fn spawn(words: [u8], mode: u8, key: [u8], value: [u8], unset: u8, input: [u8]) -> u8 = "hey_spawn"

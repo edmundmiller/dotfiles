@@ -1,9 +1,31 @@
 namespace hey
 
 fn absolute_path(path: str) -> str needs { Host } fails { Exit } {
-    if path.starts_with("/") { return path.clone() }
-    if Host.cwd() != 0 { die(1, "Cannot read working directory")? }
-    std.path.join(stream(0), path)
+    let absolute = path.clone()
+    if path.starts_with("~") {
+        let first = path.split("/")[0].clone()
+        let home = ""
+        if first == "~" { home = env("HOME") }
+        else if Host.account_home(first[1..first.len()]) == 0 { home = stream(0) }
+        if home.is_empty() { die(1, "Cannot expand home directory $first")? }
+        absolute = "$home${path[first.len()..path.len()]}"
+    }
+    if !absolute.starts_with("/") {
+        if Host.cwd() != 0 { die(1, "Cannot read working directory")? }
+        absolute = "${stream(0)}/$absolute"
+    }
+    // Resolve the longest existing prefix before folding any trailing '..'.
+    let prefix = absolute.clone()
+    for _ in 0..=absolute.len() {
+        let status = Host.real_path(prefix)
+        if status == 0 {
+            return std.path.normalize("${stream(0)}/${absolute[prefix.len()..absolute.len()]}")
+        }
+        if status != 1 { break }
+        prefix = std.path.parent(prefix) ?? break
+    }
+    die(1, "Cannot resolve path $absolute")?
+    ""
 }
 
 fn exists(path: str) -> bool needs { Host, std.sys.Fs } fails { Exit } {

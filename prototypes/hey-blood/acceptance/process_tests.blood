@@ -201,3 +201,31 @@ test "cleanup failure replaces success but never masks a task failure" {
         }
     }
 }
+
+test "absolute paths expand home and resolve symlinks before normalizing missing suffixes" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey paths")?
+        defer { tmp.close_quiet() }
+        let root = tmp.path()
+        let setup = std.sys.command("/bin/sh")
+        setup.cwd = root.clone()
+        setup.args = ["-ec", "mkdir -p 'real parent/Xcode.app' Xcode.app; ln -s 'real parent' linked"]
+        assert std.sys.Process.run_status(setup)?.status is .Code { code: 0 }
+        let cases: Vec<(str, str)> = [
+            ("linked/Xcode.app", "$root/real parent/Xcode.app"),
+            ("linked/not-yet/Xcode.app", "$root/real parent/not-yet/Xcode.app"),
+            ("linked/../New.app", "$root/New.app"),
+            ("linked/not-yet/../New.app", "$root/real parent/New.app"),
+            ("~/Xcode.app", "$root/Xcode.app"),
+            ("~", root.clone()),
+            (".", root.clone()),
+        ]
+        for (input, expected) in cases {
+            let result = process_probe(root, ["absolute", input.clone()])?
+            assert result.status is .Code { code: 0 }
+            assert result.stdout == "$expected\n"
+        }
+        assert !std.sys.Fs.exists("$root/real parent/not-yet")?
+        assert !std.sys.Fs.exists("$root/New.app")?
+    }
+}

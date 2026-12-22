@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <poll.h>
+#include <pwd.h>
 #include <sys/stat.h>
 #include <signal.h>
 #include <sys/file.h>
@@ -61,6 +62,29 @@ static char *terminated(const uint8_t *data, size_t len) {
   if (len) memcpy(s, data, len);
   s[len] = 0;
   return s;
+}
+
+uint8_t hey_account_home(const uint8_t *name, size_t n) {
+  clear_streams();
+  char *user = terminated(name, n);
+  struct passwd *record = getpwnam(user);
+  free(user);
+  if (!record || !hey_valid_utf8(record->pw_dir)) return 1;
+  set_text(record->pw_dir);
+  return 0;
+}
+
+uint8_t hey_real_path(const uint8_t *path, size_t n) {
+  clear_streams();
+  char *input = terminated(path, n);
+  char *resolved = realpath(input, NULL);
+  int error = errno;
+  free(input);
+  if (!resolved) return error == ENOENT || error == ENOTDIR ? 1 : 2;
+  if (!hey_valid_utf8(resolved)) { free(resolved); return 2; }
+  streams[0] = resolved;
+  sizes[0] = strlen(resolved);
+  return 0;
 }
 
 void hey_print(uint8_t err, const uint8_t *s, size_t n) {
