@@ -22,6 +22,14 @@ promptLinks
 // {
   ".pi/agent/AGENTS.md".text = agentCore;
   ".pi/agent/settings.json".text = piSettingsValidated;
+  ".pi/agent/@wierdbytes/pi-autoname/settings.json".text = builtins.toJSON {
+    enabled = true;
+    target = "both";
+    mode = "first";
+    model = "openai-codex/gpt-6-luna";
+    thinking = "off";
+    fallback = false;
+  };
   ".pi/agent/keybindings.json".source = "${configDir}/pi/keybindings.json";
   ".pi/agent/themes/dotfiles-herdr.json".source = "${configDir}/pi/themes/dotfiles-herdr.json";
   ".pi/agent/themes/dotfiles-herdr-seqera.json".source =

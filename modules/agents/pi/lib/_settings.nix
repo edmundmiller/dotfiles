@@ -69,6 +69,7 @@ let
     cfg.extraPackages
     ++ profilePackages
     ++ moduleManagedPackages
+    ++ [ "npm:@wierdbytes/pi-autoname@0.1.2" ]
     ++ lib.optionals cfg.honcho.enable [ "npm:@agney/pi-honcho-memory" ];
 
   piSettingsBase =
