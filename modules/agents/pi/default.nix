@@ -340,8 +340,7 @@ in
     # Individual writable files (sessions, auth, cache) live alongside the
     # managed symlinks under ~/.pi/agent.
     env.PI_CODING_AGENT_DIR = "$HOME/.pi/agent";
-    # pi-github-tools PAT (from gh CLI)
-    env.GITHUB_PAT = "$(gh auth token 2>/dev/null)";
+    # pi-github-tools reads GITHUB_PAT; the runtime wrapper resolves it at launch.
     environment.shellAliases = {
       nbt = "pi -nbt";
     };

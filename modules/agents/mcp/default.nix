@@ -146,10 +146,8 @@ in
           message = "MCP server names must contain only letters, digits, underscores or hyphens and must not collide after hyphen normalization.";
         }
       ];
-    # Hosted GitHub MCP authenticates with the gh CLI token from the shell environment.
-    env.GITHUB_PAT = lib.mkIf (
-      cfg.enable && (cfg.servers.github.enable or false)
-    ) "$(gh auth token 2>/dev/null)";
+    # Hosted GitHub MCP reads GITHUB_PAT, which agent launchers resolve at
+    # start (modules/agents/_github-pat.nix), never login shells.
     home.file.".config/agents/mcp.json".source = manifest;
     home-manager.users.${config.user.name} = { lib, ... }: {
       home.activation.host-mcp-detach =
