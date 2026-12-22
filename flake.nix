@@ -1256,9 +1256,8 @@
                         ./bin/hey
                         ./bin/hey.d
                         ./scripts/validation.py
-                        (lib.fileset.fileFilter (
-                          file: file.hasExt "bend" || file.hasExt "c" || file.hasExt "h" || file.name == "build"
-                        ) ./packages/hey)
+                        (lib.fileset.fileFilter (file: file.hasExt "h") ./packages/hey)
+                        ./prototypes/hey-blood
                       ];
                     };
                     HEY_TEST_TASK_BINARY = "${toolingHey}/libexec/hey/task";
@@ -1281,7 +1280,7 @@
                       pkgs.python3
                       pkgs.ripgrep
                       toolingHey
-                      self.packages.${system}.bend
+                      toolingHey.blood
                     ]
                     ++ lib.optionals pkgs.stdenv.isLinux [ pkgs.util-linux ];
                   }
@@ -1293,6 +1292,10 @@
                     cp -R "$src" "$TMPDIR/source"
                     chmod -R u+w "$TMPDIR/source"
                     cd "$TMPDIR/source"
+                    export HEY_TEST_BLOOD_SOURCE="$PWD/prototypes/hey-blood"
+                    export HEY_VERIFY_SOURCE=${toolingHey.verify}
+                    substituteInPlace "$HEY_TEST_BLOOD_SOURCE/package.blood" \
+                      --replace-fail 'source: .Blood' 'source: .Path { path: "pkg/verify" }'
                     patchShebangs bin/hey bin/hey.d
                     git init --quiet
                     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v tests/test_mise_tasks.py
