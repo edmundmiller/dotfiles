@@ -1,0 +1,77 @@
+namespace acceptance
+
+// The sentinel represents an OS word containing a single invalid UTF-8 byte.
+priv fn raw_arguments(words: Vec<str>) -> Vec<std.bytes.Bytes> {
+    let result: Vec<std.bytes.Bytes> = []
+    for word in words {
+        let bytes = std.bytes.Bytes.new()
+        if word == "<ff>" { bytes.push_byte(255) }
+        else { bytes.push_str(word) }
+        result.push(bytes)
+    }
+    move result
+}
+
+priv fn dispatch_case(binary: str, inputs: Vec<str>, expected: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError } {
+    let argv: Vec<str> = [binary.clone()]
+    for word in inputs { argv.push(word.clone()) }
+    let results = std.sys.run_bytes_batch([std.sys.RawCommand.new(raw_arguments(argv))], 1)?
+    let result = results[0]
+    assert result.status is .Code { code: 0 }
+    assert result.stderr.is_empty()
+    let bytes: Vec<u8> = []
+    for word in expected {
+        if word == "<ff>" { bytes.push(255) }
+        else { for i in 0..word.len() { bytes.push(word.byte(i)) } }
+        bytes.push(0)
+    }
+    assert result.stdout == bytes
+}
+
+test "compiled dispatcher preserves every raw argument through a literal executable path" {
+    provide { std.sys.Host } {
+        let here = std.sys.Env.var("PWD") ?? ""
+        let binary = "$here/bin/route"
+        dispatch_case(binary, [], ["tasks"])?
+        for flag in ["help", "-h", "--help", ""] {
+            dispatch_case(binary, [flag.clone()], ["tasks"])?
+            dispatch_case(binary, [flag.clone(), "re", "a b", "", "$$(false)", "line\nbreak", "<ff>", "--help"],
+                ["run", "re", "a b", "", "$$(false)", "line\nbreak", "<ff>", "--help", "--help"])?
+        }
+        for task in ["re", "helpful", "--help=1", "--", "<ff>"] {
+            dispatch_case(binary, [task.clone(), "a b", "", "$$(false)", "line\nbreak", "<ff>", "--help", "+RTS", "--threads", "8", "-RTS", "--RTS"],
+                ["run", task.clone(), "a b", "", "$$(false)", "line\nbreak", "<ff>", "--help", "+RTS", "--threads", "8", "-RTS", "--RTS"])?
+        }
+    }
+}
+
+test "pinned mise ignores PATH and missing or invalid targets never fall back to a shell" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey decoy")?
+        defer { tmp.close_quiet() }
+        let decoy = tmp.join("mise")?
+        std.sys.write_text(decoy, "#!/bin/sh\nexit 29\n")?
+        let chmod = std.sys.command("chmod")
+        chmod.args = ["755", decoy]
+        assert std.sys.Process.run_status(chmod)?.status is .Code { code: 0 }
+        let here = std.sys.Env.var("PWD") ?? ""
+        for path in ["PATH=${tmp.path()}", "PATH=", "PATH=~/bin", "NO_PATH=1"] {
+            for target in ["route", "missing", "invalid"] {
+                let cmd = std.sys.command("$here/bin/$target")
+                cmd.env = .Some([path.clone()])
+                cmd.args = ["task"]
+                cmd.timeout_ns = 10000000000
+                let result = std.sys.Process.run_status(cmd)?
+                if target == "route" {
+                    assert result.status is .Code { code: 0 }
+                    assert result.stdout == "run\0task\0"
+                } else {
+                    let code: u8 = if target == "missing" { 127 } else { 126 }
+                    assert result.status == std.sys.Exit.Code { code }
+                    assert result.stderr.contains("hey: cannot execute")
+                    assert result.stdout.is_empty()
+                }
+            }
+        }
+    }
+}

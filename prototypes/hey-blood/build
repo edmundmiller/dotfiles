@@ -69,6 +69,29 @@ elif [[ $family == all ]]; then
     cp "$source_dir"/acceptance/*.blood "$suite/"
     mkdir "$suite/bin"
     cp "$output"/{task,prepare,macos,desktop,nuc,snapshot} "$suite/bin/"
+    # Exercise the production launcher against pinned, disposable targets.
+    fixture_dispatch() {
+        define_path HEY_MISE "$2" > paths.h
+        define_path HEY_PYTHON /bin/true >> paths.h
+        define_path HEY_FRESHNESS /unused >> paths.h
+        clang -O2 -I. "$source_dir/launcher.c" dispatch.a -o "$suite/bin/$1" -pthread -lm -ldl
+    }
+    launch="$work/launcher"
+    mkdir "$launch"
+    cp dispatch.blood "$launch/"
+    printf 'Package { name: "hey", ffi: Ffi { symbols: ["hey_dispatch"] } }\n' > "$launch/package.blood"
+    pushd "$launch" >/dev/null
+    blood build hey --emit staticlib --emit-header dispatch.h -o dispatch.a
+    target="$suite/"$'mise "\\\n\ré'
+    printf '%s\n' '#!/bin/sh' 'printf "%s\\0" "$@"' > "$target"
+    chmod +x "$target"
+    fixture_dispatch route "$target"
+    fixture_dispatch missing "$suite/no-such-mise"
+    printf '%s\n' 'echo forbidden' > "$suite/invalid"
+    chmod +x "$suite/invalid"
+    fixture_dispatch invalid "$suite/invalid"
+    popd >/dev/null
+    rm -rf "$launch"
     # Rebuild after linking all production binaries: the probe is test-only.
     cp "$source_dir/fixtures/process.blood" .
     blood lint process.blood
