@@ -103,3 +103,29 @@ test "large worker templates preserve every substitution and both boundaries" {
     let expanded = source.replace("__VALUE__", "a b '$$x'")
     assert "prefix\n${expanded}suffix\n" == expected
 }
+
+test "skill discovery preserves unusual file names and does not follow directory symlinks" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey list")?
+        defer { tmp.close_quiet() }
+        let root = tmp.path()
+        let setup = std.sys.command("/bin/sh")
+        setup.cwd = root.clone()
+        setup.args = ["-ec", "mkdir 'real folder'; ln -s 'real folder' 'linked folder'"]
+        assert std.sys.Process.run_status(setup)?.status is .Code { code: 0 }
+        std.sys.write_text("$root/file ' name", "data")?
+        std.sys.write_text("$root/line\nbreak", "data")?
+        let names: Vec<str> = []
+        let dirs: Vec<str> = []
+        for file in directory_entries(root)? {
+            names.push(file.name.clone())
+            if file.kind is .Dir { dirs.push(file.name.clone()) }
+        }
+        names.sort()
+        assert names == ["file ' name", "line\nbreak", "linked folder", "real folder"]
+        assert dirs == ["real folder"]
+        assert directory_entries("$root/missing")?.is_empty()
+        let invalid = try directory_entries("$root/file ' name")
+        assert invalid is .Err(_)
+    }
+}

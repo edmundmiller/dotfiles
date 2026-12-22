@@ -67,9 +67,16 @@ fn flash_firmware(path: str) needs { Host, std.sys.Fs } fails { Exit } {
     } else { die(1, "No flashing tool found. Install Keymapp: brew install --cask keymapp")? }
 }
 
+fn directory_entries(path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.list(path) catch {
+        std.sys.IoError { kind: .NotFound, .. } => [],
+        error => fail error,
+    }
+}
+
 fn skill_leaks(root: str, home: str) -> Vec<str> needs { Host, std.sys.Fs } fails { Exit } {
     let local = "$root/.agents/skills"
-    let files = std.sys.Fs.list(local) catch { std.sys.IoError { .. } => { die(1, "Cannot list $local")?; [] } }
+    let files = directory_entries(local) catch { std.sys.IoError { .. } => { die(1, "Cannot list $local")?; [] } }
     let leaks: Vec<str> = []
     for file in files {
         if !(file.kind is .Dir) { continue }
