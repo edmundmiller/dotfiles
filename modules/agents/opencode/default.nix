@@ -11,6 +11,23 @@ let
   cfg = config.modules.agents.opencode;
   ghosttyCfg = config.modules.desktop.term.ghostty;
   inherit (config.dotfiles) configDir;
+  mcpCfg = config.modules.agents.mcp;
+  # Hosted GitHub MCP reads GITHUB_PAT; resolve it per launch, not per shell.
+  opencodePackage =
+    if mcpCfg.enable && mcpCfg.agents.opencode && (mcpCfg.servers.github.enable or false) then
+      pkgs.symlinkJoin {
+        name = "opencode-with-github-pat";
+        paths = [ pkgs.llm-agents.opencode ];
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+        postBuild = ''
+          wrapProgram "$out/bin/opencode" --run ${
+            lib.escapeShellArg (import ../_github-pat.nix { inherit lib pkgs; })
+          }
+        '';
+        inherit (pkgs.llm-agents.opencode) meta;
+      }
+    else
+      pkgs.llm-agents.opencode;
 in
 {
   options.modules.agents.opencode = {
@@ -23,7 +40,7 @@ in
       "${configDir}/ghostty/opencode-keybindings.conf"
     ];
     user.packages = [
-      pkgs.llm-agents.opencode
+      opencodePackage
     ];
 
     # Keep the desktop bundle read-only in Nix Apps so Renovate owns updates.
