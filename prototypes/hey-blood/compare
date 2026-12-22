@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# macOS: compare the native task controllers, not the freshness advisory.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/blood" "$tmp/bin"
+cp -R "$root/packages/hey" "$tmp/bend"
+cp "$root/prototypes/hey-blood/"{*.blood,package.lock,task_host.c} "$tmp/blood/"
+cd "$tmp/blood"
+blood pkg fetch
+printf '%s\n' '#define HEY_ROM "rom"' '#define HEY_MV "/usr/bin/false"' > paths.h
+printf '%s\n' '#!/bin/sh' 'printf "%s\\n" "$@"' > "$tmp/bin/nix"
+chmod +x "$tmp/bin/nix"
+export PATH="$tmp/bin:$PATH" HEY_PROGRAM_STATUS=0
+for round in fresh edited; do
+    if [[ $round == edited ]]; then
+        perl -pi -e 's/Search nixpkgs/Search the package catalog/' tasks.blood "$tmp/bend/simple-tasks.bend"
+    fi
+    echo "$round: Bend task"
+    /usr/bin/time -l bash "$tmp/bend/build" "$tmp/bin/bend-task" /unused/mise task-main.bend
+    echo "$round: Blood shared controllers + task link"
+    /usr/bin/time -l bash -ec '
+        blood build hey --emit staticlib --emit-header dispatch.h -o dispatch.a
+        clang -O2 -DHEY_FAMILY=\"task\" -I. -I../bend task_host.c dispatch.a -o ../bin/blood-task -pthread -lm -ldl
+    '
+    for tool in bend-task blood-task; do
+        "$tool" search 'a b' > "$tmp/$tool.out"
+        if [[ $round == edited ]]; then "$tool" search --help | grep -F 'Search the package catalog'; fi
+    done
+    printf 'search\nnixpkgs\na b\n' > "$tmp/expected"
+    cmp "$tmp/expected" "$tmp/bend-task.out"
+    cmp "$tmp/expected" "$tmp/blood-task.out"
+done
+wc -c "$tmp/bin/"*-task
+hyperfine -N -w 4 -r 35 'bend-task search needle' 'blood-task search needle'

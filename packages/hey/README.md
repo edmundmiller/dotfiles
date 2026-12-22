@@ -1,6 +1,11 @@
-# Bend `hey`
+# Native `hey`
 
-`hey` keeps the project-local mise interface. Native Bend controllers implement
+This worktree selects the [Blood candidate](../../prototypes/hey-blood/README.md)
+for `#hey`. See that guide for build, verification, platform limits and timings.
+The Bend-specific source map and compilation guidance below describe the
+comparison implementation in `bend-reference.nix`.
+
+`hey` keeps the project-local mise interface. Native controllers implement
 its tasks; mise owns discovery, aliases, dependencies and the project environment.
 Files in `bin/hey.d/` are thin shell entrypoints with mise metadata. They do not
 contain Nushell implementations or a Nu fallback.
