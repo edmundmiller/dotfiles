@@ -1,0 +1,87 @@
+namespace hey
+
+fn check_skills(root: str) needs { Host, std.sys.Fs } fails { Exit } {
+    let home = env("HOME")
+    if home.is_empty() { die(1, "HOME is required")? }
+    if !exists("$root/.agents/skills")? { return }
+    let names = skill_leaks(root, home)?
+    if names.is_empty() { return }
+    Host.print(1, "error: dotfiles project-local skills leaked into ~/.agents/skills:\n")
+    for name in names { Host.print(1, "  - $name\n") }
+    die(1, "Run `hey skills-cleanup-local-leaks`, then retry `hey re`.")?
+}
+
+fn unpublished(root: str, message: str) needs { Host } fails { Exit } {
+    let result = execute(["git", "-C", root.clone(), "log", "--max-count=10", "--format=  %h %s", "origin/main..HEAD"], .{})?
+    if result.code == 0 && !result.out.is_empty() { Host.print(1, "$message\n${result.out}") }
+}
+
+fn dirty_options(root: str) -> Vec<str> needs { Host } fails { Exit } {
+    let diff = execute(["git", "-C", root.clone(), "diff", "--no-ext-diff", "--name-status", "HEAD", "--"], .{})?
+    if diff.code != 0 || diff.out.is_empty() { return [] }
+    Host.print(1, "hey re: warning: building this host with uncommitted changes. A clean rebuild from main won't include these edits:\n")
+    for line in diff.out.trim().lines() { Host.print(1, "  $line\n") }
+    ["--option", "warn-dirty", "false"]
+}
+
+fn evaluator_lines(pid: u64) -> Vec<str> needs { Host } fails { Exit } {
+    let result = execute(["ps", "-axo", "pid=,command="], .{})?
+    let lines: Vec<str> = []
+    if result.code != 0 { return [] }
+    for raw in result.out.lines() {
+        if !raw.contains("darwinConfigurations") && !raw.contains("nixosConfigurations") && !raw.contains("darwin-rebuild") && !raw.contains("nixos-rebuild") { continue }
+        let line = raw.trim()
+        if line.starts_with("$pid ") { continue }
+        let parts = line.split(" ").filter { part => !part.is_empty() }
+        if parts.len() < 2 { continue }
+        let path = parts[1].split("/")
+        let cmd = path[path.len() - 1].clone()
+        if cmd == "grep" || cmd == "rg" || cmd == "timeout" || cmd == "ps" { continue }
+        if (cmd == "sh" || cmd == "bash" || cmd == "zsh") && parts.len() > 2 && parts[2] == "-c" { continue }
+        let limit = line.floor_char_boundary(std.num.min(line.len(), 160))
+        lines.push(line[0..limit].clone())
+    }
+    move lines
+}
+
+fn memory_values() -> Vec<u64> needs { Host } {
+    let values: Vec<u64> = [0, 0, 0, 0, 0]
+    Host.memory(mut values.items.slice_mut(0, 5))
+    move values
+}
+
+fn gib(mib: u64) -> str {
+    let tenths = (mib * 10 + 512) / 1024
+    "${tenths / 10}.${tenths % 10}"
+}
+
+priv fn memory_report(memory: Vec<u64>, evaluators: Vec<str>, darwin: bool, raw: bool) -> Vec<str> {
+    let total = memory[0]
+    let available = memory[1]
+    let swap = memory[2]
+    let used = memory[3]
+    let level = memory[4]
+    let lines: Vec<str> = []
+    let warnings: Vec<str> = []
+    if swap != 0 {
+        if darwin { lines.push("hey re: swap: ${gib(used)} of ${gib(swap)} GiB used") }
+        else {
+            let pct = (used * 100 + swap / 2) / swap
+            if pct >= 85 { warnings.push("swap is $pct% full ($used MiB of $swap MiB)") }
+        }
+    }
+    if available * 10 < total { warnings.push("only $available MiB of $total MiB memory is available") }
+    if level >= 4 { warnings.push("macOS reports CRITICAL memory pressure") }
+    else if level >= 2 { warnings.push("macOS reports memory pressure (warn)") }
+    if !evaluators.is_empty() {
+        warnings.push("${evaluators.len()} other full-system evaluation(s) running:")
+        append_args(mut warnings, evaluators)
+    }
+    if raw { return move warnings }
+    if !warnings.is_empty() {
+        lines.push("hey re: warning: this machine is under memory pressure; evaluation may be slow:")
+        for warning in warnings { lines.push("  - $warning") }
+        lines.push("hey re: continuing; stop other Nix evaluations or agent sessions if this drags on.")
+    }
+    move lines
+}

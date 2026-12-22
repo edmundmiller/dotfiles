@@ -1,0 +1,70 @@
+namespace hey
+
+fn valid_revision(text: str) -> bool {
+    if text.len() != 40 { return false }
+    for c in text.chars() {
+        if !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f') { return false }
+    }
+    true
+}
+
+fn replace_workspace_pin(source: str, revision: str) -> Option<str> {
+    let prefix = "github:edmundmiller/agents-workspace/"
+    let parts = source.split(prefix)
+    if parts.len() != 2 { return .None }
+    let tail = parts[1]
+    if tail.len() < 40 || !tail.is_char_boundary(40) || !valid_revision(tail[0..40]) { return .None }
+    if tail.len() > 40 {
+        let c = tail.byte(40)
+        if !(c == 34 || c == 39 || c == 63 || c == 35 || c == 32 || (c >= 9 && c <= 13)) { return .None }
+    }
+    .Some("${parts[0]}$prefix$revision${tail[40..tail.len()]}")
+}
+
+fn clean_repository(path: str, label: str) needs { Host } fails { Exit } {
+    let result = execute(["git", "-C", path.clone(), "status", "--porcelain=v1", "--untracked-files=normal"], .{})?
+    if result.code != 0 { die(1, "Could not inspect $label repository")? }
+    if !result.out.trim().is_empty() { die(1, "$label repository is dirty; commit or stash it first")? }
+}
+
+fn prepare_workspace(args: Vec<str>) needs { Host, std.sys.Fs } fails { Exit } {
+    let workspace = ""
+    if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
+        Host.print(0, "Usage: hey-task agents:prepare [--workspace <PATH>]\nPrepare local agents-workspace pin changes without publishing or deploying\n")
+        return
+    }
+    if args.len() == 3 && args[1] == "--workspace" {
+        workspace = args[2].clone()
+    } else if args.len() == 2 && args[1].starts_with("--workspace=") {
+        workspace = args[1][12..args[1].len()].clone()
+    } else if args.len() != 1 {
+        die(2, "Usage: hey-task agents:prepare [--workspace <PATH>]")?
+    }
+    let root = project_root()?
+    if workspace.is_empty() {
+        let home = env("HOME")
+        if home.is_empty() { die(1, "HOME is required")? }
+        workspace = "$home/src/personal/agents-workspace"
+    }
+    if !workspace.starts_with("/") {
+        if Host.cwd() != 0 { die(1, "hey: cannot read working directory")? }
+        workspace = std.path.join(stream(0), workspace)
+    }
+    clean_repository(workspace, "agents-workspace")?
+    clean_repository(root, "dotfiles")?
+    let revision = output(["git", "-C", workspace, "rev-parse", "HEAD"])?
+    if !valid_revision(revision) { die(1, "Expected an exact 40-character lowercase Git revision")? }
+    let path = "$root/flake.nix"
+    let source = std.sys.Fs.read_text(path) ?? ""
+    let .Some(updated) = replace_workspace_pin(source, revision) else {
+        die(1, "Expected exactly one pinned agents-workspace input in flake.nix")?
+        return
+    }
+    std.sys.write_text(path, updated) catch { std.sys.IoError { .. } => die(1, "Cannot write $path")? }
+    if Host.chdir(root) != 0 { die(1, "Cannot enter $root")? }
+    let result = execute(["nix", "flake", "update", "agents-workspace"], .{ mode: 0, key: "NIX_CONFIG", value: config_with_token()? })?
+    if result.code != 0 {
+        die(result.code, "Pin preparation failed. Review local pin changes in flake.nix and flake.lock before retrying; nothing was published or deployed.")?
+    }
+    Host.print(0, "Prepared agents-workspace pin $revision. Review git diff for flake.nix and flake.lock. Publication and NUC deployment require separate approval and the candidate-CI workflow.\n")
+}

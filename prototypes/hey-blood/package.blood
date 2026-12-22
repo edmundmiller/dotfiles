@@ -1,0 +1,5 @@
+Package {
+    name: "hey"
+    test_deps: [Dep { name: "verify", source: .Blood }]
+    ffi: Ffi { symbols: ["hey_*"] }
+}

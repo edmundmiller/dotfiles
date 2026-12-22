@@ -1,0 +1,148 @@
+namespace hey
+
+struct Source { head: str, base: str, owner: str, user: str, dirty: bool }
+
+fn append_args(mut args: Vec<str>, suffix: Vec<str>) {
+    for word in suffix { args.push(word.clone()) }
+}
+
+fn checked_revision(text: str) -> str needs { Host } fails { Exit } {
+    if !valid_revision(text) { die(1, "Expected an exact 40-character lowercase Git revision")? }
+    text.clone()
+}
+
+fn on_nuc() -> bool needs { Host } {
+    Host.hostname()
+    stream(0) == "nuc" && platform() == "Linux"
+}
+
+fn observe_source(root: str, activate: bool) -> Source needs { Host } fails { Exit } {
+    let user = env("USER")
+    if user.is_empty() { user = "user" }
+    let valid = user.len() <= 128
+    for c in user.chars() {
+        if !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '.' && c != '_' && c != '-' { valid = false }
+    }
+    if !valid { die(1, "NUC snapshot user must contain at most 128 letters, digits, dots, underscores or hyphens")? }
+    let head = checked_revision(output(["git", "-C", root.clone(), "rev-parse", "HEAD"])?)?
+    let base = checked_revision(output(["git", "-C", root.clone(), "merge-base", "HEAD", "origin/main"])?)?
+    let status = execute(["git", "-C", root.clone(), "status", "--porcelain=v1", "--untracked-files=normal"], .{})?
+    if status.code != 0 { die(status.code, "Could not inspect NUC source cleanliness")? }
+    let dirty = !status.out.trim().is_empty()
+    if activate && dirty { die(1, "NUC activation requires a clean committed source. Use build, vm or validate to inspect dirty snapshots.")? }
+    let host = env("HOSTNAME").trim()
+    if host.is_empty() { Host.hostname(); host = stream(0) }
+    Source { head, base, owner: "$user@$host", user, dirty }
+}
+
+fn source_flags(mut argv: Vec<str>, src: Source) needs { Host } {
+    append_args(mut argv, ["--nuc-deploy-source-head=${src.head}", "--nuc-deploy-source-base=${src.base}", "--nuc-deploy-source-owner=${src.owner}"])
+    if env("NUC_DEPLOY_ALLOW_STALE") == "1" { argv.push("--nuc-deploy-allow-stale") }
+}
+
+fn rebuild_options(mut args: Vec<str>) {
+    append_args(mut args, ["--show-trace", "--accept-flake-config", "--max-jobs", "1"])
+}
+
+fn shell_quote(word: str) -> str {
+    let escaped = word.replace("'", "'\\''")
+    "'$escaped'"
+}
+
+fn shell_command(argv: Vec<str>) -> str {
+    let command = ""
+    for arg in argv {
+        if !command.is_empty() { command.push(" ") }
+        command.push(shell_quote(arg))
+    }
+    move command
+}
+
+fn read_file(path: str) -> str needs { Host, std.sys.Fs } fails { Exit } {
+    std.sys.Fs.read_text(path) ?? { die(1, "Cannot read $path")?; "" }
+}
+
+fn worker(root: str, name: str, args: Vec<str>) -> str needs { Host, std.sys.Fs } fails { Exit } {
+    let script = read_file("$root/packages/hey/workers/$name")?
+    if script.contains("\0") { die(1, "Invalid worker $name")? }
+    let command: Vec<str> = ["bash", "-c", script, "--"]
+    append_args(mut command, args)
+    shell_command(command)
+}
+
+fn privilege_program() -> str { "/run/wrappers/bin/sudo" }
+
+fn deploy_revision(root: str, revision: str, guard: str) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    let content = output(["git", "-C", root.clone(), "show", "$revision:flake.lock"])?
+    let tmp = std.r#test.TempDir.with_prefix("hey-revision") catch { std.sys.IoError { .. } => { die(1, "Cannot create lock directory")?; return } }
+    defer { tmp.close_quiet() }
+    let path = "${tmp.path()}/flake.lock"
+    write_file(path, content)?
+    let query = ".nodes as $$nodes | $$nodes[$$nodes[.root].inputs[\"agents-workspace\"]].locked.rev | select(type == \"string\" and length == 40 and test(\"^[0-9a-f]{40}$$\"))"
+    let agents = checked_revision(output(["jq", "-er", query, path])?)?
+    let head = checked_revision(output(["git", "-C", root.clone(), "rev-parse", "HEAD"])?)?
+    let args: Vec<str> = ["nuc", "dotfiles=$revision;agents-workspace=$agents", "tailscaled.service", "sshd.service", "nixos-upgrade.timer", "Linux", privilege_program(), head]
+    if env("NUC_PRESERVE_HA") == "true" { args.push("--nuc-deploy-preserve-home-assistant") }
+    let flag = if guard == "published" { "published" } else { "expected-main" }
+    append_args(mut args, ["--nuc-deploy-$flag=$revision", "--nuc-deploy-source-head=$revision", "--nuc-deploy-source-base=$revision", "--nuc-deploy-source-owner=github-nuc-deploy", "nixos-rebuild", "switch", "--flake", "github:edmundmiller/dotfiles/$revision#nuc"])
+    rebuild_options(mut args)
+    checked(["tailscale", "ssh", "emiller@nuc.cinnamon-rooster.ts.net", worker(root, "nuc-revision.sh", args)?])?
+}
+
+fn transport(local: bool, args: Vec<str>) -> Vec<str> {
+    if local { return args.clone() }
+    ["ssh", "nuc", shell_command(args)]
+}
+
+fn post_deploy(local: bool) needs { Host } fails { Exit } {
+    Host.print(0, "=== post-deploy service observations ===\n")
+    let _ = execute(transport(local, ["systemctl", "is-active", "tailscaled.service", "sshd.service"]), .{ mode: 0 })?
+    let _ = execute(transport(local, ["systemctl", "--failed", "--no-pager"]), .{ mode: 0 })?
+}
+
+fn valid_action(action: str) -> bool {
+    match action {
+        "dry-activate" | "test" | "switch" | "build" | "vm" | "validate" => true,
+        _ => false,
+    }
+}
+
+fn privileged_path() -> str needs { Host, std.sys.Fs } fails { Exit } {
+    let path = ""
+    for dir in ["/run/wrappers/bin", "/run/current-system/sw/bin", "/nix/var/nix/profiles/default/bin"] {
+        if exists(dir)? { path.push("$dir:") }
+    }
+    path.push(env("PATH"))
+    move path
+}
+
+fn nuc(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    let usage = "Usage: hey nuc [auto|local|wt|worktree|dry-activate|test|switch|build|vm|validate|revision <SHA> [exact|published]]; hey nuc-wt [mode] [configuration]"
+    if args[0] != "nuc" { die(2, usage)? }
+    let mode = args.get_cloned(1) ?? "auto"
+    if mode == "--help" || mode == "-h" { Host.print(0, "$usage\n"); return }
+    if mode == "revision" {
+        let revision = args.get_cloned(2) ?? ""
+        let guard = args.get_cloned(3) ?? "exact"
+        if args.len() > 4 || !valid_revision(revision) || (guard != "exact" && guard != "published") { die(2, usage)? }
+        deploy_revision(project_root()?, revision, guard)?
+        return
+    }
+    let action = args.get_cloned(2) ?? "switch"
+    if mode == "auto" || mode == "wt" || mode == "worktree" {
+        if args.len() > 3 || !valid_action(action) { die(2, usage)? }
+    } else if args.len() == 2 && valid_action(mode) { action = mode.clone() }
+    else if mode != "local" || args.len() != 2 { die(2, usage)? }
+    let root = project_root()?
+    if mode == "local" || (mode == "auto" && action == "switch" && on_nuc()) {
+        if !on_nuc() { die(1, "Local NUC activation requires the actual nuc Linux host")? }
+        let src = observe_source(root, true)?
+        let command: Vec<str> = ["sudo", "nix-private-github"]
+        source_flags(mut command, src)
+        append_args(mut command, ["nixos-rebuild", "--flake", "$root#nuc"])
+        rebuild_options(mut command)
+        command.push("switch")
+        checked(command, .{ mode: 0, key: "PATH", value: privileged_path()? })?
+        post_deploy(true)?
+    } else { checked(["mise", "run", "nuc:worktree", "--", action])? }
+}

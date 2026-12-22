@@ -1,0 +1,123 @@
+namespace acceptance
+
+// No fallback to the user's real nix, ssh or mise.
+priv fn fixture(root: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let setup = std.sys.command("/bin/sh")
+    setup.cwd = root.clone()
+    setup.args = ["-ec", "mkdir nested skills; touch flake.nix; chmod +x record; for tool in nix mise nix-store agent-run ssh systemctl; do ln -s record \"$$tool\"; done"]
+    std.sys.write_text("$root/record", "#!/bin/sh\nprintf '%s|%s' \"$$PWD\" \"$${0##*/}\" >>\"$$HOME/log\"\nfor arg do printf '|%s' \"$$arg\" >>\"$$HOME/log\"; done\nprintf '\\n' >>\"$$HOME/log\"\nif [ -n \"$$FAIL\" ]; then for arg do if [ \"$$arg\" = \"$$FAIL\" ]; then exit 23; fi; done; fi\nexit $${STATUS:-0}\n")?
+    assert std.sys.Process.run_status(setup)?.status is .Code { code: 0 }
+}
+
+priv fn task(root: str, args: Vec<str>, extra: str, status: u8, log: str) -> std.sys.Output needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+    let here = std.sys.Env.var("PWD") ?? ""
+    assert here.starts_with("/")
+    let cmd = std.sys.command("$here/bin/task")
+    cmd.args = args.clone()
+    cmd.cwd = "$root/nested"
+    let vars: Vec<str> = ["HOME=$root", "PATH=$root", "DOTFILES=/stale"]
+    if extra != "discover" { vars.push("MISE_PROJECT_ROOT=$root") }
+    if extra.contains("=") { vars.push(extra.clone()) }
+    cmd.env = .Some(vars)
+    cmd.timeout_ns = 10000000000
+    std.sys.write_text("$root/log", "")?
+    let result = std.sys.Process.run_status(cmd)?
+    assert result.status == std.sys.Exit.Code { code: status }
+    assert std.sys.Fs.read_text("$root/log")? == log
+    move result
+}
+
+test "bad usage and help never start a child" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("hey cli")?
+        defer { temp.close_quiet() }
+        let root = temp.path()
+        fixture(root)?
+        let bad: Vec<Vec<str>> = [["search"], ["search", "one", "two"], ["show", "unexpected"], ["unas:recover", "/root"], ["nuc:logs", "service", "not-a-count"]]
+        for args in bad {
+            assert task(root, args, "", 2, "")?.stderr.contains("Usage: hey")
+        }
+        for name in ["search", "show", "update", "skills:bump", "agent:start", "unas:recover", "nuc:rollback"] {
+            let result = task(root, [name.clone(), "--help"], "", 0, "")?
+            assert result.stdout.contains("hey $name") && result.stdout.contains("Usage:")
+        }
+    }
+}
+
+test "search and agent forwarding preserve literal and empty arguments and failure status" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("hey cli")?
+        defer { temp.close_quiet() }
+        let root = temp.path()
+        fixture(root)?
+        let _ = task(root, ["search", "é a b; $$(false)"], "STATUS=37", 37, "$root/nested|nix|search|nixpkgs|é a b; $$(false)\n")?
+        let _ = task(root, ["agent:start", "", "a b", "$$(false)", "é", "�", "𝒜"], "", 0, "$root/nested|agent-run|start||a b|$$(false)|é|�|𝒜\n")?
+    }
+}
+
+test "show uses the selected checkout or discovers its parent without mise" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("hey cli")?
+        defer { temp.close_quiet() }
+        let root = temp.path()
+        fixture(root)?
+        for mode in ["", "discover"] {
+            let _ = task(root, ["show"], mode, 0, "$root|nix|flake|show\n")?
+        }
+    }
+}
+
+test "upgrade stops on failure and skills bump updates child then parent before rebuilding" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("hey cli")?
+        defer { temp.close_quiet() }
+        let root = temp.path()
+        fixture(root)?
+        let _ = task(root, ["upgrade"], "FAIL=update", 23, "$root/nested|mise|run|update\n")?
+        let _ = task(root, ["skills:bump"], "", 0, "$root/skills|nix|flake|update\n$root|nix|flake|update|skills-catalog\n$root|mise|run|rebuild\n")?
+    }
+}
+
+test "update runs once without inputs and stops on the first failed input" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("hey cli")?
+        defer { temp.close_quiet() }
+        let root = temp.path()
+        fixture(root)?
+        let _ = task(root, ["update"], "", 0, "$root|nix|flake|update\n")?
+        let _ = task(root, ["update", "first", "second", "never"], "FAIL=second", 23, "$root|nix|flake|update|first\n$root|nix|flake|update|second\n")?
+    }
+}
+
+test "valid log count is sent as one remote command" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("hey cli")?
+        defer { temp.close_quiet() }
+        let root = temp.path()
+        fixture(root)?
+        let _ = task(root, ["nuc:logs", "service", "17"], "", 0, "$root/nested|ssh|nuc|sudo journalctl -u 'service' -n 17\n")?
+    }
+}
+
+test "pi update only rebuilds on success" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("hey cli")?
+        defer { temp.close_quiet() }
+        let root = temp.path()
+        fixture(root)?
+        let first = "$root/nested|nix|run|$root#pi.updater|--|$root/overlays/pi|1.5.0\n"
+        let _ = task(root, ["pi:update", "1.5.0"], "FAIL=1.5.0", 23, first)?
+        let _ = task(root, ["pi:update", "1.5.0"], "", 0, "${first}$root/nested|mise|--cd|$root|run|rebuild\n")?
+    }
+}
+
+test "dry NUC deploy takes guarded route and keep-generations never deletes profiles" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("hey cli")?
+        defer { temp.close_quiet() }
+        let root = temp.path()
+        fixture(root)?
+        let _ = task(root, ["deploy:dry", "nuc"], "", 0, "$root/nested|mise|run|nuc|--|dry-activate\n")?
+        let _ = task(root, ["gc", "--keep-generations"], "", 0, "$root/nested|nix-store|--gc\n")?
+    }
+}

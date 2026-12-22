@@ -1,0 +1,104 @@
+namespace hey.tests
+
+// Independent history model: record each prerequisite, not the controller's
+// program counter. One attempt, immediate cancellation or failure at any gate.
+@derive(Copy, Eq, Hash)
+priv struct History {
+    locked: bool = false,
+    built: bool = false,
+    valid: bool = false,
+    matched: bool = false,
+    activated: bool = false,
+    stopped: bool = false,
+}
+
+@derive(Copy)
+priv struct Protocol { bypass: bool }
+
+impl verify.Model<History, hey.Outcome> for Protocol {
+    fn init(_m: Self, mut out: Vec<History>) { out.push(.{}) }
+    fn actions(m: Self, s: History, mut out: Vec<hey.Outcome>) {
+        if s.stopped || s.activated { return }
+        out.push(.Failed)
+        out.push(.Cancelled)
+        if !s.locked { out.push(.Locked) }
+        else if !s.built { out.push(.Built) }
+        else if !s.valid { out.push(.Validated) }
+        else if !s.matched { out.push(.Matched) }
+        else { out.push(.Activated) }
+        if m.bypass && s.valid && !s.matched { out.push(.Activated) }
+    }
+    fn step(m: Self, s: History, a: hey.Outcome) -> Option<History> {
+        let offered: Vec<hey.Outcome> = []
+        m.actions(s, mut offered)
+        if !offered.contains(a) { return .None }
+        let next = s
+        match a {
+            .Locked => next.locked = true,
+            .Built => next.built = true,
+            .Validated => next.valid = true,
+            .Matched => next.matched = true,
+            .Activated => next.activated = true,
+            .Failed => next.stopped = true,
+            .Cancelled => next.stopped = true,
+        }
+        if next.stopped || next.activated { next.locked = false }
+        .Some(next)
+    }
+    fn check(_m: Self, s: History, mut broken: Vec<verify.FailureId>) {
+        if s.activated && (!s.built || !s.valid || !s.matched || s.stopped) {
+            broken.push(verify.FailureId.invariant("activation", .Custom("unverified system")))
+        }
+        if (s.stopped || s.activated) && s.locked {
+            broken.push(verify.FailureId.invariant("cleanup", .Custom("held lock")))
+        }
+    }
+}
+
+impl verify.Named<hey.Outcome> for Protocol {
+    fn action_name(_m: Self, a: hey.Outcome) -> str {
+        match a {
+            .Locked => "lock", .Built => "build", .Validated => "validate",
+            .Matched => "resolve", .Activated => "activate",
+            .Failed => "fail", .Cancelled => "cancel",
+        }
+    }
+}
+
+@derive(Copy)
+priv struct Controller { phase: hey.Activation, observed: History }
+
+impl verify.Sut<History, hey.Outcome> for Controller {
+    fn reset(mut sut: Self) {
+        sut.phase = .Acquire
+        sut.observed = .{}
+    }
+    fn apply(mut sut: Self, event: hey.Outcome) fails { verify.Refused } {
+        let .Some(next) = hey.advance_activation(sut.phase, event) else { fail verify.Refused {} }
+        sut.phase = next
+        match next {
+            .Acquire => fail verify.Refused {},
+            .Build => sut.observed.locked = true,
+            .Validate => sut.observed.built = true,
+            .Resolve => sut.observed.valid = true,
+            .Activate => sut.observed.matched = true,
+            .Done => { sut.observed.activated = true; sut.observed.locked = false },
+            .Aborted => { sut.observed.stopped = true; sut.observed.locked = false },
+        }
+    }
+    fn observe(sut: Self) -> History { sut.observed }
+}
+
+test "prebuilt controller conforms to every build, validation and resolution gate" {
+    let spec = verify.spec<Protocol, History, hey.Outcome>(Protocol { bypass: false })
+    let report = spec.try_explore(.{ name: "prebuilt" })
+    assert report.verdict is .Proved { stats: .Graph { states, edges, .. } } && states == 10 && edges == 15
+    let sut = Controller { phase: .Acquire, observed: .{} }
+    assert spec.try_conform(report.space, mut sut, .{}) is .Proved { .. }
+}
+
+test "authorizing activation before checking the resolved output violates safety" {
+    let spec = verify.spec<Protocol, History, hey.Outcome>(Protocol { bypass: true })
+    let result = spec.try_explore(.{ name: "missing match" })
+    verify.breaks("bypass", result.verdict, .{ op: .Some("activation"), kind: .Some(.Custom("unverified system")) }).assert_caught()
+}

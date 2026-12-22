@@ -1,0 +1,184 @@
+namespace hey
+
+fn task_summary(task: str) -> str {
+    match task {
+        "rebuild" => "Rebuild the current host with activation guards",
+        "test" => "Test a host generation without making it the boot default",
+        "rollback" => "Roll back the current host generation",
+        "agent:adopt" => "Adopt an agent workspace",
+        "agent:checkpoint" => "Record an agent task checkpoint",
+        "agent:complete" => "Complete an agent task receipt",
+        "agent:start" => "Start an agent task receipt",
+        "agent:sweep" => "Inspect agent task receipts",
+        "search" => "Search nixpkgs",
+        "shell" => "Open a shell with a nixpkgs package",
+        "show" => "Show flake outputs",
+        "update" => "Update selected or all flake inputs, with glob and override support",
+        "upgrade" => "Update flake inputs and rebuild the host",
+        "skills:update" => "Update the skills catalog",
+        "skills:sync" => "Sync the skills pin and activate the host",
+        "skills:bump" => "Bump the parent skills input",
+        "pi:update" => "Pin an exact Pi release and rebuild the current host",
+        "qa-changed" => "Run QA for changed paths",
+        "reclaim-mac-development" => "Preview or apply targeted Mac development cleanup",
+        "unas:recover" => "Recover an installed UNAS system from a mounted root",
+        "deploy" => "Deploy a host with deploy-rs",
+        "deploy:dry" => "Dry-run a deployment",
+        "unas" => "Deploy the UNAS",
+        "gc" => "Collect Nix garbage and optionally keep generations",
+        "mole:upgrade" => "Upgrade only Mole through Homebrew",
+        "opencode:update" => "Update OpenCode",
+        "nuc:service" => "Show a NUC service",
+        "nuc:logs" => "Read NUC logs",
+        "nuc:orb-quota" => "Raise the existing NUC orb storage quota to 175 GiB without restarting orbs",
+        "nuc:status" => "Show NUC system status",
+        "deploy:check" => "Check the NUC deploy path with remote dry-activate",
+        "ergodox:build-flash" => "Build and flash Ergodox firmware",
+        "nuc:rebuild" => "Rebuild the NUC",
+        "nuc:test" => "Dry-activate the NUC",
+        "nuc:ssh" => "Connect to the NUC",
+        "unas:ssh" => "Connect to the UNAS",
+        "nuc:generations" => "List NUC generations",
+        "nuc:rollback" => "Roll back the NUC generation",
+        "zbench:baseline" => "Show the Zsh benchmark baseline",
+        "zbench:history" => "Show Zsh benchmark history",
+        _ => "",
+    }
+}
+
+fn task_usage(task: str) -> str {
+    let operands = match task {
+        "search" => " <QUERY>", "shell" => " <PACKAGE>", "rebuild" => " [ACTION] [ARGS]...",
+        "update" => " [-o|--override] [INPUTS]...", "pi:update" => " <VERSION>",
+        "deploy" | "deploy:dry" => " <HOST>", "unas:recover" => " <ROOT> <SYSTEM>",
+        "unas" => " [remote|local]", "gc" => " [--keep-generations]",
+        "nuc:service" => " <SERVICE>", "nuc:logs" => " [UNIT] [LINES]",
+        "qa-changed" | "reclaim-mac-development" | "test" => " [ARGS]...",
+        _ if task.starts_with("agent:") => " [ARGS]...",
+        _ => "",
+    }
+    "Usage: hey $task$operands\n${task_summary(task)}"
+}
+
+fn run_plain_task(task: str) needs { Host, std.sys.Fs } fails { Exit } {
+    match task {
+        "show" => { enter(project_root()?)?; checked(["nix", "flake", "show"])? },
+        "upgrade" => { checked(["mise", "run", "update"])?; checked(["mise", "run", "rebuild"])? },
+        "skills:bump" | "skills:sync" | "skills:update" => {
+            let root = project_root()?
+            if task != "skills:sync" {
+                enter("$root/skills")?
+                checked(["nix", "flake", "update"])?
+            }
+            if task != "skills:update" {
+                enter(root)?
+                checked(["nix", "flake", "update", "skills-catalog"])?
+                checked(["mise", "run", "rebuild"])?
+            }
+        },
+        "ergodox:build-flash" => {
+            checked(["mise", "run", "ergodox:build"])?
+            checked(["mise", "run", "ergodox:flash"])?
+        },
+        "nuc:orb-quota" => checked(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "nuc", "set -eu; echo \"hostname=$$(hostname)\"; uname -a; test \"$$(hostname)\" = nuc; dataset=zroot/system/amp-orbs; test \"$$(sudo -n zfs get -H -o value mountpoint \"$$dataset\")\" = /var/lib/amp-orbs; test \"$$(sudo -n zfs get -H -o value mounted \"$$dataset\")\" = yes; quota=$$(sudo -n zfs get -Hp -o value quota \"$$dataset\"); case \"$$quota\" in 68719476736|103079215104|187904819200) ;; *) echo \"Refusing to change an unexpected orb storage quota: $$quota\" >&2; exit 1 ;; esac; sudo -n zfs set quota=175G \"$$dataset\"; test \"$$(sudo -n zfs get -Hp -o value quota \"$$dataset\")\" = 187904819200; sudo -n zfs get -Hp -o name,property,value quota,used,available \"$$dataset\"; df -h /var/lib/amp-orbs"])?,
+        "nuc:status" => checked(["ssh", "nuc", "echo \"Hostname: $$(hostname)\"; echo \"Uptime: $$(uptime)\"; echo; echo 'Current Generation:'; sudo nix-env --list-generations --profile /nix/var/nix/profiles/system | tail -1"])?,
+        "nuc:ssh" => checked(["ssh", "-t", "nuc"])?,
+        "unas:ssh" => checked(["ssh", "-t", "192.168.1.206"])?,
+        "nuc:generations" => checked(["ssh", "nuc", "sudo nix-env --list-generations --profile /nix/var/nix/profiles/system"])?,
+        "nuc:rollback" => checked(["ssh", "-t", "nuc", "sudo nix-private-github nixos-rebuild --rollback switch"])?,
+        "nuc:test" | "deploy:check" => checked(["mise", "run", "nuc", "--", "dry-activate"])?,
+        "nuc:rebuild" => checked(["mise", "run", "nuc"])?,
+        "opencode:update" => {
+            let home = env("HOME")
+            if home.is_empty() { die(1, "hey: HOME is required for cache cleanup")? }
+            checked(["rm", "-rf", "--", "$home/.cache/opencode/node_modules"])?
+            checked(["rm", "-f", "--", "$home/.cache/opencode/bun.lock"])?
+        },
+        "mole:upgrade" => {
+            if platform() != "Darwin" { die(1, "Mole upgrade is only supported on macOS")? }
+            checked(["/usr/bin/env", "HOMEBREW_NO_AUTO_UPDATE=1", "HOMEBREW_NO_INSTALL_CLEANUP=1", "HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1", "/opt/homebrew/bin/brew", "upgrade", "homebrew/core/mole"])?
+        },
+        "zbench:baseline" | "zbench:history" => {
+            let base = "${project_root()?}/benchmarks/zsh-bench"
+            let host = requested_host()
+            let history = task == "zbench:history"
+            let path = if history { "$base/history/$host.tsv" } else { "$base/$host.json" }
+            if exists(path)? { Host.print(0, read_file(path)?) }
+            else if history { Host.print(0, "No history. Run: hey zbench-save\n") }
+            else { Host.print(0, "No baseline saved. Run: hey zbench-save\n") }
+        },
+        _ => die(2, task_usage(task))?,
+    }
+}
+
+fn main_task(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    let task = args[0].clone()
+    let usage = task_usage(task)
+    if task_summary(task).is_empty() { die(2, "Usage: hey <task>\nUnknown task: $task")? }
+    let arg = args.get_cloned(1) ?? ""
+    if arg == "--help" || arg == "-h" { Host.print(0, "$usage\n"); return }
+    if task.starts_with("agent:") {
+        let command: Vec<str> = ["agent-run", task[6..task.len()].clone()]
+        append_args(mut command, args.slice(1, args.len()))
+        checked(command)?
+        return
+    }
+    match task {
+        "rebuild" | "test" | "rollback" => system_task(args)?,
+        "update" => update_inputs(args)?,
+        "qa-changed" => checked(forward("${project_root()?}/bin/qa-changed", args))?,
+        "reclaim-mac-development" => {
+            let command: Vec<str> = ["python3", "${project_root()?}/scripts/reclaim-mac-development.py"]
+            append_args(mut command, args.slice(1, args.len()))
+            checked(command)?
+        },
+        "unas:recover" if args.len() == 3 => checked(["bash", "${project_root()?}/bin/unas-recover", arg, args[2].clone()])?,
+        "gc" => {
+            if args.len() == 2 && arg == "--keep-generations" { checked(["nix-store", "--gc"])?; return }
+            if args.len() != 1 { die(2, usage)? }
+            if platform() == "Darwin" {
+                checked(["sudo", "nix-env", "--profile", "/nix/var/nix/profiles/system", "--delete-generations", "old"])?
+                checked(["sudo", "nix-collect-garbage", "-d"])?
+            }
+            checked(["nix-collect-garbage", "-d"])?
+        },
+        "unas" => {
+            if args.len() > 2 || (args.len() == 2 && arg != "local" && arg != "remote") { die(2, usage)? }
+            enter(project_root()?)?
+            if arg == "local" {
+                Host.hostname()
+                if stream(0) != "unas" { die(1, "hey unas local must run on the installed UNAS host")? }
+                checked(["sudo", "-n", "nixos-rebuild", "switch", "--flake", ".#unas", "--show-trace", "--accept-flake-config", "--max-jobs", "2"], .{ mode: 0, key: "PATH", value: privileged_path()? })?
+            } else { checked(["nix", "run", ".#deploy-rs", "--", ".#unas", "--skip-checks"])? }
+        },
+        "nuc:logs" => {
+            if args.len() > 3 { die(2, usage)? }
+            let n = std.num.parse_u64(args.get_cloned(2) ?? "50") ?? std.u64.MAX
+            if n > 4294967295 { die(2, usage)? }
+            let unit = if arg.is_empty() { "" } else { " -u ${shell_quote(arg)}" }
+            checked(["ssh", "nuc", "sudo journalctl$unit -n $n"])?
+        },
+        "search" | "shell" | "pi:update" | "nuc:service" | "deploy" | "deploy:dry" => {
+            if args.len() != 2 || arg.starts_with("-") { die(2, usage)? }
+            match task {
+                "search" => checked(["nix", "search", "nixpkgs", arg])?,
+                "shell" => checked(["nix", "shell", "nixpkgs#$arg"])?,
+                "pi:update" => {
+                    let root = project_root()?
+                    checked(["nix", "run", "$root#pi.updater", "--", "$root/overlays/pi", arg])?
+                    checked(["mise", "--cd", root, "run", "rebuild"])?
+                },
+                "nuc:service" => checked(["ssh", "nuc", "systemctl status ${shell_quote(arg)}"])?,
+                "deploy:dry" if arg == "nuc" => checked(["mise", "run", "nuc", "--", "dry-activate"])?,
+                _ => {
+                    enter(project_root()?)?
+                    let command: Vec<str> = ["nix", "run", ".#deploy-rs", "--", ".#$arg"]
+                    if task == "deploy:dry" { command.push("--dry-activate") }
+                    checked(command)?
+                },
+            }
+        },
+        _ if args.len() == 1 => run_plain_task(task)?,
+        _ => die(2, usage)?,
+    }
+}

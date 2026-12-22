@@ -1,0 +1,186 @@
+namespace hey
+
+fn agent_mode() -> bool needs { Host } {
+    env("AGENT") == "1" || env("PI_CODING_AGENT") == "true" || env("CLAUDECODE") == "1"
+}
+
+fn build_output(args: Vec<str>, config: str) -> str needs { Host } fails { Exit } {
+    let monitor = match env("HEY_BUILD_OUTPUT") {
+        "" | "auto" => Host.tty(2) != 0 && !agent_mode(),
+        "plain" => false,
+        "rom" => true,
+        _ => { die(2, "hey: HEY_BUILD_OUTPUT must be auto, plain or rom")?; return "" },
+    }
+    let command: Vec<str> = []
+    if monitor {
+        Host.rom()
+        command = [stream(0), "--platform", "nix", "build", "--"]
+    } else { command = ["nix", "build", "--log-format", "raw"] }
+    append_args(mut command, args)
+    let result = execute(command, .{ mode: 2, key: "NIX_CONFIG", value: config.clone() })?
+    if result.code != 0 { die(result.code, result.err)? }
+    result.out.trim()
+}
+
+struct Rebuild { root: str, host: str, config: str, action: str, flags: Vec<str>, args: Vec<str> }
+struct BuiltSystem { drv: str, path: str }
+
+fn build_system(ctx: Rebuild, link: Vec<str>, forward_args: bool) -> str needs { Host } fails { Exit } {
+    Host.print(1, "building the system configuration...\n")
+    let command: Vec<str> = ["--json"]
+    append_args(mut command, link)
+    append_args(mut command, ctx.flags)
+    if forward_args { append_args(mut command, ctx.args) }
+    command.push("${ctx.root}#darwinConfigurations.${ctx.host}.system")
+    build_output(command, ctx.config)?
+}
+
+fn validate_system(json: str) -> BuiltSystem needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    let drv = json_field(json, ".[0].drvPath | select(type == \"string\" and length > 0)")?
+    let path = json_field(json, ".[0].outputs.out | select(type == \"string\" and length > 0)")?
+    if !exists("$path/activate")? { die(1, "nix build returned $path, which is not a nix-darwin system")? }
+    BuiltSystem { drv, path }
+}
+
+fn resolve_prebuilt(ctx: Rebuild, system: BuiltSystem, flake: str) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    checked(["mkdir", "-p", flake.clone()])?
+    let drv = nix_literal(system.drv)
+    let path = nix_literal(system.path)
+    write_file("$flake/flake.nix", "{\n  outputs = _: {\n    darwinConfigurations.hey.system = {\n      type = \"derivation\";\n      name = \"darwin-system\";\n      outputName = \"out\";\n      outputs = [ \"out\" ];\n      drvPath = builtins.storePath $drv;\n      outPath = builtins.storePath $path;\n    };\n  };\n}\n")?
+    let result = execute(["nix", "build", "--json", "--no-link", "--impure", "--no-write-lock-file", "$flake#darwinConfigurations.hey.system"], .{ key: "NIX_CONFIG", value: ctx.config.clone() })?
+    if result.code != 0 { die(result.code, result.err)? }
+    let actual = json_field(result.out, ".[0].outputs.out | select(type == \"string\" and length > 0)")?
+    if actual != system.path { die(1, "prebuilt flake resolved to $actual, expected ${system.path}")? }
+}
+
+fn current_rebuild() -> str { "/run/current-system/sw/bin/darwin-rebuild" }
+fn mac_sudo() -> str { "/usr/bin/sudo" }
+fn private_nix() -> str { "/run/current-system/sw/bin/nix-private-github" }
+
+fn transition(phase: Activation, event: Outcome) -> Activation needs { Host } fails { Exit } {
+    advance_activation(phase, event) ?? { die(1, "Invalid activation transition")?; .Aborted }
+}
+
+// Called only inside the evaluation lease. No failed operation may advance
+// the controller, and sudo is reachable only through the matched output gate.
+fn prebuilt(ctx: Rebuild) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    let tmp = std.r#test.TempDir.with_prefix("hey-system") catch { std.sys.IoError { .. } => { die(1, "Cannot create system staging directory")?; return } }
+    defer { tmp.close_quiet() }
+    let flake = "${tmp.path()}/flake"
+    let phase = transition(.Acquire, .Locked)?
+    let json = build_system(ctx, ["--out-link", "${tmp.path()}/system"], true)?
+    phase = transition(phase, .Built)?
+    let system = validate_system(json)?
+    phase = transition(phase, .Validated)?
+    resolve_prebuilt(ctx, system, flake)?
+    phase = transition(phase, .Matched)?
+    if !(phase is .Activate) { die(1, "Activation not authorized")? }
+    let program = if Host.executable(current_rebuild()) != 0 { current_rebuild() } else { "${system.path}/sw/bin/darwin-rebuild" }
+    let command: Vec<str> = [program, "--flake", "$flake#hey"]
+    append_args(mut command, ctx.flags)
+    append_args(mut command, ["--impure", ctx.action.clone()])
+    sudo_command(mac_sudo(), command, ctx.config)?
+    let _ = transition(phase, .Activated)?
+}
+
+fn passthrough(args: Vec<str>) -> bool {
+    for arg in args {
+        match arg {
+            "--flake" | "--no-flake" | "-p" | "--profile-name" | "--rollback" | "-G" | "--switch-generation" | "--list-generations" | "--dry-run" => return true,
+            _ => {},
+        }
+    }
+    false
+}
+
+fn run_platform(ctx: Rebuild, darwin: bool) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    let command: Vec<str> = []
+    if darwin {
+        if !passthrough(ctx.args) {
+            if ctx.action == "build" {
+                if Host.cwd() != 0 { die(1, "Cannot read working directory")? }
+                let built = validate_system(build_system(ctx, ["--out-link", "${stream(0)}/result"], true)?)?
+                Host.print(0, "${built.path}\n")
+                return
+            }
+            if ctx.action == "switch" || ctx.action == "check" { prebuilt(ctx)?; return }
+        }
+        let program = current_rebuild()
+        if Host.executable(program) == 0 {
+            let built = validate_system(build_system(ctx, ["--no-link"], false)?)?
+            program = "${built.path}/sw/bin/darwin-rebuild"
+            if !exists(program)? { die(1, "darwin-rebuild fallback missing in build result")? }
+        }
+        command = [program, "--flake", "${ctx.root}#${ctx.host}"]
+    } else if exists(private_nix())? {
+        command = ["sudo", private_nix(), "nixos-rebuild", "--flake", ctx.root.clone()]
+    } else {
+        command = ["nixos-rebuild", "--flake", ctx.root.clone(), "--sudo"]
+    }
+    append_args(mut command, ctx.flags)
+    command.push(ctx.action.clone())
+    append_args(mut command, ctx.args)
+    if darwin { sudo_command(mac_sudo(), command, ctx.config)? }
+    else { checked(command, .{ mode: 0, key: "PATH", value: privileged_path()? })? }
+}
+
+fn archive_system(root: str, config: str, options: Vec<str>, darwin: bool) needs { Host, std.sys.Fs } fails { Exit } {
+    let command: Vec<str> = []
+    let settings = Command { key: "NIX_CONFIG", value: config.clone() }
+    if !darwin && exists(private_nix())? {
+        command = ["sudo", private_nix()]
+        settings = .{}
+    }
+    append_args(mut command, ["nix", "flake", "archive", "--no-update-lock-file"])
+    append_args(mut command, options)
+    command.push(root.clone())
+    let result = execute(command, settings)?
+    if result.err.contains("--accept-flake-config") {
+        Host.print(1, "Nix is ignoring this flake's binary cache configuration. Run `hey setup-caches --apply` to trust only the dotfiles-approved caches.\n")
+    }
+    if !result.out.trim().is_empty() { Host.print(0, "${result.out.trim()}\n") }
+    if !result.err.trim().is_empty() { Host.print(1, "${result.err.trim()}\n") }
+    if result.code != 0 {
+        if !result.err.contains("lock file contains unlocked input") { die(result.code, "nix flake archive failed")? }
+        Host.print(1, "hey re: continuing despite unlocked local input during pre-archive\n")
+    }
+}
+
+fn system_task(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    let root = project_root()?
+    let os = platform()
+    let darwin = os == "Darwin"
+    if !darwin && os != "Linux" { die(1, "hey: system rebuild requires Darwin or Linux")? }
+    if args[0] == "rollback" {
+        if args.len() != 1 { die(2, task_usage("rollback"))? }
+        if darwin { sudo_command(mac_sudo(), [current_rebuild(), "--rollback"], env("NIX_CONFIG"))? }
+        else { checked(["nixos-rebuild", "--sudo", "--rollback", "switch"], .{ mode: 0, key: "PATH", value: privileged_path()? })? }
+        return
+    }
+    let test_only = args[0] == "test"
+    let action = if test_only { "test" } else { args.get_cloned(1) ?? "switch" }
+    let start: u64 = if test_only || args.len() == 1 { 1 } else { 2 }
+    if !test_only { check_flake_lock(root)?; check_skills(root)? }
+    if action == "switch" { unpublished(root, "hey re: warning: activating commits not on origin/main; a rebuild from main will revert them until they are pushed:")? }
+    let config = if darwin { config_with_token()? } else { env("NIX_CONFIG") }
+    let options = dirty_options(root)?
+    let flags: Vec<str> = ["--no-write-lock-file"]
+    if agent_mode() { flags.push("--show-trace") }
+    append_args(mut flags, options)
+    archive_system(root, config, options, darwin)?
+    if darwin { checked(["bash", "$root/bin/hey.d/.lib/wait-homebrew-idle.sh"])? }
+    let host = requested_host()
+    let sudo = if action == "build" { "" } else if darwin { mac_sudo() } else { "sudo" }
+    let lease = acquire_lease("hey $action $host", sudo)?
+    let ctx = Rebuild { root: root.clone(), host, config, action: action.clone(), flags, args: args.slice(start, args.len()) }
+    try {
+        let report = memory_report(memory_values(), evaluator_lines(Host.pid())?, darwin, false)
+        for line in report { Host.print(1, "$line\n") }
+        run_platform(ctx, darwin)?
+    } catch {
+        Exit { code } => { release_lease(lease) catch { Exit { .. } => Host.print(1, "hey: cannot release $lease\n") }
+            fail Exit { code } }
+    }
+    release_lease(lease)?
+    if action == "switch" { unpublished(root, "hey re: activated commits not on origin/main; push them before another checkout rebuilds:")? }
+}

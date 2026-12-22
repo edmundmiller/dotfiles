@@ -1,0 +1,79 @@
+namespace hey.tests
+
+// A state is (first word, argc). Tail values are opaque: the ABI only
+// receives their count. Checking their indices distinguishes every position.
+@derive(Copy, Eq, Hash)
+priv struct Invocation { spelling: u64, argc: u64 }
+
+@derive(Copy)
+priv enum Mutation { None, WrongList, DropHelp, SwapArgs }
+
+@derive(Copy)
+priv struct Routes { mutation: Mutation }
+
+priv fn spellings() -> Vec<str> {
+    ["", "help", "-h", "--help", "re", "helpful", "--help=1", "--", "é"]
+}
+
+impl verify.Model<Invocation, u64> for Routes {
+    fn init(_m: Self, mut out: Vec<Invocation>) {
+        out.push(Invocation { spelling: 0, argc: 0 })
+    }
+    fn actions(_m: Self, s: Invocation, mut out: Vec<u64>) {
+        if s.argc == 0 {
+            for i in 0..spellings().len() { out.push(i) }
+        } else if s.argc < 16 { out.push(s.spelling) }
+    }
+    fn step(_m: Self, s: Invocation, a: u64) -> Option<Invocation> {
+        if a >= spellings().len() || s.argc >= 16 || (s.argc != 0 && a != s.spelling) { return .None }
+        .Some(Invocation { spelling: a, argc: s.argc + 1 })
+    }
+    fn check(m: Self, s: Invocation, mut broken: Vec<verify.FailureId>) {
+        let n = s.argc
+        let words = spellings()
+        let order: Vec<u64> = []
+        for _ in 0..=n { order.push(std.u64.MAX) }
+        let count = hey.route_arguments(words[s.spelling], mut order.items.slice_mut(0, n + 1), n, n + 1, n + 2)
+        // Corrupt only the observed output, never the expected route.
+        if m.mutation is .WrongList && n == 0 { order[0] = n + 1 }
+        if m.mutation is .DropHelp && n >= 2 && s.spelling < 4 { count -= 1 }
+        if m.mutation is .SwapArgs && n >= 2 && s.spelling >= 4 {
+            order[1] = 1
+            order[2] = 0
+        }
+        let expected: Vec<u64> = []
+        if n == 0 || (n == 1 && s.spelling < 4) {
+            expected.push(n)
+        } else {
+            expected.push(n + 1)
+            for i in 0..n {
+                if i != 0 || s.spelling >= 4 { expected.push(i) }
+            }
+            if s.spelling < 4 { expected.push(n + 2) }
+        }
+        if count != expected.len() || order.slice(0, count) != expected {
+            broken.push(verify.FailureId.invariant("dispatch", .Custom("wrong argv")))
+        }
+    }
+}
+
+impl verify.Named<u64> for Routes {
+    fn action_name(_m: Self, a: u64) -> str { "append $a" }
+}
+
+priv fn explore_routes(mutation: Mutation) -> verify.Proof<u64> {
+    verify.spec<Routes, Invocation, u64>(Routes { mutation }).try_explore(.{ name: "routing" }).verdict
+}
+
+test "all seven routing laws hold for the entire invocation model" {
+    let proof = explore_routes(.None)
+    assert proof is .Proved { stats: .Graph { states, edges, .. } } && states == 145 && edges == 144
+}
+
+test "wrong listing, dropped help and swapped operands violate routing" {
+    let mutations: Vec<Mutation> = [.WrongList, .DropHelp, .SwapArgs]
+    for mutation in mutations {
+        let proof = explore_routes(mutation)
+        verify.breaks("corrupt route", proof, .{ op: .Some("dispatch"), kind: .Some(.Custom("wrong argv")) }).assert_caught()
+    }
+}

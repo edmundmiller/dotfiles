@@ -1,0 +1,122 @@
+namespace hey
+
+fn absolute_path(path: str) -> str needs { Host } fails { Exit } {
+    if path.starts_with("/") { return path.clone() }
+    if Host.cwd() != 0 { die(1, "Cannot read working directory")? }
+    std.path.join(stream(0), path)
+}
+
+fn exists(path: str) -> bool needs { Host, std.sys.Fs } fails { Exit } {
+    std.sys.Fs.exists(path) catch {
+        std.sys.IoError { .. } => { die(1, "Cannot inspect $path")?; false }
+    }
+}
+
+fn protect_destination(path: str) needs { Host, std.sys.Fs } fails { Exit } {
+    if exists(path)? { die(1, "Destination already exists: $path; nothing will be replaced")? }
+}
+
+fn setup_xcode(args: Vec<str>) needs { Host, std.sys.Fs } fails { Exit } {
+    let usage = "Usage: hey-task xcode:setup <APP> [--apply] [--prompt-admin] [--install-to <PATH>]"
+    if args[0] != "xcode:setup" { die(2, usage)? }
+    let apply = false
+    let dialog = false
+    let app = ""
+    let dest = ""
+    let literal = false
+    let i: u64 = 1
+    while i < args.len() {
+        let arg = args[i].clone()
+        i += 1
+        if !literal && arg == "--" { literal = true; continue }
+        if !literal && (arg == "--help" || arg == "-h") { Host.print(0, "$usage\n"); return }
+        if !literal && arg == "--apply" && !apply { apply = true; continue }
+        if !literal && arg == "--prompt-admin" && !dialog { dialog = true; continue }
+        if !literal && (arg == "--install-to" || arg.starts_with("--install-to=")) {
+            if !dest.is_empty() { die(2, usage)? }
+            if arg == "--install-to" {
+                if i >= args.len() || args[i].starts_with("-") { die(2, usage)? }
+                dest = args[i].clone()
+                i += 1
+            } else { dest = arg[13..arg.len()].clone() }
+            if dest.is_empty() { die(2, usage)? }
+            continue
+        }
+        if (!literal && arg.starts_with("-")) || !app.is_empty() || arg.is_empty() { die(2, usage)? }
+        app = arg
+    }
+    if app.is_empty() { die(2, usage)? }
+    if platform() != "Darwin" { die(1, "Xcode setup is only supported on macOS")? }
+    app = absolute_path(app)?
+    let dev = "$app/Contents/Developer"
+    if !exists("$dev/usr/bin/xcodebuild")? {
+        die(1, "No full Xcode found at $app; pass the path to an installed Xcode.app")?
+    }
+    if !dest.is_empty() {
+        dest = absolute_path(dest)?
+        protect_destination(dest)?
+    }
+    let observed = execute(["/usr/bin/xcode-select", "-p"], .{ key: "DEVELOPER_DIR", unset: true })?
+    if observed.code != 0 { die(observed.code, observed.err)? }
+    let previous = observed.out.trim()
+    Host.print(0, "Current developer directory: $previous\nRequested developer directory: $dev\n")
+    if !dest.is_empty() { Host.print(0, "Move Xcode to: $dest\n") }
+    let live = Command { key: "DEVELOPER_DIR", value: dev.clone(), mode: 0 }
+    let quiet = Command { key: "DEVELOPER_DIR", value: dev.clone() }
+    if execute(["/usr/bin/xcodebuild", "-version"], live)?.code != 0 {
+        die(1, "Cannot run this Xcode; open it and complete its first-launch setup")?
+    }
+    if !apply {
+        Host.print(0, "Dry run. Use --apply to prepare Metal and select this Xcode; --prompt-admin allows an administrator dialog.\n")
+        return
+    }
+    let first: Vec<str> = ["/usr/bin/xcodebuild", "-checkFirstLaunchStatus"]
+    if execute(first, quiet)?.code != 0 {
+        if execute(["/usr/bin/xcodebuild", "-license", "check"], quiet)?.code != 0 {
+            die(1, "Review and accept Xcode's license in the app, then rerun hey xcode-setup")?
+        }
+        if dialog {
+            checked(["/usr/bin/osascript", "-e", "on run argv\n  do shell script \"/usr/bin/env \" & quoted form of (\"DEVELOPER_DIR=\" & item 1 of argv) & \" /usr/bin/xcodebuild -runFirstLaunch\" with administrator privileges\nend run", dev.clone()])?
+        } else {
+            checked(["sudo", "-n", "/usr/bin/env", "DEVELOPER_DIR=$dev", "/usr/bin/xcodebuild", "-runFirstLaunch"])?
+        }
+        if execute(first, live)?.code != 0 {
+            die(1, "Xcode first-launch setup is incomplete; inspect the output before retrying")?
+        }
+    }
+    let metal: Vec<str> = ["/usr/bin/xcrun", "--no-cache", "metal", "--version"]
+    if execute(metal, quiet)?.code != 0 {
+        if execute(["/usr/bin/xcodebuild", "-downloadComponent", "MetalToolchain"], live)?.code != 0 {
+            die(1, "Metal installation failed; inspect the output and rerun hey xcode-setup")?
+        }
+    }
+    if execute(metal, live)?.code != 0 {
+        die(1, "Metal is still unavailable; open Xcode Settings > Components and install Metal Toolchain")?
+    }
+    if !dest.is_empty() {
+        protect_destination(dest)?
+        Host.move_program()
+        let program = stream(0)
+        if dialog {
+            checked(["/usr/bin/osascript", "-e", "on run argv\n  do shell script quoted form of (item 3 of argv) & \" -n -T \" & quoted form of (item 1 of argv) & \" \" & quoted form of (item 2 of argv) with administrator privileges\nend run", app.clone(), dest.clone(), program])?
+        } else {
+            checked(["sudo", "-n", program, "-n", "-T", app.clone(), dest.clone()])?
+        }
+        if exists(app)? { die(1, "Xcode move did not remove the source; inspect source and destination before retrying")? }
+        dev = "$dest/Contents/Developer"
+        if !exists("$dev/usr/bin/xcodebuild")? {
+            die(1, "Xcode move did not produce a full app; inspect source and destination before retrying")?
+        }
+    }
+    if previous != dev {
+        if dialog {
+            checked(["/usr/bin/osascript", "-e", "on run argv\n  do shell script \"/usr/bin/xcode-select --switch \" & quoted form of (item 1 of argv) with administrator privileges\nend run", dev])?
+        } else {
+            checked(["sudo", "-n", "/usr/bin/xcode-select", "--switch", dev])?
+        }
+    }
+    if execute(metal, .{ key: "DEVELOPER_DIR", unset: true, mode: 0 })?.code != 0 {
+        die(1, "The selected Xcode cannot run Metal; inspect xcode-select -p")?
+    }
+    Host.print(0, "Xcode selected. Previous developer directory for rollback: $previous\n")
+}

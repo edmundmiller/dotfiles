@@ -1,0 +1,84 @@
+namespace hey
+
+test "memory warning thresholds round percent without overflowing 32 bits" {
+    assert memory_report([1000, 500, 1000, 500, 0], [], false, true).is_empty()
+    assert memory_report([1000, 500, 1000, 840, 0], [], false, true).is_empty()
+    assert memory_report([1000, 500, 1000, 850, 0], [], false, true) == ["swap is 85% full (850 MiB of 1000 MiB)"]
+    assert memory_report([4000000000, 2000000000, 4000000000, 3400000000, 0], [], false, true) == ["swap is 85% full (3400000000 MiB of 4000000000 MiB)"]
+    assert memory_report([1000, 50, 0, 0, 0], [], false, true) == ["only 50 MiB of 1000 MiB memory is available"]
+    assert memory_report([1005, 100, 0, 0, 0], [], false, true) == ["only 100 MiB of 1005 MiB memory is available"]
+    assert memory_report([1000, 500, 0, 0, 4], [], false, true) == ["macOS reports CRITICAL memory pressure"]
+    assert memory_report([1000, 500, 0, 0, 2], [], false, true) == ["macOS reports memory pressure (warn)"]
+    assert memory_report([1000, 500, 0, 0, 0], ["123 nix build .#darwinConfigurations.X.system"], false, true) == ["1 other full-system evaluation(s) running:", "123 nix build .#darwinConfigurations.X.system"]
+}
+
+test "Darwin swap is informational; only pressure adds a warning block" {
+    let header = "hey re: warning: this machine is under memory pressure; evaluation may be slow:"
+    let footer = "hey re: continuing; stop other Nix evaluations or agent sessions if this drags on."
+    assert memory_report([36864, 8000, 9216, 8682, 1], [], true, false) == ["hey re: swap: 8.5 of 9.0 GiB used"]
+    assert memory_report([36864, 8000, 7168, 6754, 2], [], true, false) == ["hey re: swap: 6.6 of 7.0 GiB used", header.clone(), "  - macOS reports memory pressure (warn)", footer.clone()]
+    assert memory_report([36864, 8000, 0, 0, 1], [], true, false).is_empty()
+    assert memory_report([36864, 8000, 9216, 8682, 0], [], false, false) == [header, "  - swap is 94% full (8682 MiB of 9216 MiB)", footer]
+}
+
+test "only one complete lowercase agents pin may be rewritten" {
+    let old = "1111111111111111111111111111111111111111"
+    let next = "abcdefabcdefabcdefabcdefabcdefabcdefabcd"
+    let url = "github:edmundmiller/agents-workspace/$old"
+    assert replace_workspace_pin("{}", next) is .None
+    assert replace_workspace_pin("$url $url", next) is .None
+    assert replace_workspace_pin("${url}a", next) is .None
+    assert replace_workspace_pin("${url}g", next) is .None
+    assert replace_workspace_pin("\"$url?dir=app\"", next) is .Some(text) && text == "\"github:edmundmiller/agents-workspace/$next?dir=app\""
+    assert !valid_revision("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+    assert !valid_revision("gggggggggggggggggggggggggggggggggggggggg")
+    assert !valid_revision(old[0..39])
+    assert !valid_revision("${old}a")
+}
+
+test "a shared revision is replaced only under the selected input" {
+    let text = "one.url = \"old\";\n  two = {\n    url = \"old\";\n  };\nthree.url = \"old\";\n"
+    assert replace_inline_pin(mut text, "two", "old", "fresh")
+    assert text == "one.url = \"old\";\n  two = {\n    url = \"fresh\";\n  };\nthree.url = \"old\";\n"
+    assert !replace_inline_pin(mut text, "missing", "old", "oops")
+}
+
+test "upstream report sorts packages and suppresses versionless noise" {
+    let have: Map<str, str> = Map.new()
+    have.insert("niri", "1")
+    have.insert("git", "2")
+    have.insert("wrapper", "")
+    have.insert("mpvc", "1.4")
+    let latest: Map<str, str> = Map.new()
+    latest.insert("niri", "1")
+    latest.insert("git", "3")
+    latest.insert("wrapper", "")
+    assert package_report("host", have, latest, false) == "git   2 -> 3\nmpvc  1.4 -> gone upstream\n\n2 of 3 behind. `hey update` to catch up.\n"
+    assert package_report("host", have, latest, true) == "git      2 -> 3\nmpvc     1.4 -> gone upstream\nniri     1\nwrapper  \n"
+    assert package_report("host", have, have, false) == "Nothing has moved on without you.\n"
+}
+
+test "input globs match Unicode characters and never expand shell syntax" {
+    assert input_matches("nix*?s", "nixpkgs")
+    assert input_matches("a?z", "aéz")
+    assert !input_matches("a?z", "az")
+    assert !input_matches("[ab]", "a")
+    assert input_matches("**", "")
+}
+
+test "shell quoting preserves a large multiline argument and prevents substitution" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("hey-quote")?
+        defer { temp.close_quiet() }
+        let marker = temp.join("must-not-exist")?
+        let text = ""
+        for _ in 0..2500 { text.push("a'b $$x \\ é\n") }
+        text.push("$$(touch $marker)")
+        let cmd = std.sys.command("/bin/sh")
+        cmd.args = ["-c", "printf '%s' ${shell_quote(text)}"]
+        let result = std.sys.Process.run_status(cmd)?
+        assert result.status is .Code { code: 0 }
+        assert result.stdout == text
+        assert !std.sys.Fs.exists(marker)?
+    }
+}

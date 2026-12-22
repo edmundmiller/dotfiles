@@ -1,0 +1,129 @@
+namespace hey
+
+fn snapshot_storage() -> str { "/tmp" }
+fn validation_memory() -> str { "/proc/meminfo" }
+
+fn nonce() -> str needs { Host, std.sys.Random } fails { Exit } {
+    let id = std.Uuid.v4() catch { std.os.Errno { .. } => { die(1, "Cannot create snapshot identifier")?; return "" } }
+    id.text()
+}
+
+fn encode_program(program: str) -> str {
+    let n = std.enc.base64_encoded_len(program.len(), .Standard)
+    let buffer = std.bytes.Bytes.zeroed(n)
+    let _ = std.enc.base64_encode_into(program, .Standard, mut buffer.slice_mut(0, n))
+    buffer.to_str() ?? ""
+}
+
+struct Snapshot {
+    root: str, directory: str, revision: str, release: str, id: str, local: bool,
+}
+
+fn validation_submission(job: Snapshot, src: Source, digest: str) -> str needs { Host, std.sys.Fs, std.sys.Random } fails { Exit } {
+    let report = "${snapshot_storage()}/dotfiles-validation-${src.user}-${job.revision}-${nonce()?}"
+    let unit = "nuc-validation-${job.id}.service"
+    Host.print(0, "NUC_VALIDATION_REPORT_DIR=$report\nNUC_VALIDATION_UNIT=$unit\n")
+    let finalizer = worker(job.root, "nuc-validation-finalizer.sh", [report.clone(), job.release.clone()])?
+    let runner = worker(job.root, "nuc-validation.sh", [
+        job.directory.clone(), digest.clone(), report.clone(), validation_memory(), "16777216",
+        "max-jobs = 1\ncores = 2", "${snapshot_storage()}/dotfiles-nuc-validation.lock",
+        "full", "3", "python3", "scripts/validation.py", "--full",
+        "nixos", "4", "python3", "scripts/validation.py", "--platform", "nixos",
+        "flake-check", "5", "nix", "flake", "check", "--keep-going", "-L",
+    ])?
+    let encoded = encode_program(finalizer)
+    let stop = "--property=ExecStopPost=/bin/sh -c \"printf '%s' '$encoded' | base64 --decode | bash\""
+    let service = "uid=\"$$(id -u)\"; export XDG_RUNTIME_DIR=\"$${XDG_RUNTIME_DIR:-/run/user/$$uid}\"; export DBUS_SESSION_BUS_ADDRESS=\"$${DBUS_SESSION_BUS_ADDRESS:-unix:path=$$XDG_RUNTIME_DIR/bus}\"; "
+    service.push(shell_command(["systemd-run", "--user", "--wait", "--collect", "--unit=$unit",
+        "--property=MemoryHigh=10G", "--property=MemoryMax=12G", "--property=OOMPolicy=continue",
+        stop, "bash", "-c", runner]))
+    worker(job.root, "nuc-validation-submission.sh", [job.directory.clone(), job.revision.clone(), digest.clone(), report, unit, encode_program(service), job.release.clone(), "user service: MemoryHigh=10G MemoryMax=12G"])?
+}
+
+fn capture_tree(root: str, src: Source, index: str) -> str needs { Host } fails { Exit } {
+    if !src.dirty {
+        return checked_revision(output(["git", "-C", root.clone(), "rev-parse", "${src.head}^{tree}"])?)?
+    }
+    let options = Command { mode: 0, key: "GIT_INDEX_FILE", value: index.clone() }
+    checked(["git", "-C", root.clone(), "read-tree", src.head.clone()], options)?
+    checked(["git", "-C", root.clone(), "add", "-A", "--", "."], options)?
+    options.mode = 1
+    let tree = execute(["git", "-C", root.clone(), "write-tree"], options)?
+    if tree.code != 0 { die(tree.code, tree.err)? }
+    checked_revision(tree.out.trim())?
+}
+
+fn transfer(job: Snapshot, src: Source) -> str needs { Host, std.sys.Env, std.sys.Fs } fails { Exit } {
+    let tmp = std.r#test.TempDir.with_prefix("hey-snapshot") catch { std.sys.IoError { .. } => { die(1, "Cannot create snapshot directory")?; return "" } }
+    defer { tmp.close_quiet() }
+    let index = "${tmp.path()}/index"
+    let archive = "${tmp.path()}/snapshot.tar"
+    let digest = capture_tree(job.root, src, index)?
+    let revision = if src.dirty { digest.clone() } else { src.head.clone() }
+    checked(["git", "-C", job.root.clone(), "archive", "--format=tar", "--output", archive.clone(), revision])?
+    checked(transport(job.local, ["tar", "--exclude=.nuc-deploy-active", "-xf", "-", "-C", job.directory.clone()]), .{ mode: 0, input: archive })?
+    if src.dirty && capture_tree(job.root, src, index)? != digest {
+        die(1, "NUC snapshot source changed while it was being transferred; retry from a stable worktree")?
+    }
+    checked(transport(job.local, ["bash", "${job.directory}/bin/write-nuc-deploy-revision", job.directory.clone(), job.revision.clone()]))?
+    move digest
+}
+
+fn activating(action: str) -> bool {
+    action == "switch" || action == "dry-activate" || action == "test"
+}
+
+fn prepare_operation(job: Snapshot, src: Source, action: str, target: str) -> str needs { Host, std.sys.Env, std.sys.Fs, std.sys.Random } fails { Exit } {
+    checked(transport(job.local, ["touch", "${job.directory}/.nuc-deploy-active"]))?
+    let digest = transfer(job, src)?
+    if action == "validate" { return validation_submission(job, src, digest)? }
+    let args: Vec<str> = [job.directory.clone(), job.release.clone(), privilege_program(), "nix-private-github"]
+    if activating(action) { source_flags(mut args, src) }
+    if action == "vm" {
+        append_args(mut args, ["nix", "build", "${job.directory}#nixosConfigurations.$target.config.system.build.vm"])
+    } else {
+        append_args(mut args, ["nixos-rebuild", action.clone(), "--flake", "${job.directory}#$target"])
+    }
+    rebuild_options(mut args)
+    worker(job.root, "nuc-lifecycle.sh", args)?
+}
+
+fn snapshot(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random } fails { Exit } {
+    let usage = "Usage: hey nuc-wt [dry-activate|test|switch|build|vm|validate] [configuration]"
+    let action = args.get_cloned(1) ?? "dry-activate"
+    let target = args.get_cloned(2) ?? "nuc"
+    let names: Vec<str> = ["nuc", "nuc-buzz-scintillate", "nuc-buzz-scintillate-finn", "nuc-buzz-scintillate-finn-amosburton", "nuc-buzz-scintillate-finn-amosburton-anne"]
+    if action == "-h" || action == "--help" { Host.print(0, "$usage\n"); return }
+    if args[0] != "nuc:worktree" || args.len() > 3 || !valid_action(action) || !names.contains(target) { die(2, usage)? }
+    let root = project_root()?
+    let src = observe_source(root, activating(action))?
+    let local = action == "validate" && on_nuc()
+    let hostname = output(transport(local, ["hostname", "-s"]))?
+    let os = output(transport(local, ["uname", "-s"]))?
+    checked(transport(local, ["uname", "-a"]))?
+    Host.print(0, "hostname=$hostname\n")
+    if hostname != "nuc" || os != "Linux" {
+        die(1, "NUC target identity check failed; expected nuc on Linux before any snapshot or deployment operation")?
+    }
+    let id = nonce()?
+    let phase = if src.dirty { "dirty" } else { "clean" }
+    let revision = if src.dirty { "${src.head}-dirty" } else { src.head.clone() }
+    let storage = snapshot_storage()
+    let directory = "$storage/dotfiles-worktree-${src.user}-${src.head}-$phase-$id"
+    Host.print(0, "NUC_WORKTREE_REMOTE_DIR=$directory\n")
+    let pruner = "$root/bin/prune-nuc-deploy-snapshots"
+    let release = worker(root, "nuc-release.sh", [directory.clone(), src.user.clone(), storage.clone(), "5", read_file(pruner)?])?
+    checked(transport(local, ["bash", "-s", "--", storage, src.user.clone(), "4"]), .{ mode: 0, input: pruner })?
+    checked(transport(local, ["mkdir", "--", directory.clone()]))?
+    // Until the complete command is rendered the client owns the lease. After
+    // submission, only the worker can safely release it (including lost SSH).
+    let job = Snapshot { root, directory, revision, release, id, local }
+    let command = prepare_operation(job, src, action, target) catch {
+        Exit { code } => {
+            let _ = execute(transport(local, ["bash", "-c", job.release.clone()]), .{ mode: 0 })?
+            fail Exit { code }
+        }
+    }
+    checked(transport(local, ["bash", "-c", command]))?
+    if action == "switch" || action == "test" { post_deploy(local)? }
+}

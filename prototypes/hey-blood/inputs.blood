@@ -1,0 +1,80 @@
+namespace hey
+
+fn reject_conflicts(args: Vec<str>, message: str) needs { Host } fails { Exit } {
+    let result = execute(args, .{})?
+    if result.code == 0 {
+        Host.print(0, result.out)
+        die(1, message)?
+    }
+    if result.code != 1 { die(result.code, result.err)? }
+}
+
+fn check_flake_lock(root: str) needs { Host } fails { Exit } {
+    let markers = "^<{7}|^={7}|^>{7}"
+    reject_conflicts(["grep", "-nE", markers.clone(), "$root/flake.lock"], "flake.lock contains git conflict markers; resolve them first")?
+    if execute(["jq", "empty", "$root/flake.lock"], .{})?.code != 0 {
+        die(1, "flake.lock is not valid JSON; check for corruption or conflict markers")?
+    }
+    reject_conflicts(["git", "-C", root.clone(), "grep", "-nE", markers, "--", "*.nix", "*.json", "*.jsonc", "*.yml", "*.yaml", "*.toml"], "tracked config files contain conflict markers; resolve them first")?
+}
+
+// Match only * and ?; bracket expressions and backslashes remain literal.
+// Backtrack to the most recent star, never recursively expand a pattern.
+fn input_matches(pattern: str, name: str) -> bool {
+    let p: Vec<std.text.Char> = []
+    let s: Vec<std.text.Char> = []
+    for c in pattern.chars() { p.push(c) }
+    for c in name.chars() { s.push(c) }
+    let i: u64 = 0
+    let j: u64 = 0
+    let star: u64 = 0
+    let retry: u64 = 0
+    while j < s.len() {
+        if i < p.len() && p[i] == '*' {
+            i += 1
+            star = i
+            retry = j
+        } else if i < p.len() && (p[i] == '?' || p[i] == s[j]) {
+            i += 1
+            j += 1
+        } else if star != 0 {
+            retry += 1
+            j = retry
+            i = star
+        } else { return false }
+    }
+    while i < p.len() && p[i] == '*' { i += 1 }
+    i == p.len()
+}
+
+fn patterned(specs: Vec<str>) -> bool {
+    for spec in specs {
+        if spec.starts_with("!") || spec.contains("*") || spec.contains("?") { return true }
+    }
+    false
+}
+
+fn select_inputs(root: str, specs: Vec<str>) -> Vec<str> needs { Host } fails { Exit } {
+    if !patterned(specs) { return specs.clone() }
+    check_flake_lock(root)?
+    let names = output(["jq", "-er", ".nodes[.root].inputs | keys[]", "$root/flake.lock"])?.lines()
+    let selected: Vec<str> = []
+    if specs[0].starts_with("!") { selected = names.clone() }
+    for spec in specs {
+        if spec.starts_with("!") {
+            let excluded = spec[1..spec.len()].clone()
+            selected = selected.filter { name => !input_matches(excluded, name) }
+        } else {
+            let found = false
+            for name in names {
+                if input_matches(spec, name) {
+                    found = true
+                    if !selected.contains(name) { selected.push(name.clone()) }
+                }
+            }
+            if !found { die(1, "hey: no matching flake inputs: $spec")? }
+        }
+    }
+    if selected.is_empty() { die(1, "hey: no matching flake inputs")? }
+    move selected
+}

@@ -1,0 +1,129 @@
+namespace hey
+
+extern service Host {
+    fn count() -> u64 = "hey_argc"
+    fn arg(index: u64) = "hey_argument"
+    fn stream(index: u8, mut bytes: [u8]) -> u64 = "hey_stream"
+    fn print(err: u8, text: [u8]) = "hey_print"
+    fn getenv(name: [u8]) -> u8 = "hey_getenv"
+    fn pid() -> u64 = "hey_pid"
+    fn alive(pid: u64) -> u8 = "hey_alive"
+    fn tty(fd: u8) -> u8 = "hey_tty"
+    fn rom() = "hey_rom"
+    fn auth_status(state: u8) = "hey_auth_status"
+    fn memory(mut values: [u64]) = "hey_memory"
+    fn identity(path: [u8]) = "hey_identity"
+    fn reclaim(path: [u8], dest: [u8], token: [u8]) -> u8 = "hey_reclaim"
+    fn move_program() = "hey_move_program"
+    fn platform() = "hey_platform"
+    fn executable(path: [u8]) -> u8 = "hey_executable"
+    fn read_line() -> u8 = "hey_read_line"
+    fn hostname() = "hey_hostname"
+    fn cwd() -> u8 = "hey_cwd"
+    fn chdir(path: [u8]) -> u8 = "hey_chdir"
+    fn spawn(words: [u8], mode: u8, key: [u8], value: [u8], unset: u8, input: [u8]) -> u8 = "hey_spawn"
+}
+
+@derive(Copy)
+struct Exit { code: u8 }
+struct Process { code: u8, out: str, err: str }
+struct Command {
+    mode: u8 = 1,
+    key: str = "",
+    value: str = "",
+    unset: bool = false,
+    input: str = "",
+}
+
+fn stream(index: u8) -> str needs { Host } {
+    let bytes = std.bytes.Bytes.new()
+    let n = Host.stream(index, mut bytes.slice_mut(0, 0))
+    if n == 0 { return "" }
+    bytes.resize(n, 0)
+    let _ = Host.stream(index, mut bytes.slice_mut(0, n))
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+fn env(name: str) -> str needs { Host } {
+    let _ = Host.getenv(name)
+    stream(0)
+}
+
+fn die(code: u8, message: str) needs { Host } fails { Exit } {
+    if !message.is_empty() { Host.print(1, "$message\n") }
+    fail Exit { code }
+}
+
+fn execute(args: Vec<str>, options: Command) -> Process needs { Host } fails { Exit } {
+    if args.is_empty() { die(126, "hey: subprocess needs an executable")? }
+    let words = std.bytes.Bytes.new()
+    for arg in args {
+        if arg.contains("\0") { die(126, "hey: invalid subprocess argument")? }
+        words.push_str(arg)
+        words.push_byte(0)
+    }
+    let remove: u8 = if options.unset { 1 } else { 0 }
+    let code = Host.spawn(words.view_of(), options.mode, options.key, options.value, remove, options.input)
+    Process { code, out: stream(0), err: stream(1) }
+}
+
+fn output(args: Vec<str>) -> str needs { Host } fails { Exit } {
+    let result = execute(args, .{})?
+    if result.code != 0 { die(result.code, result.err)? }
+    result.out.trim()
+}
+
+fn config_with_token() -> str needs { Host } fails { Exit } {
+    let existing = env("NIX_CONFIG")
+    let auth = execute(["gh", "auth", "token"], .{})?
+    let token = auth.out.trim()
+    if auth.code != 0 || token.is_empty() { return existing }
+    let line = "access-tokens = github.com=$token"
+    if existing.is_empty() { line } else { "$existing\n$line" }
+}
+
+fn project_root() -> str needs { Host, std.sys.Fs } fails { Exit } {
+    let selected = env("MISE_PROJECT_ROOT")
+    if !selected.is_empty() { return selected }
+    if Host.cwd() != 0 { die(1, "hey: cannot read working directory")? }
+    let root = stream(0)
+    for _ in 0..=256 {
+        if std.sys.Fs.exists("$root/flake.nix") ?? false { return root }
+        let parent = std.path.parent(root) ?? break
+        if parent == root { break }
+        root = parent
+    }
+    die(1, "Run this task in the dotfiles checkout, or use mise --cd <checkout> run <task>")?
+    ""
+}
+
+fn run_task(family: str) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random } fails { Exit } {
+    let args: Vec<str> = []
+    for i in 0..Host.count() {
+        Host.arg(i)
+        args.push(stream(0))
+    }
+    if args.is_empty() { die(2, "Usage: hey-task <task>")? }
+    match family {
+        "prepare" => match args[0] {
+            "sup" => sup(args)?,
+            "agents:prepare" => prepare_workspace(args)?,
+            _ => die(2, "Unknown prepare task: ${args[0]}")?,
+        },
+        "task" => main_task(args)?,
+        "nuc" => nuc(args)?,
+        "snapshot" => snapshot(args)?,
+        "macos" => setup_xcode(args)?,
+        "desktop" => desktop(args)?,
+        _ => die(2, "Unknown task family: $family")?,
+    }
+}
+
+/// Return status plus one: zero is reserved for a failed Blood ABI call.
+@export("hey_task")
+pub fn hey_task(family: [u8]) -> u32 {
+    provide { Host, std.sys.Host } {
+        run_task(std.text.from_utf8_slice(family) ?? return 3) catch { Exit { code } => return code.to_u32() + 1 }
+        1
+    }
+}

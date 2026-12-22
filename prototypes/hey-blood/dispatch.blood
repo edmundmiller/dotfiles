@@ -1,0 +1,39 @@
+namespace hey
+
+// Only the first word is syntax. Invalid UTF-8 is an ordinary task name.
+priv fn requests_help(first: [u8]) -> bool {
+    let word = std.text.from_utf8_slice(first) ?? return false
+    word.is_empty() || word == "help" || word == "-h" || word == "--help"
+}
+
+/// Write indices into the original argv or the three supplied literals.
+/// The output slice has one extra slot for the inserted word.
+@export("hey_dispatch")
+pub fn hey_dispatch(first: [u8], mut args: [u64], tasks: u64, run: u64, help: u64) -> u64 {
+    route_arguments(first, mut args, tasks, run, help)
+}
+
+/// Preserve original argument positions; the last slot accommodates an inserted word.
+pub fn route_arguments(first: [u8], mut args: [u64], tasks: u64, run: u64, help: u64) -> u64 {
+    let count = args.len() - 1
+    let is_help = count == 0 || requests_help(first)
+    if is_help && count <= 1 {
+        args[0] = tasks
+        return 1
+    }
+    args[0] = run
+    let skip: u64 = if is_help { 1 } else { 0 }
+    for i in skip..count {
+        args[i + 1 - skip] = i
+    }
+    if is_help {
+        args[count] = help
+    }
+    count + 1
+}
+
+test "task help preserves the tail and appends help" {
+    let args: Vec<u64> = [0, 0, 0, 0]
+    let n = hey_dispatch("help", mut args.items.slice_mut(0, 4), 3, 4, 5)
+    assert n == 4 && args[0] == 4 && args[1] == 1 && args[2] == 2 && args[3] == 5
+}

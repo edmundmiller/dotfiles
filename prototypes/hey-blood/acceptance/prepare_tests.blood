@@ -1,0 +1,81 @@
+namespace acceptance
+
+priv fn prepare_case(args: Vec<str>, condition: str, status: u8) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+    let temp = std.r#test.TempDir.with_prefix("hey prepare")?
+    defer { temp.close_quiet() }
+    run_prepare_case(temp.path(), args, condition, status)?
+}
+
+priv fn run_prepare_case(root: str, args: Vec<str>, condition: str, status: u8) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+    let old = "1111111111111111111111111111111111111111"
+    let rev = "abcdefabcdefabcdefabcdefabcdefabcdefabcd"
+    let source = "url = \"github:edmundmiller/agents-workspace/$old\";\n"
+    std.sys.write_text("$root/flake.nix", source)?
+    std.sys.write_text("$root/flake.lock", "{}\n")?
+    std.sys.write_text("$root/log", "")?
+    std.sys.write_text("$root/git", "#!/bin/sh\nprintf 'git %s %s\\n' \"$$2\" \"$$3\" >>log\ncase $$3 in status) if [ \"$$2\" = \"$$DIRTY\" ]; then echo ' M notes'; fi;; rev-parse) echo \"$$REV\";; *) exit 99;; esac\n")?
+    std.sys.write_text("$root/gh", "#!/bin/sh\necho gh >>log\necho fixture-token\n")?
+    std.sys.write_text("$root/nix", "#!/bin/sh\necho \"nix $$*\" >>log\n[ \"$$NIX_CONFIG\" = 'caller-setting = keep\naccess-tokens = github.com=fixture-token' ] || exit 98\nif [ \"$$FAIL\" = yes ]; then exit 23; fi\necho updated >flake.lock\n")?
+    let setup = std.sys.command("/bin/sh")
+    setup.cwd = root.clone()
+    setup.args = ["-ec", "chmod +x git gh nix"]
+    assert std.sys.Process.run_status(setup)?.status is .Code { code: 0 }
+    let here = std.sys.Env.var("PWD") ?? ""
+    let cmd = std.sys.command("$here/bin/prepare")
+    cmd.cwd = root.clone()
+    cmd.args = ["agents:prepare"]
+    for arg in args { cmd.args.push(arg.clone()) }
+    let workspace = if args.is_empty() { "$root/src/personal/agents-workspace" } else { "$root/workspace" }
+    let dirty = if condition == "root" { root.clone() } else if condition == "workspace" { workspace.clone() } else { "" }
+    let head = if condition == "invalid" { "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } else { rev.clone() }
+    cmd.env = .Some(["PATH=$root", "HOME=$root", "MISE_PROJECT_ROOT=$root", "NIX_CONFIG=caller-setting = keep", "DIRTY=$dirty", "REV=$head", "FAIL=$condition"])
+    cmd.timeout_ns = 10000000000
+    let result = std.sys.Process.run_status(cmd)?
+    assert result.status == std.sys.Exit.Code { code: status }
+    let log = std.sys.Fs.read_text("$root/log")?
+    let pin = std.sys.Fs.read_text("$root/flake.nix")?
+    let lock = std.sys.Fs.read_text("$root/flake.lock")?
+    assert !result.stdout.contains("fixture-token") && !result.stderr.contains("fixture-token") && !log.contains("fixture-token")
+    if status == 0 || status == 23 {
+        assert log == "git $workspace status\ngit $root status\ngit $workspace rev-parse\ngh\nnix flake update agents-workspace\n"
+        assert pin == "url = \"github:edmundmiller/agents-workspace/$rev\";\n"
+        if status == 0 { assert lock == "updated\n" && result.stdout.contains("separate approval") }
+        else {
+            assert lock == "{}\n" && result.stderr.contains("Review local pin changes")
+            assert !result.stdout.contains("Prepared agents-workspace pin")
+        }
+    } else {
+        assert pin == source && lock == "{}\n"
+        let first = "git $workspace status\n"
+        let both = "${first}git $root status\n"
+        if status == 2 { assert log.is_empty() }
+        else if condition == "workspace" { assert log == first }
+        else if condition == "root" { assert log == both }
+        else { assert log == "${both}git $workspace rev-parse\n" }
+    }
+}
+
+test "prepare accepts default, inline, and separate workspace paths; auth reaches only the update" {
+    provide { std.sys.Host } {
+        prepare_case([], "", 0)?
+        prepare_case(["--workspace=workspace"], "", 0)?
+        prepare_case(["--workspace", "workspace"], "", 0)?
+        prepare_case(["--workspace", "workspace"], "yes", 23)?
+    }
+}
+
+test "dirty repositories and invalid revisions prevent pin writes before authentication" {
+    provide { std.sys.Host } {
+        for condition in ["workspace", "root", "invalid"] {
+            prepare_case(["--workspace", "workspace"], condition, 1)?
+        }
+    }
+}
+
+test "prepare rejects rollout flags, commit messages and missing workspace values before git" {
+    provide { std.sys.Host } {
+        prepare_case(["--deploy-mode", "switch"], "", 2)?
+        prepare_case(["chore: bump agents-workspace"], "", 2)?
+        prepare_case(["--workspace"], "", 2)?
+    }
+}

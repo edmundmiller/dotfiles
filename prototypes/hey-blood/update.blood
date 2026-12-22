@@ -1,0 +1,94 @@
+namespace hey
+
+fn nix_literal(value: str) -> str {
+    std.json.encode(value).replace("$${", "\\$${")
+}
+
+fn replace_inline_pin(mut source: str, name: str, old: str, uri: str) -> bool {
+    if old.is_empty() { return false }
+    let quoted = nix_literal(name)
+    let before = nix_literal(old)
+    let lines = source.split("\n")
+    let inside = false
+    for i in 0..lines.len() {
+        let line = lines[i].trim()
+        let direct = line.starts_with("$name.url") || line.starts_with("$quoted.url")
+        if !inside && line.contains("{") && (line.starts_with("$name =") || line.starts_with("$name=") || line.starts_with("$quoted =") || line.starts_with("$quoted=")) {
+            inside = true
+        }
+        if (inside || direct) && line.contains(before) {
+            lines[i] = lines[i].replace(before, nix_literal(uri))
+            source = std.text.join(lines, "\n")
+            return true
+        }
+        if line.starts_with("};") { inside = false }
+    }
+    false
+}
+
+fn override_input(root: str, spec: str, mut source: str, mut command: Vec<str>) needs { Host } fails { Exit } {
+    let eq = spec.find("=") ?? spec.len()
+    let at = spec.find("@") ?? spec.len()
+    let sep = std.num.min(eq, at)
+    let invalid = "Malformed input spec: $spec"
+    if sep == 0 || sep + 1 >= spec.len() { die(2, invalid)? }
+    let name = spec[0..sep].clone()
+    for c in name.chars() {
+        if !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '.' && c != '-' && c != '_' { die(2, invalid)? }
+    }
+    let uri = spec[sep + 1..spec.len()].clone()
+    if sep == at {
+        let query = ".nodes[.nodes[.root].inputs[$$name]] as $$n | select($$n != null) | ($$n.original // {}) as $$o | if $$o.type == \"indirect\" and ($$o.id // \"\") != \"\" then \"\\($$o.id)/\\($$rev)\\t\" elif ($$o.type // \"\") != \"\" and ($$o.owner // \"\") != \"\" and ($$o.repo // \"\") != \"\" then (if ($$o.dir // \"\") != \"\" then \"?dir=\\($$o.dir)\" else \"\" end) as $$dir | (if ($$o.rev // \"\") != \"\" then $$o.rev elif (($$o.ref // \"\") | test(\"^[vV]?[0-9]\")) then $$o.ref else \"\" end) as $$pin | \"\\($$o.type):\\($$o.owner)/\\($$o.repo)/\\($$rev)\\($$dir)\\t\" + (if $$pin != \"\" then \"\\($$o.type):\\($$o.owner)/\\($$o.repo)/\\($$pin)\\($$dir)\" else \"\" end) else empty end"
+        let result = execute(["jq", "-er", "--arg", "name", name.clone(), "--arg", "rev", uri, query, "$root/flake.lock"], .{})?
+        if result.code != 0 { die(1, "hey: cannot resolve flake input for @rev override: $name")? }
+        let pair = result.out.trim().split("\t")
+        uri = pair[0].clone()
+        if pair.len() == 2 && replace_inline_pin(mut source, name, pair[1], uri) {
+            command.push(name)
+            return
+        }
+    }
+    append_args(mut command, ["--override-input", name, uri])
+}
+
+fn update_inputs(args: Vec<str>) needs { Host, std.sys.Fs } fails { Exit } {
+    let specs: Vec<str> = []
+    let override = false
+    let literal = false
+    for i in 1..args.len() {
+        let arg = args[i].clone()
+        if !literal && arg == "--" { literal = true; continue }
+        if !literal && (arg == "-o" || arg == "--override") && !override { override = true; continue }
+        if (!literal && arg.starts_with("-")) || arg == "!" { die(2, "Usage: hey update [-o] [INPUTS]...")? }
+        specs.push(arg)
+    }
+    if override && specs.is_empty() { die(2, "Usage: hey update -o INPUT@REV or INPUT=URI")? }
+    let root = project_root()?
+    enter(root)?
+    if override {
+        check_flake_lock(root)?
+        let path = "$root/flake.nix"
+        let original = read_file(path)?
+        let next = original.clone()
+        let command: Vec<str> = ["nix", "flake", "update", "--refresh"]
+        for spec in specs { override_input(root, spec, mut next, mut command)? }
+        let opts = nix_options(config_with_token()?, 0)
+        if next != original { write_file(path, next)? }
+        checked(command, opts) catch {
+            Exit { code } => {
+                if next != original { write_file(path, original)? }
+                fail Exit { code }
+            }
+        }
+    } else if patterned(specs) {
+        let selected = select_inputs(root, specs)?
+        Host.print(0, "> Updating matching inputs:\n")
+        for name in selected { Host.print(0, "  - $name\n") }
+        let command: Vec<str> = ["nix", "flake", "update"]
+        append_args(mut command, selected)
+        checked(command, nix_options(config_with_token()?, 0))?
+    } else if specs.is_empty() { checked(["nix", "flake", "update"])? }
+    else {
+        for name in specs { checked(["nix", "flake", "update", name.clone()])? }
+    }
+}

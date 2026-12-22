@@ -1,0 +1,145 @@
+namespace hey
+
+fn json_field(data: str, query: str) -> str needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    let tmp = std.r#test.TempDir.with_prefix("hey-json") catch { std.sys.IoError { .. } => { die(1, "Cannot create JSON directory")?; return "" } }
+    defer { tmp.close_quiet() }
+    let path = "${tmp.path()}/value.json"
+    write_file(path, data)?
+    output(["jq", "-er", query.clone(), path])?
+}
+
+fn sudo_cached(sudo: str, path: str) -> bool needs { Host } fails { Exit } {
+    execute(["/usr/bin/env", "PATH=$path", sudo.clone(), "-n", "true"], .{})?.code == 0
+}
+
+fn prime_sudo(sudo: str) needs { Host, std.sys.Fs } fails { Exit } {
+    if sudo.is_empty() || Host.tty(0) == 0 { return }
+    let path = privileged_path()?
+    if !sudo_cached(sudo, path)? {
+        Host.print(1, "hey: enter your sudo password now; hey keeps it cached and continues once the lock frees\n")
+        Host.auth_status(2)
+        let auth = execute(["/usr/bin/env", "PATH=$path", sudo.clone(), "-v"], .{ mode: 0 })?
+        Host.auth_status(0)
+        if auth.code != 0 {
+            Host.print(1, "hey: sudo is not cached; the rebuild will ask again once the lock frees\n")
+            return
+        }
+    }
+    let keep = "(while kill -0 \"$$1\" 2>/dev/null && \"$$2\" -n -v 2>/dev/null; do sleep 50; done) </dev/null >/dev/null 2>&1 &"
+    checked(["/usr/bin/env", "PATH=$path", "/bin/sh", "-c", keep, "hey-sudo-keepalive", "${Host.pid()}", sudo.clone()], .{})?
+}
+
+fn sudo_command(sudo: str, args: Vec<str>, config: str) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    let path = privileged_path()?
+    let session = env("REX_SESSION")
+    let anchor = env("REX_BLOCK")
+    let eligible = env("HEY_REX") != "0" && !session.is_empty() && Host.tty(0) == 0 && command_exists("rex")
+    let command: Vec<str> = ["/usr/bin/env", "PATH=$path", sudo.clone()]
+    append_args(mut command, args)
+    if !eligible || sudo_cached(sudo, path)? {
+        checked(command, .{ mode: 0, key: "NIX_CONFIG", value: config.clone() })?
+        return
+    }
+    Host.print(1, "hey: sudo needs a password; enter it in the Rex pane that opens beside this one.\n")
+    let split: Vec<str> = ["rex", "split", "-s", session.clone()]
+    if !anchor.is_empty() { append_args(mut split, ["-b", anchor]) }
+    append_args(mut split, ["--wait", "--keep-open", "--json", "--label", "hey: sudo", "--shell", "none", "--"])
+    append_args(mut split, command)
+    Host.auth_status(1)
+    let result = execute(split, .{ key: "PATH", value: path })?
+    Host.auth_status(0)
+    let block = json_field(result.out, ".block_ids[0] | select(type == \"string\" and length > 0)")?
+    let capture = execute(["rex", "capture", "-s", session.clone(), "-b", block.clone(), "--trim"], .{})?
+    if capture.code == 0 { Host.print(0, capture.out) }
+    else { Host.print(1, "hey: sudo pane output could not be captured: ${capture.err}\n") }
+    let close: Vec<str> = ["rex", "block", "close", "-s", session.clone(), block.clone()]
+    let _ = execute(close, .{})?
+    let inventory = output(["rex", "block", "ls", "-s", session, "--json"])?
+    let absent = json_field(inventory, ".blocks | select(type == \"array\") | all(.block_id != ${std.json.encode(block)}) | tostring")?
+    if absent != "true" {
+        let _ = execute(close, .{})?
+        die(1, "hey: owned sudo pane did not close: $block")?
+    }
+    if result.code != 0 { die(result.code, result.err)? }
+}
+
+fn process_start(pid: u64) -> str needs { Host } fails { Exit } {
+    let result = execute(["ps", "-o", "lstart=", "-p", "$pid"], .{})?
+    if result.code == 0 { result.out.trim() } else { "" }
+}
+
+fn owner_pid(contents: str) -> u64 {
+    let first = contents.split(",")
+    if first.is_empty() { return 0 }
+    let fields = first[0].split(":")
+    if fields.len() != 2 || (fields[0].trim() != "{pid" && fields[0].trim() != "{\"pid\"") { return 0 }
+    let pid = std.num.parse_u64(fields[1].trim()) ?? 0
+    if pid > 2147483647 { 0 } else { pid }
+}
+
+fn stale_owner(path: str, contents: str, pid: u64) -> bool needs { Host } fails { Exit } {
+    if pid == 0 {
+        let age = execute(["find", path.clone(), "-maxdepth", "0", "-mmin", "+1"], .{})?
+        return age.code == 0 && !age.out.trim().is_empty()
+    }
+    let start = process_start(pid)?
+    if start.is_empty() { return Host.alive(pid) == 0 }
+    !contents.contains(std.json.encode(start)) && !contents.contains("started: \"\"")
+}
+
+fn write_owner(path: str, label: str) needs { Host, std.sys.Fs } fails { Exit } {
+    let pid = Host.pid()
+    if Host.cwd() != 0 { die(1, "Cannot read working directory")? }
+    let cwd = stream(0)
+    let start = process_start(pid)?
+    let now = output(["date", "+%Y-%m-%dT%H:%M:%S%z"])?
+    write_file("$path/owner.nuon", "{pid: $pid, started: ${std.json.encode(start)}, label: ${std.json.encode(label)}, cwd: ${std.json.encode(cwd)}, acquired: ${std.json.encode(now)}}")?
+}
+
+fn release_lease(path: str) needs { Host } fails { Exit } {
+    checked(["rm", "-rf", "--", path.clone()])?
+}
+
+fn acquire_lease(label: str, sudo: str) -> str needs { Host, std.sys.Fs } fails { Exit } {
+    let home = env("HOME")
+    if home.is_empty() { die(1, "HOME is required")? }
+    let cache = env("XDG_CACHE_HOME")
+    if cache.is_empty() { cache = "$home/.cache" }
+    checked(["mkdir", "-p", "$cache/hey"])?
+    let path = "$cache/hey/system-eval.lock"
+    let waiting = false
+    for _ in 0..100000 {
+        let result = execute(["mkdir", path.clone()], .{})?
+        if result.code == 0 {
+            write_owner(path, label) catch {
+                Exit { code } => { release_lease(path)?; fail Exit { code } }
+            }
+            return move path
+        }
+        Host.identity(path)
+        let token = stream(0)
+        if token.is_empty() {
+            if result.err.contains("File exists") { continue }
+            die(result.code, result.err)?
+        }
+        let contents = std.sys.Fs.read_text("$path/owner.nuon") ?? ""
+        let pid = owner_pid(contents)
+        if stale_owner(path, contents, pid)? {
+            let stale = "$path.stale-${Host.pid()}"
+            if Host.reclaim(path, stale, token) != 0 {
+                Host.print(1, "hey: reclaiming stale system-evaluation lock\n")
+                release_lease(stale)?
+            }
+            continue
+        }
+        if !waiting {
+            let owner = if pid == 0 { "an unidentified process" } else { "pid $pid $contents" }
+            Host.print(1, "hey: waiting for the system-evaluation lock held by $owner\nhey: lock path $path; Ctrl-C to stop waiting\n")
+            prime_sudo(sudo)?
+            waiting = true
+        }
+        checked(["sleep", "2"])?
+    }
+    die(75, "hey: system-evaluation lock wait exhausted")?
+    ""
+}

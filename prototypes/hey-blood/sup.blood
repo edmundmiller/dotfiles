@@ -1,0 +1,174 @@
+namespace hey
+
+fn host_alias(host: str) -> str {
+    match host {
+        "Mac" | "mactraitor-pro" | "mactraitorpro" => "MacTraitor-Pro",
+        "seqeratop" | "L19W56QXR4" => "Seqeratop",
+        _ => host.clone(),
+    }
+}
+
+fn requested_host() -> str needs { Host } {
+    let name = env("FLAKE_HOST")
+    if !name.is_empty() { return name }
+    Host.hostname()
+    host_alias(stream(0))
+}
+
+fn nix_options(config: str, mode: u8) -> Command {
+    if config.is_empty() { return .{ mode } }
+    .{ mode, key: "NIX_CONFIG", value: config.clone() }
+}
+
+fn config_names(root: str, kind: str, options: Command) -> Vec<str> needs { Host } fails { Exit } {
+    let result = execute(["nix", "eval", "--json", "--no-warn-dirty", "--no-write-lock-file", "$root#$kind", "--apply", "builtins.attrNames"], options)?
+    if result.code != 0 {
+        if result.err.contains("does not provide attribute '$kind'") { return [] }
+        die(result.code, result.err.trim())?
+    }
+    std.json.decode<Vec<str>>(result.out) catch {
+        std.json.Bad { .. } => { die(1, "Invalid host list for $kind")?; [] }
+    }
+}
+
+fn installable(root: str, host: str, options: Command) -> str needs { Host } fails { Exit } {
+    let mac = config_names(root, "darwinConfigurations", options)?
+    let linux = config_names(root, "nixosConfigurations", options)?
+    if mac.contains(host) { return "$root#darwinConfigurations.$host" }
+    if linux.contains(host) { return "$root#nixosConfigurations.$host" }
+    for item in linux {
+        if !mac.contains(item) { mac.push(item.clone()) }
+    }
+    mac.sort()
+    let names = if mac.is_empty() { "none" } else { std.text.join(mac, ", ") }
+    die(1, "hey: unknown host configuration: $host (available: $names)")?
+    ""
+}
+
+fn packages_expr() -> str {
+    "sys: let lib = sys.pkgs.lib or sys.config.nixpkgs.pkgs.lib; cfg = sys.config; nixpkgsPath = toString (sys.pkgs.path or cfg.nixpkgs.pkgs.path); outside = path: !(lib.hasPrefix nixpkgsPath (toString path)); defs = sys.options.environment.systemPackages.definitionsWithLocations or []; mine = lib.concatMap (d: d.value) (lib.filter (d: outside d.file) defs); sysPkgs = cfg.environment.systemPackages or []; foreign = lib.filter (p: lib.isDerivation p && outside (p.meta.position or nixpkgsPath)) sysPkgs; userName = cfg.user.name or null; nixOsUserPkgs = if userName != null && (cfg ? users) && (cfg.users ? users) && (cfg.users.users ? $${userName}) then cfg.users.users.$${userName}.packages or [] else []; hmUsers = cfg.home-manager.users or {}; hmPkgs = lib.concatLists (map (u: u.home.packages or []) (lib.attrValues hmUsers)); candidates = lib.filter lib.isDerivation (mine ++ foreign ++ nixOsUserPkgs ++ hmPkgs); getVer = p: p.version or p.emacs.version or \"\"; clean = s: lib.replaceStrings [\"\\t\" \"\\n\" \"\\r\"] [\" \" \" \" \" \"] (toString s); byName = builtins.foldl' (acc: p: let k = clean (lib.getName p); v = clean (getVer p); in if (acc.$${k} or \"\") != \"\" then acc else acc // { $${k} = v; }) {} candidates; in builtins.concatStringsSep \"\\n\" (lib.mapAttrsToList (k: v: \"$${k}\\t$${v}\") byName)"
+}
+
+fn host_packages(target: str, reference: str, options: Command) -> Map<str, str> needs { Host } fails { Exit } {
+    let args: Vec<str> = ["nix", "eval", "--raw", "--no-warn-dirty", "--no-write-lock-file"]
+    if !reference.is_empty() {
+        args.push("--reference-lock-file")
+        args.push(reference.clone())
+    }
+    args.push(target.clone())
+    args.push("--apply")
+    args.push(packages_expr())
+    let result = execute(args, options)?
+    if result.code != 0 { die(result.code, result.err)? }
+    let entries: Map<str, str> = Map.new()
+    for line in result.out.lines() {
+        if line.is_empty() { continue }
+        let fields = line.split("\t")
+        let version = if fields.len() > 1 { fields[1].clone() } else { "" }
+        entries.insert(fields[0].clone(), version)
+    }
+    move entries
+}
+
+fn char_count(text: str) -> u64 {
+    let n: u64 = 0
+    for _ in text.chars() { n += 1 }
+    n
+}
+
+fn package_report(host: str, current: Map<str, str>, upstream: Map<str, str>, all: bool) -> str {
+    let names: Vec<str> = []
+    let changes: Map<str, str> = Map.new()
+    let width: u64 = 0
+    let total: u64 = 0
+    for name in current.keys_view() {
+        let version = current.get(name) ?? ""
+        if !version.is_empty() { total += 1 }
+        else if !all { continue }
+        let change = ""
+        if upstream.lookup(name) is .Some(next) {
+            if version == next && !all { continue }
+            change = if version == next { version.clone() } else { "$version -> $next" }
+        } else {
+            change = if version.is_empty() { "-> gone upstream" } else { "$version -> gone upstream" }
+        }
+        names.push(name.clone())
+        changes.insert(name.clone(), change)
+        width = std.num.max(width, char_count(name))
+    }
+    if names.is_empty() {
+        return if all { "No packages found for $host.\n" } else { "Nothing has moved on without you.\n" }
+    }
+    names.sort()
+    let report = ""
+    for name in names {
+        report.push(name)
+        for _ in char_count(name)..width + 2 { report.push(" ") }
+        report.push(changes.get(name) ?? "")
+        report.push("\n")
+    }
+    if !all { report.push("\n${names.len()} of $total behind. `hey update` to catch up.\n") }
+    move report
+}
+
+fn sup(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    let host = ""
+    let all = false
+    let specs: Vec<str> = []
+    let literal = false
+    let i: u64 = 1
+    while i < args.len() {
+        let arg = args[i].clone()
+        i += 1
+        if literal { specs.push(arg); continue }
+        if arg == "--" { literal = true; continue }
+        if arg == "--all" || arg == "-a" { all = true; continue }
+        if arg == "--help" || arg == "-h" {
+            Host.print(0, "Usage: hey-task sup [-a|--all] [-H|--host HOST] [INPUTS]...\nShow installed host package version changes available upstream\n")
+            return
+        }
+        if arg == "-H" || arg == "--host" || arg.starts_with("--host=") {
+            if !host.is_empty() { die(2, "duplicate --host")? }
+            if arg.starts_with("--host=") { host = arg[7..arg.len()].clone() }
+            else {
+                if i == args.len() { die(2, "missing host")? }
+                host = args[i].clone()
+                i += 1
+            }
+            if host.is_empty() { die(2, "the host must not be empty")? }
+        } else if arg.starts_with("-") { die(2, "unknown option: $arg")? }
+        else { specs.push(arg) }
+    }
+    if specs.contains("!") { die(2, "an input must not be a bare !")? }
+    let root = project_root()?
+    check_flake_lock(root)?
+    if host.is_empty() { host = requested_host() }
+    host = host_alias(host)
+    let config = config_with_token()?
+    let options = nix_options(config, 1)
+    let target = installable(root, host, options)?
+    Host.print(1, "> What $host asks for...\n")
+    let have = host_packages(target, "", options)?
+    let tmp = std.r#test.TempDir.with_prefix("hey-sup") catch {
+        std.sys.IoError { .. } => { die(1, "Cannot create temporary directory")?; return }
+    }
+    defer { tmp.close_quiet() }
+    let lock = tmp.join("sup.lock") catch {
+        std.sys.IoError { .. } => { die(1, "Cannot create temporary lock path")?; return }
+    }
+    Host.print(1, "> What upstream inputs have now...\n")
+    let update: Vec<str> = ["nix", "flake", "update", "--refresh"]
+    if !specs.is_empty() {
+        update.push("--reference-lock-file")
+        update.push("$root/flake.lock")
+    }
+    update.push("--output-lock-file")
+    update.push(lock.clone())
+    for input in move select_inputs(root, specs)? { update.push(input) }
+    update.push("--flake")
+    update.push(root)
+    let result = execute(update, nix_options(config, 0))?
+    if result.code != 0 { fail Exit { code: result.code } }
+    let latest = host_packages(target, lock, options)?
+    Host.print(0, package_report(host, have, latest, all))
+}

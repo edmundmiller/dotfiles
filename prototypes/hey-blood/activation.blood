@@ -1,0 +1,23 @@
+namespace hey
+
+/// Next permitted effect for a Darwin prebuilt switch or check.
+@derive(Copy, Eq, Hash)
+pub enum Activation { Acquire, Build, Validate, Resolve, Activate, Done, Aborted }
+
+/// Only a matching resolved output can authorize sudo.
+@derive(Copy, Eq, Hash)
+pub enum Outcome { Locked, Built, Validated, Matched, Activated, Failed, Cancelled }
+
+/// Reject out-of-order events and make both terminal states absorbing.
+pub fn advance_activation(phase: Activation, event: Outcome) -> Option<Activation> {
+    if phase is .Done || phase is .Aborted { return .None }
+    if event is .Failed || event is .Cancelled { return .Some(.Aborted) }
+    match (phase, event) {
+        (.Acquire, .Locked) => .Some(.Build),
+        (.Build, .Built) => .Some(.Validate),
+        (.Validate, .Validated) => .Some(.Resolve),
+        (.Resolve, .Matched) => .Some(.Activate),
+        (.Activate, .Activated) => .Some(.Done),
+        _ => .None,
+    }
+}

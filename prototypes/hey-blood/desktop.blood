@@ -1,0 +1,224 @@
+namespace hey
+
+fn checked(args: Vec<str>, options: Command = .{ mode: 0 }) needs { Host } fails { Exit } {
+    let result = execute(args, options)?
+    if result.code != 0 { die(result.code, result.err)? }
+}
+
+fn enter(path: str) needs { Host } fails { Exit } {
+    if Host.chdir(path) != 0 { die(1, "Cannot enter $path")? }
+}
+
+fn platform() -> str needs { Host } {
+    Host.platform()
+    stream(0)
+}
+
+fn prompt(message: str) -> str needs { Host } fails { Exit } {
+    Host.print(0, message)
+    if Host.read_line() != 0 { die(1, "hey: cannot read input")? }
+    stream(0)
+}
+
+fn command_exists(name: str) -> bool needs { Host } {
+    for part in env("PATH").split(":") {
+        if part.is_empty() {
+            if Host.executable(name) != 0 { return true }
+        } else if Host.executable("$part/$name") != 0 { return true }
+    }
+    false
+}
+
+fn write_file(path: str, text: str) needs { Host, std.sys.Fs } fails { Exit } {
+    std.sys.write_text(path, text) catch { std.sys.IoError { .. } => die(1, "Cannot write $path")? }
+}
+
+fn build_firmware(root: str) needs { Host, std.sys.Fs } fails { Exit } {
+    Host.print(0, "Building ErgoDox firmware with nix...\nSource: $root/packages/ergodox-firmware/src\n\n")
+    enter(root)?
+    checked(["nix", "build", ".#ergodox-firmware", "--print-build-logs"])?
+    let files = std.sys.Fs.list("result") ?? []
+    let hex: Vec<str> = []
+    let md5: Vec<str> = []
+    for file in files {
+        if file.name.ends_with(".hex") { hex.push(file.name.clone()) }
+        if file.name.ends_with(".md5") { md5.push(file.name.clone()) }
+    }
+    if hex.is_empty() { die(1, "hey: firmware build produced no .hex files")? }
+    if md5.is_empty() { die(1, "hey: firmware build produced no .md5 files")? }
+    hex.sort()
+    md5.sort()
+    let dest = "$root/config/ergodox"
+    for name in hex { checked(["cp", "-f", "result/$name", "$dest/"])? }
+    for name in md5 { checked(["cp", "-f", "result/$name", "$dest/"])? }
+    Host.print(0, "\nBuild complete!\nFirmware: $dest/${hex[0]}\n\nFlash with: hey ergodox-flash\n")
+}
+
+fn flash_firmware(path: str) needs { Host, std.sys.Fs } fails { Exit } {
+    if !(std.sys.Fs.exists(path) ?? false) { die(1, "Firmware not found: $path. Run 'hey ergodox-build' first.")? }
+    Host.print(0, "Flashing ErgoDox firmware: $path\n\n")
+    if std.sys.Fs.exists("/Applications/Keymapp.app") ?? false {
+        Host.print(0, "Opening Keymapp...\n\nTo flash:\n  1. Click 'Flash from file' in Keymapp\n  2. Select: $path\n  3. Press reset button on keyboard when prompted\n")
+        checked(["open", "-a", "Keymapp"])?
+    } else if command_exists("teensy_loader_cli") {
+        Host.print(0, "WARNING: teensy-loader-cli may fail on macOS (USB driver conflict)\nConsider installing Keymapp: brew install --cask keymapp\n")
+        let _ = prompt("Press reset button on keyboard, then press Enter...")?
+        checked(["teensy_loader_cli", "-mmcu=atmega32u4", "-w", path.clone()])?
+    } else { die(1, "No flashing tool found. Install Keymapp: brew install --cask keymapp")? }
+}
+
+fn skill_leaks(root: str, home: str) -> Vec<str> needs { Host, std.sys.Fs } fails { Exit } {
+    let local = "$root/.agents/skills"
+    let files = std.sys.Fs.list(local) catch { std.sys.IoError { .. } => { die(1, "Cannot list $local")?; [] } }
+    let leaks: Vec<str> = []
+    for file in files {
+        if !(file.kind is .Dir) { continue }
+        let name = file.name
+        if (std.sys.Fs.exists("$local/$name/SKILL.md") ?? false) && (std.sys.Fs.exists("$home/.agents/skills/$name/SKILL.md") ?? false) {
+            leaks.push(name.clone())
+        }
+    }
+    leaks.sort()
+    move leaks
+}
+
+fn clean_skills(root: str) needs { Host, std.sys.Fs } fails { Exit } {
+    let home = env("HOME")
+    if home.is_empty() { die(1, "HOME is required")? }
+    let leaks = skill_leaks(root, home)?
+    if leaks.is_empty() {
+        Host.print(0, "no dotfiles project-local skill leaks found in ~/.agents/skills\n")
+        return
+    }
+    for name in leaks {
+        let path = "$home/.agents/skills/$name"
+        Host.print(0, "removing leaked project-local skill from global target: $name\n")
+        checked(["chmod", "-R", "u+w", path.clone()])?
+        checked(["rm", "-rf", "--", path])?
+    }
+    Host.print(0, "removed ${leaks.len()} leaked project-local skills from ~/.agents/skills\n")
+}
+
+fn forward(program: str, args: Vec<str>) -> Vec<str> {
+    let command: Vec<str> = [program.clone()]
+    for i in 1..args.len() { command.push(args[i].clone()) }
+    move command
+}
+
+fn ztest(root: str, args: Vec<str>) needs { Host } fails { Exit } {
+    if !command_exists("zunit") { die(1, "zunit not found. Install with: brew install zunit-zsh/zunit/zunit")? }
+    enter(root)?
+    if args.len() > 1 { checked(forward("zunit", args))?; return }
+    let result = execute(["find", "$root/config", "-name", "*.zunit", "-print0"], .{})?
+    if result.code != 0 { die(result.code, result.err)? }
+    let paths = result.out.split("\0").filter { path => !path.is_empty() }
+    if paths.is_empty() { die(1, "hey: no .zunit tests found under config")? }
+    paths.sort()
+    for path in paths { checked(["zunit", path.clone()])? }
+}
+
+fn benchmark(root: str, args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    if !command_exists("zsh-bench") { die(1, "zsh-bench not on PATH; rebuild so modules.shell.zsh installs pkgs.my.zsh-bench")? }
+    let mode = if args[0] == "zbench" { "run" } else { args[0][7..args[0].len()].clone() }
+    Host.print(0, "==> Running zsh-bench (16 iterations)...\n")
+    let raw = execute(forward("zsh-bench", args), .{})?
+    if raw.code != 0 { die(raw.code, raw.err)? }
+    let git = execute(["git", "-C", root.clone(), "rev-parse", "--short", "HEAD"], .{})?
+    let rev = if git.code == 0 { git.out.trim() } else { "unknown" }
+    let tmp = std.r#test.TempDir.with_prefix("hey-bench") catch { std.sys.IoError { .. } => { die(1, "Cannot create benchmark directory")?; return } }
+    defer { tmp.close_quiet() }
+    let input = "${tmp.path()}/benchmark.txt"
+    write_file(input, raw.out)?
+    checked(["$root/bin/zbench-report", "--mode", mode, "--host", requested_host(), "--dir", "$root/benchmarks/zsh-bench", "--git-rev", rev], .{ mode: 0, input })?
+}
+
+fn configure_caches(apply: bool) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    let path = "/etc/nix/nix.conf"
+    let block = "# BEGIN dotfiles binary caches\nexperimental-features = nix-command flakes\nsubstituters = https://cache.nixos.org https://nix-community.cachix.org https://hyprland.cachix.org https://cosmic.cachix.org/ https://cache.numtide.com\ntrusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0H4HLrtLxA0fK5nQ1rG6Rt4p6MxY5U= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs= hyprland.cachix.org-1:a7pgxzMz7+chwVL3/pzj6jIBMioiJM7ypFP8PwtkuGc= cosmic.cachix.org-1:Dya9IyXD4xdBehWjrkPv6rtxpmMdRel02smYzA85dPE= niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=\n# END dotfiles binary caches"
+    if std.sys.Fs.exists(path) ?? false {
+        let existing = std.sys.Fs.read_text(path) ?? { die(1, "Cannot read $path")?; return }
+        if existing.contains("# BEGIN dotfiles binary caches") {
+            Host.print(0, "dotfiles cache block already present in $path\n")
+            return
+        }
+    }
+    Host.print(0, "This bootstraps only the dotfiles-approved Nix binary caches. It does NOT enable accept-flake-config.\n")
+    if !apply {
+        Host.print(0, "Dry run. Re-run with `hey setup-caches --apply` to write:\n  $path\n\n$block\n")
+        return
+    }
+    Host.print(0, "$block\n")
+    if prompt("Append this managed block to $path? Type 'yes' to continue: ")? != "yes" {
+        Host.print(0, "aborted\n")
+        return
+    }
+    let tmp = std.r#test.TempDir.with_prefix("hey-cache") catch { std.sys.IoError { .. } => { die(1, "Cannot create cache directory")?; return } }
+    defer { tmp.close_quiet() }
+    let input = "${tmp.path()}/payload"
+    write_file(input, "\n$block\n")?
+    let parent = output(["dirname", path.clone()])?
+    checked(["sudo", "mkdir", "-p", parent])?
+    checked(["sudo", "touch", path.clone()])?
+    checked(["sudo", "tee", "-a", path], .{ input })?
+    if platform() == "Darwin" { checked(["sudo", "launchctl", "kickstart", "-k", "system/org.nixos.nix-daemon"])? }
+    else { checked(["sudo", "systemctl", "restart", "nix-daemon"])? }
+    Host.print(0, "Nix cache bootstrap complete. You can now run `hey re`.\n")
+}
+
+fn desktop(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    let task = args[0].clone()
+    if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
+        Host.print(0, "Usage: hey-task $task\n")
+        return
+    }
+    if task == "setup-caches" {
+        if args.len() > 2 || (args.len() == 2 && args[1] != "--apply") { die(2, "Usage: hey-task setup-caches [--apply]")? }
+        configure_caches(args.len() == 2)?
+        return
+    }
+    let root = project_root()?
+    let source = "$root/packages/ergodox-firmware/src"
+    let dest = "$root/config/ergodox"
+    let default_hex = "$dest/zsa_ergodox_ez_m32u4_base_ergo-drifter.hex"
+    match task {
+        "ztest" => ztest(root, args)?,
+        "zbench" | "zbench:check" | "zbench:compare" | "zbench:save" => benchmark(root, args)?,
+        "ergodox:flash" => {
+            if args.len() > 2 { die(2, "Usage: hey-task ergodox:flash [HEX]")? }
+            flash_firmware(args.get_cloned(1) ?? default_hex)?
+        },
+        _ if args.len() != 1 => die(2, "Usage: hey-task $task")?,
+        "ergodox:build" => build_firmware(root)?,
+        "ergodox:edit" => {
+            if env("EDITOR").is_empty() {
+                Host.print(0, "Keymap source: $source\n")
+                checked(["ls", "-la", source])?
+                Host.print(0, "Set $$EDITOR to open in your preferred editor\n")
+            } else { checked(["bash", "-c", "exec $$EDITOR \"$$1\"", "hey-editor", source])? }
+        },
+        "ergodox:draw" => {
+            Host.print(0, "Generating keymap visualization...\n")
+            let qmk = output(["nix", "build", "--no-link", "--print-out-paths", "$root#ergodox-firmware.src"])?
+            checked(["uvx", "--from", "keymap-drawer", "keymap", "draw", "$dest/keymap.yaml", "-j", "$qmk/keyboards/zsa/ergodox_ez/info.json", "-o", "$dest/layout.svg"])?
+            Host.print(0, "Generated: $dest/layout.svg\n")
+        },
+        "ergodox:info" => {
+            Host.print(0, "ErgoDox EZ - Ergo Drifter Layout\nKeymap source: $source/\nBuilt firmware: $default_hex\nCurrent config:\n")
+            let config = execute(["grep", "-E", "DEBOUNCE|TAPPING_TERM", "$source/config.h"], .{})?
+            if config.code == 0 { Host.print(0, config.out) }
+            Host.print(0, "\nOryx configurator:\n  https://configure.zsa.io/ergodox-ez/layouts/wagdn/qmvNyL\n")
+        },
+        "repl" => {
+            enter(root)?
+            let tmp = std.r#test.TempDir.with_prefix("hey-repl") catch { std.sys.IoError { .. } => { die(1, "Cannot create repl directory")?; return } }
+            defer { tmp.close_quiet() }
+            let path = "${tmp.path()}/repl.nix"
+            let quoted = std.json.encode(root).replace("$${", "\\$${")
+            write_file(path, "(builtins.getFlake $quoted)")?
+            checked(["nix", "repl", "<nixpkgs>", path])?
+        },
+        "skillkit:sync" => checked(["$root/bin/skillkit-sync"], .{ mode: 0, key: "DOTFILES", value: root })?,
+        "skills:cleanup-local-leaks" => clean_skills(root)?,
+        _ => die(2, "Unknown task: $task")?,
+    }
+}
