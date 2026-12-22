@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -67,3 +68,55 @@ if [ "$n" -le "$TEST_CURL_FAILURES" ]; then exit 7; fi
         self.assertEqual(sum(line.startswith("http ") for line in calls), 2)
         self.assertEqual(sum(line.startswith("browser ") for line in calls), 1)
         self.assertTrue(calls[-1].startswith("browser "))
+
+
+class PiRoamIntegrationTests(unittest.TestCase):
+    def test_manifest_sources_have_declared_modes(self):
+        root = ROOT / "hosts/meshify/omarchy"
+        manifest = json.loads((root / "manifest.json").read_text())
+        entries = [
+            entry for entry in manifest["files"]
+            if "pi-roam" in entry["source"] or entry["source"].startswith("config/pi/")
+        ]
+        self.assertEqual(len(entries), 6)
+        for entry in entries:
+            with self.subTest(source=entry["source"]):
+                self.assertEqual(
+                    (root / entry["source"]).stat().st_mode & 0o777,
+                    int(entry["sourceMode"], 8),
+                )
+
+
+class PiRoamNativeLauncherTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.home = Path(temporary.name)
+        self.app = self.home / ".config/dotfiles/packages/pi-roam-native"
+        self.launcher = ROOT / "hosts/meshify/omarchy/local/bin/pi-roam-native"
+
+    def launch(self):
+        return subprocess.run(
+            [str(self.launcher)], env=os.environ | {"HOME": str(self.home)},
+            capture_output=True, text=True, timeout=5,
+        )
+
+    def test_missing_dependencies_give_recovery_command(self):
+        result = self.launch()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("npm ci --ignore-scripts", result.stderr)
+        self.assertIn(str(self.app), result.stderr)
+
+    @unittest.skipUnless(Path("/usr/bin/node").exists(), "Meshify's system Node.js is required")
+    def test_invokes_pinned_runner_with_absolute_entry_and_local_commands(self):
+        cli = self.app / "node_modules/@just-be/effect-rune/cli/main.js"
+        cli.parent.mkdir(parents=True)
+        cli.write_text(
+            "console.log(JSON.stringify({args: process.argv.slice(2), path: process.env.PATH}));\n"
+        )
+        # Desktop launches need not start in the source checkout.
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        call = json.loads(result.stdout)
+        self.assertEqual(call["args"], ["run", str(self.app / "main.ts"), "--prod"])
+        self.assertEqual(call["path"].split(":")[:3], [str(self.home / ".local/bin"), "/usr/bin", "/bin"])
