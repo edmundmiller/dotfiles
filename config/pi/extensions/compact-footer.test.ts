@@ -67,26 +67,23 @@ test("location hides a detached jj HEAD but keeps real branches and session name
 
 test("statuses are sorted, single-line and separated", () => {
   const statuses = new Map([
-    ["z", "hoard"],
+    ["z", "usage"],
     ["a", "yolo\nmode"],
     ["m", ""],
   ]);
-  expect(statusLine(statuses, 80, plain)).toBe("yolo mode · hoard");
+  expect(statusLine(statuses, 80, plain)).toBe("yolo mode · usage");
   expect(statusLine(new Map(), 80, plain)).toBeUndefined();
 });
 
-test("routine yolo and hoarder statuses are hidden, hoarder errors are kept", () => {
-  const dim = (text: string) => `\x1b[2m${text}\x1b[22m`;
-  const quiet = new Map([
+test("the routine yolo status is hidden only for the permission system", () => {
+  const statuses = new Map([
     ["pi-permission-system", "yolo"],
-    ["session-hoarder", dim("↑1 hoard")],
     ["sub-pace", "Pace under budget"],
   ]);
-  expect(statusLine(quiet, 80, plain)).toBe("Pace under budget");
-  for (const text of ["◇hoard", "○hoard off", "⠋hoard"]) {
-    expect(statusLine(new Map([["session-hoarder", dim(text)]]), 80, plain)).toBeUndefined();
-  }
-  expect(statusLine(new Map([["session-hoarder", dim("!hoard")]]), 80, plain)).toBe(dim("!hoard"));
+  expect(statusLine(statuses, 80, plain)).toBe("Pace under budget");
+  expect(
+    statusLine(new Map([["pi-permission-system", "\x1b[2myolo\x1b[22m"]]), 80, plain)
+  ).toBeUndefined();
   expect(statusLine(new Map([["other", "yolo"]]), 80, plain)).toBe("yolo");
 });
 

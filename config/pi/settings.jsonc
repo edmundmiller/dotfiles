@@ -71,8 +71,6 @@
     "npm:pi-goal-x",
     // Pinned Cursor pstack skills, without a delegation backend or duplicate shared skills.
     "~/.pi/agent/packages/pistack",
-    // Verified local archives of Pi sessions and referenced output sidecars.
-    "npm:@moyai/pi-session-hoarder",
     // Keep normal web fetching without GUI/browser computer-use integration.
     // Smart web_fetch with browser-like TLS impersonation and Defuddle extraction - https://github.com/Thinkscape/agent-smart-fetch
     "npm:pi-smart-fetch@0.3.21",

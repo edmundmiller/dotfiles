@@ -3,7 +3,7 @@
  *
  * Line 1: model · thinking · context used · cost, then token counts if they fit.
  * Line 2: cwd · session name · git branch (omitted when HEAD is detached, as in jj repos).
- * Line 3: extension statuses separated by " · ", minus routine yolo/hoarder noise.
+ * Line 3: extension statuses separated by " · ", minus the routine yolo status.
  *
  * Segments are added in priority order and dropped from the end when the
  * terminal is narrow, so the model and context gauge survive a split pane.
@@ -107,15 +107,12 @@ export function fitSegments(segments: Segment[], width: number, theme: Theme): s
 const ANSI = /\x1b\[[0-9;]*m/g;
 
 /**
- * Hide statuses that only restate the normal configuration. YOLO is the
- * Nix-managed default for pi-permission-system, and Session Hoarder's routine
- * states (ready, pending, syncing, off) are noise; its `!hoard` error stays.
+ * Hide statuses that only restate the normal configuration: YOLO is the
+ * Nix-managed default for pi-permission-system.
  */
 export function isQuietStatus(key: string, text: string): boolean {
   const plain = text.replace(ANSI, "").trim();
-  if (key === "pi-permission-system") return plain === "yolo";
-  if (key === "session-hoarder") return !plain.startsWith("!");
-  return false;
+  return key === "pi-permission-system" && plain === "yolo";
 }
 
 export function statusLine(
