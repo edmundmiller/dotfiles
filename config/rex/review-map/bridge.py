@@ -44,6 +44,112 @@ def terminal(block, method):
     return json.loads(rex("block", "call", "-s", block, "-b", block, method, "{}"))
 
 
+def pi_inventory():
+    """Use block IDs, not shared worktree names, as conversation identities."""
+    local = json.loads(rex("whoami", "--json"))["host_id"]
+    agents = {}
+    for session in json.loads(rex("ls", "--json"))["sessions"]:
+        sid = session["session_id"]
+        blocks = json.loads(rex("block", "ls", "-s", sid, "--json"))["blocks"]
+        for pane in blocks:
+            if (
+                pane["host_id"] != local
+                or pane["creator_name"] != "com.superlogical.terminal"
+            ):
+                continue
+            block = pane["block_id"]
+            reports = terminal(block, "program_status")["records"]
+            pi = [r for r in reports if r.get("app") == "pi"]
+            if not pi:
+                continue
+            fg = terminal(block, "process").get("foreground") or {}
+            report = max(
+                pi,
+                key=lambda r: (
+                    (r.get("owner") or {}).get("pid") == fg.get("pid"),
+                    r.get("updated_at", ""),
+                ),
+            )
+            pid = (report.get("owner") or {}).get("pid")
+            active = bool(pid and fg.get("pid") == pid and fg.get("argv0") == "pi")
+            title = terminal(block, "title").get("title") or pane["label"]
+            agents[block] = dict(
+                session=sid,
+                label=session["label"],
+                title=title[:70],
+                state=report["state"],
+                pid=pid or 0,
+                cwd=fg.get("cwd", "") if active else "",
+                available=active and pane["placement"] == "placed",
+            )
+    return agents
+
+
+def inbox_action(req):
+    # A pane may close between list_blocks and program_status. Reconcile once.
+    try:
+        agents = pi_inventory()
+    except ValueError:
+        agents = pi_inventory()
+    result = {"agents": agents, "message": "Updated · local Rex server"}
+    if req["action"] == "inventory":
+        return result
+    target = req["target"]
+    agent = agents.get(target)
+    if (
+        not agent
+        or not agent["available"]
+        or any(agent[k] != req[k] for k in ("pid", "cwd", "session"))
+    ):
+        result["message"] = "Pane changed · reselect before opening"
+        return result
+    sid = agent["session"]
+    if req["action"] == "focus":
+        home = json.loads(
+            rex("block", "inspect", "-s", req["pi"], req["pi"], "--json")
+        )["session_id"]
+        if sid != home:
+            clients = json.loads(
+                rex("api", "call", "-s", home, "session.list_clients", "{}")
+            )["clients"]
+            apps = [
+                c["client_id"]
+                for c in clients
+                if (c.get("info") or {}).get("kind") == "app"
+            ]
+            if len(apps) != 1:
+                raise ValueError("Select the Rex session manually: ambiguous client")
+            rex("-C", apps[0], "do", "session.select", f"session_id={sid}")
+        rex("block", "focus", "-s", sid, target)
+        result["message"] = "Focused conversation"
+    else:
+        cwd = agent["cwd"]
+        if not cwd or not os.path.isabs(cwd):
+            raise ValueError("No local working directory")
+        root = run("git", "-C", cwd, "rev-parse", "--show-toplevel").rstrip("\n")
+        made = json.loads(
+            rex(
+                "run",
+                "-s",
+                req["pi"],
+                "--json",
+                "--cwd",
+                root,
+                "--label",
+                "inbox-diff",
+                "--shell=none",
+                "--",
+                str(BIN / "hunk"),
+                "diff",
+                "--watch",
+                "HEAD",
+            )
+        )
+        result["message"] = "Opened worktree diff · Review pairing unchanged"
+        result["diff"] = made["block_ids"][0]
+    return result
+
+
 def pi_target(block, expected=None):
     fg = terminal(block, "process")["foreground"]
     reports = terminal(block, "program_status")["records"]
@@ -193,6 +299,8 @@ def open_files(notes):
 
 def handle(req):
     action = req["action"]
+    if action in ("inventory", "focus", "diff"):
+        return inbox_action(req)
     stats = review_stats()
     result = {"stats": stats, "open": {}, "message": "Updated"}
     current = hunk_session(req.get("hunk"), req["pi"]) if req.get("hunk") else None
@@ -247,6 +355,7 @@ def launch():
     ).strip()
     print(board, flush=True)
     rex("block", "call", "-b", board, "pair", "-", data=json.dumps(args))
+    rex("send-key", "-b", board, "g")
 
 
 if __name__ == "__main__":

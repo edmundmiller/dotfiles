@@ -43,6 +43,20 @@ local function selected(s)
   for i,g in ipairs(groups) do if g.name == s.area then return i,g,groups end end
   return 1,groups[1],groups
 end
+local function inboxRows(s)
+  local rank={blocked=1,error=1,done=2,idle=3,working=4}
+  local rows={}
+  for id,agent in pairs(s.agents or {}) do
+    table.insert(rows,{id=id,agent=agent,rank=rank[agent.state] or 3})
+  end
+  table.sort(rows,function(a,b)
+    if a.rank~=b.rank then return a.rank<b.rank end
+    return a.id<b.id
+  end)
+  for i,row in ipairs(rows) do if row.id==s.cursor then return rows,i end end
+  return rows,1
+end
+
 local bridge = os.getenv('HOME') .. '/.config/dotfiles/config/rex/review-map/bridge.py'
 local function callBridge(data)
   local result=rex.exec({'/usr/bin/python3',bridge,'--request'},{stdin=rex.json.encode(data)})
@@ -50,7 +64,33 @@ local function callBridge(data)
   return rex.json.decode(result.stdout) or {error='Invalid bridge response'}
 end
 
+local loading={}
+local function inbox(self,action)
+  local s=self.state
+  if loading[self] then return end
+  local data={action=action,pi=s.piBlock}
+  if action~='inventory' then
+    local agent=(s.agents or {})[s.cursor]
+    if not agent then s.notice='Press g to refresh'; return end
+    data.target,data.pid,data.cwd,data.session=s.cursor,agent.pid,agent.cwd,agent.session
+  end
+  loading[self]=true
+  local reply=callBridge(data)
+  loading[self]=nil
+  s.notice=reply.error or reply.message
+  if reply.agents then
+    s.agents=reply.agents
+    local rows,index=inboxRows(s)
+    s.cursor=rows[index] and rows[index].id or nil
+  end
+end
+
 local function move(self,delta)
+  if not self.state.review then
+    local rows,i=inboxRows(self.state)
+    if #rows>0 then self.state.cursor=rows[(i-1+delta)%#rows+1].id end
+    return
+  end
   local s = self.state
   local i,g,groups = selected(s)
   if not g then return end
@@ -59,9 +99,10 @@ local function move(self,delta)
 end
 function Board.keys:j() move(self,1) end
 function Board.keys:k() move(self,-1) end
-function Board.keys:l() self.state.locks = not self.state.locks; self.state.row=1 end
-function Board.keys:d() self.state.detail = not self.state.detail end
+function Board.keys:l() if not self.state.review then return end; self.state.locks = not self.state.locks; self.state.row=1 end
+function Board.keys:d() if not self.state.review then return end; self.state.detail = not self.state.detail end
 function Board.keys:x()
+  if not self.state.review then return end
   local s = self.state
   local _,g = selected(s)
   if not g then return end
@@ -76,6 +117,32 @@ Board.on['terminal.program_status_changed'] = function(self,ev)
   local record=ev.record
   if not record or record.app~='pi' then return end
   if ev.block_id==s.piBlock then s.pi=record.state end
+  local agent=(s.agents or {})[ev.block_id]
+  if not agent or record.state=='clear' or (record.owner and record.owner.pid~=agent.pid) then
+    inbox(self,'inventory')
+  else
+    agent.state=record.state
+  end
+end
+Board.on['terminal.program_status_removed'] = function(self,ev)
+  -- Removed IDs may belong to a child tool rather than Pi. Re-read the pane
+  -- inventory instead of dropping a conversation on every child exit.
+  local s=self.state
+  if not (s.agents or {})[ev.block_id] then return end
+  inbox(self,'inventory')
+  if ev.block_id==s.piBlock then
+    local paired=s.agents[s.piBlock]
+    s.pi=paired and paired.state or 'offline'
+  end
+end
+Board.on['block_closed'] = function(self,ev)
+  local s=self.state
+  if not (s.agents or {})[ev.block_id] then return end
+  s.agents[ev.block_id]=nil
+  if s.cursor==ev.block_id then
+    local rows=inboxRows(s)
+    s.cursor=rows[1] and rows[1].id or nil
+  end
 end
 
 Board.methods.pair = {
@@ -106,7 +173,11 @@ local function request(self,action,paths)
     for path in pairs(s.checked or {}) do if not present[path] then s.checked[path]=nil end end
   end
 end
+function Board.keys:enter() if not self.state.review then inbox(self,'focus') end end
+Board.keys['1']=function(self) self.state.review=false; inbox(self,'inventory') end
+Board.keys['2']=function(self) self.state.review=true end
 function Board.keys:h()
+  if not self.state.review then inbox(self,'diff'); return end
   local s=self.state
   local _,g=selected(s)
   if not g then return end
@@ -117,6 +188,7 @@ function Board.keys:h()
   request(self,'open',paths)
 end
 function Board.keys:p()
+  if not self.state.review then return end
   local paths={}
   for path,pinned in pairs(self.state.checked or {}) do
     if pinned then table.insert(paths,path) end
@@ -125,21 +197,59 @@ function Board.keys:p()
   table.sort(paths)
   request(self,'open',paths)
 end
-function Board.keys:g() request(self,'refresh') end
-function Board.keys:r() request(self,'dispatch') end
+function Board.keys:g() if self.state.review then request(self,'refresh') else inbox(self,'inventory') end end
+function Board.keys:r() if self.state.review then request(self,'dispatch') end end
 
 Board.methods.snapshot = {description='Read the selected review scope',args={},run=function(self)
   local _,g = selected(self.state)
-  return {area=g and g.name or '', files=g and g.files or {}, checked=self.state.checked or {}, open=self.state.open or {}, hunk=self.state.hunk, message=self.state.message}
+  return {view=self.state.review and 'review' or 'inbox',rows=inboxRows(self.state),cursor=self.state.cursor,notice=self.state.notice,area=g and g.name or '', files=g and g.files or {}, checked=self.state.checked or {}, open=self.state.open or {}, hunk=self.state.hunk, message=self.state.message}
 end}
+local function clip(text,n)
+  text=text:gsub('%c',' ')
+  if #text<=n then return text end
+  return text:sub(1,n-3):gsub('[\194-\244][\128-\191]*$','')..'...'
+end
+
+local function drawInbox(s,line)
+  local rows,index=inboxRows(s)
+  local sections={'NEEDS YOU','FINISHED','IDLE','WORKING'}
+  local colors={rose,mint,dim,ice}
+  local count={}
+  for _,row in ipairs(rows) do count[row.rank]=(count[row.rank] or 0)+1 end
+  line(1,ice(' REX   /   '),bold('1 Inbox'),dim('     2 Review'),gold('      '..#rows..' Pi panes'))
+  line(2,dim(' '..string.rep('─',65)))
+  line(4,rose(' '..(count[1] or 0)..' need you'),mint('      '..(count[2] or 0)..' finished'),ice('      '..(count[4] or 0)..' working'))
+  line(6,gold(' j/k'),dim(' move    '),gold('enter'),dim(' focus    '),gold('h'),dim(' diff    '),gold('g'),dim(' refresh'))
+  line(7,dim(' '..(s.notice or 'Press g to discover Pi panes')))
+  local y,last=9,nil
+  local first=math.max(1,index-4)
+  for i=first,math.min(#rows,first+8) do
+    local row=rows[i]
+    local agent=row.agent
+    if last~=row.rank then
+      last=row.rank
+      line(y,colors[last](' '..sections[last]),dim('  '..count[last]))
+      y=y+1
+    end
+    local active=i==index
+    line(y,active and gold(' ▸ ') or '   ',(active and gold or bold)(clip(agent.title,49)),
+      row.id==s.piBlock and mint('   paired') or '')
+    line(y+1,dim('   '..clip(agent.label,22)..'  /  '..row.id:sub(-6)..'   '),
+      colors[last](agent.state),agent.available and '' or rose('  unavailable'))
+    y=y+3
+  end
+  if #rows==0 then line(9,dim(' No Pi panes reporting status')) end
+end
+
 function Board:draw(frame)
   local s = self.state
   local function line(y,...) frame:print(1,y,...) end
+  if not s.review then drawInbox(s,line); return end
   local groups,a,d,n,hidden = groupFiles(s)
   local i,g = selected(s)
   local pi = s.pi or 'unpaired'
   local rule = dim(' '..string.rep('─',66))
-  line(1,ice(' REVIEW MAP'),dim('     /   DOTFILES      '),bold('PI  '),(pi=='blocked' and gold or mint)(pi))
+  line(1,ice(' 1 Inbox'),bold('    2 Review'),dim('     /   DOTFILES      '),bold('PI  '),(pi=='blocked' and gold or mint)(pi))
   line(2,rule)
   line(3,gold(' h'),dim(' Hunk   '),gold('p'),dim(' pins   '),gold('g'),dim(' refresh   '),gold('r'),dim(' send human notes to Pi'))
   if not g then line(5,dim(s.message or ' No text changes loaded')); return end

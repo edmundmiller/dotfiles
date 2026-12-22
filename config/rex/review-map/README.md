@@ -8,6 +8,17 @@ pinned paths; `HUNK_BLOCK` may name a dedicated existing Hunk block by full ID.
 Otherwise the first open creates its own watched Hunk tab. The plugin declaration
 lives in `config/rex/init.lua`; the Lua and Python files run from this checkout.
 
+**1 Inbox** is the default. It groups local Pi reports from all Rex sessions by
+attention needed, then finished, idle and working. The suffix is the pane ID;
+`paired` marks the only Pi eligible for Review dispatch. Status events reorder
+the list without changing which pane is selected. Use `g` to reconcile titles,
+new sessions or missed events. `j` / `k` select, Enter focuses the conversation,
+`h` opens its entire Git worktree in a separate watched Hunk tab. It is not a
+per-agent patch: agents in the same checkout see the same changes. No comment
+submission is bound in Inbox. Stale pane identities require a fresh selection.
+
+**2 Review** retains the original dotfiles scope, Hunk tab and pins.
+
 - `j` / `k` select an area, `d` toggles file navigation, `l` toggles locks.
 - `h` opens the selected area or file, `x` toggles a pin, `p` opens all pins.
   Hunk keeps its own watch. Finish open notes before switching its scope.
@@ -24,6 +35,7 @@ Inspect with `rex block call -b review-map snapshot '{}'`. Run focused checks:
 
 ```sh
 python3 -m unittest discover -s config/rex/review-map
+lua config/rex/review-map/test_inbox.lua
 rex config check config/rex/init.lua
 hey check config/rex
 ```
