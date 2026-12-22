@@ -31,6 +31,40 @@ class NativeNucTaskTests(unittest.TestCase):
         cls.meminfo = cls.build_root / "meminfo"
         cls.meminfo.write_text("MemAvailable: 50000000 kB\n")
         native = cls.build_root / "native source"
+        blood = os.environ.get("HEY_TEST_BLOOD_SOURCE")
+        if blood:
+            shutil.copytree(blood, native, ignore=shutil.ignore_patterns(".blood"))
+            for file, literal, replacement in (
+                ("snapshot.blood", '"/tmp"', json.dumps(str(cls.remote))),
+                ("snapshot.blood", '"/proc/meminfo"', json.dumps(str(cls.meminfo))),
+                ("nuc.blood", '"/run/wrappers/bin/sudo"', json.dumps(str(cls.tools / "sudo"))),
+                ("nuc.blood", '["/run/wrappers/bin", "/run/current-system/sw/bin", "/nix/var/nix/profiles/default/bin"]',
+                 '["/nonexistent/fixture-bin"]'),
+            ):
+                path = native / file
+                text = path.read_text()
+                if text.count(literal) != 1:
+                    raise RuntimeError(f"NUC fixture boundary changed: {literal}")
+                path.write_text(text.replace(literal, replacement))
+            posix = native / "task_host.c"
+            text = posix.read_text()
+            for function, environment, fallback in (("hostname", "HEY_NUC_TEST_HOST", "fixture"),
+                                                     ("platform", "HEY_NUC_TEST_PLATFORM", "Darwin")):
+                pattern = rf"void hey_{function}\(void\) \{{.*?\n\}}"
+                replacement = (f"void hey_{function}(void) {{\n"
+                               f'  const char *value = getenv("{environment}");\n'
+                               f'  clear_streams(); set_text(value ? value : "{fallback}");\n}}')
+                text, count = re.subn(pattern, lambda match: replacement, text, flags=re.DOTALL)
+                if count != 1:
+                    raise RuntimeError(f"native {function} boundary changed")
+            posix.write_text(text)
+            cls.binaries = {}
+            for family in ("nuc", "snapshot"):
+                binary = cls.build_root / family
+                subprocess.run(["bash", str(native / "build"), str(binary), "/unused/mise", family],
+                               env=os.environ | {"HEY_HEADERS": str(SOURCE)}, check=True)
+                cls.binaries[family] = binary
+            return
         native.mkdir()
         for path in SOURCE.iterdir():
             if path.suffix in (".bend", ".c", ".h") or path.name == "build":

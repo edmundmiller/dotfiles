@@ -20,6 +20,33 @@ class NativeDesktopTaskTests(unittest.TestCase):
         base = Path(cls.build.name).resolve()
         cls.host = base / "host"
         source = base / "source"
+        blood = os.environ.get("HEY_TEST_BLOOD_SOURCE")
+        if blood:
+            shutil.copytree(blood, source, ignore=shutil.ignore_patterns(".blood"))
+            desktop = source / "desktop.blood"
+            content = desktop.read_text()
+            for original_path, replacement_path in (
+                ("/etc/nix/nix.conf", cls.host / "nix.conf"),
+                ("/Applications/Keymapp.app", cls.host / "Keymapp.app"),
+            ):
+                if content.count(original_path) != 1:
+                    raise RuntimeError("desktop host boundary changed")
+                content = content.replace(original_path, str(replacement_path))
+            desktop.write_text(content)
+            host = source / "task_host.c"
+            original = """  struct utsname info;
+  if (uname(&info)) hey_status_exit(1);
+  set_text(info.sysname);"""
+            replacement = """  const char *platform = getenv("TEST_OS");
+  set_text(platform && !strcmp(platform, "macos") ? "Darwin" : "Linux");"""
+            content = host.read_text()
+            if content.count(original) != 1:
+                raise RuntimeError("platform boundary changed")
+            host.write_text(content.replace(original, replacement))
+            cls.binary = base / "hey-task"
+            subprocess.run(["bash", str(source / "build"), str(cls.binary), "/unused/mise", "desktop"],
+                           env=os.environ | {"HEY_HEADERS": str(SOURCE)}, check=True)
+            return
         shutil.copytree(SOURCE, source)
         for path in source.glob("*.bend"):
             path.write_text(path.read_text().replace("/etc/nix/nix.conf", str(cls.host / "nix.conf")).replace("/Applications/Keymapp.app", str(cls.host / "Keymapp.app")))

@@ -20,11 +20,37 @@ class NativeXcodeTaskTests(unittest.TestCase):
         base = Path(cls.build.name).resolve()
         cls.host = base / "system-tools"
         source = base / "source"
-        shutil.copytree(SOURCE, source)
         cls.env_program = shutil.which("env")
         cls.move_program = shutil.which("mv")
         replacements = {f"/usr/bin/{name}": str(cls.host / name) for name in ("xcode-select", "xcodebuild", "xcrun", "osascript")}
         replacements |= {"/usr/bin/env": cls.env_program, "/bin/mv": cls.move_program}
+        blood = os.environ.get("HEY_TEST_BLOOD_SOURCE")
+        if blood:
+            shutil.copytree(blood, source, ignore=shutil.ignore_patterns(".blood"))
+            path = source / "macos.blood"
+            text = path.read_text()
+            for name in ("xcode-select", "xcodebuild", "xcrun", "osascript", "env"):
+                executable = "/usr/bin/" + name
+                literal = json.dumps(executable)
+                if literal not in text:
+                    raise RuntimeError("Xcode tool boundary changed: " + name)
+                text = text.replace(literal, json.dumps(replacements[executable]))
+            path.write_text(text)
+            host = source / "task_host.c"
+            original = """  struct utsname info;
+  if (uname(&info)) hey_status_exit(1);
+  set_text(info.sysname);"""
+            replacement = """  const char *platform = getenv("TEST_OS");
+  set_text(platform && !strcmp(platform, "macos") ? "Darwin" : "Linux");"""
+            text = host.read_text()
+            if text.count(original) != 1:
+                raise RuntimeError("platform boundary changed")
+            host.write_text(text.replace(original, replacement))
+            cls.binary = base / "hey-xcode"
+            subprocess.run(["bash", str(source / "build"), str(cls.binary), "/unused/mise",
+                            "macos", cls.move_program], env=os.environ | {"HEY_HEADERS": str(SOURCE)}, check=True)
+            return
+        shutil.copytree(SOURCE, source)
         for path in source.glob("*.bend"):
             text = path.read_text()
             for original, target in replacements.items():

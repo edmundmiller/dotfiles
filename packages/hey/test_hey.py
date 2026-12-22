@@ -14,6 +14,7 @@ import tempfile
 import unittest
 
 SOURCE = Path(__file__).resolve().parent
+DISPATCH_BUILD = os.environ.get("HEY_TEST_DISPATCH_BUILD", SOURCE / "build")
 
 
 class HeyTests(unittest.TestCase):
@@ -24,7 +25,7 @@ class HeyTests(unittest.TestCase):
         cls.binary = Path(cls.build.name) / "hey"
         cls.mise = Path(cls.build.name) / "mise"
         subprocess.run(
-            ["bash", str(SOURCE / "build"), str(cls.binary), str(cls.mise)],
+            ["bash", str(DISPATCH_BUILD), str(cls.binary), str(cls.mise)],
             env=os.environ | {"TMPDIR": cls.build.name},
             check=True,
         )
@@ -190,7 +191,7 @@ int main(void) {
                 target.symlink_to(self.probe)
                 binary = self.root / "hey-literal"
                 build = subprocess.run(
-                    ["bash", str(SOURCE / "build"), str(binary), str(target)],
+                    ["bash", str(DISPATCH_BUILD), str(binary), str(target)],
                     capture_output=True,
                     timeout=60,
                 )
