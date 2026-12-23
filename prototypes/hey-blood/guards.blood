@@ -1,7 +1,7 @@
 namespace hey
 
 fn check_skills(root: str) needs { Host, std.sys.Fs } fails { Exit } {
-    let home = env("HOME")
+    let home = env("HOME")?
     if home.is_empty() { die(1, "HOME is required")? }
     if !exists("$root/.agents/skills")? { return }
     let names = skill_leaks(root, home)?

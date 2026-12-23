@@ -77,8 +77,10 @@ fn absolute_path(path: str) -> str needs { Host } fails { Exit } {
     ""
 }
 
-fn env(name: str) -> str needs { Host } {
-    let _ = Host.getenv(name)
+fn env(name: str) -> str needs { Host } fails { Exit } {
+    if Host.getenv(name) == 2 {
+        die(2, "hey: environment variable $name is not valid UTF-8")?
+    }
     stream(0)
 }
 
@@ -122,7 +124,7 @@ fn output(args: Vec<str>) -> str needs { Host } fails { Exit } {
 }
 
 fn config_with_token() -> str needs { Host } fails { Exit } {
-    let existing = env("NIX_CONFIG")
+    let existing = env("NIX_CONFIG")?
     let auth = execute(["gh", "auth", "token"], .{})?
     let token = auth.out.trim()
     if auth.code != 0 || token.is_empty() { return existing }
@@ -131,7 +133,7 @@ fn config_with_token() -> str needs { Host } fails { Exit } {
 }
 
 fn project_root() -> str needs { Host, std.sys.Fs } fails { Exit } {
-    let selected = env("MISE_PROJECT_ROOT")
+    let selected = env("MISE_PROJECT_ROOT")?
     if !selected.is_empty() { return selected }
     if Host.cwd() != 0 { die(1, "hey: cannot read working directory")? }
     let root = stream(0)

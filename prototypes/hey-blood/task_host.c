@@ -111,8 +111,9 @@ uint8_t hey_getenv(const uint8_t *name, size_t len) {
   char *key = terminated(name, len);
   const char *value = getenv(key);
   if (value && !hey_valid_utf8(value)) {
-    fprintf(stderr, "hey: environment variable %s is not valid UTF-8\n", key);
-    hey_status_exit(2);
+    // Return through Blood's Exit handler so owned resources are released.
+    free(key);
+    return 2;
   }
   set_text(value);
   free(key);

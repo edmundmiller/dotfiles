@@ -31,9 +31,9 @@ fn prime_sudo(sudo: str) needs { Host, std.sys.Fs } fails { Exit } {
 
 fn sudo_command(sudo: str, args: Vec<str>, config: str) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
     let path = privileged_path()?
-    let session = env("REX_SESSION")
-    let anchor = env("REX_BLOCK")
-    let eligible = env("HEY_REX") != "0" && !session.is_empty() && Host.tty(0) == 0 && command_exists("rex")
+    let session = env("REX_SESSION")?
+    let anchor = env("REX_BLOCK")?
+    let eligible = env("HEY_REX")? != "0" && !session.is_empty() && Host.tty(0) == 0 && command_exists("rex")?
     let command: Vec<str> = ["/usr/bin/env", "PATH=$path", sudo.clone()]
     append_args(mut command, args)
     if !eligible || sudo_cached(sudo, path)? {
@@ -101,9 +101,9 @@ fn release_lease(path: str, status: u8 = 0) needs { Host } fails { Exit } {
 }
 
 fn acquire_lease(label: str, sudo: str) -> str needs { Host, std.sys.Fs } fails { Exit } {
-    let home = env("HOME")
+    let home = env("HOME")?
     if home.is_empty() { die(1, "HOME is required")? }
-    let cache = env("XDG_CACHE_HOME")
+    let cache = env("XDG_CACHE_HOME")?
     if cache.is_empty() { cache = "$home/.cache" }
     checked(["mkdir", "-p", "$cache/hey"])?
     let path = "$cache/hey/system-eval.lock"

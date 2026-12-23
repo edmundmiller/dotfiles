@@ -8,8 +8,8 @@ fn host_alias(host: str) -> str {
     }
 }
 
-fn requested_host() -> str needs { Host } {
-    let name = env("FLAKE_HOST")
+fn requested_host() -> str needs { Host } fails { Exit } {
+    let name = env("FLAKE_HOST")?
     if !name.is_empty() { return name }
     Host.hostname()
     host_alias(stream(0))
@@ -115,7 +115,7 @@ fn sup(specs: Vec<str>, selected: Option<str>, all: bool) needs { Host, std.sys.
     if selected == .Some("") || specs.contains("!") { cli_error(help_page("prepare", "sup"), "the host must not be empty and an input must not be a bare !")? }
     let root = project_root()?
     check_flake_lock(root)?
-    let host = host_alias(selected ?? requested_host())
+    let host = host_alias(selected ?? requested_host()?)
     let config = config_with_token()?
     let options = nix_options(config, 1)
     let target = installable(root, host, options)?

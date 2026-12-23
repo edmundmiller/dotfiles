@@ -49,7 +49,7 @@ priv fn probe() -> u32 needs { Host, std.sys.Random, std.sys.Fs } fails { Exit }
     let options: Command = match mode {
         "capture" => .{},
         "inherit" => .{ mode: 0 },
-        "file" | "file-scoped" => .{ mode: 0, input: env("HEY_TEST_INPUT") },
+        "file" | "file-scoped" => .{ mode: 0, input: env("HEY_TEST_INPUT")? },
         "scoped" => .{ key: "HEY_PROBE", value: "child-only" },
         "unscoped" => .{ key: "HEY_PROBE", unset: true },
         _ => return 3,

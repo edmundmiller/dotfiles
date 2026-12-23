@@ -17,7 +17,7 @@ fn on_nuc() -> bool needs { Host } {
 }
 
 fn observe_source(root: str, activate: bool) -> Source needs { Host } fails { Exit } {
-    let user = env("USER")
+    let user = env("USER")?
     if user.is_empty() { user = "user" }
     let valid = user.len() <= 128
     for c in user.chars() {
@@ -30,14 +30,14 @@ fn observe_source(root: str, activate: bool) -> Source needs { Host } fails { Ex
     if status.code != 0 { die(status.code, "Could not inspect NUC source cleanliness")? }
     let dirty = !status.out.trim().is_empty()
     if activate && dirty { die(1, "NUC activation requires a clean committed source. Use build, vm or validate to inspect dirty snapshots.")? }
-    let host = env("HOSTNAME").trim()
+    let host = env("HOSTNAME")?.trim()
     if host.is_empty() { Host.hostname(); host = stream(0) }
     Source { head, base, owner: "$user@$host", user, dirty }
 }
 
-fn source_flags(mut argv: Vec<str>, src: Source) needs { Host } {
+fn source_flags(mut argv: Vec<str>, src: Source) needs { Host } fails { Exit } {
     append_args(mut argv, ["--nuc-deploy-source-head=${src.head}", "--nuc-deploy-source-base=${src.base}", "--nuc-deploy-source-owner=${src.owner}"])
-    if env("NUC_DEPLOY_ALLOW_STALE") == "1" { argv.push("--nuc-deploy-allow-stale") }
+    if env("NUC_DEPLOY_ALLOW_STALE")? == "1" { argv.push("--nuc-deploy-allow-stale") }
 }
 
 fn rebuild_options(mut args: Vec<str>) {
@@ -82,7 +82,7 @@ fn deploy_revision(root: str, revision: str, guard: str) needs { Host, std.sys.F
     let agents = checked_revision(output(["jq", "-er", query, path])?)?
     let head = checked_revision(output(["git", "-C", root.clone(), "rev-parse", "HEAD"])?)?
     let args: Vec<str> = ["nuc", "dotfiles=$revision;agents-workspace=$agents", "tailscaled.service", "sshd.service", "nixos-upgrade.timer", "Linux", privilege_program(), head]
-    if env("NUC_PRESERVE_HA") == "true" { args.push("--nuc-deploy-preserve-home-assistant") }
+    if env("NUC_PRESERVE_HA")? == "true" { args.push("--nuc-deploy-preserve-home-assistant") }
     let flag = if guard == "published" { "published" } else { "expected-main" }
     append_args(mut args, ["--nuc-deploy-$flag=$revision", "--nuc-deploy-source-head=$revision", "--nuc-deploy-source-base=$revision", "--nuc-deploy-source-owner=github-nuc-deploy", "nixos-rebuild", "switch", "--flake", "github:edmundmiller/dotfiles/$revision#nuc"])
     rebuild_options(mut args)
@@ -112,7 +112,7 @@ fn privileged_path() -> str needs { Host, std.sys.Fs } fails { Exit } {
     for dir in ["/run/wrappers/bin", "/run/current-system/sw/bin", "/nix/var/nix/profiles/default/bin"] {
         if exists(dir)? { path.push("$dir:") }
     }
-    path.push(env("PATH"))
+    path.push(env("PATH")?)
     move path
 }
 
@@ -137,7 +137,7 @@ fn nuc(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
         if !on_nuc() { die(1, "Local NUC activation requires the actual nuc Linux host")? }
         let src = observe_source(root, true)?
         let command: Vec<str> = ["sudo", "nix-private-github"]
-        source_flags(mut command, src)
+        source_flags(mut command, src)?
         append_args(mut command, ["nixos-rebuild", "--flake", "$root#nuc"])
         rebuild_options(mut command)
         command.push("switch")

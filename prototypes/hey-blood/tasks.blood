@@ -31,7 +31,7 @@ fn run_plain_task(task: str) needs { Host, std.sys.Fs } fails { Exit } {
         "nuc:test" | "deploy:check" => checked(["mise", "run", "nuc", "--", "dry-activate"])?,
         "nuc:rebuild" => checked(["mise", "run", "nuc"])?,
         "opencode:update" => {
-            let home = env("HOME")
+            let home = env("HOME")?
             if home.is_empty() { die(1, "hey: HOME is required for cache cleanup")? }
             checked(["rm", "-rf", "--", "$home/.cache/opencode/node_modules"])?
             checked(["rm", "-f", "--", "$home/.cache/opencode/bun.lock"])?
@@ -42,7 +42,7 @@ fn run_plain_task(task: str) needs { Host, std.sys.Fs } fails { Exit } {
         },
         "zbench:baseline" | "zbench:history" => {
             let base = "${project_root()?}/benchmarks/zsh-bench"
-            let host = requested_host()
+            let host = requested_host()?
             let history = task == "zbench:history"
             let path = if history { "$base/history/$host.tsv" } else { "$base/$host.json" }
             if exists(path)? { Host.print(0, read_file(path)?) }

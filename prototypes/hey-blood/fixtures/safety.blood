@@ -11,7 +11,7 @@ pub fn hey_safety(family: [u8]) -> u32 {
 
 priv fn safety_fixture(family: str) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
     if family == "activation" {
-        let root = env("HOME")
+        let root = env("HOME")?
         let ctx = Rebuild { root: root.clone(), host: "Fixture", config: "", action: "switch", flags: [], args: [] }
         prebuilt_with_lease(ctx, "fixture", "$root/fake-sudo")?
         return
@@ -22,7 +22,7 @@ priv fn safety_fixture(family: str) needs { Host, std.sys.Fs, std.sys.Env } fail
         return
     }
     if family == "sudo" {
-        let sudo = env("HEY_TEST_SUDO")
+        let sudo = env("HEY_TEST_SUDO")?
         if sudo.is_empty() { die(2, "Missing sudo fixture")? }
         sudo_command(sudo, ["darwin-rebuild", "switch", "a b"], "fixture-only-token")?
         return
@@ -31,7 +31,7 @@ priv fn safety_fixture(family: str) needs { Host, std.sys.Fs, std.sys.Env } fail
     Host.arg(0)
     let mode = stream(0)
     if family == "guards" {
-        let root = env("MISE_PROJECT_ROOT")
+        let root = env("MISE_PROJECT_ROOT")?
         if root.is_empty() { die(2, "Missing checkout fixture")? }
         match mode {
             "lock" => check_flake_lock(root)?,
@@ -73,7 +73,7 @@ priv fn safety_fixture(family: str) needs { Host, std.sys.Fs, std.sys.Env } fail
         for line in memory_report(values, others, name.starts_with("darwin"), mode == "warnings") { Host.print(0, "$line\n") }
         return
     }
-    let sudo = if mode == "privileged" { env("HEY_TEST_SUDO") } else { "" }
+    let sudo = if mode == "privileged" { env("HEY_TEST_SUDO")? } else { "" }
     let lease = acquire_lease("fixture evaluation", sudo)?
     if mode == "release-hold" { release_lease(lease)? }
     Host.print(0, "acquired\n")

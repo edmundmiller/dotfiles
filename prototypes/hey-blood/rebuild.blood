@@ -1,12 +1,12 @@
 namespace hey
 
-fn agent_mode() -> bool needs { Host } {
-    env("AGENT") == "1" || env("PI_CODING_AGENT") == "true" || env("CLAUDECODE") == "1"
+fn agent_mode() -> bool needs { Host } fails { Exit } {
+    env("AGENT")? == "1" || env("PI_CODING_AGENT")? == "true" || env("CLAUDECODE")? == "1"
 }
 
 fn build_output(args: Vec<str>, config: str) -> str needs { Host } fails { Exit } {
-    let monitor = match env("HEY_BUILD_OUTPUT") {
-        "" | "auto" => Host.tty(2) != 0 && !agent_mode(),
+    let monitor = match env("HEY_BUILD_OUTPUT")? {
+        "" | "auto" => Host.tty(2) != 0 && !agent_mode()?,
         "plain" => false,
         "rom" => true,
         _ => { die(2, "hey: HEY_BUILD_OUTPUT must be auto, plain or rom")?; return "" },
@@ -198,7 +198,7 @@ fn system_task(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { E
     if !darwin && os != "Linux" { die(1, "hey: system rebuild requires Darwin or Linux")? }
     if args[0] == "rollback" {
         if args.len() != 1 { die(2, task_usage("rollback"))? }
-        if darwin { sudo_command(mac_sudo(), [current_rebuild(), "--rollback"], env("NIX_CONFIG"))? }
+        if darwin { sudo_command(mac_sudo(), [current_rebuild(), "--rollback"], env("NIX_CONFIG")?)? }
         else { checked(["nixos-rebuild", "--sudo", "--rollback", "switch"], .{ mode: 0, key: "PATH", value: privileged_path()? })? }
         return
     }
@@ -207,14 +207,14 @@ fn system_task(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { E
     let start: u64 = if test_only || args.len() == 1 { 1 } else { 2 }
     if !test_only { check_flake_lock(root)?; check_skills(root)? }
     if action == "switch" { unpublished(root, "hey re: warning: activating commits not on origin/main; a rebuild from main will revert them until they are pushed:")? }
-    let config = if darwin { config_with_token()? } else { env("NIX_CONFIG") }
+    let config = if darwin { config_with_token()? } else { env("NIX_CONFIG")? }
     let options = dirty_options(root)?
     let flags: Vec<str> = ["--no-write-lock-file"]
-    if agent_mode() { flags.push("--show-trace") }
+    if agent_mode()? { flags.push("--show-trace") }
     append_args(mut flags, options)
     archive_system(root, config, options, darwin)?
     if darwin { checked(["bash", "$root/bin/hey.d/.lib/wait-homebrew-idle.sh"])? }
-    let host = requested_host()
+    let host = requested_host()?
     let sudo = if action == "build" { "" } else if darwin { mac_sudo() } else { "sudo" }
     let label = "hey $action $host"
     let ctx = Rebuild { root: root.clone(), host, config, action: action.clone(), flags, args: args.slice(start, args.len()) }

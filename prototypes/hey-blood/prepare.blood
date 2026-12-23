@@ -31,7 +31,7 @@ fn prepare_workspace(raw: str) needs { Host, std.sys.Fs } fails { Exit } {
     let workspace = raw.clone()
     let root = project_root()?
     if workspace.is_empty() {
-        let home = env("HOME")
+        let home = env("HOME")?
         if home.is_empty() { die(1, "hey: required environment variable is empty: HOME")? }
         workspace = "$home/src/personal/agents-workspace"
     }

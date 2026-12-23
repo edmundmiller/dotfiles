@@ -73,6 +73,23 @@ test "production prebuilt controller holds the lease through sudo and releases a
             ("mismatch", 1, "build\nresolve\n"), ("denied", 43, "build\nresolve\nsudo\n"),
             ("success", 0, "build\nresolve\nsudo\n"),
         ]
+        // Inject a byte that cannot be represented in a Blood environment string.
+        // The rm probe records whether the owner was published before cleanup.
+        std.sys.write_text("$home/rm", "#!/bin/sh\nif [ \"$$MODE\" = invalid-env ] && [ -s \"$$LEASE/owner.nuon\" ]; then echo release >>trace; fi\nexec /bin/rm \"$$@\"\n")?
+        let chmod = std.sys.command("chmod")
+        chmod.args = ["755", "$home/rm"]
+        assert std.sys.Process.run_status(chmod)?.status is .Code { code: 0 }
+        std.sys.write_text("$home/trace", "")?
+        let bad = std.sys.command("/bin/sh")
+        bad.cwd = home.clone()
+        bad.args = ["-ec", "export HEY_BUILD_OUTPUT=$$(printf '\\377'); exec \"$$1\" switch", "fixture", "$here/bin/activation"]
+        bad.env = .Some(["HOME=$home", "XDG_CACHE_HOME=$home/cache", "LEASE=$lease", "PATH=$home:$path", "MODE=invalid-env", "HEY_REX=0"])
+        bad.timeout_ns = 10000000000
+        let rejected = std.sys.Process.run_status(bad)?
+        assert rejected.status is .Code { code: 2 }
+        assert rejected.stderr.contains("environment variable HEY_BUILD_OUTPUT is not valid UTF-8")
+        assert !std.sys.Fs.exists(lease)?
+        assert std.sys.Fs.read_text("$home/trace")? == "release\n"
         for (mode, code, trace) in cases {
             std.sys.write_text("$home/trace", "")?
             let cmd = std.sys.command("$here/bin/activation")

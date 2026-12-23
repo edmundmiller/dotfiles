@@ -78,7 +78,7 @@ fn prepare_operation(job: Snapshot, src: Source, action: str, target: str) -> st
     let digest = transfer(job, src)?
     if action == "validate" { return validation_submission(job, src, digest)? }
     let args: Vec<str> = [job.directory.clone(), job.release.clone(), privilege_program(), "nix-private-github"]
-    if activating(action) { source_flags(mut args, src) }
+    if activating(action) { source_flags(mut args, src)? }
     if action == "vm" {
         append_args(mut args, ["nix", "build", "${job.directory}#nixosConfigurations.$target.config.system.build.vm"])
     } else {

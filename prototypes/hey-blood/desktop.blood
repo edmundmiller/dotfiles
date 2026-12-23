@@ -20,8 +20,8 @@ fn prompt(message: str) -> str needs { Host } fails { Exit } {
     stream(0)
 }
 
-fn command_exists(name: str) -> bool needs { Host } {
-    for part in env("PATH").split(":") {
+fn command_exists(name: str) -> bool needs { Host } fails { Exit } {
+    for part in env("PATH")?.split(":") {
         if part.is_empty() {
             if Host.executable(name) != 0 { return true }
         } else if Host.executable("$part/$name") != 0 { return true }
@@ -60,7 +60,7 @@ fn flash_firmware(path: str) needs { Host, std.sys.Fs } fails { Exit } {
     if std.sys.Fs.exists("/Applications/Keymapp.app") ?? false {
         Host.print(0, "Opening Keymapp...\n\nTo flash:\n  1. Click 'Flash from file' in Keymapp\n  2. Select: $path\n  3. Press reset button on keyboard when prompted\n")
         checked(["open", "-a", "Keymapp"])?
-    } else if command_exists("teensy_loader_cli") {
+    } else if command_exists("teensy_loader_cli")? {
         Host.print(0, "WARNING: teensy-loader-cli may fail on macOS (USB driver conflict)\nConsider installing Keymapp: brew install --cask keymapp\n")
         let _ = prompt("Press reset button on keyboard, then press Enter...")?
         checked(["teensy_loader_cli", "-mmcu=atmega32u4", "-w", path.clone()])?
@@ -90,7 +90,7 @@ fn skill_leaks(root: str, home: str) -> Vec<str> needs { Host, std.sys.Fs } fail
 }
 
 fn clean_skills(root: str) needs { Host, std.sys.Fs } fails { Exit } {
-    let home = env("HOME")
+    let home = env("HOME")?
     if home.is_empty() { die(1, "HOME is required")? }
     let leaks = skill_leaks(root, home)?
     if leaks.is_empty() {
@@ -113,7 +113,7 @@ fn forward(program: str, args: Vec<str>) -> Vec<str> {
 }
 
 fn ztest(root: str, args: Vec<str>) needs { Host } fails { Exit } {
-    if !command_exists("zunit") { die(1, "zunit not found. Install with: brew install zunit-zsh/zunit/zunit")? }
+    if !command_exists("zunit")? { die(1, "zunit not found. Install with: brew install zunit-zsh/zunit/zunit")? }
     enter(root)?
     if args.len() > 1 { checked(forward("zunit", args))?; return }
     let result = execute(["find", "$root/config", "-name", "*.zunit", "-print0"], .{})?
@@ -125,7 +125,7 @@ fn ztest(root: str, args: Vec<str>) needs { Host } fails { Exit } {
 }
 
 fn benchmark(root: str, args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
-    if !command_exists("zsh-bench") { die(1, "zsh-bench not on PATH; rebuild so modules.shell.zsh installs pkgs.my.zsh-bench")? }
+    if !command_exists("zsh-bench")? { die(1, "zsh-bench not on PATH; rebuild so modules.shell.zsh installs pkgs.my.zsh-bench")? }
     let mode = if args[0] == "zbench" { "run" } else { args[0][7..args[0].len()].clone() }
     Host.print(0, "==> Running zsh-bench (16 iterations)...\n")
     let raw = execute(forward("zsh-bench", args), .{})?
@@ -136,7 +136,7 @@ fn benchmark(root: str, args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } 
     defer { tmp.close_quiet() }
     let input = "${tmp.path()}/benchmark.txt"
     write_file(input, raw.out)?
-    checked(["$root/bin/zbench-report", "--mode", mode, "--host", requested_host(), "--dir", "$root/benchmarks/zsh-bench", "--git-rev", rev], .{ mode: 0, input })?
+    checked(["$root/bin/zbench-report", "--mode", mode, "--host", requested_host()?, "--dir", "$root/benchmarks/zsh-bench", "--git-rev", rev], .{ mode: 0, input })?
 }
 
 fn configure_caches(apply: bool) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
@@ -191,7 +191,7 @@ fn desktop(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit 
         },
         "ergodox:build" => build_firmware(root)?,
         "ergodox:edit" => {
-            if env("EDITOR").is_empty() {
+            if env("EDITOR")?.is_empty() {
                 Host.print(0, "Keymap source: $source\n")
                 checked(["ls", "-la", source])?
                 Host.print(0, "Set $$EDITOR to open in your preferred editor\n")
