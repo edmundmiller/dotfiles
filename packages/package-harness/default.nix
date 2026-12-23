@@ -1,4 +1,5 @@
 {
+  pkgs,
   bun,
   git,
   lib,
@@ -7,26 +8,39 @@
   writeShellApplication,
 }:
 let
+  inherit ((import ../../prototypes/hey-blood { inherit pkgs; })) blood;
+  bloodHarness = import ./blood/default.nix {
+    inherit
+      blood
+      bun
+      git
+      lib
+      python3
+      symlinkJoin
+      writeShellApplication
+      ;
+    inherit (pkgs) clang;
+    inherit (pkgs) runCommand;
+  };
   command =
-    name:
+    name: verb: runtimeInputs:
     writeShellApplication {
-      inherit name;
-      runtimeInputs = [
-        bun
-        git
-        python3
-      ];
+      inherit name runtimeInputs;
       text = ''
-        exec python3 ${./package_harness.py} ${name} "$@"
+        exec ${bloodHarness.app}/bin/package-harness-blood ${verb} "$@"
       '';
     };
 in
 symlinkJoin {
   name = "package-harness-1.0.0";
   paths = [
-    (command "pkg-list")
-    (command "pkg-check")
-    (command "pkg-audit")
+    (command "pkg-list" "pkg-list" [ ])
+    (command "pkg-check" "pkg-check" [
+      bun
+      git
+      python3
+    ])
+    (command "pkg-audit" "pkg-audit" [ ])
   ];
   meta = {
     description = "Read-only package maintainer checks";

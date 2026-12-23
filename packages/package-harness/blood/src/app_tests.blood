@@ -1,5 +1,9 @@
 namespace app
 
+priv fn metadata_json(value: app.Metadata) -> str {
+    std.json.encode(value).replace(",\"directory\":null", "")
+}
+
 priv fn fixture_git(cwd: str, args: Vec<str>) -> u8 needs { std.sys.Process } fails { std.sys.IoError } {
     let cmd = std.sys.command("git")
     cmd.cwd = cwd.clone()
@@ -47,7 +51,7 @@ test "metadata accepts valid fields and nested patch paths" {
         assert data.patches.len() == 1
         assert data.checks.len() == 1
         std.sys.write_text("/repo/packages/demo/package-harness.json", "{\"source\":\"/tmp/upstream\",\"ref\":\"v1\",\"patches\":[\"patches/nested/fix.patch\"],\"checks\":[[\"true\"]],\"unexpected\":true}")?
-        let extra_rejected = try { load_metadata(Unit { group: "packages", name: "demo", path: "/repo/packages/demo" })?; false } catch { std.Malformed { .. } => true, MetadataError.Schema => true, MetadataError.Invalid => true, std.json.Bad { .. } => true, std.sys.IoError { .. } => false, std.NotFound { .. } => false }
+        let extra_rejected = try { load_metadata(Unit { group: "packages", name: "demo", path: "/repo/packages/demo" })?; false } catch { std.Malformed { .. } => true, MetadataError.Schema => true, MetadataError.Invalid => true, MetadataError.MalformedJson { .. } => true, MetadataError.Directory => true, MetadataError.SourceRef => true, MetadataError.PatchList => true, MetadataError.Checks => true, MetadataError.InvalidPatchPath { .. } => true, MetadataError.MissingPatch { .. } => true, MetadataError.PatchEscapes { .. } => true, MetadataError.Undeclared => false, std.json.Bad { .. } => true, std.sys.IoError { .. } => false, std.NotFound { .. } => false }
         assert extra_rejected
     }
 }
@@ -56,7 +60,7 @@ test "metadata rejects patch traversal" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/repo/packages/demo")?
         std.sys.write_text("/repo/packages/demo/package-harness.json", "{\"source\":\"/tmp/upstream\",\"ref\":\"v1\",\"patches\":[\"../escape.patch\"],\"checks\":[[\"true\"]]}")?
-        let rejected = try { load_metadata(Unit { group: "packages", name: "demo", path: "/repo/packages/demo" })?; false } catch { std.Malformed { .. } => true, MetadataError.Schema => false, MetadataError.Invalid => true, std.json.Bad { .. } => false, std.sys.IoError { .. } => false, std.NotFound { .. } => false }
+        let rejected = try { load_metadata(Unit { group: "packages", name: "demo", path: "/repo/packages/demo" })?; false } catch { std.Malformed { .. } => true, MetadataError.Schema => false, MetadataError.Invalid => false, MetadataError.MalformedJson { .. } => false, MetadataError.Directory => false, MetadataError.SourceRef => false, MetadataError.PatchList => false, MetadataError.Checks => false, MetadataError.InvalidPatchPath { .. } => true, MetadataError.MissingPatch { .. } => false, MetadataError.PatchEscapes { .. } => false, MetadataError.Undeclared => false, std.json.Bad { .. } => false, std.sys.IoError { .. } => false, std.NotFound { .. } => false }
         assert rejected
     }
 }
@@ -79,14 +83,14 @@ test "pkg-check applies patches and runs only local fixture checks" {
         std.sys.Fs.make_dir_all(temp.join("package/patches/nested")?)?
         std.sys.write_text(temp.join("package/patches/nested/fix.patch")?, "diff --git a/value.txt b/value.txt\n--- a/value.txt\n+++ b/value.txt\n@@ -1 +1 @@\n-before\n+after\n")?
         let metadata = Metadata { source: source.clone(), ref: "HEAD", patches: ["patches/nested/fix.patch"], checks: [["grep", "-qx", "after", "value.txt"]], directory: .None }
-        std.sys.write_text(temp.join("package/package-harness.json")?, std.json.encode(metadata))?
+        std.sys.write_text(temp.join("package/package-harness.json")?, metadata_json(metadata))?
         let unit = Unit { group: "packages", name: "fixture", path: package }
         assert check_unit(unit)? == 0
         let failing = Metadata { source: source.clone(), ref: "HEAD", patches: [], checks: [["false"]], directory: .None }
-        std.sys.write_text(temp.join("package/package-harness.json")?, std.json.encode(failing))?
+        std.sys.write_text(temp.join("package/package-harness.json")?, metadata_json(failing))?
         assert check_unit(unit)? == 1
         let missing = Metadata { source, ref: "HEAD", patches: [], checks: [["pkg-harness-no-such-executable"]], directory: .None }
-        std.sys.write_text(temp.join("package/package-harness.json")?, std.json.encode(missing))?
+        std.sys.write_text(temp.join("package/package-harness.json")?, metadata_json(missing))?
         assert check_unit(unit)? == 2
     }
 }

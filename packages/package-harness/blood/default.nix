@@ -34,14 +34,9 @@ let
         blood build app.main -o "$out/bin/package-harness-blood"
       '';
   command =
-    name: verb:
+    name: verb: runtimeInputs:
     writeShellApplication {
-      inherit name;
-      runtimeInputs = [
-        bun
-        git
-        python3
-      ];
+      inherit name runtimeInputs;
       text = ''
         exec ${app}/bin/package-harness-blood ${verb} "$@"
       '';
@@ -51,9 +46,15 @@ symlinkJoin {
   name = "package-harness-blood-1.0.0";
   paths = [
     app
-    (command "pkg-list-blood" "pkg-list")
-    (command "pkg-check-blood" "pkg-check")
+    (command "pkg-list-blood" "pkg-list" [ ])
+    (command "pkg-check-blood" "pkg-check" [
+      bun
+      git
+      python3
+    ])
+    (command "pkg-audit-blood" "pkg-audit" [ ])
   ];
+  passthru = { inherit app; };
   meta = {
     description = "Opt-in Blood implementation of the package maintainer harness";
     license = lib.licenses.mit;

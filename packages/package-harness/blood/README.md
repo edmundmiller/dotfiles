@@ -1,20 +1,30 @@
-# Opt-in Blood package harness
+# Blood package harness
 
-This is a side-by-side candidate. Production `pkg-list` and `pkg-check` remain
-provided by `packages/package-harness/default.nix` and are not switched here.
+The production `pkg-list`, `pkg-check`, and `pkg-audit` wrappers are now backed
+by the Blood implementation in `packages/package-harness/default.nix`. The
+Python implementation remains the independent parity oracle and the original
+unit-test target. A side-by-side Nix output is retained as `package-harness-blood`.
 
-The Nix output is `package-harness-blood`. It is compiled with the Blood
-0.0.19 toolchain pinned in `prototypes/hey-blood/default.nix` and installs
-`pkg-list-blood` and `pkg-check-blood` wrappers:
+The pinned Blood 0.0.19 toolchain comes from `prototypes/hey-blood/default.nix`.
+The side-by-side output installs `pkg-list-blood`, `pkg-check-blood`, and
+`pkg-audit-blood`:
 
 ```sh
 nix build .#package-harness-blood
 ./result/bin/pkg-list-blood
 ./result/bin/pkg-check-blood <unit>
+./result/bin/pkg-audit-blood --help
 ```
 
-All harness execution in the parity suite is against disposable local fixture
-repositories. The actual wrapper differential suite is runnable with:
+Production wrappers retain the established `pkg-list`, `pkg-check`, and
+`pkg-audit` names and are `writeShellApplication` programs. `pkg-list` and
+`pkg-audit` do not need Python at runtime. `pkg-check` keeps the existing
+`bun`, `git`, and Python runtime tools for package-specific checks declared in
+`package-harness.json`; Blood itself is compiled into the wrapper app.
+
+All harness execution in the differential suite is against disposable local
+fixture repositories. It compares the actual built wrappers with the Python
+oracle:
 
 ```sh
 nix build .#checks.aarch64-darwin.package-harness-blood-tests
@@ -29,24 +39,18 @@ blood lint
 blood build -o /tmp/pkg-list-blood
 ```
 
-## Current coverage and gaps
+## Coverage
 
-- `pkg-list-blood` is compared byte-for-byte with the Python oracle.
-- Wrapper checks cover local-source clone/checkout, patch application under a
-  declared directory, child stdout/stderr, child nonzero exit, missing,
-  ambiguous and undeclared units, invalid JSON/schema/paths, and a missing
-  check executable.
-- Unit discovery, metadata validation and local fixture process behavior have
-  native Blood tests. No real package metadata or external upstream is checked.
-- Missing, ambiguous and undeclared unit diagnostics match the Python oracle.
-  Fixed-schema errors (unknown keys or missing required keys) also match.
-- Malformed JSON and invalid field/path-value diagnostics still differ from
-  Python's detailed decoder/validation messages. Missing-executable diagnostics
-  preserve exit status and command/cwd context but omit Python's operating-system
-  error text.
-- The Blood wrappers are opt-in and independently packaged. The production
-  wrappers and default development shell still use the Python implementation.
-
-The Nix wrapper parity test compares actual built wrappers on disposable local
-repositories. It asserts exact parity where implemented and explicitly checks
-status plus the remaining expected diagnostic differences elsewhere.
+- Exact `pkg-list` output, root/type discovery and stale `$PWD` behavior.
+- `pkg-check` fixture clone/checkout, nested patch paths, applying patches under
+  the declared directory, and running child commands with matching stdout,
+  stderr, exit statuses, missing-command diagnostics, and pre-effect refusal
+  of directory metadata/patch paths.
+- Schema, malformed JSON, source/ref, patch list, check list, directory,
+  traversal, missing patch, and patch containment diagnostics against Python.
+- `pkg-audit` `--help`, options before and after the target, repeated
+  `--expect-stable`, both legacy and current `nix derivation show` JSON shapes,
+  stable/changed output paths, and failed Nix subprocess status/diagnostics.
+- Native Blood tests cover discovery, metadata handling, and local fixture
+  process behavior. No real package metadata, external upstream, or arbitrary
+  harness is executed by the tests.

@@ -1112,10 +1112,12 @@
                   ''
                     export BLOOD_PKG_LIST="$PWD/bin/pkg-list-blood"
                     export BLOOD_PKG_CHECK="$PWD/bin/pkg-check-blood"
+                    export BLOOD_PKG_AUDIT="$PWD/bin/pkg-audit-blood"
                     export PYTHON_HARNESS=${./packages/package-harness/package_harness.py}
                     mkdir -p bin
                     ln -s ${self.packages.${system}.package-harness-blood}/bin/pkg-list-blood bin/pkg-list-blood
                     ln -s ${self.packages.${system}.package-harness-blood}/bin/pkg-check-blood bin/pkg-check-blood
+                    ln -s ${self.packages.${system}.package-harness-blood}/bin/pkg-audit-blood bin/pkg-audit-blood
                     python3 ${./packages/package-harness/blood/wrapper_tests.py}
                     touch "$out"
                   '';
