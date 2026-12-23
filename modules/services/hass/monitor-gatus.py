@@ -10,8 +10,10 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
+import time
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
@@ -422,6 +424,61 @@ def incident_diagnostics(since_hours=2):
     return result
 
 
+def roomba_discovery():
+    """Send one standard discovery query; compare identities only on-host."""
+    with Path("/var/lib/hass/.storage/core.config_entries").open() as source:
+        entries = [entry for entry in json.load(source)["data"]["entries"]
+                   if entry["domain"] == "roomba" and not entry.get("disabled_by")
+                   and entry.get("source") != "ignore"]
+    matched = {entry["entry_id"]: set() for entry in entries}
+    received = 0
+    # Same query/port as roombapy.discovery. No MQTT connection, password
+    # request, service call or config-entry update. Do not reuse a busy port.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        probe.bind(("0.0.0.0", 5678))
+        deadline = time.monotonic() + 5
+        probe.sendto(b"irobotmcs", ("255.255.255.255", 5678))
+        while received < 128:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            probe.settimeout(remaining)
+            try:
+                payload, peer = probe.recvfrom(8192)
+            except TimeoutError:
+                break
+            received += 1
+            try:
+                reply = json.loads(payload)
+                address = ipaddress.ip_address(peer[0])
+            except (ValueError, UnicodeError):
+                continue
+            if not isinstance(reply, dict) or not isinstance(reply.get("hostname"), str):
+                continue
+            if address.version != 4 or not any(address in ipaddress.ip_network(cidr)
+                    for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
+                continue
+            for entry in entries:
+                identity = entry.get("unique_id")
+                if isinstance(identity, str) and identity and reply["hostname"].lower() in {
+                    f"{prefix}-{identity}".lower() for prefix in ("irobot", "roomba")
+                }:
+                    matched[entry["entry_id"]].add(str(address))
+    return {
+        "schema_version": 1, "observed_at": datetime.now(UTC).isoformat(), "status": "ok",
+        "datagrams_received": received, "response_limit_reached": received == 128,
+        "entries": [{
+            "entry_id": entry["entry_id"],
+            "has_saved_identity": isinstance(entry.get("unique_id"), str) and bool(entry["unique_id"]),
+            "identity_matched": bool(matched[entry["entry_id"]]),
+            "at_saved_address": entry["data"].get("host") in matched[entry["entry_id"]],
+            "other_private_address_present": bool(matched[entry["entry_id"]] - {entry["data"].get("host")}),
+        } for entry in entries],
+        "coverage": "One UDP irobotmcs broadcast on port 5678, at most five seconds and 128 datagrams. Matches use unauthenticated advertised robot identities and packet source addresses, not proof of device ownership or MQTT access. Missing replies do not prove a robot is offline. No configuration writes, reloads, password requests or printer queries. Addresses, names, identifiers and reply contents stay on-host.",
+    }
+
+
 def inspect(args):
     if args.action == "setup":
         if not args.token_file.read_text().strip():
@@ -577,7 +634,7 @@ def inspect(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("setup", "status", "incident", "publish", "serve"))
+    parser.add_argument("action", choices=("setup", "status", "incident", "roomba-discovery", "publish", "serve"))
     parser.add_argument("--gatus-url", default="http://127.0.0.1:8084")
     parser.add_argument("--token-file", type=Path, default=Path("/run/agenix/ha-service-token"))
     parser.add_argument("--ready-file", type=Path, default=READY)
@@ -594,6 +651,8 @@ def main():
             return 0
         if args.action == "incident":
             result = incident_diagnostics(args.since_hours)
+        elif args.action == "roomba-discovery":
+            result = roomba_discovery()
         else:
             result = publish(args) if args.action == "publish" else inspect(args)
         print(json.dumps(result, sort_keys=True))
