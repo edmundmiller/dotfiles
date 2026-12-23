@@ -47,6 +47,16 @@ let
       bin = { "${pkgs.my.leaf-reader}/bin/leaf" },
     }
   '';
+  slackRex = pkgs.my.slack-rex;
+  # Upstream's five Alt+Cmd shortcuts are off; Ctrl+C Shift+S opens or focuses
+  # the dedicated Slack session. The palette still lists every Slack action.
+  slackSetup = optionalString cfg.slack.enable ''
+    dofile("${slackRex}/share/slack-rex/slack.lua").setup{
+      bin = "${slackRex}/bin/slack-rex",
+      bindings = false,
+    }
+    rex.bind("ctrl+c>shift+s", "slack_open")
+  '';
   themeFile =
     {
       catppuccin = ../../config/rex/themes-catppuccin.json;
@@ -127,6 +137,8 @@ in
   options.modules.shell.rex = {
     enable = mkBoolOpt false;
     leaf.enable = mkBoolOpt false;
+    # Terminal Slack client (macOS: credentials live in the login Keychain).
+    slack.enable = mkBoolOpt false;
   };
 
   config = mkIf cfg.enable (
@@ -139,6 +151,7 @@ in
           [ "@rexJj@" "@rexOrchestrate@" "-- @rexUndo@" "-- @rexLeaf@" ]
           [ "${rexJj}/bin/rex-jj" "${config.dotfiles.configDir}/rex/orchestrate.lua" undoSetup leafSetup ]
           (builtins.readFile "${config.dotfiles.configDir}/rex/init.lua")
+        + slackSetup
         # Load only the patched component. A second rexd install would bind
         # the upstream send, review, merge and cleanup actions again.
         + optionalString isDarwin ''
@@ -166,13 +179,28 @@ in
         pkgs.gh
         rexCli
       ]
-      ++ optionals cfg.leaf.enable [ pkgs.my.leaf-reader ];
+      ++ optionals cfg.leaf.enable [ pkgs.my.leaf-reader ]
+      ++ optionals cfg.slack.enable [ slackRex ];
       modules.shell.bypane.enable = mkDefault true;
       # Rex SDK tools for Claude's Code Mode; Pi loads them natively.
       modules.agents.mcp.servers.rex.enable = mkDefault config.modules.agents.claude.enable;
     }
     // optionalAttrs isDarwin {
       modules.agents.pi.extraPackages = mkIf config.modules.agents.pi.enable [ annotationRoot ];
+      # Same job as `slack-rex service install`, minus auto-update: Nix owns the binary.
+      launchd.user.agents.slack-rex = mkIf cfg.slack.enable {
+        serviceConfig = {
+          Label = "com.kvkenyon.slack-rex.daemon";
+          ProgramArguments = [
+            "${slackRex}/bin/slack-rex"
+            "daemon"
+          ];
+          RunAtLoad = true;
+          KeepAlive = true;
+          ThrottleInterval = 3;
+          ProcessType = "Background";
+        };
+      };
       system.defaults.CustomUserPreferences."com.superlogical.rex" = {
         "Workspace.tabStyle" = "vertical";
         "Workspace.lightThemeID" = themeIDs.light;

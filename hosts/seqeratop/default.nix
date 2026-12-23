@@ -47,7 +47,10 @@
         cliamp.enable = true;
         # Rex owns panes and sessions on this Mac; Herdr stays a server-side hc CLI.
         herdr.enable = false;
-        rex.enable = true;
+        rex = {
+          enable = true;
+          slack.enable = true;
+        };
         zsh.enable = true;
         mo.enable = true;
         # Weekly Sunday preview so disk pressure is visible before it slows the Mac.
