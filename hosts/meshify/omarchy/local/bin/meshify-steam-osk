@@ -1,0 +1,31 @@
+#!/bin/bash
+set -eu
+
+keyboard() {
+  hyprctl -j clients | jq -er '
+    select(any(.[]; .focusHistoryID == 0 and (.class | test("^steam_app_[0-9]+$"))))
+    | .[] | select(.class == "steam" and .title == "Steam Input On-screen Keyboard" and .mapped)
+    | .address'
+}
+
+check() {
+  local addr
+  addr=$(keyboard) || return 0
+  [[ $addr =~ ^0x[0-9a-f]+$ ]] || return 0
+  # Ignore brief layout changes and keyboards that take focus for typing.
+  sleep 5
+  pactl list short sinks | awk '$2=="steam-streaming-playback" && $NF=="RUNNING" {found=1} END {exit !found}' || return 0
+  tail -100 "$HOME/.steam/steam/logs/controller_ui.txt" | grep -E 'OnFocusWindowChanged|Set OSK active' | tail -1 | grep -q 'KB ActionSet, AppID 769' || return 0
+  [[ $(hyprctl locked) == false && $(keyboard) == "$addr" ]] || return 0
+  hyprctl dispatch "hl.dsp.window.close({window=\"address:$addr\"})"
+}
+
+socket="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock"
+socat -U - "UNIX-CONNECT:$socket" | {
+  check
+  while IFS= read -r event; do
+    case $event in
+      'openwindow>>'*,steam,'Steam Input On-screen Keyboard'|'activewindow>>steam_app_'*) check ;;
+    esac
+  done
+}

@@ -8,4 +8,5 @@ agent_notes = true
 
 [keybindings]
 "hunk-commit-log.next" = "ctrl+n"
+"hunk-reviewed.toggleHunk" = "H"
 "hunk.imagePreview.toggle" = "I"

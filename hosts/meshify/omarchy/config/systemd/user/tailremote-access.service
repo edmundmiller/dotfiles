@@ -1,0 +1,19 @@
+[Unit]
+Description=Owner-only Tailscale access to TailRemote
+Requires=tailremote-host.service
+After=tailremote-host.service
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/meshify-tailremote-access
+ExecStartPost=/usr/bin/tailscale serve --bg --https=7443 http://127.0.0.1:7444
+ExecStopPost=/usr/bin/tailscale serve --https=7443 off
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=30
+TimeoutStopSec=10
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

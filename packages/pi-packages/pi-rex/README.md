@@ -102,8 +102,10 @@ run, including after compaction. The guide is cached until session start or
 Outside Rex, there is no automatic CLI call or prompt injection. `/rex refresh`
 opts the current Pi session in. Pi must discover and choose targets explicitly.
 Only an explicit fork moves focus. The extension does not rename sessions. It instructs Pi to save
-full IDs for created panes and close only its own panes when asked. These are
-agent instructions, not an ownership-enforcement mechanism.
+full IDs for created panes, run temporary commands as the pane's own program,
+and close temporary panes it created once it has handled their results. Pi
+never closes panes it did not create, persistent servers or interactive agents.
+These are agent instructions, not an ownership-enforcement mechanism.
 
 ## Fork into a split or tab
 

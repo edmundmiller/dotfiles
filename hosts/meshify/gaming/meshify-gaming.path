@@ -1,0 +1,9 @@
+[Unit]
+Description=Activate Steam Headless on a Deck request
+After=meshify-deck.service
+
+[Path]
+PathExists=/run/meshify-deck/start
+
+[Install]
+WantedBy=multi-user.target

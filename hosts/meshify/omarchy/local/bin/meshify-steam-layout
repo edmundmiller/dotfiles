@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Remove only standalone X's keyboard action from Steam's desktop layout."""
+
+import re
+import sys
+from pathlib import Path
+
+if len(sys.argv) != 2 or sys.argv[1] not in {"check", "restore"}:
+    raise SystemExit("Usage: meshify-steam-layout <check|restore>")
+
+path = Path.home() / ".local/share/Steam/controller_base/desktop_neptune.vdf"
+if not path.exists():
+    # Steam creates this vendor file after its first installation.
+    raise SystemExit(0)
+
+original = path.read_bytes()
+lines = []
+parents = []
+key = None
+for line in original.splitlines(keepends=True):
+    stripped = line.strip()
+    if stripped == b"{":
+        parents.append(key)
+    elif stripped == b"}":
+        parents.pop()
+    elif b"button_x" in parents and re.fullmatch(
+        rb'"binding"\s+"controller_action SHOW_KEYBOARD"', stripped
+    ):
+        continue
+    match = re.fullmatch(rb'"([^"\\]+)"', stripped)
+    key = match[1] if match else None
+    lines.append(line)
+
+updated = b"".join(lines)
+if updated != original:
+    if sys.argv[1] == "check":
+        raise SystemExit("Steam restored standalone X -> SHOW_KEYBOARD; run manage restore, then restart Steam")
+    backup = Path.home() / ".local/state/meshify-steam/desktop_neptune.vdf.original"
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    if not backup.exists():
+        backup.write_bytes(original)
+    path.write_bytes(updated)
+    print("Removed standalone X -> SHOW_KEYBOARD; restart Steam to load the layout")

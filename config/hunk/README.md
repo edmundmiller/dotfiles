@@ -6,13 +6,18 @@ then implementation, supporting tests/docs, and mechanical changes. This is a
 review-order suggestion, not a correctness or security assessment, and does not
 reproduce Amp's private ranking algorithm.
 
-The patched Nix package includes this extension alongside `hunk-commit-log`.
-Its wrapper loads an immutable extension directory through Hunk's documented
+The patched Nix package includes this extension alongside `hunk-commit-log`
+and [hunk-reviewed](https://github.com/mikeclarke/hunk-reviewed). Press `x`
+to review a file, `H` to review a hunk and `U` to undo. Lowercase `h` still
+toggles the commit log. Meshify installs the same pinned review extension
+with Hunk's extension manager and also accepts `h` without the commit log.
+
+The Nix wrapper loads an immutable extension directory through Hunk's documented
 `--extension` option for review and custom extension commands. Built-ins that
 do not load extensions, such as `skill`, `completion`, `extension`, and `session`,
 run without package-injected flags. Home Manager installs only the user config, not extension
 files. The `hunkdiff` alias uses the same wrapper, including respawned reviews.
-These remain user extensions, so `--no-extensions` disables both and
+These remain user extensions, so `--no-extensions` disables all three and
 `--disable-extension jev-priority` disables only ranking. See the
 [Hunk extension documentation](https://www.hunk.dev/docs/extend/extensions/).
 

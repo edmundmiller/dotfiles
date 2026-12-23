@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export TZ=America/Chicago
+if [[ $# != 1 || ! $1 =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
+  echo 'Usage: rocket-league-tournament HH:MM (today, Central time)' >&2
+  exit 2
+fi
+
+now=$(date +%s)
+start=$(date -d "$(date -d "@$now" +%F) $1" +%s)
+if ((start <= now)); then
+  echo 'That tournament has already started.' >&2
+  exit 1
+fi
+
+title="Rocket League: $1 CT 3v3 Soccar"
+body='Invite Calvin and Jackson. Only join when you lead the party and both are in. Check Play → Tournaments for confirmation.'
+for minutes in 15 10; do
+  alert=$((start - minutes * 60))
+  if ((alert <= now)); then
+    continue
+  fi
+  unit="rocket-league-checkin-$start-$minutes"
+  if ! systemctl --user is-active --quiet "$unit.timer"; then
+    systemd-run --user --quiet --collect --unit="$unit" --on-calendar="@$alert" \
+      --timer-property=AccuracySec=1s notify-send -u critical "$title" "$body"
+  fi
+  echo "Check-in: $(date -d "@$alert" +%H:%M) CT"
+done
+if ((start - now <= 900)); then
+  notify-send -u critical "$title" "$body"
+fi
+echo "$body"
+systemctl --user start rocket-league-ready.service

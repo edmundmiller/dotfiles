@@ -1,2 +1,3 @@
 # Pi is an Omarchy-managed coding agent, so delegate updates to Omarchy.
 export PI_SELF_UPDATE_COMMAND="omarchy update mise"
+export PI_EMPHASIS_GUIDANCE=0

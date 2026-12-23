@@ -3,6 +3,7 @@
   lib,
   piGithubToolsPackage,
   piSettingsParsed,
+  profilePackages ? [ ],
   shellCommandPrefix ? null,
 }:
 let
@@ -32,7 +33,6 @@ let
     ];
     statusUi = [
       "npm:@marckrenn/pi-sub-bar"
-      "~/.pi/agent/extensions/sub-limits.ts"
       "git:github.com/Thinkscape/pi-status"
     ];
     contextMemory = [
@@ -67,7 +67,9 @@ let
 
   piPackagesExtra =
     cfg.extraPackages
+    ++ profilePackages
     ++ moduleManagedPackages
+    ++ [ "npm:@wierdbytes/pi-autoname@0.1.2" ]
     ++ lib.optionals cfg.honcho.enable [ "npm:@agney/pi-honcho-memory" ];
 
   piSettingsBase =

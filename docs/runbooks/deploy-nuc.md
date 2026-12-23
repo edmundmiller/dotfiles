@@ -81,21 +81,16 @@ Both commands require the matched five-stage aggregate set, volume70 readback an
 
 ## HA preservation and configuration reloads
 
-For automation, script and scene changes alone, add `--ha-reload` to the shipping
-request (`operation=ha-reload`). Use the exact published task SHA even if main
-advances. GitHub checks that SHA's main-push CI. Under the deployment lock the
-NUC checks that it descends from both the running host and the last deployed
-domain revision and remains on main. No new approval or package pin is needed.
+Declarative HA configuration belongs to Family Ops Alchemy under
+`infra/home-assistant/`. Dotfiles retains the native runtime, secrets, storage,
+PostgreSQL and backups. The former `--ha-reload` shipping request and
+`operation=ha-reload` refuse writes, including requests for older source revisions.
 
-This builds a NixOS generation from the running host revision with just those
-three domains replaced from the requested SHA. The usual protected-unit and
-dry-activation guards still apply. Identical YAML skips activation. Otherwise
-`nixos-version --configuration-revision` retains the host base and
-`/etc/home-assistant/domain-revision` records the domain source until a full
-deploy catches up. Verify the accepted changes against the private reload
-receipt, unchanged PID/start and HA and receiver health. A failed check never
-authorizes a fallback to a full deployment. Use the ordinary path for changes
-that also require helpers, integrations, packages or other host configuration.
+HA startup requires the accepted handoff, durable Alchemy state and canonical
+release links. Never deploy a host-removal patch to an unadopted host. First
+adoption requires explicit publication, deployment and live-write authority,
+an identical live/source baseline and a recoverable backup, preserved UI
+include files and config-entry identities, and exactly one writer.
 
 Full NUC deployments, including continuous rollout, let NixOS restart HA when
 the selected generation requires it. Do not ask for separate restart approval.
@@ -109,8 +104,7 @@ receiver units, protected runtime overrides, pending HA daemon reloads and
 failed plans. It rechecks main and the running generation before switching.
 Unpinned worktree activation remains unavailable.
 
-Domain-only reloads always require continuity. For a full deployment that must
-keep HA running, use `--preserve-ha`, the workflow input `preserve_ha=true`
+For a full deployment that must keep HA running, use `--preserve-ha`, the workflow input `preserve_ha=true`
 or `NUC_PRESERVE_HA=true` with `hey nuc revision`. These refuse changes to
 HA's unit or plans that could interrupt HA or its dependencies.
 
@@ -120,20 +114,12 @@ HA, its health timer and both alert receivers. A failed deployment or health
 check follows the normal GitHub issue reporting path. Inspect uncertain
 dispatches before retrying.
 
-Only automation, script and scene configuration, including labeled domain keys,
-can change without changing the HA unit. `hass-reload-config.service` validates
-the configuration through HA's API after switch, then calls only changed domains'
-`automation.reload`, `script.reload` or `scene.reload` services. Core YAML,
-packages, integration dependencies, themes, Lovelace and HA unit changes remain
-restart-requiring. Reloading a domain can cancel its running actions, but does
-not restart the HA process. Inspect this oneshot's result as well as HA health.
-
-The reload helper retains per-domain applied hashes in its private systemd state
-directory. Before each reload POST it records a pending operation. An uncertain
-or failed response blocks automatic replay, including on the next deployment.
-Inspect the local receipt and HA state before an authorized manual retry; do not
-delete the receipt merely to make deployment green. Credentials and raw API
-responses are not exported.
+Family Ops validates each immutable release before activation and reloads only
+changed automation, script and scene domains. Core YAML and assets require
+separate restart approval; device-file changes refuse pending registry adoption.
+An uncertain activation blocks replay. Inspect the Alchemy receipt and HA state
+before an authorized retry; never clear a receipt merely to make deployment green.
+The old Nix reloader, sweeper and device-area writer remain retired.
 
 The system-level climate capture hook can install without a changed HA package.
 Actual HomeKit connection/characteristic internals still require HA-side
@@ -328,19 +314,23 @@ existing SSH connection. NUC's `uv` runs the reader with its declared dependency
 this can populate the tool cache but does not activate a system configuration.
 
 `incident_since_hours` selects a 2-hour default, 24-hour or 48-hour journal window.
-The incident reader exports categorized lifecycle, Roomba scope, known exception
+The incident reader exports categorized lifecycle, Roomba/Brother scope, known exception
 classes and error codes, never raw messages. Its general and focused HA event
 tails are each capped at 300 records with omitted counts. An integration/library
 log is not entry-specific evidence; absent events do not prove health.
 
-For Roomba, the reader also reads saved entry addresses on-host and reports only
-entry IDs, route type/gateway presence, cached neighbor states and existing MQTT
-socket states. It runs no DNS lookup, LAN scan or device connection. Only saved
+For Roomba and Brother, the reader also reads saved entry addresses on-host and
+reports only entry IDs, route type/gateway presence, cached neighbor states and
+existing MQTT (TCP 8883) or SNMP (UDP 161) socket states. It runs no DNS lookup,
+LAN scan or device connection. Only saved
 RFC1918 IPv4 addresses are supported; unavailable evidence stays unknown. Raw
 addresses, device names, MACs and credentials never leave the host. Journal
 address matches refer to the current saved configuration, not historical address
 ownership or the entry that emitted a library-wide error. An empty neighbor or
-socket result does not prove a vacuum is offline. Nothing edits `.storage`.
+socket result does not prove a device is offline. Nonstandard SNMP ports are not
+covered by the passive socket snapshot. The existing
+`ha_lifecycle_and_roomba_events` field also retains Brother failures so unrelated
+events cannot crowd them out. Nothing edits `.storage`.
 
 The diagnostic prefers `/run/agenix/ha-service-token`. Before that rename is
 activated on the host, it uses the existing `/run/agenix/ha-hermes-token` only
@@ -738,8 +728,9 @@ Local CLI fixtures cover failure-to-issue creation, label-at-open, repeated atte
 - HA-runtime email receiver checks,
 - changed-unit health.
 
-Every CI run requires `hey check --platform hosts-vm` alongside the portable
-checks. On x86_64 Linux with KVM, this boots small guests for the NUC restart
+CI requires `hey check --platform hosts-vm` for host, shared Nix and validation
+changes, and when there is no comparison base. Docs-only changes skip the job.
+On x86_64 Linux with KVM, this boots small guests for the NUC restart
 guard, UNAS disk recovery and the NUC's LAN advertisement. The routing test
 uses an isolated Headscale network and runs Meshify's Omarchy recovery script
 on a Linux guest. It never joins the home tailnet. Darwin, service VM and full

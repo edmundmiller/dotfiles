@@ -207,7 +207,19 @@ alias gl='git log --graph --pretty="format:%C(yellow)%h%Creset %C(red)%G?%Creset
 alias gll='git log --pretty="format:%C(yellow)%h%Creset %C(red)%G?%Creset%C(green)%d%Creset %s %Cblue(%cr) %C(bold blue)<%aN>%Creset"'
 alias gL='gl --stat'
 alias gp='git push'
-alias gpl='git pull --rebase --autostash'
+# Pull: in a jj repo, fetch and rebase @'s branch onto trunk (carries
+# uncommitted work, like --autostash); elsewhere a plain rebasing pull.
+# Finds .jj in zsh: `jj root` adds ~17 ms to every pull in a git repo.
+unalias gpl 2>/dev/null || true
+gpl() {
+  local dir=$PWD
+  while [[ $dir != / && ! -d $dir/.jj ]]; do dir=${dir:h}; done
+  if [[ -d $dir/.jj ]]; then
+    command jj git fetch && command jj rebase --skip-emptied -o 'trunk()'
+  else
+    git pull --rebase --autostash "$@"
+  fi
+}
 alias gs='git status --short .'
 alias gss='git status'
 alias gst='git stash'

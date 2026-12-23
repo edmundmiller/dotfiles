@@ -102,6 +102,9 @@ in
   ];
   environment.variables.DOTFILES_BIN = "$DOTFILES/bin";
 
+  # Font packages work on both NixOS and nix-darwin, including headless hosts.
+  fonts.packages = [ pkgs.my.geist-mono-highlight ];
+
   # Configure nix and nixpkgs
   environment.variables.NIXPKGS_ALLOW_UNFREE = "1";
   nix = optionalAttrs (!isDarwin) (

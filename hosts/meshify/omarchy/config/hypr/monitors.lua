@@ -86,6 +86,24 @@ hl.on("window.open", schedule_sync)
 hl.on("window.destroy", schedule_sync)
 hl.on("config.reloaded", schedule_sync)
 
+-- Boost can renegotiate DisplayPort without a usable hotplug event. Check
+-- compositor state only; leave DDC alone at 4K and while the panel sleeps.
+local last_asus_width, retry_ticks = nil, 0
+hl.timer(function()
+  local panel = hl.get_monitor("DP-3")
+  if not panel or not panel.dpms_status then return end
+  local width = panel.width
+  if width ~= last_asus_width then retry_ticks = 0 end
+  if width == 1920 and retry_ticks > 0 then
+    retry_ticks = retry_ticks - 1
+  elseif width == 1920 or (width == 3840 and last_asus_width ~= 3840) then
+    -- Observing native mode also clears a previous manual Boost override.
+    hl.exec_cmd("$HOME/.config/dotfiles/bin/hey.d/asus boost recover")
+    retry_ticks = 5
+  end
+  last_asus_width = width
+end, { type = "repeat", timeout = 5000 })
+
 hl.on("monitor.removed", function(monitor)
   if monitor.name == "DP-3" then
     hl.timer(function()

@@ -1,0 +1,277 @@
+#!/usr/bin/python3
+"""Hypridle condition only. A failed probe must never authorize suspend."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+
+
+def output(*args):
+    return subprocess.check_output(args, text=True, timeout=3).strip()
+
+
+def workload():
+    # Compare individual processes, not load average on a many-core desktop.
+    ticks = {}
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            fields = stat.read_bytes().rsplit(b") ", 1)[1].split()
+        except (ProcessLookupError, FileNotFoundError):
+            continue
+        ticks[stat] = int(fields[11]) + int(fields[12])
+    network = sum(
+        int(row[1]) + int(row[9])
+        for row in map(str.split, Path("/proc/net/dev").read_text().splitlines()[2:])
+        if row[0] != "lo:"
+    )
+    sectors = sum(
+        int(row[5]) + int(row[9])
+        for row in map(str.split, Path("/proc/diskstats").read_text().splitlines())
+        if Path("/sys/block", row[2]).exists() and row[2].startswith(("nvme", "sd"))
+    )
+    return ticks, network, sectors
+
+
+def recent_records(records):
+    # Read complete lines backwards, including those spanning two blocks.
+    end = records.seek(0, os.SEEK_END)
+    carry = b""
+    while end:
+        start = max(0, end - 256 * 1024)
+        records.seek(start)
+        lines = (records.read(end - start) + carry).splitlines(keepends=True)
+        carry = lines.pop(0) if start and lines else b""
+        yield from reversed(lines)
+        end = start
+
+
+def runner_busy():
+    # Ignore connection keepalives and resident MCP servers. A shell job can
+    # outlive the turn that launched it, including while waiting for I/O.
+    for line in output("ps", "-eww", "-o", "comm:16=,cgroup=").splitlines():
+        if "amp-desktop-runner.service" in line[16:] and line[:16].strip() not in {
+            "amp",
+            "op",
+            "hypr-computer-s",
+            "pob-mcp",
+            "darkline",
+        }:
+            return True
+    log = Path.home() / ".cache/amp/logs/no-tui.log"
+    if log.exists() and time.time() - log.stat().st_mtime < 300:
+        with log.open("rb") as records:
+            cutoff = time.time() - 300
+            for line in recent_records(records):
+                if not line.startswith(b"{") or not line.endswith(b"\n"):
+                    continue
+                if b'"@timestamp"' not in line:
+                    continue
+                event = json.loads(line)
+                if datetime.fromisoformat(event["@timestamp"]).timestamp() <= cutoff:
+                    break
+                if event.get("type") == "agent_state":
+                    return True
+    return False
+
+
+def audible(index):
+    # Chrome can leave a running stream of digital silence while locked.
+    # Check output only, in memory. No microphone access or audio files.
+    with subprocess.Popen(
+        [
+            "parec",
+            f"--monitor-stream={index}",
+            "--latency-msec=50",
+            "--format=s16le",
+            "--rate=8000",
+            "--channels=1",
+        ],
+        stdout=subprocess.PIPE,
+    ) as monitor:
+        try:
+            return monitor.stdout.read(8000) != bytes(8000)
+        finally:
+            monitor.terminate()
+
+
+def policy_blocker():
+    idle = json.loads(output("omarchy-shell", "idle", "status"))
+    if idle["stayAwake"]:
+        return "Stay Awake"
+    system = None
+    for item in json.loads(output("systemd-inhibit", "--list", "--json=short")):
+        if item["mode"].startswith("block") and {"idle", "sleep"}.intersection(
+            item["what"].split(":")
+        ):
+            if item.get("comm") == "systemd-inhibit":
+                return "explicit systemd-inhibit"
+            system = "system inhibitor: " + item.get("comm", "unknown")[:32]
+    if system:
+        return system
+    if idle["appInhibitors"]:
+        return "application inhibitor: " + idle["appInhibitors"][0]["app"][:48]
+    if not idle["enabled"]:
+        return "automatic idle disabled"
+    lock = json.loads(output("omarchy-shell", "lock", "status"))
+    if not lock["secure"] or lock["displayBlankingSuppressed"]:
+        return "desktop not securely blanked"
+
+
+def blocker():
+    return policy_blocker() or work_blocker()
+
+
+def work_blocker():
+    # Rootless Podman keeps conmon under the dedicated account even when all
+    # container processes use mapped UIDs. The provider itself stays up 24/7.
+    # Filtering ps by user fails when the provider is absent or stopped.
+    provider = set()
+    jobs = set()
+    for line in output("ps", "-e", "-o", "user:32=,comm=").splitlines():
+        user, command = line.split(maxsplit=1)
+        jobs.add(command)
+        if user == "amp-orbs":
+            provider.add(command)
+    active = provider - {
+        "systemd",
+        "(sd-pam)",
+        "amp",
+        "dbus-broker",
+        "dbus-broker-lau",
+        "gvfsd",
+        "gvfsd-fuse",
+    }
+    if active:
+        return "orb or provider job: " + ", ".join(sorted(active))
+    if runner_busy():
+        return "Amp runner activity"
+    running = jobs & {
+        "reaper",
+        "gamescope",
+        "wineserver",
+        "wineserver64",
+        "streaming_clien",
+        "rsync",
+        "restic",
+        "borg",
+        "ffmpeg",
+        "HandBrakeCLI",
+        "pacman",
+        "make",
+        "cargo",
+    }
+    if running:
+        return "game or background job: " + ", ".join(sorted(running))
+    if any(
+        c["class"].startswith("steam_app_")
+        for c in json.loads(output("hyprctl", "-j", "clients"))
+    ):
+        return "Steam game"
+    if output(
+        "ss",
+        "-Htn",
+        "state",
+        "established",
+        "( sport = :22 or sport = :27036 or sport = :48010 )",
+    ):
+        return "SSH or remote play"
+    players = subprocess.run(
+        ["playerctl", "-a", "status"],
+        capture_output=True,
+        text=True,
+        timeout=3,
+        check=False,
+    )
+    if players.returncode and "No players found" not in players.stderr:
+        players.check_returncode()
+    if "Playing" in players.stdout.splitlines():
+        return "media playing"
+    for kind in ("source-outputs", "sink-inputs"):
+        for stream in json.loads(output("pactl", "-f", "json", "list", kind)):
+            if not stream["corked"] and (
+                kind == "source-outputs" or audible(stream["index"])
+            ):
+                return "capture or playback"
+
+    before, rx_tx, sectors = workload()
+    time.sleep(1)
+    after, total, end_sectors = workload()
+    if end_sectors - sectors > 8192:
+        return "disk transfer"
+    if total - rx_tx > 256 * 1024:
+        return "network transfer"
+    if any(
+        after[p] - before[p] > os.sysconf("SC_CLK_TCK") * 0.8
+        for p in before.keys() & after.keys()
+    ):
+        return "CPU work"
+    gpu = output(
+        "nvidia-smi",
+        "--query-gpu=utilization.gpu,utilization.encoder,utilization.decoder",
+        "--format=csv,noheader,nounits",
+    )
+    for line in gpu.splitlines():
+        busy, encode, decode = map(int, line.split(","))
+        if busy >= 40 or encode or decode:
+            return "GPU work or streaming"
+
+
+def observation(input_state):
+    if input_state == "active":
+        return "active", "recent input"
+    policy = policy_blocker()
+    if policy in ("Stay Awake", "explicit systemd-inhibit"):
+        return "busy", policy
+    work = work_blocker()
+    if work:
+        return "busy", work
+    clients = json.loads(output("hyprctl", "-j", "clients"))
+    for client in clients:
+        if client.get("inhibitingIdle"):
+            return "quiet", "Wayland inhibitor: " + client["class"][:48]
+    return "quiet", policy or "no blocker detected"
+
+
+def observe(input_state):
+    try:
+        state, reason = observation(input_state)
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+    ) as exc:
+        state, reason = "error", f"standby probe: {type(exc).__name__}"
+    snapshot = {
+        "timestamp": int(time.time()),
+        "state": state,
+        "reason": " ".join(reason.split())[:120],
+        "suspend_count": int(Path("/sys/power/suspend_stats/success").read_text()),
+    }
+    target = Path(os.environ["XDG_RUNTIME_DIR"]) / "meshify-standby.json"
+    with tempfile.NamedTemporaryFile(mode="w", dir=target.parent, delete=False) as tmp:
+        print(json.dumps(snapshot), file=tmp)
+    os.replace(tmp.name, target)
+    if state != "active":
+        print(state, snapshot["reason"])
+
+
+if __name__ == "__main__":
+    if (
+        len(sys.argv) == 3
+        and sys.argv[1] == "--observe"
+        and sys.argv[2] in ("active", "idle")
+    ):
+        observe(sys.argv[2])
+        raise SystemExit(0)
+    if len(sys.argv) != 1:
+        raise SystemExit("usage: meshify-idle-check [--observe active|idle]")
+    reason = blocker()
+    print(reason or "ready for suspend")
+    raise SystemExit(int(bool(reason)))

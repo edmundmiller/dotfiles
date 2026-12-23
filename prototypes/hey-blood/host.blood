@@ -189,7 +189,7 @@ fn task_operands(args: Vec<str>, page: str) -> Option<TaskOptions> needs { Host 
     let capacity: u64 = match name {
         "update" | "sup" => args.len(),
         "nuc" => 3,
-        "nuc:worktree" | "nuc:logs" | "unas:recover" => 2,
+        "nuc:worktree" | "nuc:logs" | "unas:recover" | "asus" => 2,
         "search" | "shell" | "pi:update" | "nuc:service" | "deploy" | "deploy:dry" | "unas" | "ergodox:flash" | "xcode:setup" => 1,
         _ => 0,
     }
@@ -262,7 +262,7 @@ fn task_operands(args: Vec<str>, page: str) -> Option<TaskOptions> needs { Host 
     .Some(move result)
 }
 
-fn run_task(family: str) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random } fails { Exit } {
+fn run_task(family: str) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Clock } fails { Exit } {
     let args: Vec<str> = []
     for i in 0..Host.count() {
         Host.arg(i)

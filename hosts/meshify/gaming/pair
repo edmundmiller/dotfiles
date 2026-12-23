@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# The single-quoted commands expand variables on SteamOS.
+# shellcheck disable=SC2016
+set -euo pipefail
+cd "$(dirname "$0")"
+state=$HOME/.local/state/meshify-gaming
+ip=$(jq -er --arg link "${1:-wifi}" '.steamdeck[$link].lan' ../../home-network.json)
+remote=(ssh -oBatchMode=yes -oIdentitiesOnly=yes -oStrictHostKeyChecking=yes -oConnectTimeout=5 -i "$HOME/.ssh/deckfix_rsa" "deck@$ip")
+umask 077
+test -s "$state/host.pub"
+pub=$("${remote[@]}" 'set -eu
+  test "$(cat /etc/hostname)" = steamdeck
+  dir=$HOME/.local/state/meshify-gaming
+  install -d -m700 "$dir"
+  mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
+  test -f "$dir/start" || ssh-keygen -q -t ed25519 -N "" -f "$dir/start"
+  ssh-keygen -y -f "$dir/start"')
+[[ $pub == ssh-ed25519\ * ]]
+printf 'from="192.168.1.60,192.168.1.241",restrict %s\n' "$pub" >"$state/authorized_keys"
+awk '{print "[meshify.local]:2223", $1, $2}' "$state/host.pub" |
+  "${remote[@]}" 'cat > ~/.local/state/meshify-gaming/known_hosts'
+"${remote[@]}" 'install -m755 /dev/stdin ~/.local/bin/wake-meshify' <wake-meshify
+"${remote[@]}" 'set -eu
+  file="$HOME/.local/share/applications/Wake Meshify.desktop"
+  install -m755 /dev/stdin "$file"
+  bash -n ~/.local/bin/wake-meshify
+  shortcuts=$HOME/.local/share/Steam/userdata/44476474/config/shortcuts.vdf
+  if ! grep -aqF wake-meshify "$shortcuts"; then
+    backup=~/.local/state/meshify-gaming/shortcuts.before.vdf
+    test -f "$backup" || cp "$shortcuts" "$backup"
+    steamos-add-to-steam "$file"
+  fi' <'Wake Meshify.desktop'

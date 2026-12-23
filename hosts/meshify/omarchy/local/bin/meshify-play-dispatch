@@ -12,8 +12,11 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
   start)
     exec systemctl --user start rocket-league-ready.service
     ;;
+  standby)
+    exec cat "$XDG_RUNTIME_DIR/meshify-standby.json"
+    ;;
   *)
-    printf 'Only check and start are permitted.\n' >&2
+    printf 'Only check, start and standby are permitted.\n' >&2
     exit 64
     ;;
 esac

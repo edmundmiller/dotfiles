@@ -36,6 +36,7 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       base: ${{ steps.plan.outputs.base }}
+      hosts_vm: ${{ steps.plan.outputs.hosts_vm }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,6 +46,12 @@ jobs:
         run: |
           VALIDATION_BASE=$(python3 scripts/candidate_ci.py base)
           printf 'base=%s\n' "$VALIDATION_BASE" >> "$GITHUB_OUTPUT"
+          selection=$(python3 scripts/validation.py --ci --platform hosts-vm --plan)
+          jq -er '
+            if .platform == "hosts-vm" then "hosts_vm=true"
+            elif has("platform") and .platform == null then "hosts_vm=false"
+            else error("Invalid host VM plan") end
+          ' <<< "$selection" >> "$GITHUB_OUTPUT"
 
   checks:
     name: Checks (Linux)
@@ -111,38 +118,6 @@ jobs:
           if nix path-info --store "$cache" "$HEY_RUNTIME" >/dev/null 2>&1; then
             nix copy --no-check-sigs --from "$cache" "$HEY_RUNTIME"
           fi
-      - name: Select public HA dependency cache
-        id: public-ha-plan
-        if: github.event_name == 'push' && github.repository == 'edmundmiller/dotfiles'
-        continue-on-error: true
-        env:
-          PYTHONDONTWRITEBYTECODE: "1"
-        run: python3 -m scripts.ci_dependency_cache plan >> "$GITHUB_OUTPUT"
-      # GitHub base-branch caches are readable by fork PRs. Never save /nix,
-      # a store diff, private inputs, host configuration or check outputs here.
-      - name: Restore public HA dependency archive
-        id: public-ha-restore
-        if: steps.public-ha-plan.outputs.enabled == 'true'
-        continue-on-error: true
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        env:
-          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "2"
-        with:
-          path: ${{ runner.temp }}/public-ha-cache
-          key: public-ha-v1-${{ runner.os }}-${{ hashFiles('flake.lock', 'overlays/home-assistant-mcp-schema-compat/**') }}
-      - name: Import public HA dependencies
-        if: steps.public-ha-restore.outputs.cache-hit == 'true'
-        continue-on-error: true
-        env:
-          PYTHONDONTWRITEBYTECODE: "1"
-        run: python3 -m scripts.ci_dependency_cache restore "$RUNNER_TEMP/public-ha-cache"
-      - name: Bootstrap main cache from exact successful candidate
-        if: steps.public-ha-plan.outputs.enabled == 'true' && steps.public-ha-restore.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PYTHONDONTWRITEBYTECODE: "1"
-        run: python3 -m scripts.ci_dependency_cache restore-candidate "$RUNNER_TEMP/public-ha-cache"
       - name: Restore exact successful candidate check outputs
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         continue-on-error: true
@@ -255,30 +230,6 @@ jobs:
           nix copy \
             --to "s3://dotfiles-nix-cache?endpoint=https://57398029d3d0add95bdad89deaa41864.r2.cloudflarestorage.com&region=auto&compression=zstd&secret-key=$key_file" \
             "$HEY_RUNTIME" "$HEY_GENERATED"
-      - name: Export only realized public HA dependencies
-        id: public-ha-export
-        if: steps.public-ha-plan.outputs.enabled == 'true' && steps.public-ha-restore.outputs.cache-hit != 'true'
-        continue-on-error: true
-        env:
-          PYTHONDONTWRITEBYTECODE: "1"
-        run: python3 -m scripts.ci_dependency_cache export "$RUNNER_TEMP/public-ha-cache" >> "$GITHUB_OUTPUT"
-      - name: Save public HA dependency archive
-        if: steps.public-ha-export.outputs.ready == 'true'
-        continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ${{ runner.temp }}/public-ha-cache
-          key: public-ha-v1-${{ runner.os }}-${{ hashFiles('flake.lock', 'overlays/home-assistant-mcp-schema-compat/**') }}
-      - name: Retain public dependencies for main cache bootstrap
-        if: steps.public-ha-plan.outputs.enabled == 'true' && startsWith(github.ref, 'refs/heads/candidate/') && (steps.public-ha-restore.outputs.cache-hit == 'true' || steps.public-ha-export.outputs.ready == 'true')
-        continue-on-error: true
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: public-ha-v1-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/public-ha-cache/dependencies.export
-          compression-level: 0
-          retention-days: 3
-          if-no-files-found: warn
       - name: Save main empty check outputs
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'edmundmiller/dotfiles'
         continue-on-error: true
@@ -299,6 +250,7 @@ jobs:
   vm-hosts:
     name: Host VM Tests (Linux)
     needs: plan
+    if: needs.plan.outputs.hosts_vm == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -335,6 +287,7 @@ jobs:
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           LINUX_RESULT: ${{ needs.checks.result }}
+          HOSTS_REQUIRED: ${{ needs.plan.outputs.hosts_vm }}
           HOSTS_RESULT: ${{ needs.vm-hosts.result }}
           DARWIN_REQUIRED: ${{ github.event_name == 'workflow_dispatch' && inputs.darwin }}
           DARWIN_RESULT: ${{ needs.darwin.result }}
@@ -343,8 +296,7 @@ jobs:
         run: |
           test "$PLAN_RESULT" = success
           test "$LINUX_RESULT" = success
-          test "$HOSTS_RESULT" = success
-          for result in "$DARWIN_REQUIRED:$DARWIN_RESULT" "$SERVICES_REQUIRED:$SERVICES_RESULT"; do
+          for result in "$HOSTS_REQUIRED:$HOSTS_RESULT" "$DARWIN_REQUIRED:$DARWIN_RESULT" "$SERVICES_REQUIRED:$SERVICES_RESULT"; do
             case "$result" in
               true:success|false:skipped) ;;
               *) echo "Required check did not succeed: $result"; exit 1 ;;

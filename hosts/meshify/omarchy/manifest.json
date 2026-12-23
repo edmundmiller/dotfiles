@@ -36,6 +36,12 @@
       "sourceMode": "0644"
     },
     {
+      "source": "local/bin/meshify-ssh-locked",
+      "target": ".local/bin/meshify-ssh-locked",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
       "source": "config/ssh/config",
       "target": ".ssh/config",
       "mode": "0600",
@@ -45,6 +51,12 @@
       "source": "config/blip/bridge.conf",
       "target": ".config/blip/bridge.conf",
       "mode": "0600",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/mise/conf.d/asus.toml",
+      "target": ".config/mise/conf.d/asus.toml",
+      "mode": "0644",
       "sourceMode": "0644"
     },
     {
@@ -68,6 +80,24 @@
     {
       "source": "config/hypr/hypridle.conf",
       "target": ".config/hypr/hypridle.conf",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "local/bin/meshify-idle-check",
+      "target": ".local/bin/meshify-idle-check",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "config/quickshell/meshify-standby/shell.qml",
+      "target": ".config/quickshell/meshify-standby/shell.qml",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/systemd/user/meshify-standby.service",
+      "target": ".config/systemd/user/meshify-standby.service",
       "mode": "0644",
       "sourceMode": "0644"
     },
@@ -356,6 +386,18 @@
       "sourceMode": "0644"
     },
     {
+      "source": "config/systemd/user/rocketleague-post-session.service",
+      "target": ".config/systemd/user/rocketleague-post-session.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "local/lib/rocketleague-analysis/watch_post_session.py",
+      "target": ".local/lib/rocketleague-analysis/watch_post_session.py",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/voxtype/config.toml",
       "target": ".config/voxtype/config.toml",
       "mode": "0644",
@@ -376,6 +418,12 @@
     {
       "source": "local/bin/rocket-league-memory-sample",
       "target": ".local/bin/rocket-league-memory-sample",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "local/bin/rocket-league-tournament",
+      "target": ".local/bin/rocket-league-tournament",
       "mode": "0755",
       "sourceMode": "0755"
     },
@@ -458,6 +506,48 @@
       "sourceMode": "0755"
     },
     {
+      "source": "local/bin/meshify-tailremote-access",
+      "target": ".local/bin/meshify-tailremote-access",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "local/bin/meshify-remote-wake",
+      "target": ".local/bin/meshify-remote-wake",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "local/bin/meshify-steam-osk",
+      "target": ".local/bin/meshify-steam-osk",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "local/bin/meshify-steam-layout",
+      "target": ".local/bin/meshify-steam-layout",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "config/systemd/user/tailremote-host.service",
+      "target": ".config/systemd/user/tailremote-host.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/systemd/user/tailremote-access.service",
+      "target": ".config/systemd/user/tailremote-access.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/systemd/user/meshify-steam-osk.service",
+      "target": ".config/systemd/user/meshify-steam-osk.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "local/share/applications/Blip.desktop",
       "target": ".local/share/applications/Blip.desktop",
       "mode": "0644",
@@ -534,6 +624,11 @@
       "command": "chromium"
     },
     {
+      "name": "clang",
+      "manager": "repo",
+      "command": "clang"
+    },
+    {
       "name": "cmake",
       "manager": "repo",
       "command": "cmake"
@@ -542,6 +637,16 @@
       "name": "curl",
       "manager": "repo",
       "command": "curl"
+    },
+    {
+      "name": "ddcutil",
+      "manager": "repo",
+      "command": "ddcutil"
+    },
+    {
+      "name": "gcc",
+      "manager": "repo",
+      "command": "cc"
     },
     {
       "name": "git",
@@ -565,6 +670,11 @@
       "version": "0.9.5-1",
       "url": "https://pkgs.omarchy.org/rc/x86_64/herdr-0.9.5-1-x86_64.pkg.tar.zst",
       "sha256": "fb446b6396fffffb71e3b71bf392e9ff0d085dd47a04473a1badaa8c4e6a6b55"
+    },
+    {
+      "name": "hunk",
+      "manager": "repo",
+      "command": "hunk"
     },
     {
       "name": "hypridle",
@@ -602,6 +712,14 @@
       "command": "pactl"
     },
     {
+      "name": "libpipewire",
+      "manager": "repo"
+    },
+    {
+      "name": "libxkbcommon",
+      "manager": "repo"
+    },
+    {
       "name": "libsecret",
       "manager": "repo",
       "command": "secret-tool"
@@ -630,6 +748,14 @@
       "manager": "repo"
     },
     {
+      "name": "openssl",
+      "manager": "repo"
+    },
+    {
+      "name": "opus",
+      "manager": "repo"
+    },
+    {
       "name": "perl",
       "manager": "repo",
       "command": "perl"
@@ -643,6 +769,11 @@
       "name": "pods",
       "manager": "repo",
       "command": "pods"
+    },
+    {
+      "name": "patch",
+      "manager": "repo",
+      "command": "patch"
     },
     {
       "name": "pipewire-alsa",
@@ -745,6 +876,15 @@
       "manager": "repo"
     },
     {
+      "name": "wayland",
+      "manager": "repo",
+      "command": "wayland-scanner"
+    },
+    {
+      "name": "wayland-protocols",
+      "manager": "repo"
+    },
+    {
       "name": "webkitgtk-6.0",
       "manager": "repo"
     },
@@ -765,6 +905,21 @@
     }
   ],
   "services": [
+    {
+      "name": "tailremote-access.service",
+      "setup": "none",
+      "commands": ["tailremote", "python3", "tailscale"]
+    },
+    {
+      "name": "meshify-steam-osk.service",
+      "setup": "none",
+      "commands": ["hyprctl", "jq", "pactl", "socat"]
+    },
+    {
+      "name": "meshify-phone-lock.service",
+      "setup": "none",
+      "enabled": false
+    },
     {
       "name": "librepods.service",
       "setup": "none",
@@ -823,6 +978,16 @@
       "name": "rocket-league-memory-sample.timer",
       "setup": "none",
       "commands": ["python3"]
+    },
+    {
+      "name": "rocketleague-post-session.service",
+      "setup": "none",
+      "commands": ["python", "pgrep", "amp", "mise", "notify-send"]
+    },
+    {
+      "name": "meshify-standby.service",
+      "setup": "none",
+      "commands": ["qs", "python3", "timeout"]
     },
     {
       "name": "meshify-play-ssh.service",

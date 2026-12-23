@@ -1,0 +1,12 @@
+[Unit]
+Description=Dismiss stuck Steam host keyboards during Remote Play
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/meshify-steam-osk
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target

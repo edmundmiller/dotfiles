@@ -18,6 +18,23 @@ let
     executable = true;
     text = "#!${pkgs.python3}/bin/python3\n${builtins.readFile "${configDir}/codex/hooks/vault_restore_guard.py"}";
   };
+  mcpCfg = config.modules.agents.mcp;
+  # Hosted GitHub MCP reads GITHUB_PAT; resolve it per launch, not per shell.
+  codexPackage =
+    if mcpCfg.enable && mcpCfg.agents.codex && (mcpCfg.servers.github.enable or false) then
+      pkgs.symlinkJoin {
+        name = "codex-with-github-pat";
+        paths = [ pkgs.llm-agents.codex ];
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+        postBuild = ''
+          wrapProgram "$out/bin/codex" --run ${
+            escapeShellArg (import ../_github-pat.nix { inherit lib pkgs; })
+          }
+        '';
+        inherit (pkgs.llm-agents.codex) meta;
+      }
+    else
+      pkgs.llm-agents.codex;
   codexHomeAssistantLauncher = pkgs.writeShellScriptBin "codex-ha" ''
     CODEX_HOME_ASSISTANT_SECRET_REFERENCE=${escapeShellArg cfg.homeAssistantMcp.secretReference}
     OP_BIN=${escapeShellArg (lib.getExe pkgs._1password-cli)}
@@ -47,7 +64,7 @@ in
     ];
 
     user.packages = [
-      (lib.hiPrio pkgs.llm-agents.codex)
+      (lib.hiPrio codexPackage)
       codexVaultRestoreGuard
     ]
     ++ optionals cfg.homeAssistantMcp.enable [ codexHomeAssistantLauncher ];

@@ -143,14 +143,20 @@ class NucShippingTests(unittest.TestCase):
             *args,
         )
 
-    def test_domain_reload_keeps_original_green_sha_when_main_moves(self):
+    def test_retired_domain_reload_refuses_before_receipt_or_dispatch(self):
+        self.github["ha_reload"] = True
+        self.save_github()
+        before = self.receipt.read_bytes()
+        for option in ([], ["--orb-pilot"], ["--ha-monitor"], ["--no-deploy"]):
+            result = self.request("--ha-reload", *option)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Family Ops Alchemy", result.stderr)
+        self.assertEqual(self.receipt.read_bytes(), before)
+        self.assertFalse((self.root / "dispatches").exists())
+
+    def test_legacy_domain_revision_gate_still_checks_exact_ci(self):
         self.github.update(main="b" * 40, ha_reload=True, ci_responses=[{"workflow_runs": [CI_SUCCESS]}])
         self.save_github()
-        for option in (["--orb-pilot"], ["--ha-monitor"]):
-            self.assertNotEqual(self.request("--ha-reload", *option).returncode, 0)
-        result = self.request("--ha-reload")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotEqual(self.request().returncode, 0)
         env_file = self.root / "github-env"
         self.env.update(OPERATION="ha-reload", EXPECTED_SHA=SHA, GITHUB_ENV=str(env_file))
         gate = self.workflow_shell(
@@ -165,53 +171,19 @@ class NucShippingTests(unittest.TestCase):
         self.save_github()
         self.assertNotEqual(self.workflow_shell("Require successful main CI for this exact commit").returncode, 0)
 
-    def test_reload_verifies_live_receipt_and_process(self):
-        setup = r'''
-            hostname() { echo nuc; }
-            grep() { echo "$GITHUB_FIXTURE/manifest"; }
-            systemctl() {
-                case "$*" in
-                    is-active*) return 0 ;;
-                    *ExecStart*) echo "$GITHUB_FIXTURE/manifest" ;;
-                    *Result*) echo success ;;
-                    *MainPID*) cat "$GITHUB_FIXTURE/runtime" ;;
-                    *) return 1 ;;
-                esac
-            }
-            sudo() {
-                shift
-                case "$1" in
-                    jq) jq "${@:2:$#-2}" "$GITHUB_FIXTURE/receipt" ;;
-                    nix-private-github) echo /guard ;;
-                    /guard/bin/nix-private-github)
-                        echo '{"domains":{"scene":"new"}}' > "$GITHUB_FIXTURE/manifest"
-                        cp "$GITHUB_FIXTURE/after" "$GITHUB_FIXTURE/receipt"
-                        echo "$START" > "$GITHUB_FIXTURE/runtime" ;;
-                    *) return 1 ;;
-                esac
-            }
-            curl() { return "$HEALTH"; }
-            source scripts/nuc-ha-reload.sh "$DEPLOY_SHA"
-        '''
-        accepted = {"applied": {"scene": "new"}}
-        for receipt, start, health, success in (
-            (accepted, "123", "0", True),
-            (accepted | {"pending": "scene"}, "123", "0", False),
-            ({"applied": {"scene": "old"}}, "123", "0", False),
-            (accepted, "456", "0", False),
-            (accepted, "123", "1", False),
-        ):
-            (self.root / "manifest").write_text('{"domains":{"scene":"old"}}')
-            (self.root / "receipt").write_text('{"applied":{"scene":"old"}}')
-            (self.root / "after").write_text(json.dumps(receipt))
-            (self.root / "runtime").write_text("123")
-            result = subprocess.run(
-                ["bash", "-c", setup], cwd=ROOT, capture_output=True, text=True,
-                env=self.env | {"DEPLOY_SHA": SHA, "START": start, "HEALTH": health},
-            )
-            self.assertEqual(result.returncode == 0, success, result.stderr)
-            if success:
-                self.assertIn("ha_config_reload=scene accepted", result.stdout)
+    def test_retired_workflow_and_direct_reload_refuse(self):
+        workflow = (ROOT / ".github/workflows/deploy-nuc.yml").read_text()
+        self.assertNotIn("modules/services/hass/dashboard.yaml", workflow)
+        self.assertNotIn("lovelace/config", workflow)
+        result = self.workflow_shell("Refuse retired dotfiles HA reload")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Family Ops Alchemy", result.stderr)
+        result = subprocess.run(
+            ["bash", "scripts/nuc-ha-reload.sh", SHA],
+            cwd=ROOT, capture_output=True, text=True, env=self.env, timeout=10,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Family Ops Alchemy", result.stderr)
 
     def test_request_before_ci_and_concurrent_replay_submit_once(self):
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -601,14 +573,16 @@ gh() {
         self.assertIn('mise run nuc revision "$DEPLOY_SHA"\n', deployment)
         self.assertIn("inputs.expected_sha", deployment)
         self.assertIn("mise run nuc revision", deployment)
-        for name in (
-            "Fetch, build, activate and verify on the NUC",
-            "Record deployed revision",
+        for name, condition in (
+            ("Fetch, build, activate and verify on the NUC",
+             "steps.revision.outputs.operation == 'deploy' || steps.revision.outputs.operation == 'repair-service'"),
+            ("Record deployed revision", "steps.revision.outputs.operation == 'deploy'"),
         ):
             self.assertIn(
-                f"- name: {name}\n        if: steps.revision.outputs.operation == 'deploy'\n",
+                f"- name: {name}\n        if: {condition}\n",
                 deployment,
             )
+        self.assertIn("NUC_REPAIR_TRANSACTION: ${{ inputs.operation == 'repair-service' && 'true' || 'false' }}", deployment)
         for name in (
             "Check live orb pilot capacity before activation",
             "Verify live orb pilot backend",

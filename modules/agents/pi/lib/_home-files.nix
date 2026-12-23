@@ -8,6 +8,7 @@
   piSettingsValidated,
   piPermissionSystemConfig,
   promptLinks,
+  statusUi,
 }:
 
 let
@@ -21,6 +22,14 @@ promptLinks
 // {
   ".pi/agent/AGENTS.md".text = agentCore;
   ".pi/agent/settings.json".text = piSettingsValidated;
+  ".pi/agent/@wierdbytes/pi-autoname/settings.json".text = builtins.toJSON {
+    enabled = true;
+    target = "both";
+    mode = "first";
+    model = "openai-codex/gpt-6-luna";
+    thinking = "off";
+    fallback = false;
+  };
   ".pi/agent/keybindings.json".source = "${configDir}/pi/keybindings.json";
   ".pi/agent/themes/dotfiles-herdr.json".source = "${configDir}/pi/themes/dotfiles-herdr.json";
   ".pi/agent/themes/dotfiles-herdr-seqera.json".source =
@@ -46,15 +55,16 @@ promptLinks
   ".pi/agent/extensions/lib/review-screen.ts".source = "${piExtensions}/lib/review-screen.ts";
   ".pi/agent/extensions/generate-commit-message.ts".source =
     "${piExtensions}/generate-commit-message.ts";
-  ".pi/agent/extensions/sub-limits.ts".source = "${piExtensions}/sub-limits.ts";
-  ".pi/agent/extensions/pi-tool-display/config.json".text = builtins.toJSON {
-    registerReadToolOverride = false;
-    registerBashToolOverride = false;
-    registerToolOverrides = {
-      read = false;
-      bash = false;
-    };
+  ".pi/agent/extensions/sub-limits.ts" = {
+    enable = statusUi;
+    source = "${piExtensions}/sub-limits.ts";
   };
+  # pi-sub-bar reads this preset; without it the default boxed widget wraps.
+  ".pi/agent/pi-sub-bar-settings.json" = {
+    enable = statusUi;
+    source = "${configDir}/pi/pi-sub-bar-settings.json";
+  };
+  ".pi/agent/extensions/compact-footer.ts".source = "${piExtensions}/compact-footer.ts";
 
   ".pi/agent/extensions/prompt-url-widget.ts".source = "${piExtensions}/prompt-url-widget.ts";
   ".pi/overwatch/config.json".text = ''

@@ -111,6 +111,11 @@ compare desktop --apply
 compare macos --apply
 compare desktop ergodox:flash one two
 compare desktop repl extra
+compare desktop asus bad
+compare desktop asus status extra
+compare desktop asus brightness 101
+compare desktop asus input other
+compare desktop asus boost invalid
 compare snapshot nuc:worktree test nuc extra
 compare nuc nuc revision bad bad extra
 compare task help -h search

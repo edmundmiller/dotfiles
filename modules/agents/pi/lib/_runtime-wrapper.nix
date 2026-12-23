@@ -6,6 +6,7 @@
 let
   piRuntimeNode = pkgs.nodejs_24 or pkgs.nodejs;
   nodeGypPython = pkgs.python311.withPackages (ps: [ ps.setuptools ]);
+  githubPatInit = import ../../_github-pat.nix { inherit lib pkgs; };
   runtimePath = lib.makeBinPath [
     piRuntimeNode
     nodeGypPython
@@ -58,6 +59,7 @@ pkgs.stdenvNoCC.mkDerivation {
 
       wrapProgram "$out/bin/pi" \
         --run ${lib.escapeShellArg "${piSecretPreflightScript}"} \
+        --run ${lib.escapeShellArg githubPatInit} \
         --prefix PATH : ${lib.escapeShellArg runtimePath} \
         --set-default NODE_EXTRA_CA_CERTS "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt" \
         --set AGENT "1" \

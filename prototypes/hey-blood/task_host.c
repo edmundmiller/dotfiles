@@ -136,6 +136,7 @@ void hey_auth_status(uint8_t state) {
   if (!state) hey_status_report("working", "", hey_status_task);
   else hey_status_report("blocked", "auth", state == 1
     ? "sudo password needed in the hey: sudo pane"
+    : state == 3 ? "sudo password needed in this terminal"
     : "sudo password needed while waiting for the evaluation lock");
 }
 

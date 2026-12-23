@@ -1,5 +1,5 @@
 name: Deploy NUC
-run-name: ${{ (inputs.operation == 'gatus-email-diagnostic' || inputs.operation == 'gatus-email-client-diagnostic') && 'Diagnose Gatus email preflight' || (inputs.operation == 'gatus-email-acceptance' || inputs.operation == 'gatus-email-client-acceptance') && 'Test synthetic Gatus email' || inputs.operation == 'ha-plant-diagnostics' && 'Inspect HA plant lights' || inputs.operation == 'ha-climate-recurrence' && 'Inspect HA climate recurrence' || inputs.operation == 'ha-climate-diagnostics' && 'Inspect HA climate' || inputs.operation == 'ha-homebridge-recovery' && 'Recover Homebridge dependency' || inputs.operation == 'ha-homekit-retry' && 'Retry one HomeKit entry' || inputs.operation == 'ha-diagnostics' && (inputs.restart_bluetooth && 'Recover Bluetooth' || 'Inspect HA') || inputs.operation == 'ha-monitor-diagnostics' && 'Inspect HA monitor' || inputs.operation == 'orb-diagnostics' && 'Inspect orbs' || inputs.operation == 'orb-note4c-serial' && 'Enable Note 4C serial' || inputs.operation == 'orb-dji-capture' && 'Enable DJI capture' || inputs.operation == 'rollout' && 'Roll out NUC' || 'Deploy NUC' }} ${{ inputs.expected_sha }}
+run-name: ${{ startsWith(inputs.operation, 'repair-') && 'Check NUC probe' || (inputs.operation == 'gatus-email-diagnostic' || inputs.operation == 'gatus-email-client-diagnostic') && 'Diagnose Gatus email preflight' || (inputs.operation == 'gatus-email-acceptance' || inputs.operation == 'gatus-email-client-acceptance') && 'Test synthetic Gatus email' || inputs.operation == 'ha-plant-diagnostics' && 'Inspect HA plant lights' || inputs.operation == 'ha-climate-recurrence' && 'Inspect HA climate recurrence' || inputs.operation == 'ha-climate-diagnostics' && 'Inspect HA climate' || inputs.operation == 'ha-homebridge-recovery' && 'Recover Homebridge dependency' || inputs.operation == 'ha-homekit-retry' && 'Retry one HomeKit entry' || inputs.operation == 'ha-diagnostics' && (inputs.restart_bluetooth && 'Recover Bluetooth' || 'Inspect HA') || inputs.operation == 'ha-monitor-diagnostics' && 'Inspect HA monitor' || inputs.operation == 'orb-diagnostics' && 'Inspect orbs' || inputs.operation == 'orb-note4c-serial' && 'Enable Note 4C serial' || inputs.operation == 'orb-dji-capture' && 'Enable DJI capture' || inputs.operation == 'rollout' && 'Roll out NUC' || 'Deploy NUC' }} ${{ inputs.expected_sha }}
 
 on:
   workflow_dispatch:
@@ -14,8 +14,14 @@ on:
         default: deploy
         options:
           - deploy
+          - repair-before
+          - repair-after
+          - repair-service
           - rollout
           - ha-reload
+          - ha-family-ops-capture
+          - ha-family-ops-backup
+          - ha-family-ops-handoff
           - ha-diagnostics
           - ha-homekit-retry
           - ha-homebridge-recovery
@@ -28,6 +34,7 @@ on:
           - gatus-email-diagnostic
           - gatus-email-client-diagnostic
           - nix-source-recovery
+          - open-wearables-review
           - orb-diagnostics
           - orb-memory-reclaim
           - note4c-voice-diagnostics
@@ -39,6 +46,19 @@ on:
           - headset-probe-quiet
           - headset-probe-tone
           - note4c-independent-paths
+      family_ops_sha:
+        description: HA first-adoption operations only; exact green Family Ops main source SHA
+        type: string
+      family_ops_admission:
+        description: HA first-adoption operations only; short-lived base64 operator CI receipt, not a credential
+        type: string
+      recovery_recipient:
+        description: Open Wearables only; ephemeral RSA public key (SPKI DER base64). No private keys or readings.
+        type: string
+      recovery_diagnostics:
+        description: Open Wearables only; encrypted source freshness and ingestion diagnostics, without measurements
+        type: boolean
+        default: false
       note4c_host_sha:
         description: Independent paths only; exact approved active dotfiles revision, not the workflow revision
         type: string
@@ -276,9 +296,31 @@ jobs:
           persist-credentials: false
           # Rollout needs main's history for ancestry, trailers and coalescing.
           fetch-depth: 0
-      - name: Keep host setup out of isolated HA reloads
-        if: inputs.operation == 'ha-reload' && (inputs.ha_monitor || inputs.orb_pilot || inputs.recover_orb_pilot)
-        run: exit 64
+      - name: Refuse retired dotfiles HA reload
+        if: inputs.operation == 'ha-reload'
+        run: |
+          echo "HA configuration belongs to Family Ops Alchemy; dotfiles HA reload is retired" >&2
+          exit 64
+      - name: Validate Family Ops adoption source before host access
+        if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff'
+        env:
+          FAMILY_OPS_SHA: ${{ inputs.family_ops_sha }}
+          HA_ADMISSION: ${{ inputs.family_ops_admission }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_ACTOR" == edmundmiller && "$GITHUB_TRIGGERING_ACTOR" == edmundmiller ]]
+          [[ "$FAMILY_OPS_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ ${#HA_ADMISSION} -le 4096 && "$HA_ADMISSION" =~ ^[A-Za-z0-9+/=]+$ ]]
+          # The owner verifies private Family CI using their existing GitHub
+          # connection. This receipt records that assertion; it is not signed proof.
+          base64 --decode <<< "$HA_ADMISSION" | jq -e \
+            --arg family "$FAMILY_OPS_SHA" --arg dotfiles "$DEPLOY_SHA" --argjson now "$(date +%s)" '
+              .version == 1 and .mode == "operator" and .actor == "edmundmiller" and
+              .["family-ops"].sha == $family and .dotfiles.sha == $dotfiles and
+              (.verifiedAt | type) == "number" and
+              ($now - .verifiedAt >= 0 and $now - .verifiedAt <= 600)
+            ' > /dev/null
       - uses: DeterminateSystems/nix-installer-action@2cb76beab460be7e44442c7ebdcbc30b638416df
         if: inputs.operation == 'rollout' || steps.revision.outputs.operation != ''
       - name: Join tailnet with short-lived GitHub identity
@@ -289,6 +331,69 @@ jobs:
           audience: ${{ vars.TS_AUDIENCE }}
           tags: tag:github-nuc-deploy
           ping: ${{ inputs.operation != 'ha-climate-recurrence' && 'nuc.cinnamon-rooster.ts.net' || '' }}
+      - name: Run the approved HA adoption operation
+        if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff'
+        timeout-minutes: 30
+        env:
+          FAMILY_OPS_SHA: ${{ inputs.family_ops_sha }}
+          HA_ADMISSION: ${{ inputs.family_ops_admission }}
+          HA_OPERATION: ${{ inputs.operation }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$FAMILY_OPS_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ ${#HA_ADMISSION} -le 4096 && "$HA_ADMISSION" =~ ^[A-Za-z0-9+/=]+$ ]]
+          [[ "$HA_OPERATION" == ha-family-ops-capture || "$HA_OPERATION" == ha-family-ops-backup || "$HA_OPERATION" == ha-family-ops-handoff ]]
+          # Keep the existing workflow_ref-bound OIDC route and shared host lock.
+          # No credentials leave NUC. Only fingerprints and bounded metadata return.
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "bash -s -- '$FAMILY_OPS_SHA' '$DEPLOY_SHA' '$HA_ADMISSION' '$HA_OPERATION'" <<'NUC' | tee "$RUNNER_TEMP/ha-adoption-capture.json"
+          set -euo pipefail
+          test "$(hostname)" = nuc
+          case "$4" in
+            ha-family-ops-capture) program=capture.py ;;
+            ha-family-ops-backup) program=backup.py ;;
+            ha-family-ops-handoff) program=handoff.py ;;
+            *) exit 64 ;;
+          esac
+          source_json=$(sudo -n nix-private-github nix flake prefetch --json "github:edmundmiller/family-ops/$1")
+          source=$(jq -er .storePath <<< "$source_json")
+          [[ "$source" == /nix/store/* && "$source" != *$'\n'* ]]
+          if [[ "$program" == handoff.py ]]; then
+            sudo -n flock --nonblock /run/lock/nixos-deploy.lock \
+              bash "$source/infra/home-assistant/run-handoff.sh" "$source" "$1" "$2" "$3"
+          else
+            sudo -n flock --nonblock /run/lock/nixos-deploy.lock \
+              uv run --no-project --with pyyaml==6.0.3 python "$source/infra/home-assistant/$program" \
+              --family-sha "$1" --dotfiles-sha "$2" --admission "$3"
+          fi
+          NUC
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: (inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff') && success()
+        with:
+          name: ha-adoption-${{ inputs.operation == 'ha-family-ops-handoff' && 'handoff' || inputs.operation == 'ha-family-ops-backup' && 'backup' || 'capture' }}-${{ inputs.family_ops_sha }}
+          path: ${{ runner.temp }}/ha-adoption-capture.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Read Open Wearables recovery without changing the host
+        if: inputs.operation == 'open-wearables-review'
+        env:
+          RECOVERY_RECIPIENT: ${{ inputs.recovery_recipient }}
+          RECOVERY_MODE: ${{ inputs.recovery_diagnostics && '--diagnose' || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$RECOVERY_RECIPIENT"
+          # Encrypt before writing anything to disk. Neither readings nor trends enter public logs/artifacts.
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "sudo -n uv run --offline --no-project python - $RECOVERY_MODE" < scripts/open-wearables-review.py |
+            node scripts/open-wearables-envelope.mjs > "$RUNNER_TEMP/recovery.json"
+      - uses: actions/upload-artifact@v4
+        if: inputs.operation == 'open-wearables-review'
+        with:
+          name: open-wearables-recovery
+          path: ${{ runner.temp }}/recovery.json
+          retention-days: 1
+          if-no-files-found: error
       - name: Run one approved synthetic email pair before production activation
         if: inputs.operation == 'gatus-email-acceptance' || inputs.operation == 'gatus-email-client-acceptance'
         env:
@@ -442,12 +547,16 @@ jobs:
             exec sudo -n uv run --no-project --script - --network-sources
           ' < modules/services/hass/climate-entity-diagnostics.py
       - name: Fetch, build, activate and verify on the NUC
-        if: steps.revision.outputs.operation == 'deploy'
+        if: steps.revision.outputs.operation == 'deploy' || steps.revision.outputs.operation == 'repair-service'
         env:
           NUC_PRESERVE_HA: ${{ inputs.preserve_ha && 'true' || 'false' }}
+          NUC_REPAIR_TRANSACTION: ${{ inputs.operation == 'repair-service' && 'true' || 'false' }}
         shell: bash
         run: |
           set -euo pipefail
+          # Repair health checks and captured-closure recovery run inside the
+          # host guard's lock, before it reports success. Do not separate them
+          # into a later SSH session that has already released rollback custody.
           nixpkgs=$(jq -er '.nodes[.nodes[.root].inputs.nixpkgs].locked.rev' flake.lock)
           nix shell "github:NixOS/nixpkgs/$nixpkgs#mise" --command \
             env MISE_TRUSTED_CONFIG_PATHS="$PWD" mise run nuc revision "$DEPLOY_SHA"
@@ -486,9 +595,24 @@ jobs:
         run: |
           set -euo pipefail
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'bash -s -- verify' < scripts/amp-orb-pilot.sh
+      - name: Confirm unchanged NUC generation for probe repair
+        if: steps.revision.outputs.operation == 'repair-before' || steps.revision.outputs.operation == 'repair-after'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPERATION: ${{ inputs.operation }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$DEPLOY_SHA
+          if [[ $OPERATION == repair-after ]]; then
+            expected=$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEPLOY_SHA" --jq '.parents[0].sha')
+          fi
+          [[ $expected =~ ^[0-9a-f]{40}$ ]]
+          active=$(tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'hostname | grep -Fxq nuc && nixos-version --configuration-revision')
+          [[ $active == "dotfiles=$expected;"* ]]
       - name: Verify HA-runtime email receiver after activation
         id: health
-        if: steps.revision.outputs.operation == 'deploy' || inputs.operation == 'ha-reload' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
+        if: steps.revision.outputs.operation == 'deploy' || steps.revision.outputs.operation == 'repair-after' || inputs.operation == 'ha-reload' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
         shell: bash
         run: |
           set -euo pipefail
@@ -555,51 +679,6 @@ jobs:
           except Exception:
               raise SystemExit('Notion runtime read-only authentication/schema check failed; details suppressed') from None
           print('Notion runtime credential authenticated and incident schema matched; no data written.')
-          PY
-      - name: Refresh and verify the declarative HA dashboard without restarting HA
-        if: steps.revision.outputs.operation == 'deploy' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
-        env:
-          TARGET: ${{ steps.select.outputs.target || github.sha }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          dashboard_sha=$(git show "$TARGET:modules/services/hass/dashboard.yaml" | sha256sum | cut -d ' ' -f 1)
-          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "sudo -n uv run --no-project --with websockets --with pyyaml python - '$dashboard_sha'" <<'PY'
-          import hashlib
-          import json
-          from pathlib import Path
-          import subprocess
-          import sys
-          import yaml
-          from websockets.sync.client import connect
-
-          def runtime():
-              return subprocess.check_output([
-                  'systemctl', 'show', 'home-assistant.service',
-                  '-p', 'MainPID', '-p', 'ExecMainStartTimestampMonotonic', '-p', 'ActiveState',
-              ], text=True)
-
-          try:
-              before = runtime()
-              assert 'ActiveState=active\n' in before and 'MainPID=0\n' not in before
-              source = Path('/var/lib/hass/ui-lovelace.yaml').read_bytes()
-              assert hashlib.sha256(source).hexdigest() == sys.argv[1]
-              token = Path('/run/agenix/ha-service-token').read_text().strip()
-              with connect('ws://127.0.0.1:8123/api/websocket', open_timeout=10,
-                           close_timeout=1, max_size=16 * 1024 * 1024, proxy=None) as socket:
-                  assert json.loads(socket.recv(timeout=10))['type'] == 'auth_required'
-                  socket.send(json.dumps({'type': 'auth', 'access_token': token}))
-                  assert json.loads(socket.recv(timeout=10))['type'] == 'auth_ok'
-                  # Nix store mtimes cannot invalidate HA's YAML dashboard cache.
-                  socket.send(json.dumps({'id': 1, 'type': 'lovelace/config',
-                                          'url_path': 'nixos-lovelace', 'force': True}))
-                  reply = json.loads(socket.recv(timeout=20))
-                  assert reply['id'] == 1 and reply['success']
-                  assert reply['result'] == yaml.safe_load(source)
-              assert runtime() == before
-          except Exception:
-              raise SystemExit('HA dashboard refresh/readback failed; details suppressed') from None
-          print('HA dashboard matched published YAML; cache refreshed with unchanged HA PID/start.')
           PY
       - name: Read back the active generation and affected services
         if: always() && inputs.operation == 'rollout' && steps.select.outputs.target != ''

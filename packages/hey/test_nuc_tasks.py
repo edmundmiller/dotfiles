@@ -129,7 +129,7 @@ class NativeNucTaskTests(unittest.TestCase):
             "HEY_NUC_SNAPSHOT_BINARY": str(self.binaries["snapshot"]), "HEY_PRIVILEGE_EXIT": "17",
             "HEY_GUARD_SOURCE": str(self.base / "published guard source"),
         }
-        for name in ("GIT_INDEX_FILE", "NUC_PRESERVE_HA"):
+        for name in ("GIT_INDEX_FILE", "NUC_PRESERVE_HA", "NUC_REPAIR_TRANSACTION"):
             self.env.pop(name, None)
         (self.root / "bin").mkdir()
         for source, name in ((REVISION_WRITER, "write-nuc-deploy-revision"), (PRUNER, "prune-nuc-deploy-snapshots")):
@@ -412,6 +412,7 @@ class NativeNucTaskTests(unittest.TestCase):
         args = self.activation()
         self.assertEqual(args[0], "--nuc-deploy-expected-main=" + self.head)
         self.assertNotIn("--nuc-deploy-preserve-home-assistant", args)
+        self.assertNotIn("--nuc-deploy-repair-transaction", args)
         self.assertIn("github:edmundmiller/dotfiles/" + self.head + "#nuc", args)
         self.assertIn("configurationRevision=" + self.env["HEY_EXPECTED_REVISION"], result.stdout)
         self.assertEqual(list(self.remote.iterdir()), [])
@@ -437,6 +438,13 @@ class NativeNucTaskTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         args = self.activation()
         self.assertEqual(args[:2], ["--nuc-deploy-preserve-home-assistant", "--nuc-deploy-expected-main=" + self.head])
+
+    def test_repair_transaction_reaches_the_exact_main_guard(self):
+        self.env["HEY_PRIVILEGE_EXIT"] = "0"
+        self.env["NUC_REPAIR_TRANSACTION"] = "true"
+        result = self.run_task("nuc", "nuc", "revision", self.head)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.activation()[:2], ["--nuc-deploy-repair-transaction", "--nuc-deploy-expected-main=" + self.head])
 
     def test_failed_guard_prefetch_or_build_never_activates(self):
         self.env["HEY_PRIVILEGE_EXIT"] = "0"

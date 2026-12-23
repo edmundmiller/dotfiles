@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+if ! command -v nix >/dev/null && [[ -x $HOME/.local/libexec/hey/desktop ]]; then
+  exec "$HOME/.local/libexec/hey/desktop" "$@"
+fi
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 output=$(nix build --no-link --print-out-paths --no-write-lock-file "$root#hey")
 exec "$output/libexec/hey/desktop" "$@"

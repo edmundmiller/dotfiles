@@ -58,11 +58,9 @@
     "~/.config/dotfiles/packages/pi-packages/pi-non-interactive",
     // Cross-agent thread reader (agents:// URIs)
     "~/.config/dotfiles/packages/pi-packages/pi-xurl",
-    // Direct Pi-to-Pi messages and blocking questions; /intercom opens the peer picker.
-    { "source": "npm:pi-intercom@0.18.1", "skills": [] },
-    // Colored reply emphasis and upstream's TUI-only writing guidance.
+    // Colored rendering only. Hosts set PI_EMPHASIS_GUIDANCE=0.
     "git:github.com/johnlindquist/pi-emphasis@f884b736c489944ee778ab951c7f78580f137b02",
-    // Pin the permission API validated with Pi 1.5.0; the bridge enforces asks even in yolo mode.
+    // Upstream handles permissions directly. YOLO auto-approves asks, not denies.
     "npm:@gotgenes/pi-permission-system@42.0.0",
     // JJ task boundaries use version-control skills and isolated workspaces, not an edit guard.
     // Keep explicit publish alignment for colocated repos (`jj_vcs status` / `align_push`).
@@ -73,39 +71,16 @@
     "npm:pi-goal-x",
     // Pinned Cursor pstack skills, without a delegation backend or duplicate shared skills.
     "~/.pi/agent/packages/pistack",
-    // Multi-edit extension (edits[]) from gist (SSH git source)
-    {
-      "source": "git:git@gist.github.com:30c35e985b5ca59f8e6f69a66520d487.git",
-      "extensions": ["edit.ts"],
-      "skills": [],
-    },
-    // Semaphore/lock primitives - https://github.com/offline-ant/pi-semaphore
-    {
-      "source": "git:github.com/offline-ant/pi-semaphore",
-      "extensions": ["extensions/semaphore-locks.ts"],
-      "skills": [],
-    },
-    // Verified local archives of Pi sessions and referenced output sidecars.
-    "npm:@moyai/pi-session-hoarder",
     // Keep normal web fetching without GUI/browser computer-use integration.
     // Smart web_fetch with browser-like TLS impersonation and Defuddle extraction - https://github.com/Thinkscape/agent-smart-fetch
     "npm:pi-smart-fetch@0.3.21",
     // Terminal-native ANSI theme (provides theme: "terminal") - https://github.com/mavam/pi-terminal-theme
     "npm:pi-terminal-theme",
-    // OpenCode-style tool call/result rendering - https://github.com/MasuRii/pi-tool-display
-    "npm:pi-tool-display",
-    // Keep Pi's native tools rather than Codex conversion overrides.
-    // Image attachments helper - vendored local copy to match current pi-tui keybinding API
-    "~/.config/dotfiles/packages/pi-packages/pi-image-attachments",
     // Decisions, review triage, human handoffs, and nonblocking steering questions.
     "npm:@howaboua/pi-ask@0.0.22",
     // Markdown memory with optional QMD search.
     "npm:pi-memory",
     // Nested AGENTS.md discovery without workflow-selection or system-prompt rewriting.
     "npm:@howaboua/pi-subdir-agents@0.0.10",
-    // On-demand local session/tool/skill diagnostics; viewer defaults to loopback only.
-    "npm:@howaboua/pi-observatory@0.0.6",
-    // UI-only estimates when switching model or reasoning level, not measured cache hits.
-    "npm:@howaboua/pi-cache-hit-predictor@0.0.1",
   ],
 }

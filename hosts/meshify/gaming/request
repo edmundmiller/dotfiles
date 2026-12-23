@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ ${SSH_ORIGINAL_COMMAND:-} == start ]] || exit 2
+if ! systemctl is-active --quiet meshify-gaming.service; then
+  touch /run/meshify-deck/start
+fi
+for _ in {1..8}; do
+  [[ ! -e /run/meshify-gaming/ready ]] || exit 0
+  sleep 1
+done
+exit 1

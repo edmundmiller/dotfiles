@@ -626,6 +626,18 @@ check_system_state() {
   if [[ -f $SCRIPT_DIR/setup-bouncer ]]; then
     HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-bouncer" check || report_error "Bouncer setup missing or stale"
   fi
+  if [[ -f $SCRIPT_DIR/setup-hunk ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-hunk" check || report_error "Hunk Reviewed missing or stale"
+  fi
+  if [[ -f $SCRIPT_DIR/setup-geist-mono-highlight ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-geist-mono-highlight" check || report_error "Geist Mono Highlight missing or stale"
+  fi
+  if [[ -f $SCRIPT_DIR/setup-hey ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-hey" check || report_error "Native hey binaries missing or stale"
+  fi
+  if [[ -f $SCRIPT_DIR/setup-remote-access ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-remote-access" check || report_error "Remote access setup missing or stale"
+  fi
   if jq -e '.services[] | select(.setup == "hypr-computer" and .enabled != false)' "$MANIFEST" >/dev/null; then
     bash "$SCRIPT_DIR/setup-hypr-computer" check "$TARGET_HOME" || report_error "Hypr Computer install or MCP registrations missing or stale"
   fi
@@ -1293,6 +1305,18 @@ run_restore() {
   if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/setup-bouncer ]]; then
     HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-bouncer" restore
   fi
+  if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/setup-hunk ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-hunk" restore
+  fi
+  if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/setup-geist-mono-highlight ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-geist-mono-highlight" restore
+  fi
+  if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/setup-hey ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-hey" restore
+  fi
+  if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/setup-remote-access ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-remote-access" restore
+  fi
   run_service_setup_adapters
   restore_files
   restore_epic_preferences
@@ -1300,6 +1324,9 @@ run_restore() {
   restore_private_state
   restore_keyring_secrets
   restore_runtime_state
+  if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/setup-pi ]]; then
+    HOME="$TARGET_HOME" PI_CODING_AGENT_DIR="$TARGET_HOME/.pi/agent" "$SCRIPT_DIR/setup-pi"
+  fi
   run_check preserve
 }
 

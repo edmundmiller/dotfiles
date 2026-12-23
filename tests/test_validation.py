@@ -142,13 +142,11 @@ class ValidationTests(unittest.TestCase):
 
     def test_ha_changes_select_linux_contract_and_runtime_checks(self):
         checks = {
-            "ha-automation-assertions",
-            "ha-behavior-tests",
-            "ha-robot-cleaning-tests",
+            "ha-runtime-ownership",
         }
         paths = (
-            "modules/services/hass/_domains/aranet.nix",
-            "modules/services/hass/_tests/test_good_morning.py",
+            "modules/services/hass/_family-ops.nix",
+            "modules/services/hass/_tests/test_family_ops_handoff.py",
             "hosts/nuc/default.nix",
             "scripts/validation.py",
         )
@@ -486,6 +484,23 @@ class ValidationTests(unittest.TestCase):
             set(self.selection(".agents/mise-binary.nix")["checks"]),
             {"orb-setup-tests", "validation-tests", "hey-native", "hey-mise-tests"},
         )
+
+    def test_ci_host_vm_selection(self):
+        args = ("--ci", "--platform", "hosts-vm", "--base-ref", "origin/main")
+        for path in ("docs/edit.md", "hosts/unas/README.md", "packages/pi-packages/a/index.ts"):
+            self.write(path, "unrelated")
+        self.commit()
+        self.assertIsNone(self.selection(*args)["platform"])
+        for path in (
+            "hosts/home-network.json", "hosts/meshify/omarchy/manage", "hosts/nuc/default.nix",
+            "modules/services/test.sh", "packages/foo/default.nix", "config/foo.nix",
+            "flake.nix", "flake.lock", "default.nix", "lib/default.nix", "overlays/test.nix",
+            "scripts/validation.py", ".github/workflows/ci.yml",
+        ):
+            with self.subTest(path=path):
+                file = self.write(path, "affected")
+                self.assertIn("vm-nuc-lan-routing", self.selection(*args)["checks"])
+                file.unlink()
 
     def test_host_vms_run_separately_from_portable_plans(self):
         host_checks = {"vm-nuc-lan-routing", "vm-nuc-agent-restart-guard", "unas-late-bulk"}
@@ -995,18 +1010,21 @@ class ValidationTests(unittest.TestCase):
         self.assertIn("context: [Flake Check (Linux), Check Formatting]", required)
         self.assertIn("needs: [plan, checks, vm-hosts, darwin, vm-services]", required)
         self.assertIn("python3 scripts/validation.py --platform hosts-vm", workflow)
+        self.assertIn("if: needs.plan.outputs.hosts_vm == 'true'", workflow)
+        self.assertIn("HOSTS_REQUIRED: ${{ needs.plan.outputs.hosts_vm }}", required)
         self.assertIn("if: always()", required)
         command = textwrap.dedent(required.split("run: |\n", 1)[1])
         baseline = {
-            "PLAN_RESULT": "success", "LINUX_RESULT": "success", "HOSTS_RESULT": "success",
+            "PLAN_RESULT": "success", "LINUX_RESULT": "success",
+            "HOSTS_REQUIRED": "true", "HOSTS_RESULT": "success",
             "DARWIN_REQUIRED": "false", "DARWIN_RESULT": "skipped",
             "SERVICES_REQUIRED": "false", "SERVICES_RESULT": "skipped",
         }
         cases = [(baseline, True)]
-        for job in ("PLAN", "LINUX", "HOSTS"):
+        for job in ("PLAN", "LINUX"):
             for result in ("failure", "cancelled", "skipped", ""):
                 cases.append((baseline | {job + "_RESULT": result}, False))
-        for job in ("DARWIN", "SERVICES"):
+        for job in ("HOSTS", "DARWIN", "SERVICES"):
             for requested in ("true", "false", ""):
                 for result in ("success", "failure", "cancelled", "skipped", ""):
                     expected = (requested, result) in (("true", "success"), ("false", "skipped"))

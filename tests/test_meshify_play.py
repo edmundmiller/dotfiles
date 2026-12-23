@@ -93,9 +93,12 @@ fi
                     self.assertIn("rejected the dedicated SSH identity", result.stderr)
                     self.assertEqual((root / "checks").read_text().strip(), "1")
 
-    def test_remote_dispatch_only_accepts_check_and_start(self):
+    def test_remote_dispatch_only_accepts_exact_verbs(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
+            cat = root / "cat"
+            cat.write_text('#!/bin/bash\nprintf "%s\\n" "$@"\n')
+            cat.chmod(0o755)
             systemctl = root / "systemctl"
             systemctl.write_text(
                 "#!/usr/bin/env bash\n"
@@ -109,6 +112,8 @@ fi
                 ("check", "wayland-wm-app-daemon.service", 1),
                 ("start", "missing.target", 0),
                 ("start", "rocket-league-ready.service", 1),
+                ("standby", "missing.target", 0),
+                ("standby /etc/passwd", "missing.target", 64),
                 ("true", "missing.target", 64),
                 (f"start; touch {root / 'injected'}", "missing.target", 64),
                 ("", "missing.target", 64),
@@ -138,6 +143,11 @@ fi
                         )
                     elif verb != "check":
                         self.assertFalse(arguments.exists())
+                        if verb == "standby":
+                            self.assertEqual(
+                                result.stdout,
+                                f"/run/user/{os.getuid()}/meshify-standby.json\n",
+                            )
 
 
 if __name__ == "__main__":

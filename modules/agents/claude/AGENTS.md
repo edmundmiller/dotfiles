@@ -16,6 +16,10 @@ Claude skills are links into `~/.agents/skills`; do not duplicate the full
 catalog under `~/.claude/skills`. `skills/flake.nix` owns shared skill sources
 and selection.
 
+Saved dynamic workflows come from `config/claude/workflows/*.js`, linked per
+file into `~/.claude/workflows/` so Claude can still save its own there. Each
+file's `meta.name` is its `/<name>` command; keep `meta` a pure literal.
+
 Run `python3 -m unittest tests.test_agent_instruction_wiring` and
 `hey check modules/agents/claude config/claude` for bootstrap or skill-link
 changes.

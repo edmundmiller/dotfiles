@@ -1,7 +1,7 @@
 # Prefer hosted HTTP servers: stdio servers start one process per agent session.
 { lib, pkgs }:
 {
-  # GITHUB_PAT comes from `gh auth token` in the login environment.
+  # Agent launchers set GITHUB_PAT from `gh auth token` (modules/agents/_github-pat.nix).
   github = {
     url = lib.mkDefault "https://api.githubcopilot.com/mcp/";
     # Amp already provides GitHub; other runtimes still use this adapter.

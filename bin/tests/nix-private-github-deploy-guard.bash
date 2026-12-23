@@ -18,11 +18,16 @@ agents=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
 # Retain host-wrapper safety coverage separately from real systemd's VM coverage.
 readlink() {
   if [[ $* == '-f /run/current-system' ]]; then
-    if [[ -e $COMMAND_MARKER ]]; then echo "$FIXTURE_ROOT/target"; else echo "$FIXTURE_ROOT/active"; fi
+    if [[ -e $COMMAND_MARKER.restored ]]; then echo "$FIXTURE_ROOT/active"
+    elif [[ -e $COMMAND_MARKER && ${UNEXPECTED_ACTIVE:-0} == 1 ]]; then echo "$FIXTURE_ROOT/other"
+    elif [[ -e $COMMAND_MARKER ]]; then echo "$FIXTURE_ROOT/target"; else echo "$FIXTURE_ROOT/active"; fi
   else command readlink "$@"; fi
 }
 systemctl() {
-  if [[ $1 == is-active ]]; then
+  if [[ $1 == --failed ]]; then
+    return 0
+  elif [[ $1 == is-active ]]; then
+    if [[ ${BASELINE_FAILED_UNIT:-} == "${!#}" ]]; then return 3; fi
     if [[ -e $COMMAND_MARKER && $HA_AFTER == starting && ! -e $COMMAND_MARKER.retry ]]; then
       touch "$COMMAND_MARKER.retry"
       return 3
@@ -40,14 +45,23 @@ nix() {
   printf '%s\n' "$FIXTURE_ROOT/target"
 }
 nixos-version() {
-  if [[ -e $COMMAND_MARKER && -n ${FAKE_AFTER_REVISION:-} ]]; then
+  if [[ -e $COMMAND_MARKER && ! -e $COMMAND_MARKER.restored && -n ${FAKE_AFTER_REVISION:-} ]]; then
     printf '%s\n' "$FAKE_AFTER_REVISION"
   else
     printf '%s\n' "$FAKE_ACTIVE_REVISION"
   fi
 }
 nuc-agent-restart-guard() { "$FIXTURE_ROOT/guard" "$@"; }
-export -f readlink systemctl nix nixos-version nuc-agent-restart-guard
+curl() {
+  if [[ ${REPAIR_HEALTH_FAIL:-0} == 1 && -e $COMMAND_MARKER && ! -e $COMMAND_MARKER.restored ]]; then return 22; fi
+  echo '{"pending":0,"delivery_errors":0,"oldest_pending_seconds":0,"queue_used":0}'
+}
+nix-env() {
+  ! flock -n "$NIXOS_DEPLOY_LOCK_FILE" true
+  test "$*" = "--profile /nix/var/nix/profiles/system --set $FIXTURE_ROOT/active"
+  printf '%s\n' "$*" >"$COMMAND_MARKER.profile"
+}
+export -f readlink systemctl nix nixos-version nuc-agent-restart-guard curl nix-env
 
 fixture() {
   export FIXTURE_ROOT
@@ -60,16 +74,26 @@ fixture() {
   export FAKE_ACTIVE_SHA=$old FAKE_ACTIVE_REVISION="dotfiles=$old;agents-workspace=$agents"
   export FAKE_GIT_FETCH_STATUS=0 FAKE_GIT_ANCESTOR_STATUS=1 FAKE_ACTIVE_ANCESTOR_STATUS=0 FAKE_GIT_LS_REMOTE_STATUS=0
   export FAKE_ACTIVATION_PLAN=unchanged GUARD_STATUS=0 COMMAND_SLEEP=0 COMMAND_HOLD=0
-  export HA_AFTER=unchanged
+  export HA_AFTER=unchanged REPAIR_HEALTH_FAIL=0 UNEXPECTED_ACTIVE=0 BASELINE_FAILED_UNIT='' FAKE_AFTER_REVISION=''
   printf 'test-token\n' >"$GITHUB_NIX_TOKEN_FILE"
   for generation in active target; do
     mkdir -p "$FIXTURE_ROOT/$generation/etc/systemd/system"
     printf '[Service]\nExecStart=/same/ha\n' >"$FIXTURE_ROOT/$generation/etc/systemd/system/home-assistant.service"
   done
-  mkdir -p "$FIXTURE_ROOT/target/bin" "$FIXTURE_ROOT/target/sw/bin"
+  mkdir -p "$FIXTURE_ROOT/target/bin" "$FIXTURE_ROOT/target/sw/bin" "$FIXTURE_ROOT/active/bin"
   # Generated fixture scripts expand these variables when the wrapper runs them.
   # shellcheck disable=SC2016
   printf '#!%s\nprintf "%%s\\n" "$FAKE_ACTIVATION_PLAN"\n' "$BASH" >"$FIXTURE_ROOT/target/bin/switch-to-configuration"
+  printf '#!%s\n' "$BASH" >"$FIXTURE_ROOT/active/bin/switch-to-configuration"
+  cat >>"$FIXTURE_ROOT/active/bin/switch-to-configuration" <<'EOF'
+set -euo pipefail
+! flock -n "$NIXOS_DEPLOY_LOCK_FILE" true
+case $1 in
+  dry-activate) echo unchanged ;;
+  switch) test -f "$COMMAND_MARKER.profile"; touch "$COMMAND_MARKER.restored" ;;
+  *) exit 64 ;;
+esac
+EOF
   # shellcheck disable=SC2016
   printf '#!%s\ncat >"$COMMAND_MARKER.plan"\nexit "$GUARD_STATUS"\n' "$BASH" >"$FIXTURE_ROOT/guard"
   ln -s "$FIXTURE_ROOT/guard" "$FIXTURE_ROOT/target/sw/bin/nuc-agent-restart-guard"
@@ -103,7 +127,7 @@ sleep "$COMMAND_SLEEP"
 printf '%s\n' "$*" >>"$COMMAND_MARKER"
 exit "${COMMAND_STATUS:-0}"
 EOF
-  chmod +x "$FIXTURE_ROOT/git" "$FIXTURE_ROOT/nixos-rebuild" "$FIXTURE_ROOT/guard" "$FIXTURE_ROOT/target/bin/switch-to-configuration"
+  chmod +x "$FIXTURE_ROOT/git" "$FIXTURE_ROOT/nixos-rebuild" "$FIXTURE_ROOT/guard" "$FIXTURE_ROOT/target/bin/switch-to-configuration" "$FIXTURE_ROOT/active/bin/switch-to-configuration"
   approved=("--nuc-deploy-expected-main=$sha" --nuc-deploy-source-owner=test-owner "$FIXTURE_ROOT/nixos-rebuild" switch --flake "github:edmundmiller/dotfiles/$sha#nuc")
   preserved=(--nuc-deploy-preserve-home-assistant "--nuc-deploy-expected-main=$sha" "$FIXTURE_ROOT/nixos-rebuild" switch --flake "github:edmundmiller/dotfiles/$sha#nuc")
   published=("--nuc-deploy-published=$sha" "$FIXTURE_ROOT/nixos-rebuild" switch --flake "github:edmundmiller/dotfiles/$sha#nuc")
@@ -128,6 +152,102 @@ wait_ready() {
   for ((i=0; i<100; i++)); do if [[ -e $COMMAND_READY ]]; then return; fi; sleep 0.05; done
   echo 'Activation did not reach fixture command' >&2; exit 1
 }
+
+for mode in success activation-failure health-failure unexpected-generation revision-mismatch service-failure; do
+  fixture
+  status=0
+  export COMMAND_STATUS=0
+  FAKE_AFTER_REVISION="dotfiles=$sha;agents-workspace=$agents"
+  if [[ $mode == activation-failure || $mode == unexpected-generation ]]; then COMMAND_STATUS=4; fi
+  if [[ $mode == health-failure ]]; then REPAIR_HEALTH_FAIL=1; fi
+  if [[ $mode == unexpected-generation ]]; then UNEXPECTED_ACTIVE=1; fi
+  if [[ $mode == revision-mismatch ]]; then FAKE_AFTER_REVISION="dotfiles=$newer;agents-workspace=$agents"; fi
+  if [[ $mode == service-failure ]]; then FAKE_ACTIVATION_PLAN='would restart example.service'; BASELINE_FAILED_UNIT=example.service; fi
+  "$wrapper" --nuc-deploy-repair-transaction "${approved[@]}" >"$tmp/output" 2>"$tmp/error" || status=$?
+  if [[ $mode == success ]]; then
+    test "$status" = 0
+    grep -Fxq repair_transaction=verified "$tmp/output"
+    test ! -e "$COMMAND_MARKER.profile"
+  elif [[ $mode == unexpected-generation ]]; then
+    test "$status" = 65
+    grep -q 'unexpected active closure' "$tmp/error"
+    test ! -e "$COMMAND_MARKER.profile"
+  else
+    test "$status" = 65
+    grep -Fxq repair_rollback=verified_previous_closure "$tmp/output"
+    test -f "$COMMAND_MARKER.restored"
+  fi
+done
+unset COMMAND_STATUS
+
+fixture
+COMMAND_HOLD=1 "$wrapper" --nuc-deploy-repair-transaction "${approved[@]}" >"$tmp/first.out" 2>"$tmp/first.err" & pid=$!
+wait_ready
+kill "$pid"; wait "$pid" || true; pid=''
+grep -Fxq repair_rollback=verified_previous_closure "$tmp/first.out"
+test -f "$COMMAND_MARKER.restored"
+
+fixture
+invoke 64 --nuc-deploy-repair-transaction "${published[@]}"
+BASELINE_FAILED_UNIT=gatus-email.service invoke rejected --nuc-deploy-repair-transaction "${approved[@]}"
+
+retirement_fixture() {
+  fixture
+  export RETIREMENT_CHECK_FAIL=0 RETIREMENT_VERIFY_FAIL=0 COMMAND_STATUS=0
+  FAKE_AFTER_REVISION="dotfiles=$sha;agents-workspace=$agents"
+  HA_AFTER=restarted
+  FAKE_ACTIVATION_PLAN='would restart home-assistant.service'
+  mkdir -p "$FIXTURE_ROOT"/{active,target}/etc/home-assistant
+  touch "$FIXTURE_ROOT/active/etc/home-assistant/configuration.yaml"
+  printf '[Service]\nExecStart=/alchemy/ha\n' >"$FIXTURE_ROOT/target/etc/systemd/system/home-assistant.service"
+  printf '#!%s\n' "$BASH" >"$FIXTURE_ROOT/target/etc/home-assistant/family-ops-retirement"
+  cat >>"$FIXTURE_ROOT/target/etc/home-assistant/family-ops-retirement" <<'EOF'
+set -euo pipefail
+! flock -n "$NIXOS_DEPLOY_LOCK_FILE" true
+case $1 in
+  check) test "$RETIREMENT_CHECK_FAIL" = 0 ;;
+  verify) test "$RETIREMENT_VERIFY_FAIL" = 0 ;;
+  fences) touch "$COMMAND_MARKER.fenced-recovery" ;;
+  restore-links) test -f "$COMMAND_MARKER.restored"; touch "$COMMAND_MARKER.custody-restored" ;;
+  *) exit 64 ;;
+esac
+EOF
+  chmod +x "$FIXTURE_ROOT/target/etc/home-assistant/family-ops-retirement"
+}
+for mode in success activation-failure health-failure custody-failure unexpected-generation; do
+  retirement_fixture
+  status=0
+  if [[ $mode == activation-failure || $mode == unexpected-generation ]]; then COMMAND_STATUS=4; fi
+  if [[ $mode == health-failure ]]; then REPAIR_HEALTH_FAIL=1; fi
+  if [[ $mode == custody-failure ]]; then RETIREMENT_VERIFY_FAIL=1; fi
+  if [[ $mode == unexpected-generation ]]; then UNEXPECTED_ACTIVE=1; fi
+  "$wrapper" "${approved[@]}" >"$tmp/output" 2>"$tmp/error" || status=$?
+  if [[ $mode == success ]]; then
+    test "$status" = 0
+    grep -Fxq ha_retirement=verified "$tmp/output"
+    test ! -e "$COMMAND_MARKER.profile"
+  elif [[ $mode == unexpected-generation ]]; then
+    test "$status" = 65
+    test ! -e "$COMMAND_MARKER.profile"
+  else
+    test "$status" = 65
+    grep -Fxq ha_retirement_rollback=verified_previous_closure "$tmp/output"
+    test -f "$COMMAND_MARKER.custody-restored"
+    test -f "$COMMAND_MARKER.fenced-recovery"
+  fi
+done
+retirement_fixture
+RETIREMENT_CHECK_FAIL=1 invoke rejected "${approved[@]}"
+retirement_fixture
+invoke rejected "${published[@]}"
+invoke rejected "${preserved[@]}"
+retirement_fixture
+COMMAND_HOLD=1 "$wrapper" "${approved[@]}" >"$tmp/first.out" 2>"$tmp/first.err" & pid=$!
+wait_ready
+kill "$pid"; wait "$pid" || true; pid=''
+grep -Fxq ha_retirement_rollback=verified_previous_closure "$tmp/first.out"
+test -f "$COMMAND_MARKER.custody-restored"
+unset COMMAND_STATUS
 
 fixture
 status=0

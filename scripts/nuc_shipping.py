@@ -105,13 +105,12 @@ def shipping_command(args, receipt, path):
         return
     if not re.fullmatch(r"[0-9a-f]{40}", args.sha):
         raise ValueError("NUC shipping requires an exact 40-character lowercase SHA")
+    if args.ha_reload:
+        raise ValueError("HA configuration belongs to Family Ops Alchemy; dotfiles HA reload is retired")
     if args.recover_orb_pilot and not args.orb_pilot:
         raise ValueError(
             "Pilot recovery requires --orb-pilot capacity and backend checks"
         )
-    if args.ha_reload and (args.ha_monitor or args.orb_pilot):
-        raise ValueError("HA domain reload cannot include host setup")
-    args.preserve_ha = args.preserve_ha or args.ha_reload
     if shipping:
         if (shipping["sha"], shipping["ownerThread"]) != (args.sha, args.thread):
             raise ValueError(
@@ -182,7 +181,7 @@ def shipping_command(args, receipt, path):
     actor = github_api("user")["login"]
     if shipping.get("actor", actor) != actor:
         raise ValueError("NUC shipping blocked: authenticated GitHub actor changed")
-    if not args.ha_reload and github_api(f"{API_ROOT}/git/ref/heads/main")["object"]["sha"] != shipping["sha"]:
+    if github_api(f"{API_ROOT}/git/ref/heads/main")["object"]["sha"] != shipping["sha"]:
         raise ValueError(
             "NUC shipping blocked: main moved; unrelated changes need new authorization"
         )
@@ -194,8 +193,6 @@ def shipping_command(args, receipt, path):
     )
     save_shipping_receipt(path, receipt)
     inputs = {"expected_sha": shipping["sha"]}
-    if args.ha_reload:
-        inputs["operation"] = "ha-reload"
     if shipping.get("orbPilot", False):
         inputs["orb_pilot"] = "true"
     if shipping.get("recoverOrbPilot", False):
@@ -241,7 +238,7 @@ def main():
     request.add_argument(
         "--ha-reload",
         action="store_true",
-        help="Apply only automations, scripts and scenes on the active host base",
+        help="Retired: HA configuration now belongs to Family Ops Alchemy",
     )
     request.add_argument(
         "--preserve-ha",

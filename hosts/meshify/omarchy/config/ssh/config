@@ -12,6 +12,11 @@ Host blip-mac
     ControlPersist 10m
     ServerAliveInterval 30
 
+# BatchMode alone still lets the agent queue approval dialogs behind the lock.
+Match originalhost *,!blip-mac exec "%d/.local/bin/meshify-ssh-locked"
+    IdentityAgent none
+    BatchMode yes
+
 Host *
     IdentityAgent ~/.1password/agent.sock
 

@@ -51,6 +51,9 @@ CHECKS = {
         "tests/test_bench.py",
         "scripts/nuc_shipping.py",
         "tests/test_nuc_shipping.py",
+        "scripts/nuc_repair.py",
+        "scripts/nuc_service_repair.py",
+        "tests/test_nuc_repair.py",
         "scripts/report_nuc_failure.py",
         "tests/test_nuc_failure_reporting.py",
         "config/amp-orbs/*",
@@ -60,7 +63,6 @@ CHECKS = {
         "scripts/candidate_ci.py",
         "tests/test_candidate_ci.py",
         "scripts/ci_check_cache.py",
-        "scripts/ci_dependency_cache.py",
         "tests/test_ci_check_cache.py",
         "scripts/renovate_admission.py",
         "tests/test_renovate_admission.py",
@@ -227,6 +229,10 @@ CHECKS = {
         "tests/test_pi_update.py",
         "tests/test_codex_model_config.py",
     ],
+    "arch-review-tests": [
+        "modules/agents/arch-review/*",
+        "tests/test_arch_review.py",
+    ],
     "agent-skills-marker-migration-tests": [
         "skills/scripts/adopt-legacy-agent-skills.py",
         "tests/test_agent_skills_marker_migration.py",
@@ -272,17 +278,7 @@ PACKAGE_BUILD_CHECKS = {
 }
 
 LINUX_CHECKS = {
-    "ha-automation-assertions": [
-        "modules/services/hass/*",
-        "hosts/nuc/*",
-        "scripts/validation.py",
-    ],
-    "ha-behavior-tests": [
-        "modules/services/hass/*",
-        "hosts/nuc/*",
-        "scripts/validation.py",
-    ],
-    "ha-robot-cleaning-tests": [
+    "ha-runtime-ownership": [
         "modules/services/hass/*",
         "hosts/nuc/*",
         "scripts/validation.py",
@@ -296,6 +292,7 @@ DARWIN_CHECKS = [
     "audio-priority-bar-regressions",
     "screentime-backup-darwin-assertions",
     "discrawl-backup-darwin-assertions",
+    "arch-review-darwin-assertions",
     "darwin-tailscaled-owner-assertions",
     "tinybar-darwin-assertions",
     "dji-mic-mini-receiver-mute-regressions",
@@ -316,7 +313,14 @@ PLATFORM_PATHS = {
         "config/*",
     ],
     "services-vm": ["modules/services/*"],
-    "hosts-vm": ["*"],
+    "hosts-vm": [
+        "hosts/*",
+        "modules/*",
+        "default.nix",
+        "packages/*.nix",
+        "config/*.nix",
+        "scripts/*.nix",
+    ],
     "nixos": ["hosts/nuc/*", "modules/*", "packages/*", "config/*"],
 }
 
@@ -546,7 +550,7 @@ def plan(root, args):
             args.ci
             and not args.full
             and not matches(
-                files,
+                (f for f in files if target != "hosts-vm" or not f.lower().endswith(".md")),
                 PLATFORM_PATHS[target]
                 + [
                     "flake.nix",

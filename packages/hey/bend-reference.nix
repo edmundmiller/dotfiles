@@ -164,6 +164,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
         python3 -B test_sup_tasks.py
         python3 -B test_task_text.py
         python3 -B test_desktop_tasks.py
+        python3 -B -m unittest test_asus
         python3 -B test_macos_tasks.py
         python3 -B test_prepare_tasks.py
         python3 -B test_nuc_workers.py

@@ -208,6 +208,9 @@ class IncidentContractTest(unittest.TestCase):
                                      "hostname": PRIVATE, "loopback": "127.0.0.1",
                                      "public": "8.8.8.8", "unspecified": "0.0.0.0",
                                      "ipv6": "fd00::1", "injection": "192.168.40.3; id"}.items()]
+        printer_host = "192.168.40.31"
+        entries.append({"entry_id": "printer", "domain": "brother",
+                        "data": {"host": printer_host, "password": PRIVATE}})
         entries.append({"domain": "other", "data": {"host": PRIVATE}})
 
         def storage(path, *args, **kwargs):
@@ -221,7 +224,7 @@ class IncidentContractTest(unittest.TestCase):
             if argv[:2] == ["systemctl", "show"]:
                 output = "MainPID=0\n"
             elif argv[0] == "ip":
-                self.assertIn(argv[-1], hosts.values())
+                self.assertIn(argv[-1], [*hosts.values(), printer_host])
                 if argv[:4] == ["ip", "-j", "route", "get"]:
                     output = json.dumps([{"dst": argv[-1], "dev": PRIVATE,
                                           "type": PRIVATE if argv[-1] == hosts["loaded"] else "unicast"}])
@@ -229,6 +232,9 @@ class IncidentContractTest(unittest.TestCase):
                     self.assertEqual(argv[:-1], ["ip", "-j", "neigh", "show", "to"])
                     output = json.dumps([{"dst": argv[-1], "lladdr": PRIVATE,
                                           "state": ["FAILED" if argv[-1] == hosts["failed"] else "REACHABLE", PRIVATE]}])
+            elif argv[:3] == ["ss", "-Hun", "dst"]:
+                self.assertEqual(argv[3:], [printer_host, "dport", "=", ":161"])
+                output = f"ESTAB 0 0 192.168.40.1:43211 {printer_host}:161 {PRIVATE}\n"
             elif argv[:3] == ["ss", "-Htn", "dst"]:
                 self.assertEqual(argv[4:], ["dport", "=", ":8883"])
                 self.assertIn(argv[3], hosts.values())
@@ -244,6 +250,11 @@ class IncidentContractTest(unittest.TestCase):
                     "_SYSTEMD_UNIT": "home-assistant.service", "_PID": "333",
                     "MESSAGE": f"[roombapy.remote_client] OSError [Errno 113] ('{host}', 8883) {PRIVATE}",
                 }) + "\n" for host in (hosts["loaded"], hosts["failed"], "192.168.40.300"))
+                output += json.dumps({
+                    "__REALTIME_TIMESTAMP": str(int(NOW.timestamp() * 1_000_000)),
+                    "_SYSTEMD_UNIT": "home-assistant.service", "_PID": "333",
+                    "MESSAGE": f"[homeassistant.components.brother] TimeoutError {printer_host} {PRIVATE}",
+                }) + "\n"
             return subprocess.CompletedProcess(argv, 0, stdout=output)
 
         def health(*args, **kwargs):
@@ -259,7 +270,7 @@ class IncidentContractTest(unittest.TestCase):
                 patch.object(sys, "argv", [str(SOURCE), "incident"]), redirect_stdout(output):
             self.assertEqual(MONITOR.main(), 0)
         exported = output.getvalue()
-        for secret in (PRIVATE, *hosts.values(), "127.0.0.1", "8.8.8.8", "fd00::1", "password"):
+        for secret in (PRIVATE, *hosts.values(), printer_host, "127.0.0.1", "8.8.8.8", "fd00::1", "password"):
             self.assertNotIn(secret, exported)
         report = json.loads(exported)
         saved = {entry["entry_id"]: entry for entry in report["roomba_network"]["entries"]}
@@ -271,10 +282,18 @@ class IncidentContractTest(unittest.TestCase):
         self.assertEqual(saved["loaded"]["mqtt_sockets"], ["ESTAB"])
         for key in ("hostname", "loopback", "public", "unspecified", "ipv6", "injection"):
             self.assertEqual(saved[key], {"entry_id": key, "saved_address_supported": False})
+        self.assertEqual(report["brother_network"]["entries"], [{
+            "entry_id": "printer", "saved_address_supported": True,
+            "route": [{"type": "unicast", "via_gateway": False}],
+            "neighbor": ["REACHABLE"], "snmp_sockets": ["ESTAB"],
+        }])
         events = report["journal"]["events"]
         self.assertEqual([event["current_saved_address_matches"] for event in events],
-                         [["loaded"], ["alias", "failed"], []])
-        self.assertTrue(all(event["roomba_scope"] == "library_not_entry_specific" for event in events))
+                         [["loaded"], ["alias", "failed"], [], ["printer"]])
+        self.assertTrue(all(event["roomba_scope"] == "library_not_entry_specific" for event in events[:-1]))
+        self.assertEqual(events[-1]["brother_scope"], "integration_wide")
+        self.assertEqual(events[-1]["component_domains"], ["brother"])
+        self.assertEqual(report["journal"]["ha_lifecycle_and_roomba_events"][-1], events[-1])
 
 
 if __name__ == "__main__":

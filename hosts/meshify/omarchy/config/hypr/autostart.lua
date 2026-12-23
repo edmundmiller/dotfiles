@@ -9,6 +9,31 @@ o.launch_on_start("wlsunset -l 33.1 -L -96.8 -t 4000 -T 6500")
 -- Omarchy tags games and handles fullscreen idle inhibition in games.lua.
 o.window({ tag = "game" }, { workspace = "5 silent" })
 
+-- Let Hyprland cover the scaled display without fullscreening Rocket League's untitled helper.
+o.window({ class = "^steam_app_252950$", title = "^Rocket League.*$" }, {
+  fullscreen_state = "2 0",
+  sync_fullscreen = false,
+  suppress_event = "fullscreen maximize",
+})
+
+-- A moment of desktop focus switches Remote Play to the desktop controller layout.
+local function protect_game_focus(window)
+  hl.window_rule({
+    name = "meshify-1password-during-game",
+    enabled = window ~= nil and o.has_tag(window, "game"),
+    match = { class = "^(1[pP]assword|com\\.onepassword\\.OnePassword)$" },
+    workspace = "2 silent",
+    no_initial_focus = true,
+    focus_on_activate = false,
+    suppress_event = "maximize activate activatefocus",
+  })
+end
+
+hl.on("window.active", protect_game_focus)
+hl.on("config.reloaded", function()
+  protect_game_focus(hl.get_active_window())
+end)
+
 -- Native Steam games get their tag in Omarchy's window.open handler, after
 -- Hyprland has already applied initial workspace rules.
 hl.on("window.open", function(window)

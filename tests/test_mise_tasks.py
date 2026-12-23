@@ -212,6 +212,7 @@ class MiseTasksTests(unittest.TestCase):
             'agent:context': [],
             'agent:start': ['agent-start'],
             'agent:sweep': ['agent-sweep'],
+            'asus': [],
             'bench': [],
             'check': [],
             'deploy': [],
@@ -226,6 +227,7 @@ class MiseTasksTests(unittest.TestCase):
             'ergodox:flash': ['ergodox-flash'],
             'ergodox:info': ['ergodox-info'],
             'gc': [],
+            'meshify:observer-install': [],
             'meshify:play': ['meshify-play'],
             'mole:upgrade': ['mole-upgrade'],
             'nuc': [],
@@ -1252,7 +1254,6 @@ esac
         self.assertIn("reclaiming stale system-evaluation lock", stderr)
         self.assertEqual(self.operations()[-2][2].split()[-1], "switch")
         self.assertFalse(self.lock.exists())
-
 
 
 class RebuildSourceGuardTests(unittest.TestCase):

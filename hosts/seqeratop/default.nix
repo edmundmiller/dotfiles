@@ -162,6 +162,8 @@
         };
         agentsview.enable = true;
         traces.localArchive = true;
+        # Monday 08:00 headless Pi review of last week's repeated patches.
+        archReview.enable = true;
         claude.enable = true;
         # Use the native installer (~/.local/bin/claude); llm-agents lags releases.
         claude.package.enable = false;
@@ -182,6 +184,7 @@
       };
 
       desktop.macos.enable = true;
+      desktop.macos.loadwatch.enable = true;
 
       desktop = {
         apps.audioPriorityBar.enable = true;

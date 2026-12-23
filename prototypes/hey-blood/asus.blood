@@ -1,0 +1,146 @@
+namespace hey
+
+fn asus_read(code: str) -> Vec<str> needs { Host } fails { Exit } {
+    let raw = output(["timeout", "10", "ddcutil", "--model", "XG32UCWMG", "getvcp", code.clone(), "--terse"])?
+    let replies = raw.lines().filter { line => line.starts_with("VCP ") }
+    if replies.len() != 1 { die(1, "Expected one VCP reply for $code")? }
+    if !replies[0].starts_with("VCP $code ") { die(1, "Wrong VCP reply")? }
+    replies[0].split(" ")
+}
+
+fn asus_write(code: str, value: str, verify_level: bool) needs { Host } fails { Exit } {
+    let flag = if verify_level { "--verify" } else { "--noverify" }
+    checked(["timeout", "10", "ddcutil", "--model", "XG32UCWMG", "setvcp", code.clone(), value.clone(), flag])?
+}
+
+fn ddc_byte(text: str) -> u64 needs { Host } fails { Exit } {
+    if text.len() != 3 || !text.starts_with("x") { die(1, "Invalid DDC byte")? }
+    let value: u64 = 0
+    for i in 1..3 {
+        if !text.is_char_boundary(i+1) { die(1, "Invalid DDC hex digit")? }
+        let digit = text[i..i+1]
+        let n = "0123456789abcdef".find(digit) ?? "0123456789ABCDEF".find(digit) ?? 16
+        if n == 16 { die(1, "Invalid DDC hex digit")? }
+        value = value * 16 + n
+    }
+    value
+}
+
+fn asus_input() -> u64 needs { Host } fails { Exit } {
+    let fields = asus_read("60")?
+    if fields.len() != 4 { die(1, "Invalid input reply")? }
+    if fields[2] != "SNC" { die(1, "Invalid input type")? }
+    ddc_byte(fields[3])?
+}
+
+fn asus_level(value: str) -> bool {
+    let n = std.num.parse_u64(value) ?? 101
+    n <= 100 && "$n" == value
+}
+
+// A game can select 1080p without enabling Boost. Inspect advertised modes.
+fn asus_panel() -> (str, str) needs { Host } fails { Exit } {
+    let screens = execute(["timeout", "4", "hyprctl", "monitors", "-j"], .{})?
+    let query = "$$screens[] | select(.model == \"XG32UCWMG\" and .dpmsStatus) | [\"XG32UCWMG \\(.name): \\(.width)×\\(.height) @ \\(((.refreshRate // 0) * 100 | round) / 100) Hz\", (.availableModes | join(\" \"))] | @tsv"
+    if screens.code != 0 { return ("", "unknown") }
+    let info = execute(["jq", "-nr", "--argjson", "screens", screens.out.trim(), query], .{})?
+    let parts = info.out.trim().split("\t")
+    if info.code != 0 || parts.len() != 2 { return ("", "unknown") }
+    let native_mode = parts[1].contains("3840x2160@")
+    let fast = parts[1].contains("1920x1080@480.")
+    let state = if native_mode == fast { "unknown" } else if fast { "on" } else { "off" }
+    (parts[0].clone(), state)
+}
+
+fn change_boost(before: str, target: str) needs { Host, std.sys.Clock } fails { Exit } {
+    let fields = asus_read("FD")?
+    if fields.len() != 7 { die(1, "Invalid Boost reply")? }
+    let mask = ddc_byte(fields[3])?
+    let _ = ddc_byte(fields[4])?
+    let high = ddc_byte(fields[5])?
+    let low = ddc_byte(fields[6])?
+    let observed = if high % 2 == 0 { "off" } else { "on" }
+    if fields[2] != "CNC" || mask % 2 == 0 || before != observed {
+        die(1, "Cannot confirm Boost state; no write sent.")?
+    }
+    // Toggle only bit 8 of the shared FD word.
+    let word = (if observed == "off" { high + 1 } else { high - 1 }) * 256 + low
+    asus_write("FD", "$word", false)?
+    let start = std.sys.Clock.now()
+    for _ in 0..30 {
+        checked(["sleep", "0.5"])?
+        let (_, state) = asus_panel()?
+        if state == target { return }
+        if std.sys.Clock.now() - start >= 15_000_000_000 { break }
+    }
+    die(1, "Boost switch not confirmed. Check Gaming → Frame Rate Boost.")?
+}
+
+fn asus(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Clock } fails { Exit } {
+    let page = help_page("desktop", "asus")
+    let control = args.get_cloned(1) ?? "status"
+    let value = args.get_cloned(2) ?? ""
+    let set = args.len() > 2
+    if control == "boost" {
+        if set && value != "recover" && value != "on" && value != "off" { cli_error(page, "expected on, off or recover")? }
+        let runtime = env("XDG_RUNTIME_DIR")?
+        if runtime.is_empty() { die(1, "hey: required environment variable is empty: XDG_RUNTIME_DIR")? }
+        let session = env("HYPRLAND_INSTANCE_SIGNATURE")?
+        if session.is_empty() { die(1, "hey: required environment variable is empty: HYPRLAND_INSTANCE_SIGNATURE")? }
+        let marker = "$runtime/asus-boost-$session.manual"
+        let (_, before) = asus_panel()?
+        if value == "recover" {
+            if exists(marker)? {
+                if before == "off" { checked(["rm", "-f", marker])? }
+            } else if before == "on" && asus_input()? == 15 { change_boost(before, "off")? }
+            return
+        }
+        if set {
+            if value != before { change_boost(before, value)? }
+            if value == "on" { checked(["touch", marker])? } else { checked(["rm", "-f", marker])? }
+        }
+        let state = if set { value } else { before }
+        Host.print(0, "Frame Rate Boost: $state\n")
+        return
+    }
+    if control == "status" {
+        if set { cli_error(page, "status takes no value")? }
+        let (description, state) = asus_panel()?
+        Host.print(0, "$description\nFrame Rate Boost: $state\n")
+    } else if control != "input" && control != "brightness" && control != "contrast" {
+        cli_error(page, "invalid value '$control' for '[CONTROL]': expected one of 'status', 'brightness', 'contrast', 'input', 'boost'")?
+    }
+    for (name, code, label) in [("brightness", "10", "Brightness"), ("contrast", "12", "Contrast")] {
+        if control != "status" && control != name { continue }
+        if set {
+            if !asus_level(value) { cli_error(page, "expected a level from 0 to 100")? }
+            asus_write(code, value, true)?
+        }
+        let fields = asus_read(code)?
+        if fields.len() != 5 { die(1, "Invalid level reply")? }
+        if fields[2] != "C" || fields[4] != "100" || !asus_level(fields[3]) { die(1, "Invalid monitor level")? }
+        Host.print(0, "$label: ${fields[3]}\n")
+    }
+    if control == "status" || control == "input" {
+        let inputs: Vec<(str, u64)> = [("dp", 15), ("hdmi1", 17), ("hdmi2", 18), ("usb-c", 26)]
+        if set {
+            for (name, code) in inputs {
+                if name == value {
+                    asus_write("60", "$code", false)?
+                    Host.print(0, "Requested input: $name. Switching away can disconnect DDC.\n")
+                    return
+                }
+            }
+            cli_error(page, "expected dp, hdmi1, hdmi2 or usb-c")?
+            return
+        }
+        let source = asus_input()?
+        for (name, code) in inputs {
+            if code == source { Host.print(0, "Input: $name\n"); return }
+        }
+        let hex = "0123456789abcdef"
+        let hi = source / 16
+        let lo = source % 16
+        Host.print(0, "Input: ${hex[hi..hi+1]}${hex[lo..lo+1]}\n")
+    }
+}

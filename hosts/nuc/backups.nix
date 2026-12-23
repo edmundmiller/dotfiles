@@ -37,6 +37,7 @@ in
         "${config.users.users.emiller.home}/obsidian-vault"
         # "${config.users.users.emiller.home}/archive"
         "/var/lib/hass" # Home Assistant config and integration state
+        "/var/lib/family-ops-home-assistant" # Alchemy state and retained YAML releases
         "/var/backup/hass/recorder.dump" # PostgreSQL recorder history
       ];
 

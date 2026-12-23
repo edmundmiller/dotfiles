@@ -46,7 +46,7 @@ beforeAll(() => {
   mkdirSync(join(configHome, "hunk"), { recursive: true });
   writeFileSync(
     join(configHome, "hunk/config.toml"),
-    '[keybindings]\n"hunk-commit-log.next" = "ctrl+n"\n'
+    '[keybindings]\n"hunk-commit-log.next" = "ctrl+n"\n"hunk-reviewed.toggleHunk" = "H"\n'
   );
   // A built-in's name used as an option value must not be mistaken for the command.
   mkdirSync(join(repo, "session"));

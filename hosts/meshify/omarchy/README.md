@@ -243,6 +243,44 @@ routes because the NUC advertises `192.168.1.0/24` over Meshify's own LAN.
 with `--no-system`. Verify `ip route get 192.168.1.60` and `ip route get
 192.168.1.241` both show `dev enp5s0`.
 
+## iPhone remote unlock
+
+Open `https://meshify.cinnamon-rooster.ts.net:7443` in Safari with Tailscale
+connected. Select a display, tap the keyboard icon, type the desktop password,
+then tap **Enter** in the page's special-key toolbar. Edmund confirmed this
+unlocks the real Omarchy lock screen from his iPhone.
+
+`tailremote-access.service` starts the loopback-only TailRemote host with
+`--no-serve`. Tailscale Serve forwards HTTPS port 7443 to the loopback identity
+gate on 7444. The gate accepts exactly one Serve-supplied identity header for
+`edmundmiller@github`. Other users, missing or duplicate identities and tagged
+devices cannot connect. There is no Funnel listener. Never expose either
+loopback listener directly or point Serve at TailRemote's backend on 7442.
+`meshify-remote-wake` retries the host's DPMS wake once when needed.
+
+`manage restore` runs `setup-remote-access restore` to build TailRemote 2.2.0
+from pinned commit `eaa6c5c97b4585b0eebc2dea0cb643da87209446` with
+`patches/tailremote-mobile-text.patch`. The patch turns mobile text into
+Wayland key events, preserves ordinary keys after text entry, and adds the
+Enter button. Setup tests the native host and web client before installation.
+`manage check` verifies the installed hashes and build inputs without a
+network request. Upstream app updates replace local patches and cause check
+to fail. Run restore and restart both TailRemote user services after rebuilding
+an existing installation. The prior binary stays in
+`~/.local/state/tailremote/tailremote.previous`. Host settings and private state
+remain outside Git. `--no-system` skips builds and service changes.
+
+The custom VNC fallback is retired. Restore stops and disables
+`meshify-phone-lock.service`, then removes its unit, helper, helper backup and
+dedicated WayVNC installation. Check reports any surviving files or enabled
+service. This removal does not affect TailRemote's display-wake helper.
+
+The managed Steam keyboard guard closes a stuck host keyboard only during
+Remote Play with a game focused and the desktop unlocked. Restore also removes
+only standalone X's `SHOW_KEYBOARD` binding from Steam's desktop layout,
+preserving gamepad X and other controls. Check detects a Steam update that
+restores the binding. Restart Steam after that repair to reload its layout.
+
 ## Sources of truth
 
 - `manifest.json` declares file mappings and modes, packages, services, private
@@ -400,12 +438,59 @@ it for sensitive browsing.
 
 Leave **Stay Awake** off (`omarchy toggle idle allow-idle`). Omarchy starts the
 screensaver after 150 seconds and locks after 300. Lock Screen Explorer should
-power down the OLED 30 seconds later. Meshify stays available to remote jobs
-without local input. Manual suspend remains available.
+power down the OLED 30 seconds later. After **15 minutes without input**, Hypridle
+checks for work every minute until it can suspend or input resumes. A running
+local orb counts even if its CPU is idle. The provider, paused orbs and an open
+Steam library don't count. Manual suspend remains available.
+
+Run `timeout 12s ~/.local/bin/meshify-idle-check` to see the first blocker
+without suspending. The check requires a secure lock, honors inhibitors and
+looks for runner jobs, recent Amp turns (five minutes), games, SSH, Remote Play,
+media, capture, common build/backup tools and CPU, GPU, disk or network activity.
+It checks playback for digital silence in memory because Chrome can leave an
+empty stream open. Failed checks defer sleep. Quiet jobs can escape detection;
+wrap those in `systemd-inhibit --what=idle:sleep --mode=block COMMAND`.
+
+`journalctl -t meshify-idle --since yesterday` shows the first blocker on
+each automatic check, probe errors, timeouts and `ready for suspend`. Manual
+checks don't write to that log. A ready result only means the check passed.
+Confirm actual sleep and wake times with `journalctl -k -g 'PM: suspend'`.
+No entries means the check didn't run, for example when input reset the timer
+or an idle inhibitor prevented Hypridle from reaching the timeout.
+
+### Independent standby watchdog
+
+`meshify-standby.service` observes Wayland input even when an app inhibits
+idle. It records no keystrokes or window titles. After 150 seconds without
+input it samples work once a minute, independently of Hypridle. Only Hypridle
+can request automatic suspend. The watchdog never bypasses an inhibitor.
+
+Read `cat "$XDG_RUNTIME_DIR/meshify-standby.json"` for the latest sample or
+`journalctl --user -u meshify-standby --since today` for idle observations.
+Recent input, manual Stay Awake and detected work suppress alerts. A quiet
+desktop can still show a blocking application, Wayland window class, system
+inhibitor or missing lock. A failed check reports an error or a stale sample.
+
+The NUC reads this snapshot over the pinned SSH connection every five minutes.
+After 30 continuous minutes of reachable quiet, stale or failed checks, it
+reports an incident to Amp. Check `~/.local/bin/meshify-standby-observer status --json`
+on the NUC. Losing contact doesn't prove sleep. The observer checks whether
+the kernel's successful suspend counter advanced when Meshify returns.
+`wake-meshify` remains an explicit action on the NUC, never part of monitoring.
+
+Keep the [private Amp receiver](https://ampcode.com/threads/T-01a29671-e962-7113-8106-86fdc38da3bf)
+pinned and unarchived. [Receiver source](../standby/meshify-alert.ts) is a
+recovery copy for that orb only. A replacement needs a new owner thread ID,
+webhook and private credential handoff to the NUC. Confirm a test ID in the
+receiver ledger: HTTP success alone means Amp queued the event. Tests never
+start an investigation or push. Real incidents allow one push attempt per ID;
+if delivery is uncertain, check the receiver thread before retrying manually.
+
+### Display blanking
 
 The panel stayed powered for over ten minutes after a secure lock in testing.
 At 340 seconds hypridle turns off a still-lit display if the session is securely
-locked and blanking is allowed. This replaces the old 15-minute suspend timer.
+locked and blanking is allowed. Display blanking is independent of suspend.
 Check for `enabled: true` in idle status, `blankMs: 30000` in lock status,
 and one hypridle process:
 
@@ -679,6 +764,36 @@ Set the TV output on the Deck under Settings → Display. For a 4K TV, choose
 4K there and leave Resolution Limit automatic. The reference stream was 1080p.
 
 ### ASUS XG32UCWMG on DP-3
+
+Run `hey asus` in a Meshify terminal for the active mode, Frame Rate Boost,
+brightness, contrast and input. The managed mise path reserves only `hey asus`
+outside the checkout; other commands still reach HEY mail. Requires `ddcutil`
+and System Setup → DDC/CI enabled. No ASUS software is required.
+
+Omarchy restore builds the Bend dispatcher and desktop tasks without Nix.
+After changing the Bend sources, run `hosts/meshify/omarchy/setup-hey restore`
+from the checkout. The Hyprland recovery hook uses the same desktop binary.
+
+```bash
+hey asus boost off     # Return from the 1080p/480 Hz mode to native resolution
+hey asus brightness 10
+hey asus contrast 80
+hey asus input dp      # dp, hdmi1, hdmi2, usb-c
+```
+
+Every five seconds Hyprland checks the awake panel's resolution in memory.
+At 1080p it runs `hey asus boost recover`, retrying every 30 seconds if needed.
+Only the awake ASUS on DisplayPort with both the 480 Hz mode list and the
+Boost flag set gets switched back. A 1080p game alone won't trigger it.
+Use `hey asus boost on` to keep Boost for this session until native mode
+returns. The physical button doesn't set that override.
+
+Omit the value to read. Changing input can disconnect DDC, so use the monitor
+to switch back if needed. Boost briefly blanks the panel. The CLI checks the
+advertised modes against bit 8 of VCP FD before changing it, following the
+[ASUS Windows library](https://github.com/ASUS-Display/asus-display-control/tree/b991646706a4c7386aa6dd5b67c115c78fc5e210/plugins/asus-display-control/server).
+If they disagree, use Gaming → Frame Rate Boost on the monitor. Boost off
+restores the 4K modes; DSC determines whether 240 Hz is available.
 
 | System Setup → DSC Support | Meshify direct DP 1.4                         | Mac via CalDigit TS5                                             |
 | -------------------------- | --------------------------------------------- | ---------------------------------------------------------------- |
@@ -1047,6 +1162,12 @@ the preference on a fresh home without copying account state into Git.
 `manage check` reports a missing or re-enabled tray preference. Exit Epic before
 restoring a changed preference so the running app cannot overwrite it.
 
+### Private postgame reviews
+
+`rocketleague-post-session.service` starts one private Amp Desktop review five minutes after Rocket League exits if a replay or completed Stats API match was recorded. Reopening the game resets the countdown. The review runs without changing displays or game mode.
+
+Restore installs the watcher and enables the service. Set up Amp Desktop's runner and register `~/src/rocketleague-analysis-post-session` separately using the analysis repo's `docs/coaching/post-session-reports.md`. Keep credentials and game data outside dotfiles. After updating the watcher in the analysis repo, run its installer and sync both installed files back to this manifest's source paths.
+
 ### Gameplay memory recording
 
 `rocket-league-memory-sample.timer` checks every 30 seconds and records a JSON
@@ -1097,7 +1218,8 @@ port 2222. Tailscale SSH cannot connect the tagged NUC to a user-owned desktop;
 neither machine's tags or ownership are changed. `meshify-play-ssh.service`
 instead runs an unprivileged listener bound only to that Tailscale address.
 It permits the dedicated NUC key only from `100.112.179.64` and forces
-`meshify-play-dispatch`, which accepts exactly `check` and `start`. Shell access,
+`meshify-play-dispatch`, which accepts exactly `check`, `start` and `standby`.
+`standby` only reads the watchdog snapshot from the user runtime directory. Shell access,
 password authentication, PTYs, forwarding, and user SSH startup scripts are
 disabled. The NUC task bypasses its normal SSH config and 1Password agent, uses
 `~/.ssh/meshify_play_ed25519`, and pins the server key through
@@ -1219,10 +1341,16 @@ dialogs, and temporary automated-unlock suppression after repeated denials.
 The managed bridge now uses `transport=openssh` and the `blip-mac` SSH alias.
 That alias uses only the existing `~/.ssh/blip_ed25519` key, with
 `IdentityAgent none`, `IdentitiesOnly yes`, and `BatchMode yes`. It precedes
-`Host *` because OpenSSH uses the first value for each option. Other hosts,
-including GitHub, retain their 1Password agent and approval requirements.
+`Host *` because OpenSSH uses the first value for each option.
 The dedicated connection has its own multiplexing socket. No shell restart
 is needed because new bridge processes reread the configuration.
+
+New OpenSSH invocations using this config skip the agent and interactive
+prompts when Hyprland reports a locked screen. Background jobs without a
+session signature use the sole running Hyprland instance. If detection is
+inconclusive, normal approvals apply. Jobs that need 1Password must retry
+after unlock. The rule cannot cancel queued prompts or control clients that
+override these settings, contact the agent directly, or start after unlock.
 
 The live key returned `pong` for `ssh blip-mac ping` and rejected
 `ssh blip-mac true` with exit 64, confirming the Mac's `blip-dispatch`

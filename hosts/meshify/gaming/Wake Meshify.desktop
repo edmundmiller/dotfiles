@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Wake Meshify
+Exec=/home/deck/.local/bin/wake-meshify
+Icon=steam
+Terminal=false
+Categories=Game;

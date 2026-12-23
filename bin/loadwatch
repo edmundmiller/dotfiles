@@ -1,0 +1,128 @@
+#!/bin/bash
+# Continuous low-cost load sampler with spike auto-capture.
+# Appends one CSV row per minute; on a spike, captures I/O + CPU CONCURRENTLY.
+set -uo pipefail
+
+LOG="${HOME}/.local/state/loadwatch/samples.csv"
+CAPDIR="${HOME}/.local/state/loadwatch/captures"
+THRESH="${LOADWATCH_THRESH:-18}"
+COOLDOWN=1800   # seconds between spike captures
+INTERVAL="${LOADWATCH_INTERVAL:-60}"
+# A wall-clock gap this much longer than INTERVAL means the Mac slept.
+SLEEP_GAP="${LOADWATCH_SLEEP_GAP:-90}"
+SAMPLES="${LOADWATCH_SAMPLES:-0}"   # 0 runs forever; tests bound the loop
+TOP="${LOADWATCH_TOP_BIN:-/usr/bin/top}"
+
+mkdir -p "$(dirname "$LOG")" "$CAPDIR"
+
+HDR="ts,load1,load5,idle_pct,top1,top1_cpu,top2,top2_cpu,wake_age_s,wake_kind,procs_running,procs_stuck"
+NCOL=12
+
+# Only one sampler may append, or rows interleave and the schema drifts.
+# shlock owns the file: never pre-open it, since a redirect would truncate the
+# live owner's PID and let a contender steal the lock.
+LOCK="${HOME}/.local/state/loadwatch/.lock"
+if ! shlock -f "$LOCK" -p $$; then
+  echo "loadwatch already running (see $LOCK); exiting" >&2
+  exit 0
+fi
+trap 'rm -f "$LOCK"' EXIT INT TERM
+
+# Migrate in place if the schema ever changes, so column-based analysis of the
+# whole history stays valid instead of mixing widths.
+if [ ! -s "$LOG" ]; then
+  echo "$HDR" > "$LOG"
+elif [ "$(head -1 "$LOG")" != "$HDR" ]; then
+  cp "$LOG" "${LOG}.bak.$(/bin/date +%Y%m%dT%H%M%S)"
+  awk -F, -v hdr="$HDR" -v n="$NCOL" 'BEGIN{OFS=","}
+    NR==1 && $1=="ts" { print hdr; next }
+    { if($1=="ts") next; while(NF<n){ $(NF+1)="" } print }' "$LOG" > "${LOG}.mig" \
+    && mv "${LOG}.mig" "$LOG"
+fi
+
+last_cap=0
+wake_sec=""
+wake_kind=""
+wake_known=0
+
+# Find the most recent wake and what kind it was. A sample taken shortly after
+# a wake is measuring macOS's wake storm, not interactive load, so it must be
+# classified separately rather than dropped.
+# `pmset -g log` parses the whole power log (about 8 CPU-seconds), so read it
+# only at startup and after a sleep gap, never on every sample.
+refresh_wake() {
+  local line wt
+  wake_sec=""
+  wake_kind=""
+  wake_known=1
+  # $4 is the event-type column; match it exactly so "Wake Lock" text inside
+  # Assertions lines cannot be mistaken for a wake event.
+  line=$(pmset -g log 2>/dev/null | awk '$4=="DarkWake"||$4=="Wake"{l=$0} END{print l}')
+  [ -z "$line" ] && return
+  wt=$(echo "$line" | awk '{print $1" "$2}')
+  # Must be /bin/date: a coreutils date earlier in PATH rejects BSD -j -f.
+  wake_sec=$(/bin/date -j -f "%Y-%m-%d %H:%M:%S" "$wt" +%s 2>/dev/null) || { wake_sec=""; return; }
+  wake_kind=$(echo "$line" | awk '{print $4}')
+}
+
+wake_info() {
+  [ -z "$wake_sec" ] && { echo "  "; return; }
+  echo "$(( $(date +%s) - wake_sec )) ${wake_kind}"
+}
+
+sample() {
+  local ts load1 load5 topout idle t1 c1 t2 c2 wage wkind running stuck
+  ts=$(date +%Y-%m-%dT%H:%M:%S)
+  read -r load1 load5 _ < <(sysctl -n vm.loadavg | tr -d '{}' | awk '{print $1, $2, $3}')
+  # Refresh in this shell: wake_info runs in a subshell, so it can't cache.
+  [ "$wake_known" = 1 ] || refresh_wake
+  read -r wage wkind < <(wake_info)
+
+  # High load with idle CPU implies blocked/uninterruptible work rather than a
+  # decaying average, so record runnable and stuck (U/D state) process counts.
+  running=$(ps -Ao state= 2>/dev/null | grep -c '^[R]' || true)
+  stuck=$(ps -Ao state= 2>/dev/null | grep -c '^[UD]' || true)
+
+  # single 2-sample top; second sample has valid CPU deltas
+  topout=$("$TOP" -l 2 -s 2 -n 5 -o cpu -stats command,cpu 2>/dev/null \
+           | awk '/^Processes/{n++} n==2')
+  idle=$(echo "$topout" | awk -F'[ ,]+' '/^CPU usage/{for(i=1;i<=NF;i++) if($i=="idle"){print $(i-1); exit}}' | tr -d '%')
+  t1=$(echo "$topout" | awk 'f&&NF>=2{print $1; exit} /^COMMAND/{f=1}')
+  c1=$(echo "$topout" | awk 'f&&NF>=2{print $NF; exit} /^COMMAND/{f=1}')
+  t2=$(echo "$topout" | awk 'f&&NF>=2{n++; if(n==2){print $1; exit}} /^COMMAND/{f=1}')
+  c2=$(echo "$topout" | awk 'f&&NF>=2{n++; if(n==2){print $NF; exit}} /^COMMAND/{f=1}')
+
+  echo "${ts},${load1},${load5},${idle:-},${t1:-},${c1:-},${t2:-},${c2:-},${wage:-},${wkind:-},${running:-},${stuck:-}" >> "$LOG"
+
+  # spike capture, rate-limited
+  local now; now=$(date +%s)
+  if awk -v l="$load1" -v t="$THRESH" 'BEGIN{exit !(l>t)}' && [ $((now - last_cap)) -gt $COOLDOWN ]; then
+    last_cap=$now
+    local stamp; stamp=$(date +%Y%m%dT%H%M%S)
+    {
+      echo "load1=$load1 load5=$load5 idle=${idle:-?} wake_age_s=${wage:-?} wake_kind=${wkind:-?} running=${running:-?} stuck=${stuck:-?}"
+      echo "$topout" | head -25
+    } > "$CAPDIR/${stamp}.cpu.txt"
+    # concurrent I/O capture (needs sudo; silently skipped without it)
+    if sudo -n true 2>/dev/null; then
+      sudo -n fs_usage -w -f filesys > "$CAPDIR/${stamp}.io.txt" 2>/dev/null &
+      local fs=$!
+      sleep 30
+      kill $fs 2>/dev/null
+    fi
+  fi
+}
+
+if [ "${1:-}" = "--once" ]; then sample; exit 0; fi
+count=0
+last=$(date +%s)
+while true; do
+  sample
+  count=$((count + 1))
+  [ "$SAMPLES" -gt 0 ] && [ "$count" -ge "$SAMPLES" ] && exit 0
+  sleep "$INTERVAL"
+  now=$(date +%s)
+  # Sleep pauses this loop, so a long gap is the cheap signal of a new wake.
+  [ $((now - last)) -gt $((INTERVAL + SLEEP_GAP)) ] && wake_known=0
+  last=$now
+done

@@ -12,19 +12,22 @@ fn sudo_cached(sudo: str, path: str) -> bool needs { Host } fails { Exit } {
     execute(["/usr/bin/env", "PATH=$path", sudo.clone(), "-n", "true"], .{})?.code == 0
 }
 
-fn prime_sudo(sudo: str) needs { Host, std.sys.Fs } fails { Exit } {
+fn prime_sudo(sudo: str, inline_prompt: bool = false) needs { Host, std.sys.Fs } fails { Exit } {
     if sudo.is_empty() || Host.tty(0) == 0 { return }
     let path = privileged_path()?
     if !sudo_cached(sudo, path)? {
-        Host.print(1, "hey: enter your sudo password now; hey keeps it cached and continues once the lock frees\n")
-        Host.auth_status(2)
+        if inline_prompt { Host.print(1, "hey: sudo needs your password\n"); Host.auth_status(3) }
+        else {
+            Host.print(1, "hey: enter your sudo password now; hey keeps it cached and continues once the lock frees\n")
+            Host.auth_status(2)
+        }
         let auth = execute(["/usr/bin/env", "PATH=$path", sudo.clone(), "-v"], .{ mode: 0 })?
         Host.auth_status(0)
         if auth.code != 0 {
-            Host.print(1, "hey: sudo is not cached; the rebuild will ask again once the lock frees\n")
+            Host.print(1, "hey: sudo is not cached; the rebuild will ask again\n")
             return
         }
-    }
+    } else if inline_prompt { return }
     let keep = "(while kill -0 \"$$1\" 2>/dev/null && \"$$2\" -n -v 2>/dev/null; do sleep 50; done) </dev/null >/dev/null 2>&1 &"
     checked(["/usr/bin/env", "PATH=$path", "/bin/sh", "-c", keep, "hey-sudo-keepalive", "${Host.pid()}", sudo.clone()], .{})?
 }
@@ -33,7 +36,9 @@ fn sudo_command(sudo: str, args: Vec<str>, config: str) needs { Host, std.sys.Fs
     let path = privileged_path()?
     let session = env("REX_SESSION")?
     let anchor = env("REX_BLOCK")?
-    let eligible = env("HEY_REX")? != "0" && !session.is_empty() && Host.tty(0) == 0 && command_exists("rex")?
+    let allowed = env("HEY_REX")? != "0"
+    if allowed && Host.tty(0) != 0 { prime_sudo(sudo, true)? }
+    let eligible = allowed && !session.is_empty() && Host.tty(0) == 0 && command_exists("rex")?
     let command: Vec<str> = ["/usr/bin/env", "PATH=$path", sudo.clone()]
     append_args(mut command, args)
     if !eligible || sudo_cached(sudo, path)? {

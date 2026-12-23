@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Meshify runs Arch without Nix. Use the same compiler and native build as #hey.
+root=$(realpath "$(dirname "$0")/../../..")
+dest="$HOME/.local/libexec/hey"
+digest=$({
+  sha256sum "$(realpath "$0")" "$root"/packages/bend/patches/*.patch
+  find "$root/packages/hey" -type f \( -name '*.bend' -o -name '*.c' -o -name '*.h' -o -name build \) -print0 |
+    sort -z | xargs -0 sha256sum
+} | sha256sum)
+if [[ -x $dest/hey && -x $dest/desktop && -f $dest/source && $(<"$dest/source") == "$digest" ]]; then
+  exit 0
+fi
+[[ ${1-} != check ]] || exit 1
+
+mkdir -p "$dest"
+tmp=$(mktemp -d "$dest/build.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+curl -fsSL --max-time 90 https://codeload.github.com/bendlang/bend/tar.gz/refs/tags/v2.0.40 -o "$tmp/bend.tar.gz"
+echo "69461d93f626bf73e0e90bb4d85f6117a4ee2cdb70b2c9c0957e5000ca541cc6  $tmp/bend.tar.gz" | sha256sum -c -
+tar -xzf "$tmp/bend.tar.gz" --strip-components=1 -C "$tmp"
+patch -d "$tmp" -p1 < "$root/packages/bend/patches/0001-release-temporary-compiler-trees.patch"
+mkdir -p "$tmp/bin"
+bun build --compile --compile-exec-argv=--smol "$tmp/bend2/main.ts" --outfile "$tmp/bin/bend"
+export PATH="$tmp/bin:$PATH"
+export HEY_BUILD_PYTHON=/usr/bin/python3
+timeout 3m bash "$root/packages/hey/build" "$tmp/bin/hey" /usr/bin/mise
+timeout 5m bash "$root/packages/hey/build" "$tmp/bin/desktop" /usr/bin/mise desktop-main.bend
+"$tmp/bin/desktop" asus --help >/dev/null
+mv "$tmp/bin/hey" "$tmp/bin/desktop" "$dest/"
+printf '%s\n' "$digest" > "$dest/source"

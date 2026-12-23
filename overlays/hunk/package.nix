@@ -2,10 +2,12 @@
 let
   metadata = builtins.fromJSON (builtins.readFile ./package-harness.json);
   patches = map (patch: ./. + "/${patch}") metadata.patches;
+  reviewed = pkgs.fetchFromGitHub (builtins.fromJSON (builtins.readFile ./hunk-reviewed.json));
   extensions = pkgs.runCommand "hunk-extensions" { } ''
     mkdir -p $out
     # Hunk's directory scan requires real subdirectories, not directory symlinks.
     cp -R ${inputs.hunk-commit-log} $out/hunk-commit-log
+    cp -R ${reviewed} $out/hunk-reviewed
     cp ${../../config/hunk/jev-priority.ts} $out/jev-priority.ts
   '';
 in

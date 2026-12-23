@@ -25,6 +25,23 @@ class ManageCliTest(unittest.TestCase):
         self.home.mkdir()
         shutil.copy2(MANAGE, self.module / "manage")
 
+    def test_font_restore_rejects_bad_checksum_without_replacing_existing_font(self) -> None:
+        font = self.home / ".local/share/fonts/GeistMonoHighlight.ttf"
+        font.parent.mkdir(parents=True)
+        font.write_bytes(b"existing font")
+        curl = self.root / "curl"
+        curl.write_text('#!/bin/bash\nprintf "corrupted download" > "${@: -1}"\n')
+        curl.chmod(0o755)
+        result = subprocess.run(
+            ["bash", MANAGE.parent / "setup-geist-mono-highlight", "restore"],
+            env={**os.environ, "HOME": str(self.home), "PATH": f"{self.root}:/usr/bin:/bin"},
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(font.read_bytes(), b"existing font")
+
     def test_hypr_computer_rejects_other_hosts_before_installing(self) -> None:
         uname = self.root / "uname"
         uname.write_text("#!/bin/sh\necho nuc\n")
@@ -173,6 +190,25 @@ class ManageCliTest(unittest.TestCase):
             DOWNLOAD=str(self.root / "download"),
         )
         return env
+
+    def test_pi_restore_uses_target_home_not_callers_agent(self) -> None:
+        self.write_minimal_module()
+        env = self.locked_install_environment()
+        env["PI_CODING_AGENT_DIR"] = str(self.root / "caller-agent")
+        setup = self.module / "setup-pi"
+        setup.write_text(
+            '#!/bin/sh\necho "$PI_CODING_AGENT_DIR" > "$HOME/agent-path"\n'
+        )
+        setup.chmod(0o755)
+        target = self.root / "alternate"
+        target.mkdir()
+        result = self.run_manage(
+            "restore", "--home", str(target), "--no-secrets", env=env
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            (target / "agent-path").read_text().strip(), str(target / ".pi/agent")
+        )
 
     def test_archive_restore_checks_drift_and_is_idempotent(self) -> None:
         self.write_minimal_module()
@@ -632,6 +668,14 @@ assert.equal(merged.items['install.ai.amp'].label, 'Install Amp');
         for target in (config, self.home / ".config/blip/bridge.conf"):
             self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
 
+        # OpenSSH expands %d from passwd, even with -F and a temporary HOME.
+        probe = self.root / "locked"
+        config.write_text(
+            config.read_text().replace("%d/.local/bin/meshify-ssh-locked", str(probe))
+        )
+        probe.write_text("#!/bin/sh\nexit 1\n")
+        probe.chmod(0o755)
+
         def effective_options(host: str) -> dict[str, str]:
             result = subprocess.run(
                 ["ssh", "-F", str(config), "-G", host],
@@ -654,6 +698,9 @@ assert.equal(merged.items['install.ai.amp'].label, 'Install Amp');
                 "/.1password/agent.sock"
             )
         )
+        probe.write_text("#!/bin/sh\nexit 0\n")
+        self.assertEqual(effective_options("github.com")["identityagent"], "none")
+        self.assertEqual(effective_options(bridge["host"]), blip)
 
     def test_restore_recovers_declared_steamwebhelper_mute(self) -> None:
         self.write_minimal_module()
