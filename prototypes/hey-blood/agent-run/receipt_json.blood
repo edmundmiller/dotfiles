@@ -1,0 +1,91 @@
+namespace agent_run
+
+// Keep raw values, not a fixed struct or floats: older receipts and external
+// evidence may contain fields and numeric precision this CLI does not know.
+
+struct RunError { message: str }
+
+priv const MAX_RECEIPT_BYTES: u64 = 16 * 1024 * 1024
+
+priv fn object_json(fields: Map<str, str>) -> str {
+    let keys = [key.clone() for key in fields.keys_view()]
+    keys.sort()
+    let out = "{"
+    for key in keys {
+        if out.len() > 1 { out.push(",") }
+        let .Some(raw) = fields.get_view(key) else { continue }
+        out.push(std.json.encode(key))
+        out.push(":")
+        out.push(raw)
+    }
+    out.push("}")
+    out
+}
+
+priv fn object_fields(node: std.json.DocNode) -> Map<str, str> fails { std.Malformed } {
+    if !node.is_object() { fail std.Malformed { at: 0 } }
+    let fields: Map<str, str> = Map.new()
+    let iter = node.fields()
+    while iter.next(node) is .Some(field) {
+        fields.insert(field.key_str(), std.text.from_utf8_slice(field.value.raw_bytes())?)
+    }
+    fields
+}
+
+priv fn read_run_json(path: str, label: str) -> str needs { std.sys.Fs } fails { RunError } {
+    try {
+        // Fail explicitly on pipes/devices and oversized records rather than hanging sweep.
+        std.sys.Fs.read_regular_bounded_nofollow(path, MAX_RECEIPT_BYTES)?.to_str()?
+    } catch {
+        std.sys.IoError { kind, .. } => fail RunError { message: "cannot read $label $path: ${kind.message()}" },
+        std.Malformed { .. } => fail RunError { message: "cannot read $label $path: invalid UTF-8" },
+    }
+}
+
+priv fn expand_run_path(path: str) -> str needs { std.sys.Env } {
+    if path == "~" || path.starts_with("~/") {
+        if std.sys.Env.var("HOME") is .Some(home) { return "$home${path[1..path.len()]}" }
+    }
+    path.clone()
+}
+
+priv fn state_directory(path: Option<str>) -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, RunError } {
+    if path is .Some(explicit) {
+        if !explicit.is_empty() { return std.sys.Fs.resolve(expand_run_path(explicit))? }
+    }
+    if std.sys.Env.var("XDG_STATE_HOME") is .Some(state) {
+        return std.path.join(state, "dotfiles-agent-runs")
+    }
+    let .Some(home) = std.sys.Env.var("HOME") else { fail RunError { message: "cannot locate receipt state: set HOME or --state-dir" } }
+    std.path.join(home, ".local/state/dotfiles-agent-runs")
+}
+
+priv fn print_run_line(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))?
+}
+
+priv fn publish_receipt(path: str, fields: Map<str, str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.json.Bad, RunError } {
+    let json = object_json(fields)
+    let pretty = std.json.format_pretty(json)?
+    if pretty.len() >= MAX_RECEIPT_BYTES {
+        fail RunError { message: "receipt exceeds the 16 MiB record limit: $path" }
+    }
+    // SystemFs.write_os atomically replaces and synchronizes the target;
+    // new receipts are private and existing permission bits are preserved.
+    std.sys.Fs.write_os(std.path.OsPath.from_str(path), std.bytes.of_str("$pretty\n"))?
+    print_run_line(json.replace("\n", "").replace("\r", ""))?
+}
+
+priv fn optional_json(value: Option<str>) -> str {
+    match value { .Some(text) => std.json.encode(text), .None => "null" }
+}
+
+priv fn receipt_schema(root: std.json.DocNode) -> u64 {
+    if root.get("schemaVersion") is .Some(version) { return version.as_u64() ?? 0 }
+    0
+}
+
+priv fn json_field_text(node: std.json.DocNode, key: str) -> str {
+    if node.get(key) is .Some(value) { return value.as_str() ?? "" }
+    ""
+}

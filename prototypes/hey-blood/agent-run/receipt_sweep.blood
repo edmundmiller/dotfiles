@@ -1,0 +1,135 @@
+namespace agent_run
+
+struct SweepCandidate { path: str, modified: i64 }
+
+@derive(std.Json)
+struct SweepSummary {
+    @std.Json(rename: "schemaVersion") schema_version: u64 = 2,
+    runs: u64 = 0,
+    active: u64 = 0,
+    complete: u64 = 0,
+    @std.Json(rename: "falseDone") false_done: u64 = 0,
+    retries: i64 = 0,
+    @std.Json(rename: "userCorrections") user_corrections: i64 = 0,
+    errors: u64 = 0,
+    @std.Json(rename: "invalidReceipts") invalid_receipts: u64 = 0,
+    @std.Json(rename: "stateDirectory") state_directory: str,
+    @std.Json(rename: "closeoutStatuses") closeout_statuses: Map<str, u64>,
+}
+
+priv fn receipt_candidates(state: str) -> Vec<SweepCandidate> needs { std.sys.Fs } {
+    let dirs: Vec<str> = [state.clone()]
+    let candidates: Vec<SweepCandidate> = []
+    while !dirs.is_empty() {
+        let dir = dirs.pop() ?? ""
+        let entries = std.sys.Fs.list(dir) ?? []
+        for entry in entries {
+            let path = std.path.join(dir, entry.name)
+            if entry.kind is .Dir { dirs.push(path.clone()) }
+            else if entry.name.ends_with(".json") {
+                let stat = try std.sys.Fs.lstat(path)
+                let modified = if stat is .Ok(info) { info.modified.ns } else { 0 }
+                candidates.push(.{ path, modified })
+            }
+        }
+    }
+    candidates.sort_by(|a, b| {
+        if a.modified > b.modified { .Less }
+        else if a.modified < b.modified { .Greater }
+        else if a.path < b.path { .Less }
+        else if a.path > b.path { .Greater }
+        else { .Equal }
+    })
+    candidates
+}
+
+priv fn receipt_metric(root: std.json.DocNode, key: str) -> i64 fails { std.Malformed } {
+    if root.get("metrics") is .Some(metrics) {
+        if !metrics.is_object() { fail std.Malformed { at: 0 } }
+        if metrics.get(key) is .Some(value) {
+            let .Some(integer) = value.as_i64() else { fail std.Malformed { at: 0 } }
+            return integer
+        }
+    }
+    0
+}
+
+priv fn receipt_reported_error(root: std.json.DocNode) -> bool {
+    let .Some(value) = root.get("error") else { return false }
+    if value.is_null() { return false }
+    if value.is_object() || value.is_array() { return value.len() > 0 }
+    if value.is_number() { return (value.as_f64() ?? 1.0) != 0.0 }
+    if value.is_str() { return !(value.as_str() ?? "").is_empty() }
+    value.as_bool() ?? false
+}
+
+priv fn epoch_parts(time: std.time.Timestamp) -> (i64, i64) {
+    let whole = time.ns / 1000000000
+    let fraction = time.ns % 1000000000
+    if fraction < 0 { (whole - 1, fraction + 1000000000) } else { (whole, fraction) }
+}
+
+priv fn accumulate_receipt(mut summary: SweepSummary, text: str, cutoff: (i64, i64)) fails { std.json.Bad, std.Malformed, std.Overflow } {
+    let doc = std.json.Doc.parse(text)?
+    let root = doc.root()
+    let started = std.time.parse_rfc3339(json_field_text(root, "startedAt"))?
+    let schema = receipt_schema(root)
+    if schema != 1 && schema != 2 { return }
+    let (seconds, nanos) = epoch_parts(started)
+    if seconds < cutoff.0 || (seconds == cutoff.0 && nanos < cutoff.1) { return }
+    let retries = receipt_metric(root, "retries")?
+    let corrections = receipt_metric(root, "userCorrections")?
+    let next_retries = summary.retries.checked_add(retries)?
+    let next_corrections = summary.user_corrections.checked_add(corrections)?
+    let closeout_status = ""
+    if root.get("closeout") is .Some(closeout) {
+        if !closeout.is_object() { fail std.Malformed { at: 0 } }
+        closeout_status = json_field_text(closeout, "status")
+    }
+    summary.runs += 1
+    match json_field_text(root, "status") {
+        "active" => summary.active += 1,
+        "complete" => summary.complete += 1,
+        "false_done" => summary.false_done += 1,
+        _ => {},
+    }
+    summary.retries = next_retries
+    summary.user_corrections = next_corrections
+    if receipt_reported_error(root) { summary.errors += 1 }
+    if summary.closeout_statuses.get_view(closeout_status) is .Some(count) {
+        let next = count + 1
+        summary.closeout_statuses.insert(closeout_status.clone(), next)
+    }
+}
+
+priv fn sweep_runs(args: SweepRuns) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, RunError } {
+    let path = state_directory(args.state_dir)?
+    let statuses: Map<str, u64> = Map.new()
+    for status in ["active", "done", "done_local", "landed_cleanup_deferred", "pr_merge_pending", "local_only", "blocked", "false_done"] {
+        statuses.insert(status.clone(), 0)
+    }
+    let summary = SweepSummary { state_directory: path.clone(), closeout_statuses: statuses }
+    let (seconds, nanos) = epoch_parts(std.sys.Clock.wall())
+    let cutoff = (seconds.saturating_sub(args.since_days.saturating_mul(86400)), nanos)
+    let candidates = receipt_candidates(path)
+    let size = candidates.len()
+    let limit = if args.limit < 0 {
+        // Avoid negating the minimum i64; slice semantics drop this many from the end.
+        size.saturating_sub((-(args.limit + 1)).to_u64() + 1)
+    } else { std.num.min(size, args.limit.to_u64()) }
+    for i in 0u64..limit {
+        let entry = candidates[i]
+        try {
+            let contents = read_run_json(entry.path, "receipt")?
+            accumulate_receipt(mut summary, contents, cutoff)?
+        } catch {
+            RunError { .. } | std.json.Bad { .. } | std.Malformed { .. } | std.Overflow { .. } => summary.invalid_receipts += 1,
+        }
+    }
+    if args.json { print_run_line(std.json.encode(summary))? }
+    else {
+        print_run_line("agent sweep: runs=${summary.runs} complete=${summary.complete} active=${summary.active} false_done=${summary.false_done} retries=${summary.retries} corrections=${summary.user_corrections} errors=${summary.errors} invalid=${summary.invalid_receipts}")?
+        print_run_line("receipts: $path")?
+    }
+    if sweep_clean(summary.false_done, summary.errors, summary.invalid_receipts) { 0 } else { 1 }
+}

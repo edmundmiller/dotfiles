@@ -1,0 +1,130 @@
+namespace agent_run
+
+@derive(Copy, cli.Value)
+enum RunAuthority {
+    Full,
+    CommitPush,
+    PublishBranch,
+    Verify,
+    LocalOnly,
+}
+
+priv fn authority_name(mode: RunAuthority) -> str {
+    match mode {
+        .Full => "full", .CommitPush => "commit-push", .PublishBranch => "publish-branch",
+        .Verify => "verify", .LocalOnly => "local-only",
+    }
+}
+
+@derive(Copy, cli.Value)
+enum CheckpointOutcome {
+    @cli.Value(name: "landed_cleanup_deferred") LandedCleanupDeferred,
+    @cli.Value(name: "pr_merge_pending") PrMergePending,
+    @cli.Value(name: "local_only") LocalOnly,
+    Blocked,
+}
+
+priv fn checkpoint_name(outcome: CheckpointOutcome) -> str {
+    match outcome {
+        .LandedCleanupDeferred => "landed_cleanup_deferred", .PrMergePending => "pr_merge_pending",
+        .LocalOnly => "local_only", .Blocked => "blocked",
+    }
+}
+
+@derive(Copy, cli.Value)
+enum CompleteOutcome {
+    Done,
+    @cli.Value(name: "done_local") DoneLocal,
+}
+
+@derive(cli.Command)
+struct StartRun {
+    @cli.Command(default: ".", last_wins: true) repo: str,
+    @cli.Command(last_wins: true) workspace: Option<str>,
+    @cli.Command(last_wins: true) base: Option<str>,
+    @cli.Command(last_wins: true) task: str,
+    @cli.Command(default: "unknown", last_wins: true) runtime: str,
+    @cli.Command(last_wins: true) model: Option<str>,
+    @cli.Command(last_wins: true) state_dir: Option<str>,
+    @cli.Command(default: "full", last_wins: true) authority: RunAuthority,
+}
+
+@derive(cli.Command)
+struct AdoptRun {
+    @cli.Command(default: ".", last_wins: true) repo: str,
+    @cli.Command(last_wins: true) task: str,
+    @cli.Command(last_wins: true) start_revision: str,
+    task_revision: Vec<str>,
+    @cli.Command(default: "unknown", last_wins: true) runtime: str,
+    @cli.Command(last_wins: true) model: Option<str>,
+    @cli.Command(last_wins: true) state_dir: Option<str>,
+    @cli.Command(default: "full", last_wins: true) authority: RunAuthority,
+}
+
+@derive(cli.Command)
+struct CheckpointRun {
+    @cli.Command(positional: true) receipt: str,
+    @cli.Command(last_wins: true) outcome: CheckpointOutcome,
+    task_revision: Vec<str>,
+    @cli.Command(last_wins: true) evidence_json: Option<str>,
+    @cli.Command(last_wins: true) error: Option<str>,
+}
+
+@derive(cli.Command)
+struct CompleteRun {
+    @cli.Command(positional: true) receipt: str,
+    @cli.Command(last_wins: true) revision: Option<str>,
+    @cli.Command(last_wins: true) local_tip: str,
+    @cli.Command(last_wins: true) remote_tip: Option<str>,
+    @cli.Command(default: "done", last_wins: true) outcome: CompleteOutcome,
+    task_revision: Vec<str>,
+    @cli.Command(last_wins: true) evidence_json: Option<str>,
+    @cli.Command(default: "0", last_wins: true, allow_non_letter_hyphens: true) retries: i64,
+    @cli.Command(default: "0", last_wins: true, allow_non_letter_hyphens: true) user_corrections: i64,
+    @cli.Command(last_wins: true) error: Option<str>,
+}
+
+@derive(cli.Command)
+struct SweepRuns {
+    @cli.Command(last_wins: true) state_dir: Option<str>,
+    @cli.Command(default: "200", alias: "--commits", last_wins: true, allow_non_letter_hyphens: true) limit: i64,
+    @cli.Command(default: "30", last_wins: true, allow_non_letter_hyphens: true) since_days: i64,
+    json: bool,
+}
+
+priv fn root_usage() -> str { "usage: agent-run [-h] {start,adopt,checkpoint,complete,sweep} ..." }
+
+/// Durable agent run receipts, with Git and jj metadata recorded at start/adopt.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let words = std.os.args()
+            let command = words.get_cloned(0) ?? ""
+            let args = words.slice(if words.is_empty() { 0 } else { 1 }, words.len())
+            match command {
+                "start" => start_run(cli.parse_versioned<StartRun>("agent-run start", "", args)?)?,
+                "adopt" => adopt_run(cli.parse_versioned<AdoptRun>("agent-run adopt", "", args)?)?,
+                "checkpoint" => checkpoint_run(cli.parse_versioned<CheckpointRun>("agent-run checkpoint", "", args)?)?,
+                "complete" => complete_run(cli.parse_versioned<CompleteRun>("agent-run complete", "", args)?)?,
+                "sweep" => sweep_runs(cli.parse_versioned<SweepRuns>("agent-run sweep", "", args)?)?,
+                "-h" | "--help" => {
+                    print_run_line(root_usage())?
+                    print_run_line("\npositional arguments:\n  {start,adopt,checkpoint,complete,sweep}\n\noptions:\n  -h, --help            show this help message and exit")?
+                    0
+                },
+                _ => {
+                    std.sys.Stdio.eprintln(root_usage())
+                    if command.is_empty() { std.sys.Stdio.eprintln("agent-run: error: the following arguments are required: command") }
+                    else { std.sys.Stdio.eprintln("agent-run: error: invalid command: $command") }
+                    2
+                },
+            }
+        } catch {
+            RunError { message } => { std.sys.Stdio.eprintln(message); 2 },
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("agent-run: $path: ${kind.message()}"); 2 },
+            std.json.Bad { .. } => { std.sys.Stdio.eprintln("agent-run: cannot serialize receipt JSON"); 2 },
+            std.os.Errno { code } => { std.sys.Stdio.eprintln("agent-run: cannot generate run id (errno $code)"); 2 },
+            usage => cli.report(move usage),
+        }
+    }
+}

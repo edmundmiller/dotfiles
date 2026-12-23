@@ -1,0 +1,126 @@
+namespace agent_run
+
+priv fn load_closeout_evidence(option: Option<str>) -> str needs { std.sys.Fs, std.sys.Env } fails { RunError } {
+    let .Some(path) = option else { return "{}" }
+    if path.is_empty() { return "{}" }
+    let resolved = try { std.sys.Fs.resolve(expand_run_path(path))? } catch {
+        std.sys.IoError { kind, .. } => fail RunError { message: "cannot read evidence JSON $path: ${kind.message()}" },
+    }
+    let text = read_run_json(resolved, "evidence JSON")?
+    let decoded = try std.json.Doc.parse(text)
+    if decoded is .Err(bad) {
+        fail RunError { message: "cannot read evidence JSON $resolved: ${bad.format_in(std.bytes.of_str(text))}" }
+    }
+    if decoded is .Ok(doc) && doc.root().is_object() { return text.trim() }
+    fail RunError { message: "evidence JSON must be an object: $resolved" }
+}
+
+priv fn load_receipt_fields(path: str) -> (u64, Map<str, str>) needs { std.sys.Fs } fails { RunError } {
+    let text = read_run_json(path, "receipt")?
+    let decoded = try std.json.Doc.parse(text)
+    if decoded is .Err(bad) {
+        fail RunError { message: "cannot read receipt $path: ${bad.format_in(std.bytes.of_str(text))}" }
+    }
+    if decoded is .Ok(doc) {
+        let root = doc.root()
+        let schema = receipt_schema(root)
+        if !root.is_object() { fail RunError { message: "receipt JSON must be an object: $path" } }
+        if schema != 1 && schema != 2 {
+            let version = if root.get("schemaVersion") is .Some(node) { node.encode() } else { "None" }
+            fail RunError { message: "unsupported receipt schema: $version" }
+        }
+        let fields = try { object_fields(root)? } catch {
+            std.Malformed { .. } => fail RunError { message: "cannot decode receipt fields: $path" },
+        }
+        // A wrong structural type is not a writable receipt. Missing legacy
+        // fields are allowed; the Python writer emitted several partial shapes.
+        for key in ["vcs", "metrics", "closeout", "authority", "provenance"] {
+            if root.get(key) is .Some(node) && !node.is_object() {
+                fail RunError { message: "invalid receipt field $key: $path" }
+            }
+        }
+        return (schema, fields)
+    }
+    fail RunError { message: "cannot read receipt $path" }
+}
+
+priv fn stamp_receipt() -> str needs { std.sys.Clock } {
+    std.json.encode(std.time.format_rfc3339(std.sys.Clock.wall()))
+}
+
+priv fn upgrade_checkpoint(mut fields: Map<str, str>) {
+    let vcs = fields.get_cloned("vcs") ?? "{}"
+    let members = try {
+        let doc = std.json.Doc.parse(vcs)?
+        object_fields(doc.root())?
+    } catch { std.json.Bad { .. } | std.Malformed { .. } => Map.new<str, str>() }
+    let provenance: Map<str, str> = Map.new()
+    provenance.insert("lateAdopted", "false")
+    provenance.insert("startRevision", members.get_cloned("commitId") ?? "null")
+    provenance.insert("startChangeId", members.get_cloned("changeId") ?? "null")
+    provenance.insert("startOperationId", members.get_cloned("operationId") ?? "null")
+    provenance.insert("destinationAtStart", "null")
+    provenance.insert("remoteAtStart", "null")
+    fields.insert("schemaVersion", "2")
+    fields.insert("authority", "{\"mode\":\"full\"}")
+    fields.insert("provenance", object_json(provenance))
+}
+
+priv fn closeout_json(status: str, revisions: Vec<str>, evidence: str, blocker: Option<str>) -> str {
+    let closeout: Map<str, str> = Map.new()
+    closeout.insert("status", std.json.encode(status))
+    closeout.insert("taskRevisions", std.json.encode(revisions))
+    closeout.insert("evidence", evidence.clone())
+    if blocker is .Some(error) && !error.is_empty() { closeout.insert("blocker", std.json.encode(error)) }
+    object_json(closeout)
+}
+
+priv fn checkpoint_run(args: CheckpointRun) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio }
+    fails { RunError, std.sys.IoError, std.json.Bad } {
+    let path = std.sys.Fs.resolve(expand_run_path(args.receipt))?
+    let (schema, fields) = load_receipt_fields(path)?
+    let evidence = try load_closeout_evidence(args.evidence_json)
+    let decision = decide_receipt_write(schema, true, evidence.is_ok(), "", "", false)
+    if !(decision is .Checkpoint) {
+        match evidence { .Err(error) => fail error, .Ok(_) => fail RunError { message: "checkpoint refused" } }
+    }
+    let .Ok(payload) = evidence else { fail RunError { message: "checkpoint requires valid evidence" } }
+    if schema == 1 { upgrade_checkpoint(mut fields) }
+    fields.insert("status", "\"active\"")
+    let _ = fields.remove("completedAt")
+    fields.insert("updatedAt", stamp_receipt())
+    fields.insert("closeout", closeout_json(checkpoint_name(args.outcome), args.task_revision, payload, args.error))
+    publish_receipt(path, fields)?
+    0
+}
+
+priv fn complete_run(args: CompleteRun) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio }
+    fails { RunError, std.sys.IoError, std.json.Bad } {
+    let path = std.sys.Fs.resolve(expand_run_path(args.receipt))?
+    let (schema, fields) = load_receipt_fields(path)?
+    let evidence: Result<str, RunError> = if schema == 2 { try load_closeout_evidence(args.evidence_json) } else { .Ok("{}") }
+    let local_only = args.outcome is .DoneLocal
+    let remote = args.remote_tip.clone() ?? ""
+    let decision = decide_receipt_write(schema, false, evidence.is_ok(), args.local_tip, remote, local_only)
+    let aligned = match decision {
+        .Complete => true,
+        .FalseDone => false,
+        _ => match evidence { .Err(error) => fail error, .Ok(_) => fail RunError { message: "completion refused" } },
+    }
+    let landing: Map<str, str> = Map.new()
+    landing.insert("revision", optional_json(args.revision))
+    landing.insert("localTip", std.json.encode(args.local_tip))
+    landing.insert("remoteTip", optional_json(args.remote_tip))
+    landing.insert("remoteAligned", std.json.encode(aligned))
+    fields.insert("status", std.json.encode(if aligned { "complete" } else { "false_done" }))
+    fields.insert("completedAt", stamp_receipt())
+    fields.insert("landing", object_json(landing))
+    if schema == 2 && evidence is .Ok(payload) {
+        let outcome = if !aligned { "false_done" } else if local_only { "done_local" } else { "done" }
+        fields.insert("closeout", closeout_json(outcome, args.task_revision, payload, .None))
+    }
+    fields.insert("metrics", "{\"retries\":${args.retries},\"userCorrections\":${args.user_corrections}}")
+    if args.error is .Some(error) && !error.is_empty() { fields.insert("error", std.json.encode(error)) }
+    publish_receipt(path, fields)?
+    if aligned { 0 } else { 1 }
+}

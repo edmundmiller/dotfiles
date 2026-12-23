@@ -1,0 +1,5 @@
+Package {
+    name: "agent_run",
+    caps: [.Env, .Fs, .Clock, .Process, .Random, .Stdio],
+    test_deps: [Dep { name: "verify", source: .Blood }],
+}
