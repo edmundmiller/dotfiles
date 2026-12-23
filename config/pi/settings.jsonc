@@ -35,7 +35,10 @@
       { "id": "cwd", "enabled": true },
     ],
   },
-  // Use Pi's native compaction, retry, message delivery, image, and skill defaults.
+  // Ride out wifi drops and connection resets (2s doubling to 2 min, ~6 min total)
+  // instead of stopping for a manual "continue".
+  "retry": { "maxRetries": 8, "maxAgentDelayMs": 120000 },
+  // Use Pi's native compaction, message delivery, image, and skill defaults.
   // Keep integrations and explicit commands; pi-goal-x owns goal continuation.
   // Avoid automatic coaching, model switching, and overlapping context/tool rewriting.
   // Packages - https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/packages.md
