@@ -6,11 +6,11 @@
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "opencode-dev";
-  version = "0.0.0-dev-1461";
+  version = "0.0.0-dev-1547";
 
   src = fetchurl {
     url = "https://opencode.ai/files/bin/${finalAttrs.version}/opencode-desktop-mac-arm64.zip";
-    hash = "sha256-oQrQE6pzXeiLf3tKoaBGCU3SNXw2bvoQ6ZUkAmFJvfI=";
+    hash = "sha256-BMNxtXAmQp4Q2o88tJK/WdtCgUSwi4QzvfgnS6LyowY=";
   };
 
   nativeBuildInputs = [ unzip ];
