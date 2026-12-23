@@ -532,7 +532,12 @@ if [[ "$repair_transaction" == 1 || "$ha_retirement" == 1 ]]; then
       # identical bytes without restarting the fenced native writers.
       "$retirement_guard" restore-links
     fi
-    repair_ready
+    if ! repair_ready; then
+      if [[ "$repair_transaction" == 1 ]] && systemctl is-failed --quiet home-assistant.service; then
+        echo 'repair_rollback=ha_down' >&2
+      fi
+      exit 65
+    fi
     if [[ "$ha_retirement" == 1 ]]; then echo 'ha_retirement_rollback=verified_previous_closure'; else echo 'repair_rollback=verified_previous_closure'; fi
     exit 65
   fi

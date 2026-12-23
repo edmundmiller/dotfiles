@@ -73,6 +73,8 @@ def source_at(sha, path=WORKFLOW):
 
 def notify(action, run, scope=None):
     data = dict(action=action, run=run["id"], attempt=run["run_attempt"], base=run["head_sha"])
+    if action == "escalate" and os.environ.get("NUC_FAILURE_SIGNATURE"):
+        data["signature"] = os.environ["NUC_FAILURE_SIGNATURE"]
     if scope is not None:
         data["scope"] = scope
     body = json.dumps(data).encode()
@@ -151,6 +153,12 @@ def failure_observation(run):
     return "build-or-activation-failure"
 
 
+def record_signature(signature):
+    if os.environ.get("GITHUB_ENV"):
+        with open(os.environ["GITHUB_ENV"], "a") as output:
+            print(f"NUC_FAILURE_SIGNATURE={signature}", file=output)
+
+
 class PendingHostCheck(TimeoutError):
     """The guarded child still owns activation/recovery. Never race its write."""
 
@@ -177,7 +185,10 @@ def check_host(sha, operation):
                             step["name"] == "Fetch, build, activate and verify on the NUC"
                             and step["conclusion"] != "skipped" for step in job.get("steps", []))]
                         for job in started:
-                            if "repair_rollback=verified_previous_closure" not in job_log(job):
+                            log = job_log(job)
+                            if "repair_rollback=verified_previous_closure" not in log:
+                                if re.search(r"(?m)^\S+Z repair_rollback=ha_down\r?$", log):
+                                    record_signature("HA down after rollback")
                                 raise PendingHostCheck("Host recovery unconfirmed; do not restore source or replay activation")
                     except Exception:
                         raise PendingHostCheck("Host recovery unconfirmed; do not restore source or replay activation") from None
@@ -339,8 +350,24 @@ def main(command):
                 return
             raise ValueError("Superseded attempt")
     base = run["head_sha"]
-    source = source_at(base)
     failed = steps(run, "failure")
+    if command == "propose" and len(failed) == 1:
+        signature = {
+            "Inspect running HA without activation": "HA inspection",
+            "Capture HA adoption baseline without changing configuration or state": "HA baseline",
+            "Verify HA adoption prerequisites without changing live configuration or state": "HA adoption",
+            "Run the approved HA adoption operation": "HA adoption",
+            "Refresh and verify the declarative HA dashboard without restarting HA": "HA dashboard",
+            "Require main to still match the authorized revision after CI": "CI gate",
+            "Require successful main CI for this exact commit": "CI gate",
+            "Wait for exact-main CI in GitHub": "CI gate",
+            "Fetch, build, activate and verify on the NUC": "activation",
+        }.get(failed[0])
+        if signature:
+            record_signature(signature)
+            if signature.startswith("HA "):
+                raise ValueError("HA operation failed; automatic Nix service repair is not applicable")
+    source = source_at(base)
     receipt = Path(os.environ["RUNNER_TEMP"]) / "proposal.json"
     if command == "release":
         proposal = json.loads(receipt.read_text())

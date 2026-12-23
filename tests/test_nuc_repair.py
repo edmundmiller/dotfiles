@@ -82,6 +82,18 @@ class RepairTest(unittest.TestCase):
         self.inputs = dict(enabled="probe-only", run=self.run_data, failed_steps=[HEALTH], main=self.sha,
                            source=self.before.replace(GOOD, BAD))
 
+    def test_ha_check_does_not_try_a_service_repair(self):
+        with (patch.dict(os.environ, GITHUB_EVENT_PATH="event.json"),
+              patch.object(Path, "read_text", return_value=json.dumps({"workflow_run": self.run_data})),
+              patch("scripts.nuc_repair.api", return_value=self.run_data),
+              patch("scripts.nuc_repair.steps", return_value=["Inspect running HA without activation"]),
+              patch("scripts.nuc_repair.record_signature") as record,
+              patch("scripts.nuc_repair.notify") as notify_pi):
+            with self.assertRaisesRegex(ValueError, "HA operation failed"):
+                main("propose")
+            record.assert_called_once_with("HA inspection")
+            notify_pi.assert_not_called()
+
     def test_ci_gate_only_failure_stops_before_logs_source_selection_or_service_repair(self):
         for conclusion in ("failure", "timed_out", "startup_failure"):
             run_jobs = [dict(id=17, name="wait-for-ci", conclusion=conclusion, steps=[
@@ -397,10 +409,16 @@ class RepairTest(unittest.TestCase):
     def test_failed_host_job_needs_confirmed_recovery_before_source_restoration(self):
         completed = dict(status="completed", conclusion="failure", head_sha=self.sha)
         for conclusion, log, expected in [("skipped", "", ValueError), ("failure", "", PendingHostCheck),
+                                          ("failure", "2026-12-22T12:34:56Z repair_rollback=ha_down", PendingHostCheck),
                                           ("failure", "repair_rollback=verified_previous_closure", ValueError)]:
             with (patch("scripts.nuc_repair.api", side_effect=[{"workflow_run_id": 123}, completed]),
+                  patch("scripts.nuc_repair.record_signature") as record,
                   patch("scripts.nuc_repair.jobs", return_value=[dict(id=1, steps=[dict(
                       name="Fetch, build, activate and verify on the NUC", conclusion=conclusion)])]),
                   patch("scripts.nuc_repair.job_log", return_value=log)):
                 with self.assertRaises(expected):
                     check_host(self.sha, "repair-service")
+                if "ha_down" in log:
+                    record.assert_called_once_with("HA down after rollback")
+                else:
+                    record.assert_not_called()
