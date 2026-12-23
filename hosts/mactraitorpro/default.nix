@@ -6,6 +6,14 @@
   ...
 }:
 let
+  loginApps = [
+    "/Applications/Amp.app"
+    "/Applications/Raycast.app"
+    "/Applications/1Password.app"
+    "/Applications/CleanShot X.app"
+    "/Applications/LookAway.app"
+    "${config.user.home}/Applications/Hex.app"
+  ];
   obsidianVault = "${config.user.home}/obsidian-vault";
   clin = inputs.clin.packages.${pkgs.stdenv.hostPlatform.system}.default;
   clinWithVaultEnv = pkgs.writeShellScriptBin "clin" ''
@@ -370,18 +378,7 @@ in
         };
       };
 
-    # Manage native macOS Login Items declaratively. Keep Raycast Beta here and
-    # do not also start it with a launchd.user.agent, or macOS will run two instances.
-    environment.loginItems = {
-      enable = true;
-      items = [
-        "/Applications/Raycast Beta.app"
-        "/Applications/1Password.app"
-        "/Applications/CleanShot X.app"
-        "/Applications/LookAway.app"
-        "/Applications/Monologue.app"
-      ];
-    };
+    system.defaults.CustomUserPreferences."com.apple.loginwindow".TALLogoutSavesState = false;
 
     # Use homebrew to install casks and Mac App Store apps
     homebrew = {
@@ -437,11 +434,61 @@ in
 
     home-manager.users.${config.user.name} =
       { lib, ... }:
+      let
+        guiActivationAfter =
+          dependencies: action: script:
+          lib.hm.dag.entryAfter dependencies ''
+            if /bin/launchctl print "gui/$UID" >/dev/null 2>&1; then
+              ${script}
+            else
+              echo ${lib.escapeShellArg "Skipping ${action}: no GUI session. Run hey re after logging in."} >&2
+            fi
+          '';
+      in
       {
         home.file = {
           "Library/Application Support/com.clin.clin/config.toml".source =
             "${config.dotfiles.configDir}/clin/config.toml";
         };
+
+        # nix-darwin's environment.loginItems runs before Homebrew and Hex signing.
+        home.activation.loginItems = guiActivationAfter [ "hexSigning" ] "login items" ''
+          run /usr/bin/osascript -l JavaScript <<'JXA'
+          const events = Application('System Events');
+          const wanted = ${builtins.toJSON loginApps};
+          const items = events.loginItems();
+          const paths = items.map(item => item.path());
+          for (let i = items.length - 1; i >= 0; i--) {
+            if (!wanted.includes(paths[i])) events.delete(items[i]);
+          }
+          for (const path of wanted) {
+            if (!paths.includes(path) && $.NSFileManager.defaultManager.fileExistsAtPath(path)) {
+              events.loginItems.push(events.LoginItem({path, hidden: false}));
+            }
+          }
+          void 0;
+          JXA
+        '';
+
+        # App helpers and old LaunchAgents bypass native login items. Disable
+        # future loads without stopping a service in the current session.
+        home.activation.disableLoginHelpers = guiActivationAfter [ "writeBoundary" ] "login helpers" ''
+          for label in \
+            Keymapp \
+            ai.hermes.gateway-orchestrator \
+            ai.opentraces.watcher \
+            com.asus.display.DisplayWidgetCenter \
+            com.elgato.StreamDeck.trampoline \
+            com.spotify.client.startuphelper \
+            com.t3tools.t3code.service \
+            homebrew.mxcl.ollama \
+            homebrew.mxcl.prise \
+            io.robbie.HomeAssistant.Launcher \
+            org.nixos.voxtype-overlay \
+            us.zoom.updater.login.check; do
+            run /bin/launchctl disable "gui/$UID/$label"
+          done
+        '';
 
         home.activation.removeLegacyQmd = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
           rm -f "$HOME/.bun/bin/qmd" "$HOME/.cache/npm/bin/qmd"

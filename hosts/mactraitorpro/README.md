@@ -10,6 +10,27 @@ update_when: Host hardware, activation policy, or recovery procedures change.
 
 Human-facing setup and troubleshooting for the personal Mac.
 
+## Login items and background helpers
+
+Home Manager reconciles native login items after Homebrew installs stable
+Raycast and Home Manager signs Hex. It removes unlisted items and skips
+missing apps. Without a graphical login, Home Manager skips both login items
+and background helpers. Run `hey re` again after signing in to the desktop or
+installing a missing app.
+
+`launchctl disable` blocks all future launchd loads of a helper, including
+manual loads, and survives rollbacks. To restore one, remove its label from
+`disableLoginHelpers` in [default.nix](default.nix), then run the following
+as your login user, substituting the label you removed:
+
+```sh
+launchctl enable "gui/$(id -u)/com.spotify.client.startuphelper"
+launchctl print-disabled "gui/$(id -u)"
+```
+
+Confirm the label no longer says `disabled`. This allows the helper to load
+at the next login without starting it now.
+
 ## tinyTouch fingerprint login
 
 Use [the shared Mac setup runbook](../../docs/runbooks/tinytouch-macos.md) to

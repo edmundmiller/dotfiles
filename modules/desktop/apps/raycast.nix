@@ -6,13 +6,12 @@
 #   - Disable Spotlight hotkey so Raycast can use ⌘Space
 #   - Core preferences via defaults (vim nav, appearance, etc.)
 #   - Script commands symlinked into ~/Scripts/raycast/
-#   - Native Login Item is managed at the host level via environment.loginItems
+#   - Hosts choose the installation channel and manage login items
 #
 # NOT managed (Raycast stores these in encrypted SQLite):
 #   - Extension installs/configs
 #   - Extension hotkey bindings
 #   - Cloud sync settings
-#   - Raycast Beta installation (no Homebrew cask currently; keep /Applications/Raycast Beta.app installed manually)
 #
 # Note: Raycast Beta uses bundle id com.raycast-x.macos, while stable uses
 # com.raycast.macos. Keep preferences written to both so switching channels is
@@ -34,11 +33,12 @@
 #   TCC grant is still bound to the OLD signature — macOS reports "allowed"
 #   yet the event tap silently fails to install.
 #
-#   Fix (clears the stale grant, forces a fresh re-prompt):
-#     tccutil reset ListenEvent com.raycast-x.macos
-#     tccutil reset Accessibility com.raycast-x.macos
-#   then quit + relaunch Raycast Beta and approve BOTH prompts. The new
-#   grants bind to the current signature. Verify via Hyper Key diagnostics
+#   Stable and Beta need separate grants. For stale permissions, reset only
+#   the affected app (replace com.raycast.macos with com.raycast-x.macos for Beta):
+#     tccutil reset ListenEvent com.raycast.macos
+#     tccutil reset Accessibility com.raycast.macos
+#   Quit and relaunch that app and approve both prompts. The new grants
+#   bind to the current signature. Verify via Hyper Key diagnostics
 #   (Event Tap / Run Loop Source flip to "Yes"). Note: toggle-off/on in
 #   System Settings often reuses the stale binding — remove + re-add (or the
 #   tccutil reset above) is what actually refreshes it.
@@ -70,10 +70,6 @@ in
 
   config = optionalAttrs isDarwin (
     mkIf cfg.enable {
-      # Raycast Beta is intentionally not installed by Homebrew here: Homebrew
-      # only ships the stable `raycast` cask, and installing it would recreate
-      # /Applications/Raycast.app alongside /Applications/Raycast Beta.app.
-
       # Disable Spotlight hotkey so Raycast can claim ⌘Space
       system.defaults.CustomUserPreferences = {
         "com.apple.symbolichotkeys" = {

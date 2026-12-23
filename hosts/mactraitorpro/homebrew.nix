@@ -118,6 +118,7 @@
     "1password"
     "1password-cli"
     "jordanbaird-ice"
+    "raycast"
 
     # Communication
     "legcord"
