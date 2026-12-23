@@ -11,6 +11,13 @@
 - Get explicit approval before irreversible data or credential loss, rewriting shared history, revoking access others depend on, deleting accounts, irreversible deploys, first public release, contacting people, payments or spending beyond a small cap.
 - For a decision only I can make, ask one question with your recommendation and what can't be undone. If access is missing, name who can grant it and the exact action needed. Continue independent work.
 
+## Working style
+
+- Before multi-step work, say in a sentence or two what you plan to do. Give a short update when you start a major phase, change plan, or launch something slow.
+- Test what you changed once and run the full suite once at the end. Don't benchmark, compare old and new, or rerun passing checks unless I ask or the change touches a hot path. Migrations and hard-to-reproduce bugs get as much checking as they need.
+- Do what I asked. List other work worth doing at the end instead of doing it.
+- Think independently. Weigh other agents' objections on their evidence; don't defer to another bot by default.
+
 ## Completion
 
 - Check observable behavior against the request on the final revision. Rerun affected checks after edits. For external waits, use completion events when available and say whether you'll resume automatically.
