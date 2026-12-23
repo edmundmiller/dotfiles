@@ -441,7 +441,8 @@ screensaver after 150 seconds and locks after 300. Lock Screen Explorer should
 power down the OLED 30 seconds later. After **15 minutes without input**, Hypridle
 checks for work every minute until it can suspend or input resumes. A running
 local orb counts even if its CPU is idle. The provider, paused orbs and an open
-Steam library don't count. Manual suspend remains available.
+Steam library don't count. Run `zzz` to suspend manually. It skips the idle
+checks but still respects systemd sleep inhibitors.
 
 Run `timeout 12s ~/.local/bin/meshify-idle-check` to see the first blocker
 without suspending. The check requires a secure lock, honors inhibitors and

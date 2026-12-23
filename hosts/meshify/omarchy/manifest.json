@@ -127,6 +127,12 @@
       "sourceMode": "0755"
     },
     {
+      "source": "local/bin/zzz",
+      "target": ".local/bin/zzz",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
       "source": "config/quickshell/meshify-standby/shell.qml",
       "target": ".config/quickshell/meshify-standby/shell.qml",
       "mode": "0644",
