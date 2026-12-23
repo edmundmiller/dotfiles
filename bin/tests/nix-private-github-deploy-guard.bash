@@ -26,6 +26,8 @@ readlink() {
 systemctl() {
   if [[ $1 == --failed ]]; then
     return 0
+  elif [[ $1 == is-failed ]]; then
+    [[ $HA_AFTER == inactive && -e $COMMAND_MARKER.restored && ${!#} == home-assistant.service ]]
   elif [[ $1 == is-active ]]; then
     if [[ ${BASELINE_FAILED_UNIT:-} == "${!#}" ]]; then return 3; fi
     if [[ -e $COMMAND_MARKER && $HA_AFTER == starting && ! -e $COMMAND_MARKER.retry ]]; then
@@ -153,10 +155,11 @@ wait_ready() {
   echo 'Activation did not reach fixture command' >&2; exit 1
 }
 
-for mode in success activation-failure health-failure unexpected-generation revision-mismatch service-failure; do
+for mode in success activation-failure health-failure unexpected-generation revision-mismatch service-failure failed-recovery; do
   fixture
   status=0
   export COMMAND_STATUS=0
+  if [[ $mode == failed-recovery ]]; then HA_AFTER=inactive; fi
   FAKE_AFTER_REVISION="dotfiles=$sha;agents-workspace=$agents"
   if [[ $mode == activation-failure || $mode == unexpected-generation ]]; then COMMAND_STATUS=4; fi
   if [[ $mode == health-failure ]]; then REPAIR_HEALTH_FAIL=1; fi
@@ -172,6 +175,10 @@ for mode in success activation-failure health-failure unexpected-generation revi
     test "$status" = 65
     grep -q 'unexpected active closure' "$tmp/error"
     test ! -e "$COMMAND_MARKER.profile"
+  elif [[ $mode == failed-recovery ]]; then
+    test "$status" = 65
+    grep -Fxq repair_rollback=ha_down "$tmp/error"
+    test -f "$COMMAND_MARKER.restored"
   else
     test "$status" = 65
     grep -Fxq repair_rollback=verified_previous_closure "$tmp/output"
