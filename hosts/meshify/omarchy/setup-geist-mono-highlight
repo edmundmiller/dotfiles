@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Match packages/geist-mono-highlight/default.nix on this Nix-free host.
-digest=4c2c3160f36b814310eb8cbcedc7101cdba93599b560cbc9a7633f2a8e512c7f
+digest=c615ddc52e1d5af6b2e8cb4e6f984ab309ddbe6cd4e98615c227da8a53e84ab8
 font=$HOME/.local/share/fonts/GeistMonoHighlight.ttf
 
 [[ ${1:-} == restore || ${1:-} == check ]] || exit 2

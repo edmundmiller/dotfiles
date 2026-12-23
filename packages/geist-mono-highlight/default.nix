@@ -10,7 +10,7 @@ stdenvNoCC.mkDerivation {
 
   src = fetchurl {
     url = "https://geist-mono-highlight.vercel.app/GeistMonoHighlight.ttf";
-    hash = "sha256-TCwxYPNrgUMQ64y87ccQHNupNZm1YMvJp2M/Ko5RLH8=";
+    hash = "sha256-xhXdxS4dWvay6MtOb5hKswndvmzU6YYVwifailPoSrg=";
   };
 
   dontUnpack = true;
