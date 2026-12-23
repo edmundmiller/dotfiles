@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Open the local Pi Roam web app only once its managed server answers HTTP.
+systemctl --user start pi-roam.service
+url=http://127.0.0.1:8799/
+deadline=$((SECONDS + 30))
+while (( SECONDS < deadline )); do
+  # A sign-in response is ready too; do not require an authenticated HTTP 200.
+  if curl --silent --output /dev/null --connect-timeout 1 --max-time 2 "$url"; then
+    exec omarchy-launch-webapp "$url"
+  fi
+  sleep 0.2
+done
+printf 'Pi Roam desktop: local server did not respond within 30 seconds\n' >&2
+exit 1

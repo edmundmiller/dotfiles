@@ -54,6 +54,43 @@
       "sourceMode": "0644"
     },
     {
+      "source": "local/bin/pi-roam-native",
+      "target": ".local/bin/pi-roam-native",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "local/share/applications/pi-roam-native.desktop",
+      "target": ".local/share/applications/pi-roam-native.desktop",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/pi/server/default/pi.json",
+      "target": ".config/pi/server/default/pi.json",
+      "mode": "0644",
+      "sourceMode": "0644",
+      "format": "json"
+    },
+    {
+      "source": "config/systemd/user/pi-roam.service",
+      "target": ".config/systemd/user/pi-roam.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "local/bin/pi-roam-desktop",
+      "target": ".local/bin/pi-roam-desktop",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "local/share/applications/pi-roam.desktop",
+      "target": ".local/share/applications/pi-roam.desktop",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/mise/conf.d/asus.toml",
       "target": ".config/mise/conf.d/asus.toml",
       "mode": "0644",
@@ -945,6 +982,11 @@
       "commands": ["hex"]
     },
     {
+      "name": "pi-roam.service",
+      "setup": "none",
+      "commands": ["pi-roam", "chromium", "curl", "omarchy-launch-webapp"]
+    },
+    {
       "name": "amp-runner.service",
       "setup": "none",
       "enabled": false
@@ -1063,6 +1105,14 @@
     {
       "id": "amp-desktop-runner",
       "message": "Sign in to Amp Desktop, enable its built-in runner, Serve Home Folder, Allow Terminal Access, and Open at Login; register repository folders as described in README.md#amp-desktop-and-runner. The app owns amp-desktop-runner.service."
+    },
+    {
+      "id": "pi-roam-native-build",
+      "message": "Run npm ci --ignore-scripts in packages/pi-roam-native before opening Pi Roam Native. Its pinned effect-rune runner renders the native server dashboard; chat remains in the Roam web app."
+    },
+    {
+      "id": "pi-roam-install",
+      "message": "Install Pi Roam with the reviewed official Linux installer using --yes --no-enroll before restore; see README.md#pi-roam. The upstream installer owns its runtime and updates; local server data, sign-ins and provider credentials stay outside Git."
     },
     {
       "id": "hex-install",

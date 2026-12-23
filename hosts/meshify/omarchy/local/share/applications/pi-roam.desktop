@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Pi Roam
+Comment=Local Pi workspace
+Exec=/home/edmundmiller/.local/bin/pi-roam-desktop
+TryExec=/home/edmundmiller/.local/bin/pi-roam-desktop
+Icon=applications-development
+Terminal=false
+Categories=Development;

@@ -906,6 +906,46 @@ syncthing cli config devices list
 systemctl --user is-active syncthing.service
 ```
 
+## Pi Roam
+
+**Pi Roam** in the application launcher opens its local web UI in Omarchy's
+Chromium app window at `http://127.0.0.1:8799/`. This is not a native Linux
+Roam client. The launcher starts `pi-roam.service` and waits for HTTP before
+opening the page. The service follows the graphical session; only loopback is
+listening. It does not enroll Meshify in Radius or replace `/usr/bin/pi`.
+
+The official installer owns the Roam runtime and its updates. The recovery
+manifest owns the port, user service, launcher script and desktop entry. On a
+fresh host, inspect the installer and install the runtime before restore:
+
+```bash
+curl -fsSL https://pi.dev/roam/install.sh -o /tmp/install-pi-roam.sh
+less /tmp/install-pi-roam.sh
+sh /tmp/install-pi-roam.sh --yes --no-enroll
+```
+
+The first browser profile needs an owner sign-in. Run `pi-roam` in a local
+terminal on Meshify and open its owner link there; do not paste that link into
+chat, scripts, the desktop entry or logs. Provider sign-ins are configured in
+Roam separately from the classic Pi CLI. The server's data, credentials and
+sessions under `~/.local/share/pi/pis/`, and its state/cache, are private runtime
+state, not snapshot inputs. Service stdout/stderr are suppressed because startup
+can print an owner link. Use `pi-roam status` and
+`systemctl --user status pi-roam.service` for lifecycle diagnostics.
+
+To apply only this integration (without restoring unrelated desktop drift),
+install the four declared files to their manifest targets, run
+`systemctl --user daemon-reload`, then
+`systemctl --user enable --now pi-roam.service`. Stop and disable that service to
+roll back; keep the Pi data directories so sign-ins and sessions are not lost.
+
+**Pi Roam Native** is a separate Effect/Rune preview, not a WebView wrapper.
+It shows the actual local server inventory, refreshes it, and opens the web
+workspace. Chat is not implemented natively yet. Its source and npm lockfile
+live in `packages/pi-roam-native`; run `npm ci --ignore-scripts` there before
+launching it. The recovery manifest owns its launcher and desktop entry. It
+reads only `pi-roam list --json` and stores no owner links or credentials.
+
 ## Dictation
 
 Hex is the default dictation backend. Hold `F13` on the iKKEGOL foot pedal

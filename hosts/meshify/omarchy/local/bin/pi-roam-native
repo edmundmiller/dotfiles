@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Launch the pinned native preview from its managed source checkout.
+app="$HOME/.config/dotfiles/packages/pi-roam-native"
+cli="$app/node_modules/@just-be/effect-rune/cli/main.js"
+if [[ ! -f $cli ]]; then
+  printf 'Pi Roam Native: run npm ci --ignore-scripts in %s first\n' "$app" >&2
+  exit 1
+fi
+export PATH="$HOME/.local/bin:/usr/bin:/bin:$PATH"
+exec /usr/bin/node "$cli" run "$app/main.ts" --prod

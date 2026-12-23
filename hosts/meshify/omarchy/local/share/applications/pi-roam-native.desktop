@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Pi Roam Native
+Comment=Native Effect and Rune preview for local Pi Roam
+Exec=/home/edmundmiller/.local/bin/pi-roam-native
+TryExec=/home/edmundmiller/.local/bin/pi-roam-native
+Icon=applications-development
+Terminal=false
+Categories=Development;

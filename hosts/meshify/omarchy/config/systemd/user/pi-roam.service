@@ -1,0 +1,21 @@
+[Unit]
+Description=Pi Roam local workspace server
+PartOf=graphical-session.target
+After=graphical-session.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=%h
+ExecStart=%h/.local/bin/pi-roam server
+Restart=always
+RestartSec=3
+TimeoutStopSec=30
+UMask=0077
+# Startup may print an owner sign-in link. Keep credentials out of the journal.
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=graphical-session.target

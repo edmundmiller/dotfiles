@@ -1,0 +1,33 @@
+{
+  "name": "pi-roam-native",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Native Effect/Rune companion for the local Pi Roam workspace",
+  "scripts": {
+    "start": "effect-rune run main.ts --prod",
+    "check": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test roam-server.test.ts"
+  },
+  "effectRune": {
+    "title": "Pi Roam Native",
+    "appId": "dev.edmundmiller.pi-roam-native",
+    "size": [
+      760,
+      560
+    ],
+    "minSize": [
+      560,
+      400
+    ],
+    "theme": "dark"
+  },
+  "dependencies": {
+    "@just-be/effect-rune": "0.3.0",
+    "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.0.0",
+    "typescript": "5.9.3"
+  }
+}
