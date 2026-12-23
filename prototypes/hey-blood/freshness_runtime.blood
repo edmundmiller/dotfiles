@@ -5,11 +5,13 @@ extern service FreshnessHost {
     fn regular_file(path: [u8]) -> u8 = "hey_freshness_regular_file"
     fn current_system(mut bytes: [u8]) -> u64 = "hey_freshness_current_system"
     fn now_ms() -> u64 = "hey_freshness_now_ms"
+    fn file_size(path: [u8]) -> u64 = "hey_freshness_file_size"
+    fn file_read(path: [u8], mut bytes: [u8]) -> u64 = "hey_freshness_file_read"
     fn cache_lock(path: [u8]) -> u64 = "hey_freshness_lock"
+    fn cache_size(fd: u64) -> u64 = "hey_freshness_cache_size"
+    fn cache_read(fd: u64, mut bytes: [u8]) -> u64 = "hey_freshness_cache_read"
     fn cache_unlock(fd: u64) = "hey_freshness_unlock"
-    fn cache_read(fd: u64, mut values: [u64]) -> u8 = "hey_freshness_cache_read"
     fn cache_write(fd: u64, attempt: u64, fresh: u8) -> u8 = "hey_freshness_cache_write"
-    fn read_revision(path: [u8], mut bytes: [u8]) -> u64 = "hey_freshness_revision"
 }
 
 // Run Git with a strict budget and noninteractive credentials. Any failure is
@@ -38,15 +40,48 @@ fn git_succeeded(move args: Vec<str>) -> bool needs { std.sys.Process } {
     result.status is .Code { code: 0 }
 }
 
+fn read_file_text(path: str) -> Option<str> needs { FreshnessHost } {
+    let token = FreshnessHost.file_size(path)
+    if token == 0 { return .None }
+    let size = token - 1
+    let bytes = std.bytes.Bytes.new()
+    bytes.resize(size, 0)
+    if FreshnessHost.file_read(path, mut bytes.slice_mut(0, size)) != size { return .None }
+    try { .Some(std.bytes.to_str(bytes.view_of())?) } catch { std.Malformed { .. } => .None }
+}
+
+fn cache_state(fd: u64) -> (u64, bool) needs { FreshnessHost } {
+    let size_token = FreshnessHost.cache_size(fd)
+    if size_token == 0 { return (0, false) }
+    let size = size_token - 1
+    let bytes = std.bytes.Bytes.new()
+    bytes.resize(size, 0)
+    if FreshnessHost.cache_read(fd, mut bytes.slice_mut(0, size)) != size { return (0, false) }
+    let text = try { std.bytes.to_str(bytes.view_of())? } catch { std.Malformed { .. } => return (0, false) }
+    let document = try { std.json.decode<std.json.Value>(text)? } catch {
+        std.json.Bad { .. } => return (0, false),
+    }
+    let attempt = try { std.json.Value.get(document, "attempt")? } catch {
+        std.NotFound { .. } => return (0, false),
+    }
+    let fresh = try { std.json.Value.get(document, "fresh")? } catch {
+        std.NotFound { .. } => return (0, false),
+    }
+    let seconds = match attempt {
+        std.json.Value.Number { value } => std.num.parse_f64(value.text) ?? return (0, false),
+        _ => return (0, false),
+    }
+    let is_fresh = fresh.as_bool() ?? return (0, false)
+    if !std.f64.is_finite(seconds) || seconds < 0.0 || seconds > 18446744073709551.0 { return (0, false) }
+    ((seconds * 1000.0).to_u64(), is_fresh)
+}
+
 fn source_knowledge(root: str) -> str needs { FreshnessHost, std.sys.Process } {
     let common = git_output(["-C", root.clone(), "rev-parse", "--path-format=absolute", "--git-common-dir"])
     if common.is_empty() { return "cached origin/main; refresh unavailable" }
     let fd = FreshnessHost.cache_lock("$common/hey-freshness")
     if fd == 0 { return "cached origin/main; refresh unavailable" }
-    let values: Vec<u64> = [0, 0]
-    let loaded = FreshnessHost.cache_read(fd, mut values.items.slice_mut(0, 2)) != 0
-    let attempt = if loaded { values[0] } else { 0 }
-    let fresh = if loaded { values[1] != 0 } else { false }
+    let (attempt, fresh) = cache_state(fd)
     let now = FreshnessHost.now_ms()
     let was_refreshed = fresh
     if now >= attempt && now - attempt >= 900000 {
@@ -88,11 +123,14 @@ fn revision_from_version(value: str) -> str {
 }
 
 fn metadata_revision(path: str) -> str needs { FreshnessHost } {
-    let bytes = std.bytes.Bytes.new()
-    bytes.resize(40, 0)
-    let size = FreshnessHost.read_revision(path, mut bytes.slice_mut(0, 40))
-    if size != 40 { return "" }
-    std.text.from_utf8_lossy(bytes.view_of())
+    let .Some(text) = read_file_text(path) else { return "" }
+    let document = try { std.json.decode<std.json.Value>(text)? } catch {
+        std.json.Bad { .. } => return "",
+    }
+    let revision = try { std.json.Value.get(document, "configurationRevision")? } catch {
+        std.NotFound { .. } => return "",
+    }
+    if revision is std.json.Value.Str { value } && valid_revision(value) { value } else { "" }
 }
 
 fn active_revision(system: str) -> str needs { FreshnessHost, std.sys.Process } {

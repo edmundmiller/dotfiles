@@ -83,8 +83,12 @@ elif [[ $family == all ]]; then
     chmod +x "$target"
     clang -O2 -Wall -Wextra "$source_dir/fixtures/exec.c" -o "$suite/bin/state"
     clang -O2 -Wall -Wextra "$source_dir/fixtures/hold-cache-lock.c" -o "$suite/bin/hold-cache-lock"
+    clang -O2 -DHEY_NO_MAIN -I. -I"${HEY_HEADERS:-$source_dir/../../packages/hey}" \
+        "$source_dir/task_host.c" dispatch.a "$source_dir/fixtures/cache-fd-zero.c" \
+        -o "$suite/bin/cache-fd-zero" -pthread -lm -ldl
     fixture_dispatch forward "$suite/bin/state"
     fixture_dispatch advisory "$suite/bin/state"
+    fixture_dispatch slow-advisory "$suite/bin/cache-fd-zero"
     fixture_dispatch route "$target"
     fixture_dispatch missing "$suite/no-such-mise"
     printf '%s\n' 'echo forbidden' > "$suite/invalid"

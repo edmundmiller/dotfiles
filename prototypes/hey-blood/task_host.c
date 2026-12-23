@@ -1,6 +1,5 @@
 #define _GNU_SOURCE
 #include <errno.h>
-#include <math.h>
 #include <time.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -279,6 +278,39 @@ uint64_t hey_freshness_now_ms(void) {
   return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
 }
 
+// Whole-file bytes go to Blood's RFC-compliant JSON decoder, never a prefix scanner.
+uint64_t hey_freshness_file_size(const uint8_t *path, size_t n) {
+  char *name = terminated(path, n);
+  struct stat info;
+  int result = stat(name, &info);
+  free(name);
+  if (result || !S_ISREG(info.st_mode) || info.st_size < 0) return 0;
+  return (uint64_t)info.st_size + 1;
+}
+
+uint64_t hey_freshness_file_read(const uint8_t *path, size_t n, uint8_t *dst, size_t capacity) {
+  char *name = terminated(path, n);
+  int fd = open(name, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+  free(name);
+  if (fd < 0) return 0;
+  struct stat info;
+  if (fstat(fd, &info) || !S_ISREG(info.st_mode)) { close(fd); return 0; }
+  size_t used = 0;
+  while (used < capacity) {
+    ssize_t got = read(fd, dst + used, capacity - used);
+    if (got < 0 && errno == EINTR) continue;
+    if (got < 0) { close(fd); return 0; }
+    if (got == 0) break;
+    used += (size_t)got;
+  }
+  uint8_t extra;
+  ssize_t got;
+  do { got = read(fd, &extra, 1); } while (got < 0 && errno == EINTR);
+  close(fd);
+  if (got != 0) return 0;
+  return used;
+}
+
 // A nonblocking shared-worktree lock protects the advisory fetch budget.
 uint64_t hey_freshness_lock(const uint8_t *path, size_t n) {
   char *name = terminated(path, n);
@@ -286,59 +318,43 @@ uint64_t hey_freshness_lock(const uint8_t *path, size_t n) {
   free(name);
   if (fd < 0) return 0;
   if (flock(fd, LOCK_EX | LOCK_NB)) { close(fd); return 0; }
-  return (uint64_t)fd;
+  return (uint64_t)fd + 1;
 }
 
-void hey_freshness_unlock(uint64_t fd) { if (fd) close((int)fd); }
+uint64_t hey_freshness_cache_size(uint64_t token) {
+  if (!token) return 0;
+  struct stat info;
+  int fd = (int)(token - 1);
+  if (fstat(fd, &info) || !S_ISREG(info.st_mode) || info.st_size < 0) return 0;
+  return (uint64_t)info.st_size + 1;
+}
 
-uint64_t hey_freshness_revision(const uint8_t *path, size_t n, uint8_t *dst, size_t capacity) {
-  char *name = terminated(path, n);
-  int fd = open(name, O_RDONLY | O_CLOEXEC);
-  free(name);
-  if (fd < 0) return 0;
-  char data[8192] = {0};
-  ssize_t size = read(fd, data, sizeof(data) - 1);
-  close(fd);
-  if (size <= 0) return 0;
-  char *field = strstr(data, "\"configurationRevision\"");
-  if (!field || !(field = strchr(field, ':'))) return 0;
-  field++;
-  while (*field == ' ' || *field == '\t' || *field == '\r' || *field == '\n') field++;
-  if (field < data || (size_t)(data + size - field) < 42 || *field++ != '"') return 0;
-  for (size_t i = 0; i < 40; i++) {
-    unsigned char c = (unsigned char)field[i];
-    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return 0;
+uint64_t hey_freshness_cache_read(uint64_t token, uint8_t *dst, size_t capacity) {
+  if (!token) return 0;
+  int fd = (int)(token - 1);
+  struct stat info;
+  if (fstat(fd, &info) || !S_ISREG(info.st_mode) || info.st_size < 0 ||
+      (uint64_t)info.st_size != capacity) return 0;
+  size_t used = 0;
+  while (used < capacity) {
+    ssize_t got = pread(fd, dst + used, capacity - used, (off_t)used);
+    if (got < 0 && errno == EINTR) continue;
+    if (got <= 0) return 0;
+    used += (size_t)got;
   }
-  if (field[40] != '"' || capacity < 40) return 0;
-  memcpy(dst, field, 40);
-  return 40;
+  uint8_t extra;
+  ssize_t got;
+  do { got = pread(fd, &extra, 1, (off_t)capacity); } while (got < 0 && errno == EINTR);
+  return got == 0 ? used : 0;
 }
 
-uint8_t hey_freshness_cache_read(uint64_t fd, uint64_t *values) {
-  char data[256] = {0};
-  if (lseek((int)fd, 0, SEEK_SET) < 0) return 0;
-  ssize_t size = read((int)fd, data, sizeof(data) - 1);
-  if (size <= 0) return 0;
-  char *attempt = strstr(data, "\"attempt\"");
-  char *fresh = strstr(data, "\"fresh\"");
-  if (!attempt || !fresh) return 0;
-  attempt = strchr(attempt, ':');
-  fresh = strchr(fresh, ':');
-  if (!attempt || !fresh) return 0;
-  char *end = NULL;
-  double epoch = strtod(attempt + 1, &end);
-  if (end == attempt + 1 || !isfinite(epoch) || epoch < 0 || epoch > (double)UINT64_MAX / 1000.0) return 0;
-  while (*fresh == ':' || *fresh == ' ' || *fresh == '\t') fresh++;
-  if (!strncmp(fresh, "true", 4)) values[1] = 1;
-  else if (!strncmp(fresh, "false", 5)) values[1] = 0;
-  else return 0;
-  values[0] = (uint64_t)(epoch * 1000.0 + 0.5);
-  return 1;
-}
+void hey_freshness_unlock(uint64_t token) { if (token) close((int)(token - 1)); }
 
-uint8_t hey_freshness_cache_write(uint64_t fd, uint64_t attempt, uint8_t fresh) {
-  if (ftruncate((int)fd, 0) || lseek((int)fd, 0, SEEK_SET) < 0) return 0;
-  return dprintf((int)fd, "{\"attempt\":%llu.%03llu,\"fresh\":%s}",
+uint8_t hey_freshness_cache_write(uint64_t token, uint64_t attempt, uint8_t fresh) {
+  if (!token) return 0;
+  int fd = (int)(token - 1);
+  if (ftruncate(fd, 0) || lseek(fd, 0, SEEK_SET) < 0) return 0;
+  return dprintf(fd, "{\"attempt\":%llu.%03llu,\"fresh\":%s}",
     (unsigned long long)(attempt / 1000), (unsigned long long)(attempt % 1000),
     fresh ? "true" : "false") > 0;
 }
