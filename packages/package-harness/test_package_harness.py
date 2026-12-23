@@ -4,11 +4,21 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from package_harness import HarnessError, Unit, check, commands_for, discover, load_metadata, main, repo_root, resolve_unit
+from package_harness import (
+    HarnessError,
+    Unit,
+    check,
+    commands_for,
+    discover,
+    load_metadata,
+    main,
+    repo_root,
+    resolve_unit,
+)
 
 
 class HarnessTest(unittest.TestCase):
@@ -190,6 +200,45 @@ class HarnessTest(unittest.TestCase):
         (path / "package-harness.json").write_text(json.dumps(metadata))
 
         check(Unit("overlays", "demo", path))
+
+    def test_audit_compares_requested_output_paths_across_nix_formats(self):
+        old = {
+            "/nix/store/a-app.drv": {
+                "system": "x86_64-linux",
+                "env": {},
+                "outputs": {"out": {"path": "/nix/store/b-app"}},
+                "inputDrvs": {"/nix/store/c-deps.drv": ["out"]},
+                "inputSrcs": ["/nix/store/d-src"],
+            }
+        }
+        deps = {"env": {"pname": "deps", "out": "/nix/store/e-deps"}, "outputs": {"out": {"hash": "fixed"}}}
+        new = {
+            "derivations": {
+                "f-app.drv": {
+                    "system": "x86_64-linux",
+                    "env": {"buildPhase": "build"},
+                    "outputs": {"out": {"path": "g-app"}},
+                    "inputs": {"drvs": {"h-deps.drv": {"outputs": ["out"]}}, "srcs": ["i-src"]},
+                }
+            }
+        }
+        for expected, code in [("deps", 0), ("package", 1), ("source:src", 1), ("missing", 1)]:
+            replies = [old, {"/nix/store/c-deps.drv": deps}, new, {"derivations": {"h-deps.drv": deps}}]
+            output = io.StringIO()
+            with (
+                self.subTest(expected=expected),
+                patch("package_harness.repo_root", return_value=self.root),
+                patch(
+                    "subprocess.run", side_effect=[subprocess.CompletedProcess([], 0, json.dumps(r)) for r in replies]
+                ),
+                redirect_stdout(output),
+                redirect_stderr(io.StringIO()),
+            ):
+                self.assertEqual(
+                    main(["pkg-audit", "app", "--against", "/nix/store/a-app.drv", "--expect-stable", expected]), code
+                )
+                self.assertIn("stable deps e-deps", output.getvalue())
+                self.assertIn("changed package g-app", output.getvalue())
 
     def test_missing_check_executable_returns_clean_exit_two(self):
         path = self.declare("overlays", "demo")

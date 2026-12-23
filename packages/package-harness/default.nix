@@ -26,6 +26,7 @@ symlinkJoin {
   paths = [
     (command "pkg-list")
     (command "pkg-check")
+    (command "pkg-audit")
   ];
   meta = {
     description = "Read-only package maintainer checks";

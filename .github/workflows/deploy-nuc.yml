@@ -130,7 +130,7 @@ on:
         default: false
         type: boolean
       network_discovery:
-        description: Observe HA Roomba/Brother discovery for five seconds without config-entry changes
+        description: Observe HA discovery and query Roomba UDP discovery without config-entry changes
         default: false
         type: boolean
 
@@ -1343,6 +1343,20 @@ jobs:
             exec sudo -n uv run --no-project --script - marketplace-inventory \
               --url http://127.0.0.1:8123 --token-file "$token_file" --json
           ' < modules/services/hass/hass-health.py | jq .
+      - name: Discover Roomba LAN addresses without configuration changes
+        if: inputs.operation == 'ha-diagnostics' && inputs.network_discovery
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          # One standard UDP discovery query, not a scan, reload or password request.
+          # shellcheck disable=SC2016
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net '
+            set -eu
+            test "$(hostname)" = nuc
+            printf "configurationRevision=%s\n" "$(nixos-version --configuration-revision)" >&2
+            exec sudo -n uv run --no-project python - roomba-discovery
+          ' < modules/services/hass/monitor-gatus.py | jq .
       - name: Observe Roomba and Brother discovery without config-entry changes
         if: inputs.operation == 'ha-diagnostics' && inputs.network_discovery
         shell: bash

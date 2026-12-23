@@ -295,6 +295,84 @@ class IncidentContractTest(unittest.TestCase):
         self.assertEqual(events[-1]["component_domains"], ["brother"])
         self.assertEqual(report["journal"]["ha_lifecycle_and_roomba_events"][-1], events[-1])
 
+    def test_roomba_discovery_matches_packet_sources_without_exporting_private_data(self):
+        entries = [
+            {"entry_id": name, "domain": "roomba", "unique_id": identity,
+             "data": {"host": host, "password": PRIVATE}, **extra}
+            for name, identity, host, extra in (
+                ("same", "private-a", "192.168.40.10", {}),
+                ("moved", "private-b", "192.168.40.20", {}),
+                ("missing", "private-c", "192.168.40.30", {}),
+                ("no-identity", None, "192.168.40.40", {}),
+                ("disabled", "private-d", "192.168.40.50", {"disabled_by": "user"}),
+            )
+        ]
+        entries.append({"domain": "brother", "data": {"password": PRIVATE}})
+
+        def packet(hostname, source, claimed="192.168.40.20"):
+            return (json.dumps({"hostname": hostname, "ip": claimed,
+                                "password": PRIVATE, "robotname": PRIVATE}).encode(), (source, 5678))
+
+        replies = [
+            (b"irobotmcs", ("192.168.40.1", 5678)),
+            (b"\xff", ("192.168.40.1", 5678)),
+            (b"[]", ("192.168.40.1", 5678)),
+            packet("Roomba-private-a", "192.168.40.10"),
+            packet("iRobot-private-b", "192.168.40.21"),
+            packet("iRobot-private-b", "192.168.40.21"),
+            packet("Roomba-private-c", "8.8.8.8"),
+            packet("Roomba-private-c", "127.0.0.1"),
+            packet("Roomba-private-c", "fd00::1"),
+            packet("Roomba-private-c-extra", "192.168.40.30"),
+        ]
+        output = io.StringIO()
+        with patch.object(MONITOR.Path, "open", return_value=io.StringIO(json.dumps({"data": {"entries": entries}}))), \
+                patch.object(MONITOR.socket, "socket") as socket_factory, \
+                patch.object(sys, "argv", [str(SOURCE), "roomba-discovery"]), redirect_stdout(output):
+            probe = socket_factory.return_value.__enter__.return_value
+            probe.recvfrom.side_effect = [*replies, TimeoutError]
+            self.assertEqual(MONITOR.main(), 0)
+            # The only outgoing device protocol is the standard discovery query.
+            probe.sendto.assert_called_once_with(b"irobotmcs", ("255.255.255.255", 5678))
+            self.assertTrue(all(0 < call.args[0] <= 5 for call in probe.settimeout.call_args_list))
+        exported = output.getvalue()
+        for private in (PRIVATE, "private-a", "private-b", "private-c", "192.168.40.", "8.8.8.8", "fd00::1"):
+            self.assertNotIn(private, exported)
+        report = json.loads(exported)
+        self.assertEqual(report["status"], "ok")
+        self.assertEqual(report["datagrams_received"], 10)
+        self.assertFalse(report["response_limit_reached"])
+        self.assertEqual(report["entries"], [
+            {"entry_id": "same", "has_saved_identity": True, "identity_matched": True,
+             "at_saved_address": True, "other_private_address_present": False},
+            {"entry_id": "moved", "has_saved_identity": True, "identity_matched": True,
+             "at_saved_address": False, "other_private_address_present": True},
+            {"entry_id": "missing", "has_saved_identity": True, "identity_matched": False,
+             "at_saved_address": False, "other_private_address_present": False},
+            {"entry_id": "no-identity", "has_saved_identity": False, "identity_matched": False,
+             "at_saved_address": False, "other_private_address_present": False},
+        ])
+
+    def test_roomba_discovery_bounds_responses_and_sanitizes_socket_errors(self):
+        for error in (None, TimeoutError, OSError(PRIVATE)):
+            with self.subTest(error=type(error).__name__):
+                output = io.StringIO()
+                with patch.object(MONITOR.Path, "open", return_value=io.StringIO('{"data":{"entries":[]}}')), \
+                        patch.object(MONITOR.socket, "socket") as socket_factory, \
+                        patch.object(sys, "argv", [str(SOURCE), "roomba-discovery"]), redirect_stdout(output):
+                    probe = socket_factory.return_value.__enter__.return_value
+                    probe.recvfrom.side_effect = error
+                    probe.recvfrom.return_value = (b"{}", ("192.168.40.1", 5678))
+                    self.assertEqual(MONITOR.main(), 2 if isinstance(error, OSError) else 0)
+                report = json.loads(output.getvalue())
+                self.assertNotIn(PRIVATE, output.getvalue())
+                if isinstance(error, OSError):
+                    self.assertEqual(report["status"], "unknown")
+                    self.assertEqual(report["error_type"], "OSError")
+                else:
+                    self.assertEqual(report["datagrams_received"], 128 if error is None else 0)
+                    self.assertEqual(report["response_limit_reached"], error is None)
+
 
 if __name__ == "__main__":
     unittest.main()

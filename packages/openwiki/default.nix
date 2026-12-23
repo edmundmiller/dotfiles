@@ -4,12 +4,12 @@
   stdenv,
   coreutils,
   fetchFromGitHub,
+  fetchurl,
   fetchPnpmDeps,
   git,
   git-lfs,
   cctools,
   makeWrapper,
-  node-gyp,
   nodejs_22,
   pnpm_11,
   pnpmConfigHook,
@@ -20,6 +20,38 @@
 }:
 
 let
+  # Compile against the runtime's Node ABI independently of OpenWiki's patches.
+  sqliteHash = "sha512-dq9AtApgg5PGFtBzPFSBl3HZQjHok5gaQCM6zh2Yk0aSmDCs1CbnVI8/HgASQkNKsWFpseIO9beg5xxpYhbIfA==";
+  sqliteAddon = stdenv.mkDerivation (attrs: {
+    pname = "openwiki-sqlite";
+    version = "12.11.1";
+    src = fetchurl {
+      url = "https://registry.npmjs.org/better-sqlite3/-/better-sqlite3-${attrs.version}.tgz";
+      hash = sqliteHash;
+    };
+    nativeBuildInputs = [
+      nodejs_22
+      python313
+      removeReferencesTo
+    ]
+    ++ lib.optionals stdenv.hostPlatform.isDarwin [ cctools.libtool ];
+    buildPhase = ''
+      runHook preBuild
+      # npm supplies Node 22's node-gyp. The standalone wrapper forces Node 24 headers.
+      npm run build-release --offline "--nodedir=${srcOnly nodejs_22}"
+      node -e 'require("./build/Release/better_sqlite3.node")'
+      runHook postBuild
+    '';
+    installPhase = ''
+      runHook preInstall
+      install -Dm755 build/Release/better_sqlite3.node "$out/better_sqlite3.node"
+      remove-references-to -t ${srcOnly nodejs_22} "$out/better_sqlite3.node"
+      runHook postInstall
+    '';
+  });
+
+  sqliteDir = "node_modules/.pnpm/better-sqlite3@${sqliteAddon.version}/node_modules/better-sqlite3";
+
   imsg =
     if stdenv.hostPlatform.isDarwin then
       inputs.nix-steipete-tools.packages.${stdenv.hostPlatform.system}.imsg.overrideAttrs (old: {
@@ -342,22 +374,16 @@ stdenv.mkDerivation (finalAttrs: {
   nativeBuildInputs = [
     makeWrapper
     nodejs_22
-    node-gyp
     pnpm_11
     pnpmConfigHook
-    python313
-    removeReferencesTo
-  ]
-  ++ lib.optionals stdenv.hostPlatform.isDarwin [
-    cctools.libtool
   ];
 
+  passthru = { inherit sqliteAddon; };
   buildPhase = ''
     runHook preBuild
-    pushd node_modules/.pnpm/better-sqlite3@12.11.1/node_modules/better-sqlite3
-    npm run build-release --offline "--nodedir=${srcOnly nodejs_22}"
-    find build -type f -exec ${removeReferencesTo}/bin/remove-references-to -t "${srcOnly nodejs_22}" {} \;
-    popd
+    grep -F -A1 '  better-sqlite3@${sqliteAddon.version}:' pnpm-lock.yaml | grep -F '${sqliteHash}'
+    test -f ${sqliteDir}/package.json
+    install -Dm755 ${sqliteAddon}/better_sqlite3.node ${sqliteDir}/build/Release/better_sqlite3.node
 
     pnpm rebuild esbuild
     pnpm build
@@ -408,6 +434,11 @@ stdenv.mkDerivation (finalAttrs: {
     test -f "$out/lib/openwiki/skills/write-connector/SKILL.md"
     test -f "$out/lib/openwiki/skills/mermaid-diagrams/SKILL.md"
     test -f "$out/lib/openwiki/node_modules/fast-xml-parser/package.json"
+    (cd "$out/lib/openwiki/${sqliteDir}" && node -e '
+      const db = new (require("."))(":memory:");
+      if (db.prepare("select 42").pluck().get() !== 42) process.exit(1);
+      db.close();
+    ')
     ${lib.optionalString stdenv.hostPlatform.isDarwin ''
       PATH=${
         lib.makeBinPath [

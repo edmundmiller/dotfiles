@@ -3,13 +3,14 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
 
 METADATA = "package-harness.json"
 REQUIRED_KEYS = {"source", "ref", "patches", "checks"}
@@ -152,12 +153,91 @@ def list_units(root: Path) -> None:
         print(f"{unit.group}/{unit.path.name}\t{state}")
 
 
+def inspect_build(root: Path, target: str) -> dict[str, set[str]]:
+    def show(*paths: str):
+        result = subprocess.run(
+            ["nix", "derivation", "show", "--no-write-lock-file", *paths],
+            cwd=root,
+            check=True,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        data = json.loads(result.stdout)
+        # Newer Nix omits the store directory and wraps the derivations.
+        return {Path(k).name: v for k, v in data.get("derivations", data).items()}
+
+    builds = show(target)
+    if len(builds) != 1:
+        raise HarnessError(f"expected one derivation for {target}")
+    path, drv = next(iter(builds.items()))
+    print(f"{drv['system']} /nix/store/{path}")
+    env = drv["env"]
+    print("Explicit phases:", ", ".join(sorted(k for k in env if k.endswith("Phase") and env[k])) or "none")
+    if "inputs" in drv:
+        inputs = {key: request["outputs"] for key, request in drv["inputs"]["drvs"].items()}
+        sources = drv["inputs"]["srcs"]
+    else:
+        inputs = {Path(key).name: outputs for key, outputs in drv["inputDrvs"].items()}
+        sources = drv["inputSrcs"]
+    children = show(*(f"/nix/store/{key}" for key in inputs)) if inputs else {}
+    # Fixed-output fetchers can change recipes without invalidating their consumers.
+    paths = {"package": set()}
+    for source in sources:
+        filename = Path(source).name
+        paths.setdefault("source:" + filename.split("-", 1)[1], set()).add(filename)
+    for key, child in [(path, drv), *children.items()]:
+        if key == path:
+            name, outputs = "package", drv["outputs"]
+        else:
+            name = child["env"].get("pname") or child.get("name") or key.split("-", 1)[1].removesuffix(".drv")
+            outputs = inputs[key]
+        for output in outputs:
+            value = child["outputs"][output].get("path") or child["env"].get(output)
+            if not value:
+                raise HarnessError(f"unknown output path: {key}:{output}")
+            paths.setdefault(name, set()).add(Path(value).name)
+    return paths
+
+
+def audit(root: Path, args: Sequence[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="pkg-audit", description="Inspect Nix outputs and direct build inputs without building."
+    )
+    parser.add_argument("target", help="package name or full flake attribute, e.g. packages.aarch64-darwin.tinytype")
+    parser.add_argument("--against", metavar="DRV", help="baseline .drv path printed before editing")
+    parser.add_argument(
+        "--expect-stable",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="fail if this input or 'package' changes or is absent (repeatable)",
+    )
+    options = parser.parse_args(args)
+    if options.against and not (options.against.startswith("/nix/store/") and options.against.endswith(".drv")):
+        parser.error("--against expects a /nix/store/...drv path")
+    if options.expect_stable and not options.against:
+        parser.error("--expect-stable requires --against")
+    before = inspect_build(root, options.against) if options.against else {}
+    after = inspect_build(root, f".#{options.target}")
+    for name in sorted(before.keys() | after.keys()):
+        state = ""
+        if before:
+            state = "stable" if before.get(name) == after.get(name) else "changed"
+        print(state, name, *sorted(after.get(name, {"(removed)"})))
+    failed = [name for name in options.expect_stable if name not in after or after[name] != before.get(name)]
+    if failed:
+        print("Changed or missing:", ", ".join(failed), file=sys.stderr)
+    return int(bool(failed))
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = list(argv if argv is not None else sys.argv[1:])
     try:
         if not args:
-            raise HarnessError("usage: pkg-list | pkg-check <unit>")
+            raise HarnessError("usage: pkg-list | pkg-check <unit> | pkg-audit <target>")
         root = repo_root()
+        if args[0] == "pkg-audit":
+            return audit(root, args[1:])
         if args[0] == "pkg-list" and len(args) == 1:
             list_units(root)
         elif args[0] == "pkg-check" and len(args) == 2:
@@ -165,13 +245,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args[0] == "pkg-check":
             raise HarnessError("usage: pkg-check <unit>")
         else:
-            raise HarnessError("usage: pkg-list | pkg-check <unit>")
+            raise HarnessError("usage: pkg-list | pkg-check <unit> | pkg-audit <target>")
         return 0
     except HarnessError as error:
         print(f"{args[0] if args else 'package-harness'}: {error}", file=sys.stderr)
         return 2
+    except OSError as error:
+        print(f"{args[0]}: {error}", file=sys.stderr)
+        return 2
     except subprocess.CalledProcessError as error:
-        print(f"pkg-check: command failed with exit {error.returncode}: {' '.join(error.cmd)}", file=sys.stderr)
+        print(f"{args[0]}: command failed with exit {error.returncode}: {' '.join(error.cmd)}", file=sys.stderr)
         return error.returncode or 1
 
 
