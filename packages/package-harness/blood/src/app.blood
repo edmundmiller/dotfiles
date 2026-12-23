@@ -1,0 +1,550 @@
+namespace app
+
+@derive(std.Json)
+struct Metadata {
+    source: str,
+    ref: str,
+    patches: Vec<str>,
+    checks: Vec<Vec<str>>,
+    directory: Option<str> = .None,
+}
+
+struct Unit { group: str, name: str, path: str }
+enum ResolutionError { Missing, Ambiguous { locations: str }, Undeclared }
+enum MetadataError {
+    Schema,
+    Invalid,
+    MalformedJson { message: str },
+    Directory,
+    SourceRef,
+    PatchList,
+    Checks,
+    InvalidPatchPath { path: str },
+    MissingPatch { path: str },
+    PatchEscapes { path: str },
+    Undeclared,
+}
+enum AuditError { NixFailed { code: u8, command: str }, DerivationCount, MissingOutput { path: str, output: str } }
+
+@derive(std.Json)
+struct NixOutput {
+    path: Option<str> = .None,
+    hash: Option<str> = .None,
+}
+
+@derive(std.Json)
+struct NixInput { outputs: Vec<str> }
+
+@derive(std.Json)
+struct NixInputs {
+    drvs: Map<str, NixInput>,
+    srcs: Vec<str>,
+}
+
+@derive(std.Json)
+struct NixDrv {
+    system: str,
+    env: Map<str, str>,
+    outputs: Map<str, NixOutput>,
+    inputDrvs: Option<Map<str, Vec<str>>> = .None,
+    inputSrcs: Option<Vec<str>> = .None,
+    inputs: Option<NixInputs> = .None,
+    name: Option<str> = .None,
+}
+
+struct BuildAudit {
+    system: str,
+    drv_name: str,
+    phases: Vec<str>,
+    paths: Map<str, Vec<str>>,
+}
+
+fn is_regular_file(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let resolved = std.sys.Fs.resolve(path) catch { std.sys.IoError { kind: .NotFound, .. } => return false, _ => ? }
+    let info = std.sys.Fs.stat(resolved) catch { std.sys.IoError { kind: .NotFound, .. } => return false, _ => ? }
+    info.kind is .File
+}
+
+fn is_directory(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let resolved = std.sys.Fs.resolve(path) catch { std.sys.IoError { kind: .NotFound, .. } => return false, _ => ? }
+    let info = std.sys.Fs.stat(resolved) catch { std.sys.IoError { kind: .NotFound, .. } => return false, _ => ? }
+    info.kind is .Dir
+}
+
+fn repo_root(start: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
+    let current = std.path.normalize(start)
+    for _ in 0..256 {
+        if is_regular_file("$current/flake.nix")? && is_directory("$current/packages")? && is_directory("$current/overlays")? { return .Some(current) }
+        if current == "/" { break }
+        let parent = std.path.parent(current)?
+        if parent == current { break }
+        current = parent
+    }
+    .None
+}
+
+fn discover(root: str) -> Vec<Unit> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let units: Vec<Unit> = []
+    for group in ["overlays", "packages"] {
+        let base = "$root/$group"
+        let entries = std.sys.Fs.list(base)?
+        for entry in entries {
+            let name = entry.name.clone()
+            if name.starts_with(".") || name == "AGENTS.md" { continue }
+            let path = "$base/$name"
+            if entry.kind is .Dir { units.push(Unit { group: group.clone(), name, path }) }
+            else if name.ends_with(".nix") { units.push(Unit { group: group.clone(), name: name[0..name.len() - 4].clone(), path }) }
+        }
+    }
+    units
+}
+
+fn metadata_path(unit: Unit) -> str {
+    if unit.path.ends_with(".nix") { "${unit.path}.package-harness.json" }
+    else { "${unit.path}/package-harness.json" }
+}
+
+fn list_name(unit: Unit) -> str {
+    if unit.path.ends_with(".nix") { "${unit.name}.nix" } else { unit.name.clone() }
+}
+
+fn has_parent_segment(path: str) -> bool {
+    for segment in path.split("/") { if segment == ".." { return true } }
+    false
+}
+
+fn json_diagnostic(text: str, at: u64, field: Option<str>, expected: str, found: std.json.Token) -> str {
+    let prefix = text[0..at].clone()
+    let lines = prefix.split("\n")
+    let line = lines.len()
+    let column = lines[line - 1].len() + 1
+    let reason = if field is .None && expected == "str" { "Expecting property name enclosed in double quotes" } else { "Invalid JSON" }
+    "${reason}: line ${line} column ${column} (char ${at})"
+}
+
+fn has_fixed_schema(text: str) -> bool fails { std.json.Bad, std.Malformed } {
+    let bytes = std.bytes.of_str(text)
+    let cursor = std.json.Cursor.new(bytes.view_of())
+    loop (cursor: std.json.Cursor = cursor, count: u64 = 0) {
+        let .Some(field) = cursor.next_field()? else { break count == 4 || count == 5 }
+        let key = std.text.from_utf8_slice(field.key_raw)?
+        if key != "source" && key != "ref" && key != "patches" && key != "checks" && key != "directory" { break false }
+        continue(cursor, count + 1)
+    }
+}
+
+fn parse_metadata_fields(text: str) -> Metadata fails { std.json.Bad, std.NotFound, MetadataError } {
+    let raw = std.json.decode<Map<str, std.json.Value>>(text)?
+    if (raw.len() != 4 && raw.len() != 5) || !raw.contains("source") || !raw.contains("ref") || !raw.contains("patches") || !raw.contains("checks") { fail MetadataError.Schema }
+    let directory: Option<str> = .None
+    if raw.lookup("directory") is .Some(value) {
+        let .Some(path) = value.as_str() else { fail MetadataError.Directory }
+        if path.is_empty() || std.path.is_abs_in(std.path.host_flavor(), path) || has_parent_segment(path) { fail MetadataError.Directory }
+        directory = .Some(path)
+    }
+    let .Some(source_value) = raw.lookup("source") else { fail MetadataError.Schema }
+    let .Some(source) = source_value.as_str() else { fail MetadataError.SourceRef }
+    let .Some(ref_value) = raw.lookup("ref") else { fail MetadataError.Schema }
+    let .Some(reference) = ref_value.as_str() else { fail MetadataError.SourceRef }
+    if source.is_empty() || reference.is_empty() { fail MetadataError.SourceRef }
+    let .Some(patch_value) = raw.lookup("patches") else { fail MetadataError.Schema }
+    if !patch_value.is_array() { fail MetadataError.PatchList }
+    let patches: Vec<str> = []
+    for index in 0..patch_value.len() {
+        let patch = patch_value.at(index)?
+        let .Some(path) = patch.as_str() else { fail MetadataError.PatchList }
+        if path.is_empty() { fail MetadataError.PatchList }
+        patches.push(path)
+    }
+    let .Some(check_value) = raw.lookup("checks") else { fail MetadataError.Schema }
+    if !check_value.is_array() || check_value.len() == 0 { fail MetadataError.Checks }
+    let checks: Vec<Vec<str>> = []
+    for index in 0..check_value.len() {
+        let command = check_value.at(index)?
+        if !command.is_array() || command.len() == 0 { fail MetadataError.Checks }
+        let words: Vec<str> = []
+        for word_index in 0..command.len() {
+            let word = command.at(word_index)?
+            let .Some(value) = word.as_str() else { fail MetadataError.Checks }
+            if value.is_empty() { fail MetadataError.Checks }
+            words.push(value)
+        }
+        checks.push(words)
+    }
+    Metadata { source, ref: reference, patches, checks, directory }
+}
+
+fn load_metadata(unit: Unit) -> Metadata needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed, std.NotFound, MetadataError } {
+    let metadata = std.path.resolve(metadata_path(unit))?
+    if !is_regular_file(metadata)? { fail MetadataError.Undeclared }
+    let text = std.sys.Fs.read_text(metadata)?
+    let fixed = has_fixed_schema(text) catch {
+        std.json.Bad { at, field, expected, found } => {
+            if field is .None && (found is .OpenList || found is .Str || found is .Number || found is .True || found is .False || found is .Null) { fail MetadataError.Schema }
+            fail MetadataError.MalformedJson { message: json_diagnostic(text, at, field, expected, found) }
+        }
+        std.Malformed { .. } => fail MetadataError.MalformedJson { message: "malformed JSON" }
+    }
+    if !fixed { fail MetadataError.Schema }
+    let data = parse_metadata_fields(text)?
+    if data.source.is_empty() || data.ref.is_empty() || data.checks.is_empty() { fail MetadataError.Invalid }
+    for command in data.checks {
+        if command.is_empty() { fail MetadataError.Invalid }
+        for word in command { if word.is_empty() { fail MetadataError.Invalid } }
+    }
+    let patch_root = if unit.path.ends_with(".nix") { std.path.parent(unit.path)? } else { unit.path.clone() }
+    let resolved_root = std.path.resolve(patch_root)?
+    for patch in data.patches {
+        if patch.is_empty() || std.path.is_abs_in(std.path.host_flavor(), patch) || has_parent_segment(patch) { fail MetadataError.InvalidPatchPath { path: patch.clone() } }
+        let patch_path = std.path.normalize("$patch_root/$patch")
+        let resolved_patch = std.path.resolve(patch_path)?
+        let relative = std.path.relative(resolved_root, resolved_patch)
+        if has_parent_segment(relative) { fail MetadataError.PatchEscapes { path: patch.clone() } }
+        if !is_regular_file(resolved_patch)? { fail MetadataError.MissingPatch { path: patch.clone() } }
+    }
+    if data.directory is .Some(directory) && (directory.is_empty() || std.path.is_abs_in(std.path.host_flavor(), directory) || has_parent_segment(directory)) { fail MetadataError.Directory }
+    data
+}
+
+fn resolve_unit(root: str, name: str) -> Unit needs { std.sys.Fs } fails { std.sys.IoError, ResolutionError } {
+    let matches: Vec<Unit> = []
+    for unit in discover(root)? { if unit.name == name { matches.push(unit.clone()) } }
+    if matches.is_empty() { fail ResolutionError.Missing }
+    if matches.len() > 1 {
+        let locations: Vec<str> = []
+        for unit in matches { locations.push("${unit.group}/${list_name(unit)}") }
+        fail ResolutionError.Ambiguous { locations: std.text.join(locations, ", ") }
+    }
+    let unit = matches[0].clone()
+    if !is_regular_file(metadata_path(unit))? { fail ResolutionError.Undeclared }
+    unit
+}
+
+@overflow(wrap)
+fn signal_exit(number: u8) -> u8 { 0 - number }
+
+fn run_command(args: Vec<str>, cwd: str) -> u8 needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let command = std.sys.command(args[0].clone())
+    command.args = args.slice(1, args.len())
+    command.cwd = cwd.clone()
+    command.stdout = .Inherit
+    command.stderr = .Inherit
+    let words = std.text.join(args, " ")
+    std.sys.Stdio.write_out(std.bytes.of_str("+ $words\n"))?
+    let output = std.sys.Process.run_status(command) catch {
+        std.sys.IoError { kind: .NotFound, .. } => {
+            let effective_cwd = if cwd.is_empty() { std.sys.Fs.resolve(".")? } else { cwd.clone() }
+            std.sys.Stdio.eprintln("pkg-check: failed to launch $words in $effective_cwd: [Errno 2] No such file or directory: '${args[0]}'")
+            return 2
+        }
+        std.sys.IoError { .. } => {
+            let effective_cwd = if cwd.is_empty() { std.sys.Fs.resolve(".")? } else { cwd.clone() }
+            std.sys.Stdio.eprintln("pkg-check: failed to launch $words in $effective_cwd")
+            return 2
+        }
+    }
+    let status = match output.status {
+        .Code { code } => code,
+        .Signal { number } => signal_exit(number),
+        .Unknown => 1,
+    }
+    if status != 0 { std.sys.Stdio.eprintln("pkg-check: command failed with exit $status: $words") }
+    status
+}
+
+fn apply_patch(checkout: str, patch_file: str, directory: Option<str>) -> u8 needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let args: Vec<str> = ["git", "-C", checkout.clone(), "apply"]
+    if directory is .Some(path) { args.push("--directory=$path") }
+    args.push(patch_file.clone())
+    run_command(args, "")?
+}
+
+fn run_check(words: Vec<str>, checkout: str) -> u8 needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    run_command(words, checkout)?
+}
+
+fn check_unit(unit: Unit) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.json.Bad, std.Malformed, std.NotFound, MetadataError } {
+    let data = load_metadata(unit)?
+    let temp = std.r#test.TempDir.with_prefix("pkg-check-${unit.name}-")?
+    defer { temp.close_quiet() }
+    let checkout = temp.join("upstream")?
+    let clone: Vec<str> = ["git", "clone", "--no-checkout", data.source.clone(), checkout.clone()]
+    let result = run_command(clone, "")?
+    if result != 0 { return result }
+    let result = run_command(["git", "-C", checkout.clone(), "checkout", "--detach", data.ref.clone()], "")?
+    if result != 0 { return result }
+    let patch_root = if unit.path.ends_with(".nix") { std.path.parent(unit.path)? } else { unit.path.clone() }
+    for patch in data.patches {
+        let patch_file = std.path.resolve(std.path.normalize("$patch_root/$patch"))?
+        let result = apply_patch(checkout, patch_file, data.directory)?
+        if result != 0 { return result }
+    }
+    for words in data.checks {
+        let result = run_check(words, checkout)?
+        if result != 0 { return result }
+    }
+    0
+}
+
+fn list_units(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let units = discover(root)?
+    for unit in units {
+        let state = if is_regular_file(metadata_path(unit))? { "declared" } else { "undeclared" }
+        std.sys.Stdio.write_out(std.bytes.of_str("${unit.group}/${list_name(unit)}\t$state\n"))?
+    }
+    0
+}
+
+fn basename(path: str) -> str {
+    let parts = path.split("/")
+    parts[parts.len() - 1].clone()
+}
+
+fn read_derivations(text: str) -> Map<str, NixDrv> fails { std.json.Bad, std.Malformed } {
+    let bytes = std.bytes.of_str(text)
+    let root = std.json.Cursor.new(bytes.view_of())
+    let derivations = match root.get_field("derivations")? { .Some(value) => value, .None => root }
+    loop (cursor: std.json.Cursor = derivations, result: Map<str, NixDrv> = Map.new()) {
+        let .Some(field) = cursor.next_field()? else { break result }
+        let key = std.text.from_utf8_slice(field.key_raw)?
+        result.insert(key, field.value.decode<NixDrv>()?)
+        continue(cursor, result)
+    }
+}
+
+fn nix_show(root: str, targets: Vec<str>) -> Map<str, NixDrv> needs { std.sys.Process } fails { std.sys.IoError, std.json.Bad, std.Malformed, AuditError } {
+    let command_words: Vec<str> = ["nix", "derivation", "show", "--no-write-lock-file"]
+    for target in targets { command_words.push(target.clone()) }
+    let args = command_words.slice(1, command_words.len())
+    let command = std.sys.command("nix")
+    command.cwd = root.clone()
+    command.args = args
+    command.stderr = .Inherit
+    let output = std.sys.Process.run_status(command)?
+    if output.status is .Code { code } && code != 0 { fail AuditError.NixFailed { code, command: std.text.join(command_words, " ") } }
+    read_derivations(output.stdout)?
+}
+
+fn add_path(mut paths: Map<str, Vec<str>>, name: view str, value: str) {
+    let values = paths.lookup(name)
+    if values is .Some(existing) {
+        let next = existing
+        if !next.contains(value) { next.push(value.clone()) }
+        paths.insert(name.to_owned(), next)
+    } else {
+        paths.insert(name.to_owned(), [value.clone()])
+    }
+}
+
+fn output_path(drv: NixDrv, drv_path: str, output_name: str) -> str fails { AuditError } {
+    let output = drv.outputs.lookup(output_name)
+    if output is .Some(value) {
+        if value.path is .Some(path) { return path }
+    }
+    if drv.env.lookup(output_name) is .Some(path) { return path }
+    fail AuditError.MissingOutput { path: drv_path.clone(), output: output_name.clone() }
+    ""
+}
+
+fn inspect_build(root: str, target: str) -> BuildAudit needs { std.sys.Process } fails { std.sys.IoError, std.json.Bad, std.Malformed, std.NotFound, AuditError } {
+    let requested_root: Vec<str> = [target.clone()]
+    let derivations = nix_show(root, requested_root)?
+    if derivations.len() != 1 { fail AuditError.DerivationCount }
+    let root_key = derivations.keys_view()[0].clone()
+    let drv = derivations.get(root_key)?
+    let paths: Map<str, Vec<str>> = Map.new()
+    let output_names = drv.outputs.keys_view()
+    for output_name in output_names {
+        add_path(mut paths, "package", basename(output_path(drv, root_key, output_name)?))
+    }
+    let phases: Vec<str> = []
+    for key in drv.env.keys_view() {
+        if key.ends_with("Phase") && !drv.env.get(key)?.is_empty() { phases.push(key.clone()) }
+    }
+    phases.sort()
+    let inputs: Map<str, Vec<str>> = Map.new()
+    let sources: Vec<str> = []
+    if drv.inputs is .Some(modern) {
+        for key in modern.drvs.keys_view() {
+            let leaf = basename(key)
+            inputs.insert(leaf, modern.drvs.get(key)?.outputs.clone())
+        }
+        for source in modern.srcs { sources.push(source.clone()) }
+    } else {
+        if drv.inputDrvs is .Some(legacy) {
+            for key in legacy.keys_view() { inputs.insert(basename(key), legacy.get(key)?.clone()) }
+        }
+        if drv.inputSrcs is .Some(legacy_sources) { for source in legacy_sources { sources.push(source.clone()) } }
+    }
+    for source in sources {
+        let filename = basename(source)
+        let suffix = if filename.contains("-") { let index = filename.find("-")?; filename[index + 1..filename.len()].clone() } else { filename.clone() }
+        add_path(mut paths, "source:$suffix", filename)
+    }
+    let child_targets: Vec<str> = []
+    for input in inputs.keys_view() { child_targets.push("/nix/store/$input") }
+    let children = if child_targets.is_empty() { Map.new<str, NixDrv>() } else { nix_show(root, child_targets)? }
+    for input in inputs.keys_view() {
+        let child_key = find_derivation_key(children, input)?
+        let child = children.get(child_key)?
+        let pname = child.env.lookup("pname") ?? child.name.clone().unwrap_or(input.replace(".drv", ""))
+        let requested_outputs = inputs.get(input)?
+        for output_name in requested_outputs {
+            add_path(mut paths, pname, basename(output_path(child, child_key, output_name)?))
+        }
+    }
+    BuildAudit { system: drv.system.clone(), drv_name: basename(root_key), phases, paths }
+}
+
+fn find_derivation_key(derivations: Map<str, NixDrv>, leaf: str) -> str fails { AuditError } {
+    for key in derivations.keys_view() { if basename(key) == leaf { return key.clone() } }
+    fail AuditError.DerivationCount
+    ""
+}
+
+fn path_values(paths: Map<str, Vec<str>>, name: str) -> Vec<str> {
+    paths.lookup(name) ?? ["(removed)"]
+}
+
+fn same_paths(left: Vec<str>, right: Vec<str>) -> bool {
+    if left.len() != right.len() { return false }
+    for value in left { if !right.contains(value) { return false } }
+    true
+}
+
+fn write_audit(root: str, target: str, against: Option<str>, expect_stable: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.json.Bad, std.Malformed, std.NotFound, AuditError } {
+    let before: Option<BuildAudit> = if against is .Some(drv) { Option<BuildAudit>.Some(inspect_build(root, drv)?) } else { .None }
+    if before is .Some(old) {
+        std.sys.Stdio.write_out(std.bytes.of_str("${old.system} /nix/store/${old.drv_name}\n"))?
+        std.sys.Stdio.write_out(std.bytes.of_str("Explicit phases: ${if old.phases.is_empty() { "none" } else { std.text.join(old.phases, ", ") }}\n"))?
+    }
+    let after = inspect_build(root, ".#$target")?
+    std.sys.Stdio.write_out(std.bytes.of_str("${after.system} /nix/store/${after.drv_name}\n"))?
+    std.sys.Stdio.write_out(std.bytes.of_str("Explicit phases: ${if after.phases.is_empty() { "none" } else { std.text.join(after.phases, ", ") }}\n"))?
+    let names: Vec<str> = []
+    if before is .Some(old) { for name in old.paths.keys_view() { if !names.contains(name) { names.push(name.clone()) } } }
+    for name in after.paths.keys_view() { if !names.contains(name) { names.push(name.clone()) } }
+    names.sort()
+    for name in names {
+        let values = path_values(after.paths, name)
+        values.sort()
+        let state = if before is .Some(old) {
+            let old_values = path_values(old.paths, name)
+            old_values.sort()
+            if same_paths(old_values, values) { "stable" } else { "changed" }
+        } else { "" }
+        let words: Vec<str> = [state.clone(), name.clone()]
+        for value in values { words.push(value.clone()) }
+        std.sys.Stdio.write_out(std.bytes.of_str("${std.text.join(words, " ")}\n"))?
+    }
+    let changed: Vec<str> = []
+    if before is .Some(old) {
+        for expected in expect_stable {
+            let old_values = path_values(old.paths, expected)
+            let new_values = path_values(after.paths, expected)
+            if after.paths.lookup(expected) is .None || old_values.len() != new_values.len() || !same_paths(old_values, new_values) { changed.push(expected.clone()) }
+        }
+    }
+    if !changed.is_empty() {
+        std.sys.Stdio.eprintln("Changed or missing: ${std.text.join(changed, ", ")}")
+        return 1
+    }
+    0
+}
+
+fn audit_help() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(std.bytes.of_str("usage: pkg-audit [-h] [--against DRV] [--expect-stable NAME] target\n\nInspect Nix outputs and direct build inputs without building.\n\npositional arguments:\n  target                package name or full flake attribute, e.g.\n                        packages.aarch64-darwin.tinytype\n\noptions:\n  -h, --help            show this help message and exit\n  --against DRV         baseline .drv path printed before editing\n  --expect-stable NAME  fail if this input or 'package' changes or is absent\n                        (repeatable)\n"))?
+    0
+}
+
+fn audit_usage_error(message: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("usage: pkg-audit [-h] [--against DRV] [--expect-stable NAME] target")
+    std.sys.Stdio.eprintln("pkg-audit: error: $message")
+    2
+}
+
+fn audit(root: str, args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let target: Option<str> = .None
+    let against: Option<str> = .None
+    let stable: Vec<str> = []
+    let index = 0u64
+    while index < args.len() {
+        let argument = args[index].clone()
+        if argument == "-h" || argument == "--help" { return audit_help()? }
+        if argument == "--against" || argument == "--expect-stable" {
+            if index + 1 >= args.len() || args[index + 1].starts_with("-") {
+                return audit_usage_error("argument $argument: expected one argument")
+            }
+            let value = args[index + 1].clone()
+            if argument == "--against" { against = .Some(value) } else { stable.push(value) }
+            index = index + 2
+        } else if argument.starts_with("--against=") {
+            against = .Some(argument[10..argument.len()].clone())
+            index = index + 1
+        } else if argument.starts_with("--expect-stable=") {
+            stable.push(argument[16..argument.len()].clone())
+            index = index + 1
+        } else if argument.starts_with("-") {
+            return audit_usage_error("unrecognized arguments: $argument")
+        } else if target is .None {
+            target = .Some(argument)
+            index = index + 1
+        } else {
+            return audit_usage_error("unrecognized arguments: $argument")
+        }
+    }
+    if target is .None { return audit_usage_error("the following arguments are required: target") }
+    if against is .None && !stable.is_empty() { return audit_usage_error("--expect-stable requires --against") }
+    if against is .Some(path) && (!path.starts_with("/nix/store/") || !path.ends_with(".drv")) { return audit_usage_error("--against expects a /nix/store/...drv path") }
+    write_audit(root, target.unwrap_or(""), against, stable) catch {
+        AuditError.NixFailed { code, command } => { std.sys.Stdio.eprintln("pkg-audit: command failed with exit $code: $command"); code }
+        AuditError.DerivationCount => { std.sys.Stdio.eprintln("pkg-audit: expected one derivation"); 2 }
+        AuditError.MissingOutput { path, output } => { std.sys.Stdio.eprintln("pkg-audit: unknown output path: $path:$output"); 2 }
+        std.sys.IoError { .. } | std.json.Bad { .. } | std.Malformed { .. } | std.NotFound { .. } => { std.sys.Stdio.eprintln("pkg-audit: cannot inspect Nix derivation data"); 2 }
+    }
+}
+
+fn main() -> u8 fails { std.sys.IoError, std.NotFound } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let verb = args.get(0) ?? ""
+        let start = std.sys.Fs.resolve(".")?
+        let root = repo_root(start)?
+        let prefix = if verb.is_empty() { "package-harness" } else { verb.clone() }
+        let .Some(root) = root else {
+            std.sys.Stdio.eprintln("$prefix: repository root not found (expected flake.nix, packages/, and overlays/)")
+            return 2
+        }
+        if verb == "pkg-list" && args.len() == 1 { return list_units(root)? }
+        if verb == "pkg-audit" {
+            let audit_args = args.slice(1, args.len())
+            return audit(root, audit_args)?
+        }
+        if verb == "pkg-check" && args.len() == 2 {
+            let unit = resolve_unit(root, args[1]) catch {
+                ResolutionError.Missing => { std.sys.Stdio.eprintln("pkg-check: unit '${args[1]}' not found"); return 2 }
+                ResolutionError.Undeclared => { std.sys.Stdio.eprintln("pkg-check: unit '${args[1]}' is undeclared (missing package-harness.json)"); return 2 }
+                ResolutionError.Ambiguous { locations } => { std.sys.Stdio.eprintln("pkg-check: unit '${args[1]}' is ambiguous: $locations"); return 2 }
+                std.sys.IoError { .. } => { std.sys.Stdio.eprintln("pkg-check: cannot discover units"); return 2 }
+            }
+            return check_unit(unit) catch {
+                MetadataError.Schema => { std.sys.Stdio.eprintln("pkg-check: invalid metadata ${metadata_path(unit)}: expected exactly ['checks', 'patches', 'ref', 'source'] plus optional ['directory']"); 2 }
+                MetadataError.Invalid => { std.sys.Stdio.eprintln("pkg-check: invalid metadata ${metadata_path(unit)}: invalid harness values"); 2 }
+                MetadataError.MalformedJson { message } => { std.sys.Stdio.eprintln("pkg-check: invalid metadata ${metadata_path(unit)}: $message"); 2 }
+                MetadataError.Directory => { std.sys.Stdio.eprintln("pkg-check: invalid metadata ${metadata_path(unit)}: directory must be a relative upstream path"); 2 }
+                MetadataError.SourceRef => { std.sys.Stdio.eprintln("pkg-check: invalid metadata ${metadata_path(unit)}: source and ref must be non-empty strings"); 2 }
+                MetadataError.PatchList => { std.sys.Stdio.eprintln("pkg-check: invalid metadata ${metadata_path(unit)}: patches must be a list of paths"); 2 }
+                MetadataError.Checks => { std.sys.Stdio.eprintln("pkg-check: invalid metadata ${metadata_path(unit)}: checks must be a non-empty list of argument lists"); 2 }
+                MetadataError.InvalidPatchPath { path } => { std.sys.Stdio.eprintln("pkg-check: invalid metadata ${metadata_path(unit)}: invalid patch path '$path'"); 2 }
+                MetadataError.MissingPatch { path } => { std.sys.Stdio.eprintln("pkg-check: invalid metadata ${metadata_path(unit)}: patch is not a file '$path'"); 2 }
+                MetadataError.PatchEscapes { path } => { std.sys.Stdio.eprintln("pkg-check: invalid metadata ${metadata_path(unit)}: patch escapes unit '$path'"); 2 }
+                MetadataError.Undeclared => { std.sys.Stdio.eprintln("pkg-check: unit '${unit.name}' is undeclared (missing package-harness.json)"); 2 }
+                std.json.Bad { at, expected, found, .. } => { std.sys.Stdio.eprintln("pkg-check: invalid metadata ${metadata_path(unit)}: malformed JSON or field type at $at expected $expected found $found"); 2 }
+                std.sys.IoError { .. } | std.Malformed { .. } | std.NotFound { .. } => { std.sys.Stdio.eprintln("pkg-check: unable to run package harness"); 2 }
+            }
+        }
+        let usage = if verb == "pkg-check" { "usage: pkg-check <unit>" } else { "usage: pkg-list | pkg-check <unit> | pkg-audit <target>" }
+        std.sys.Stdio.eprintln("$prefix: $usage")
+        2
+    }
+}
