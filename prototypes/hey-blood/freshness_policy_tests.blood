@@ -28,7 +28,8 @@ impl verify.Model<PolicyCase, u64> for PolicyModel {
         let behind_count: u64 = if behind { 1 } else { 0 }
         let counts = "$ahead_count $behind_count"
         let lines = hey.freshness.source_warning(hey.freshness.SourceEvidence {
-            root: "/checkout", knowledge: "origin/main", counts, branch: branch.clone(), dirty, ancestry_known: ancestry,
+            root: "/checkout", knowledge: "origin/main", counts, branch: branch.clone(), dirty,
+            status_known: true, ancestry_known: ancestry,
         })
         let recommended = false
         for i in 0..lines.len() {

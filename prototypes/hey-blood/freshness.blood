@@ -8,6 +8,7 @@ struct SourceEvidence {
     counts: str,
     branch: str,
     dirty: bool,
+    status_known: bool,
     ancestry_known: bool,
 }
 
@@ -17,6 +18,7 @@ pub fn source_warning(evidence: SourceEvidence) -> Vec<str> {
     let counts = evidence.counts
     let branch = evidence.branch
     let dirty = evidence.dirty
+    let status_known = evidence.status_known
     let ancestry_known = evidence.ancestry_known
     let lines: Vec<str> = []
     let fields = counts.trim().replace("\t", " ").split(" ").filter { field => !field.is_empty() }
@@ -30,9 +32,10 @@ pub fn source_warning(evidence: SourceEvidence) -> Vec<str> {
     }
     let details = if branch == "HEAD" { "detached HEAD" } else { "branch $branch" }
     if dirty { details = "$details, dirty checkout" }
+    if !status_known { details = "$details, checkout status unavailable" }
     if ahead > 0 { details = "$details, $ahead commit(s) ahead of origin/main" }
     lines.push("hey: checkout $root is $behind commit(s) behind $knowledge ($details)")
-    if branch == "main" && !dirty && ahead == 0 {
+    if branch == "main" && status_known && !dirty && ahead == 0 {
         let quoted = shell_quote(root)
         lines.push("hey: to update explicitly: git -C $quoted fetch origin && git -C $quoted merge --ff-only origin/main")
     } else {

@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
+#include <math.h>
+#include <time.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -250,6 +252,33 @@ void hey_platform(void) {
   set_text(info.sysname);
 }
 
+uint8_t hey_freshness_regular_file(const uint8_t *path, size_t n) {
+  char *name = terminated(path, n);
+  struct stat info;
+  int result = stat(name, &info);
+  free(name);
+  return result == 0 && S_ISREG(info.st_mode);
+}
+
+uint64_t hey_freshness_current_system(uint8_t *dst, size_t capacity) {
+#ifdef HEY_FRESHNESS_TEST
+  const char *path = getenv("HEY_CURRENT_SYSTEM");
+  if (!path || !*path) path = "/run/current-system";
+#else
+  const char *path = "/run/current-system";
+#endif
+  size_t size = strlen(path);
+  if (size >= capacity) return 0;
+  memcpy(dst, path, size);
+  return size;
+}
+
+uint64_t hey_freshness_now_ms(void) {
+  struct timespec now;
+  if (clock_gettime(CLOCK_REALTIME, &now) != 0 || now.tv_sec < 0) return 0;
+  return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
+}
+
 // A nonblocking shared-worktree lock protects the advisory fetch budget.
 uint64_t hey_freshness_lock(const uint8_t *path, size_t n) {
   char *name = terminated(path, n);
@@ -298,19 +327,20 @@ uint8_t hey_freshness_cache_read(uint64_t fd, uint64_t *values) {
   if (!attempt || !fresh) return 0;
   char *end = NULL;
   double epoch = strtod(attempt + 1, &end);
-  if (end == attempt + 1 || epoch < 0 || epoch > (double)UINT64_MAX) return 0;
+  if (end == attempt + 1 || !isfinite(epoch) || epoch < 0 || epoch > (double)UINT64_MAX / 1000.0) return 0;
   while (*fresh == ':' || *fresh == ' ' || *fresh == '\t') fresh++;
   if (!strncmp(fresh, "true", 4)) values[1] = 1;
   else if (!strncmp(fresh, "false", 5)) values[1] = 0;
   else return 0;
-  values[0] = (uint64_t)epoch;
+  values[0] = (uint64_t)(epoch * 1000.0 + 0.5);
   return 1;
 }
 
 uint8_t hey_freshness_cache_write(uint64_t fd, uint64_t attempt, uint8_t fresh) {
   if (ftruncate((int)fd, 0) || lseek((int)fd, 0, SEEK_SET) < 0) return 0;
-  return dprintf((int)fd, "{\"attempt\":%llu,\"fresh\":%s}",
-    (unsigned long long)attempt, fresh ? "true" : "false") > 0;
+  return dprintf((int)fd, "{\"attempt\":%llu.%03llu,\"fresh\":%s}",
+    (unsigned long long)(attempt / 1000), (unsigned long long)(attempt % 1000),
+    fresh ? "true" : "false") > 0;
 }
 
 uint8_t hey_executable(const uint8_t *path, size_t n) {

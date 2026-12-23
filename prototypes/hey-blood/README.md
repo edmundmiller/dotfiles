@@ -59,8 +59,9 @@ HEY_TEST_DISPATCH_BUILD="$PWD/prototypes/hey-blood/build" python3 -B packages/he
 Both commands build against temporary mise fixtures, including executables with
 unusual path bytes. The Blood build runs `blood test`, `check` and `lint` in a
 fresh directory before emitting a static library and its C header. Freshness
-acceptance covers shared-worktree cache expiry, offline refresh recovery, active
-revision metadata and fallback parsing, and bounded transport cleanup.
+acceptance covers shared-worktree cache expiry, Python-compatible fractional
+cache timestamps, lock contention and release, active revision metadata and strict
+fallback parsing, and subprocess timeout/cancellation cleanup.
 
 A standalone Blood `main` lost inherited ignored SIGBUS and SIGSEGV dispositions
 in the signal probes. With a C entry point and a Blood export the probes pass on

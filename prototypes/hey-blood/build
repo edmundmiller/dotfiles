@@ -76,12 +76,13 @@ elif [[ $family == all ]]; then
         define_path HEY_MISE "$2" > paths.h
         define_path HEY_ROM "${HEY_BUILD_ROM:-rom}" >> paths.h
         define_path HEY_MV /usr/bin/false >> paths.h
-        clang -O2 -DHEY_NO_MAIN -I. -I"${HEY_HEADERS:-$source_dir/../../packages/hey}" "$source_dir/launcher.c" "$source_dir/task_host.c" dispatch.a -o "$suite/bin/$1" -pthread -lm -ldl
+        clang -O2 -DHEY_NO_MAIN -DHEY_FRESHNESS_TEST -I. -I"${HEY_HEADERS:-$source_dir/../../packages/hey}" "$source_dir/launcher.c" "$source_dir/task_host.c" dispatch.a -o "$suite/bin/$1" -pthread -lm -ldl
     }
     target="$suite/"$'mise "\\\n\ré'
     printf '%s\n' '#!/bin/sh' 'printf "%s\\0" "$@"' > "$target"
     chmod +x "$target"
     clang -O2 -Wall -Wextra "$source_dir/fixtures/exec.c" -o "$suite/bin/state"
+    clang -O2 -Wall -Wextra "$source_dir/fixtures/hold-cache-lock.c" -o "$suite/bin/hold-cache-lock"
     fixture_dispatch forward "$suite/bin/state"
     fixture_dispatch advisory "$suite/bin/state"
     fixture_dispatch route "$target"

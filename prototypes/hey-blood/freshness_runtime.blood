@@ -2,6 +2,9 @@ namespace hey.freshness.runtime
 
 extern service FreshnessHost {
     fn print(err: u8, text: [u8]) = "hey_print"
+    fn regular_file(path: [u8]) -> u8 = "hey_freshness_regular_file"
+    fn current_system(mut bytes: [u8]) -> u64 = "hey_freshness_current_system"
+    fn now_ms() -> u64 = "hey_freshness_now_ms"
     fn cache_lock(path: [u8]) -> u64 = "hey_freshness_lock"
     fn cache_unlock(fd: u64) = "hey_freshness_unlock"
     fn cache_read(fd: u64, mut values: [u64]) -> u8 = "hey_freshness_cache_read"
@@ -35,26 +38,18 @@ fn git_succeeded(move args: Vec<str>) -> bool needs { std.sys.Process } {
     result.status is .Code { code: 0 }
 }
 
-fn epoch_now() -> u64 needs { std.sys.Process } {
-    let cmd = std.sys.command("/bin/date")
-    cmd.args = ["+%s"]
-    cmd.timeout_ns = 1000000000
-    let result = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return 0 }
-    if result.status is .Code { code: 0 } { std.num.parse_u64(result.stdout.trim()) ?? 0 } else { 0 }
-}
-
 fn source_knowledge(root: str) -> str needs { FreshnessHost, std.sys.Process } {
     let common = git_output(["-C", root.clone(), "rev-parse", "--path-format=absolute", "--git-common-dir"])
-    if common.is_empty() { return "cached origin/main; refresh failed/offline" }
+    if common.is_empty() { return "cached origin/main; refresh unavailable" }
     let fd = FreshnessHost.cache_lock("$common/hey-freshness")
-    if fd == 0 { return "cached origin/main; refresh failed/offline" }
+    if fd == 0 { return "cached origin/main; refresh unavailable" }
     let values: Vec<u64> = [0, 0]
     let loaded = FreshnessHost.cache_read(fd, mut values.items.slice_mut(0, 2)) != 0
     let attempt = if loaded { values[0] } else { 0 }
     let fresh = if loaded { values[1] != 0 } else { false }
-    let now = epoch_now()
+    let now = FreshnessHost.now_ms()
     let was_refreshed = fresh
-    if now >= attempt && now - attempt >= 900 {
+    if now >= attempt && now - attempt >= 900000 {
         let _ = FreshnessHost.cache_write(fd, now, 0)
         was_refreshed = git_succeeded([
             "-C", root.clone(), "-c", "maintenance.auto=false", "-c", "gc.auto=0",
@@ -76,11 +71,20 @@ fn valid_revision(value: str) -> bool {
 }
 
 fn revision_from_version(value: str) -> str {
-    let fields = value.trim().split(";agents-workspace=")
+    let trimmed = value.trim()
+    if valid_revision(trimmed) { return trimmed.clone() }
+    let fields = trimmed.split(";agents-workspace=")
     if fields.len() != 2 || !fields[0].starts_with("dotfiles=") { return "" }
     let revision = fields[0][9..fields[0].len()]
-    let agent = fields[1].replace("-dirty", "")
-    if valid_revision(revision) && valid_revision(agent) { revision.clone() } else { "" }
+    let agent = fields[1]
+    let agent_revision = if agent.len() == 46 && agent.ends_with("-dirty") {
+        agent[0..40].clone()
+    } else if agent.len() == 40 {
+        agent.clone()
+    } else {
+        return ""
+    }
+    if valid_revision(revision) && valid_revision(agent_revision) { revision.clone() } else { "" }
 }
 
 fn metadata_revision(path: str) -> str needs { FreshnessHost } {
@@ -100,6 +104,15 @@ fn active_revision(system: str) -> str needs { FreshnessHost, std.sys.Process } 
     if version.status is .Code { code: 0 } { revision_from_version(version.stdout) } else { "" }
 }
 
+fn current_system() -> str needs { FreshnessHost } {
+    let bytes = std.bytes.Bytes.new()
+    bytes.resize(4096, 0)
+    let size = FreshnessHost.current_system(mut bytes.slice_mut(0, 4096))
+    if size == 0 { return "/run/current-system" }
+    bytes.resize(size, 0)
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
 fn active_warning(root: str, system: str) -> str needs { FreshnessHost, std.sys.Process } {
     let revision = active_revision(system)
     if revision.is_empty() || !git_succeeded(["-C", root.clone(), "merge-base", "--is-ancestor", revision.clone(), "HEAD"]) { return "" }
@@ -107,24 +120,40 @@ fn active_warning(root: str, system: str) -> str needs { FreshnessHost, std.sys.
     if count > 0 { "hey: active system ${revision[0..12]} is $count commit(s) behind this checkout; source updates do not activate it" } else { "" }
 }
 
+fn counts_behind(counts: str) -> u64 {
+    let fields = counts.trim().replace("\t", " ").split(" ").filter { field => !field.is_empty() }
+    if fields.len() != 2 { return 0 }
+    std.num.parse_u64(fields[1]) ?? 0
+}
+
+fn git_status(root: str) -> (bool, bool) needs { std.sys.Process } {
+    let result = std.sys.Process.run_status(git_command([
+        "-C", root.clone(), "status", "--porcelain", "--untracked-files=normal",
+    ])) catch { std.sys.IoError { .. } => return (false, false) }
+    if result.status is .Code { code: 0 } { return (!result.stdout.trim().is_empty(), true) }
+    (false, false)
+}
+
 fn print_source_warnings() needs { FreshnessHost, std.sys.Env, std.sys.Process } {
     if (std.sys.Env.var("HEY_FRESHNESS") ?? "") == "0" { return }
     let root = git_output(["rev-parse", "--show-toplevel"])
     if root.is_empty() { return }
-    // Scope the advisory to this repository's hey package, just like Python.
-    let has_package = git_output(["-C", root.clone(), "ls-files", "--error-unmatch", "packages/hey/default.nix"])
-    if has_package.is_empty() { return }
+    if FreshnessHost.regular_file("$root/packages/hey/default.nix") == 0 ||
+       FreshnessHost.regular_file("$root/flake.nix") == 0 { return }
     let knowledge = source_knowledge(root)
     let counts = git_output(["-C", root.clone(), "rev-list", "--left-right", "--count", "HEAD...origin/main"])
-    let branch = git_output(["-C", root.clone(), "rev-parse", "--abbrev-ref", "HEAD"])
-    let base = if counts.is_empty() { "" } else { git_output(["-C", root.clone(), "merge-base", "HEAD", "origin/main"]) }
-    let dirty = !git_output(["-C", root.clone(), "status", "--porcelain", "--untracked-files=normal"]).is_empty()
+    let behind = counts_behind(counts)
+    let base = if behind > 0 { git_output(["-C", root.clone(), "merge-base", "HEAD", "origin/main"]) } else { "" }
+    let inspect = behind > 0 && !base.is_empty()
+    let branch = if inspect { git_output(["-C", root.clone(), "rev-parse", "--abbrev-ref", "HEAD"]) } else { "" }
+    let status = if inspect { git_status(root) } else { (false, false) }
     let lines = hey.freshness.source_warning(hey.freshness.SourceEvidence {
-        root: root.clone(), knowledge, counts, branch, dirty, ancestry_known: !base.is_empty(),
+        root: root.clone(), knowledge, counts, branch, dirty: status.0,
+        status_known: status.1, ancestry_known: !base.is_empty(),
     })
     let output = ""
     for i in 0..lines.len() { output = "$output${lines[i]}\n" }
-    let system = std.sys.Env.var("HEY_CURRENT_SYSTEM") ?? "/run/current-system"
+    let system = current_system()
     let active = active_warning(root, system)
     if !active.is_empty() { output = "$output$active\n" }
     if !output.is_empty() { FreshnessHost.print(1, output) }

@@ -1,7 +1,7 @@
 namespace hey.freshness.tests
 
 priv fn evidence(move root: str, move knowledge: str, move counts: str, move branch: str, dirty: bool, ancestry_known: bool) -> hey.freshness.SourceEvidence {
-    hey.freshness.SourceEvidence { root, knowledge, counts, branch, dirty, ancestry_known }
+    hey.freshness.SourceEvidence { root, knowledge, counts, branch, dirty, status_known: true, ancestry_known }
 }
 
 test "source warning matches clean main, divergent work and ancestry failures" {
@@ -27,6 +27,13 @@ test "source warning matches clean main, divergent work and ancestry failures" {
     let invalid = hey.freshness.source_warning(evidence("/checkout", "origin/main", "not-a-count", "main", false, true))
     assert invalid.len() == 1 && invalid[0].contains("cannot compare")
     assert hey.freshness.source_warning(evidence("/checkout", "origin/main", "0 0", "main", false, true)).is_empty()
+    let status_unknown = hey.freshness.source_warning(hey.freshness.SourceEvidence {
+        root: "/checkout", knowledge: "origin/main", counts: "0 1", branch: "main",
+        dirty: false, status_known: false, ancestry_known: true,
+    })
+    assert status_unknown.len() == 2
+    assert status_unknown[0].contains("checkout status unavailable")
+    assert !status_unknown[1].contains("to update explicitly")
 }
 
 test "source update command shell-quotes apostrophes" {
