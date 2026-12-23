@@ -915,6 +915,29 @@
                       persistent servers, interactive agents, reviews, user-created panes, and anything
                       the user asked to keep open alone. Never sweep tabs by age or label, close a
                       whole tab containing unowned panes, or use cleanup to kill a running job.
+
+                      ## Briefing agent workers
+
+                      Coordinate long or multi-agent work from Fable 5.2
+                      (`pi --model anthropic/claude-fable-5-2`). Run workers on Opus 5.6
+                      (`pi --model anthropic/claude-opus-5-6:medium`), especially for screenshots,
+                      UI, performance, or ports. Use OpenAI only for decision calls through
+                      OpenRouter `openai/gpt-6-luna-decisions`.
+
+                      Give each worker the full problem, not the steps:
+
+                      - The target outcome and how it is scored: a test, parity harness, benchmark,
+                        or pass list. Leave the method open.
+                      - A time budget ("aim for about 60 minutes"), what must not change, and
+                        "nobody will answer questions" when it runs unattended.
+                      - Screenshots, Hex Annotate captures, or drawings by path instead of prose.
+                        With several sources, ask what doesn't match between them.
+                      - Key rules written in the brief, not relayed later.
+
+                      For work people will see, plan a specific follow-up round, then a fresh
+                      critic subagent; two rounds max. If a worker stops with "The model refused
+                      to complete the request" on legitimate work, relaunch that unit on Fable 5.2
+                      with the same brief and record the refusal in the ledger for the user.
                     '';
                 };
               }
