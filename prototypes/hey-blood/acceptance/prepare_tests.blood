@@ -79,3 +79,28 @@ test "prepare rejects rollout flags, commit messages and missing workspace value
         prepare_case(["--workspace"], "", 2)?
     }
 }
+
+test "sup validates only the final host before checking the lock" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey sup host")?
+        defer { tmp.close_quiet() }
+        let root = tmp.path()
+        let here = std.sys.Env.var("PWD") ?? ""
+        std.sys.write_text("$root/grep", "#!/bin/sh\nprintf '%s' \"$$3\" >checked\nexit 41\n")?
+        let setup = std.sys.command("/bin/sh")
+        setup.cwd = root.clone()
+        setup.args = ["-ec", "chmod +x grep"]
+        assert std.sys.Process.run_status(setup)?.status is .Code { code: 0 }
+        let cmd = std.sys.command("$here/bin/prepare")
+        cmd.cwd = root.clone()
+        cmd.env = .Some(["PATH=$root", "HOME=$root", "MISE_PROJECT_ROOT=$root"])
+        cmd.args = ["sup", "--host", "a", "--host="]
+        let invalid = std.sys.Process.run_status(cmd)?
+        assert invalid.status is .Code { code: 2 }
+        assert invalid.stderr.contains("the host must not be empty")
+        assert !std.sys.Fs.exists("$root/checked")?
+        cmd.args = ["sup", "--host=", "--host", "a"]
+        assert std.sys.Process.run_status(cmd)?.status is .Code { code: 41 }
+        assert std.sys.Fs.read_text("$root/checked")? == "$root/flake.lock"
+    }
+}

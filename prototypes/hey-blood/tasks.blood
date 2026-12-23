@@ -66,7 +66,6 @@ fn main_task(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exi
     }
     match task {
         "rebuild" | "test" | "rollback" => system_task(args)?,
-        "update" => update_inputs(args)?,
         "qa-changed" => checked(forward("${project_root()?}/bin/qa-changed", args))?,
         "reclaim-mac-development" => {
             let command: Vec<str> = ["python3", "${project_root()?}/scripts/reclaim-mac-development.py"]

@@ -51,17 +51,7 @@ fn override_input(root: str, spec: str, mut source: str, mut command: Vec<str>) 
     append_args(mut command, ["--override-input", name, uri])
 }
 
-fn update_inputs(args: Vec<str>) needs { Host, std.sys.Fs } fails { Exit } {
-    let specs: Vec<str> = []
-    let override = false
-    let literal = false
-    for i in 1..args.len() {
-        let arg = args[i].clone()
-        if !literal && arg == "--" { literal = true; continue }
-        if !literal && (arg == "-o" || arg == "--override") { override = true; continue }
-        if !literal && option_word(arg) { bad_option(help_page("task", "update"), arg, specs.len())? }
-        specs.push(arg)
-    }
+fn update_inputs(specs: Vec<str>, override: bool) needs { Host, std.sys.Fs } fails { Exit } {
     if (override && specs.is_empty()) || specs.contains("!") {
         cli_error(help_page("task", "update"), "a bare ! or an empty override list selects no flake input")?
     }

@@ -125,85 +125,106 @@ fn forwards_arguments(task: str) -> bool {
     }
 }
 
-fn task_requests_help(args: Vec<str>) -> bool {
-    let forwarded = forwards_arguments(args[0])
-    for i in 1..args.len() {
-        let word = args[i]
-        if !forwarded && word == "--" { break }
-        if word == "--help" || word == "-h" || (!forwarded && word.starts_with("-h")) { return true }
+fn exact_help(args: Vec<str>, start: u64) -> bool {
+    for i in start..args.len() {
+        if args[i] == "--help" || args[i] == "-h" { return true }
     }
     false
 }
 
-// Expand short flag clusters only for tasks declaring short options. Once a
-// value-taking option appears, the rest of the word is its literal value.
-fn expand_short_options(args: Vec<str>) -> Vec<str> {
-    let name = args[0]
-    if name != "sup" && name != "update" { return args.clone() }
-    let out: Vec<str> = [name.clone()]
-    let literal = false
-    for i in 1..args.len() {
-        let word = args[i]
-        if word == "--" { literal = true }
-        if literal || !word.starts_with("-") || word.starts_with("--") || word.len() < 3 {
-            out.push(word.clone())
-            continue
-        }
-        let j: u64 = 1
-        while j < word.len() {
-            let tail = word[j..word.len()]
-            if name == "sup" && tail.starts_with("a") { out.push("-a") }
-            else if name == "update" && tail.starts_with("o") { out.push("-o") }
-            else if name == "sup" && tail.starts_with("H") && tail.len() > 1 {
-                let start: u64 = if tail.starts_with("H=") { 2 } else { 1 }
-                out.push("--host=${tail[start..tail.len()]}")
-                break
-            } else { out.push("-$tail"); break }
-            j += 1
-        }
-    }
-    move out
-}
-
 fn option_word(word: str) -> bool { word.len() > 1 && word.starts_with("-") }
+
+struct TaskOptions {
+    words: Vec<str>,
+    host: Option<str> = .None,
+    workspace: str = "",
+    destination: Option<str> = .None,
+    all: bool = false,
+    override: bool = false,
+    apply: bool = false,
+    dialog: bool = false,
+}
 
 // None selects help. A scan fault freezes the first diagnostic, but an
 // exact help flag can still supersede it unless literal mode was entered.
-fn task_operands(args: Vec<str>, page: str) -> Option<Vec<str>> needs { Host } fails { Exit } {
+fn task_operands(args: Vec<str>, page: str) -> Option<TaskOptions> needs { Host } fails { Exit } {
     let name = args[0]
-    if forwards_arguments(name) || name == "update" || name == "sup" || name == "agents:prepare" || name == "xcode:setup" {
-        if task_requests_help(args) { return .None }
-        return .Some(args.clone())
+    if forwards_arguments(name) {
+        if exact_help(args, 1) { return .None }
+        return .Some(TaskOptions { words: args.clone() })
     }
     let capacity: u64 = match name {
+        "update" | "sup" => args.len(),
         "nuc" => 3,
         "nuc:worktree" | "nuc:logs" | "unas:recover" => 2,
-        "search" | "shell" | "pi:update" | "nuc:service" | "deploy" | "deploy:dry" | "unas" | "ergodox:flash" => 1,
+        "search" | "shell" | "pi:update" | "nuc:service" | "deploy" | "deploy:dry" | "unas" | "ergodox:flash" | "xcode:setup" => 1,
         _ => 0,
     }
-    let result: Vec<str> = [name.clone()]
+    let result = TaskOptions { words: [name.clone()] }
     let literal = false
-    for i in 1..args.len() {
-        let word = args[i]
-        if !literal {
-            if word == "--" { literal = true; continue }
-            if word == "--help" || word.starts_with("-h") { return .None }
-            if (name == "gc" && word == "--keep-generations") || (name == "setup-caches" && word == "--apply") {
-                if result.len() == 1 { result.push(word.clone()) }
-                continue
+    let i: u64 = 1
+    while i < args.len() {
+        let word = args[i].clone()
+        i += 1
+        if !literal && word == "--" { literal = true; continue }
+        let used = result.words.len()-1
+        if literal || !option_word(word) {
+            if used >= capacity {
+                if !literal && exact_help(args, i) { return .None }
+                unexpected(page, word, false, used)?
             }
+            result.words.push(word)
+            continue
         }
-        let option = !literal && option_word(word)
-        if option || result.len()-1 >= capacity {
-            if !literal {
-                for j in i+1..args.len() {
-                    if args[j] == "--help" || args[j] == "-h" { return .None }
+        // Expand only declared short flags, leaving attached values intact.
+        if !word.starts_with("--") {
+            let j: u64 = 1
+            while j < word.len() {
+                let tail = word[j..word.len()]
+                if name == "sup" && tail.starts_with("a") { result.all = true }
+                else if name == "update" && tail.starts_with("o") { result.override = true }
+                else { break }
+                j += 1
+            }
+            if j == word.len() { continue }
+            if j > 1 { word = "-${word[j..word.len()]}" }
+        }
+        if word == "--help" || word.starts_with("-h") { return .None }
+        if (name == "gc" && word == "--keep-generations") || (name == "setup-caches" && word == "--apply") {
+            if used == 0 { result.words.push(word) }
+            continue
+        }
+        if name == "update" && word == "--override" { result.override = true; continue }
+        if name == "sup" && word == "--all" { result.all = true; continue }
+        if name == "xcode:setup" && word == "--apply" { result.apply = true; continue }
+        if name == "xcode:setup" && word == "--prompt-admin" { result.dialog = true; continue }
+        let flag = match name {
+            "sup" => "--host",
+            "agents:prepare" => "--workspace",
+            "xcode:setup" => "--install-to",
+            _ => "",
+        }
+        let short = name == "sup" && word.starts_with("-H")
+        if !flag.is_empty() && (short || word == flag || word.starts_with("$flag=")) {
+            let value = ""
+            if word == flag || word == "-H" || word == "-H=" {
+                if i == args.len() || option_word(args[i]) {
+                    if exact_help(args, i) { return .None }
+                    missing_value(page, if short || name == "sup" { "--host <HOST>" } else { "$flag <PATH>" })?
                 }
+                value = args[i].clone()
+                i += 1
+            } else {
+                let start = if !short { flag.len()+1 } else if word.starts_with("-H=") { 3 } else { 2 }
+                value = word[start..word.len()].clone()
             }
-            if option { bad_option(page, word, result.len()-1)? }
-            unexpected(page, word, false, result.len()-1)?
+            if name == "sup" { result.host = .Some(value) }
+            else if name == "agents:prepare" { result.workspace = value }
+            else { result.destination = .Some(value) }
+            continue
         }
-        result.push(word.clone())
+        if exact_help(args, i) { return .None }
+        bad_option(page, word, used)?
     }
     .Some(move result)
 }
@@ -215,13 +236,12 @@ fn run_task(family: str) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random }
         args.push(stream(0))
     }
     if args.is_empty() { die(2, help_page(family, "").trim())?; return }
-    args = expand_short_options(args)
     let name = args[0].clone()
     if name == "help" { show_topic(family, args)?; return }
     let page = help_page(family, name)
     if option_word(name) {
         let root = help_page(family, "")
-        if name == "--help" || name.starts_with("-h") || (name != "--" && task_requests_help(args)) {
+        if name == "--help" || name.starts_with("-h") || (name != "--" && exact_help(args, 1)) {
             Host.print(0, root)
             return
         }
@@ -234,20 +254,19 @@ fn run_task(family: str) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random }
         bad_option(root, name, 0)?
     }
     if page.is_empty() || name.is_empty() { unknown_topic(help_page(family, ""), name)? }
-    match task_operands(args, page)? {
-        .None => { Host.print(0, page); return },
-        .Some(words) => { args = move words },
-    }
+    let options = task_operands(args, page)? ?? { Host.print(0, page); return }
+    args = options.words.clone()
     match family {
         "prepare" => match args[0] {
-            "sup" => sup(args)?,
-            "agents:prepare" => prepare_workspace(args)?,
+            "sup" => sup(args.slice(1, args.len()), options.host, options.all)?,
+            "agents:prepare" => prepare_workspace(options.workspace)?,
             _ => die(2, "Unknown prepare task: ${args[0]}")?,
         },
+        "task" if name == "update" => update_inputs(args.slice(1, args.len()), options.override)?,
         "task" => main_task(args)?,
         "nuc" => nuc(args)?,
         "snapshot" => snapshot(args)?,
-        "macos" => setup_xcode(args)?,
+        "macos" => setup_xcode(options)?,
         "desktop" => desktop(args)?,
         _ => die(2, "Unknown task family: $family")?,
     }

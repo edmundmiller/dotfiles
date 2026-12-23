@@ -54,6 +54,20 @@ compare task search -- x y -h
 compare task search --bad -- -h
 compare task search --bad -ha
 compare task search x y --help
+compare task --bad -- -h
+compare task update --bad -- -h
+compare task update --bad -ha
+compare task update --bad -oh
+compare prepare sup --bad -- -h
+compare prepare sup --bad -ah
+compare prepare agents:prepare --workspace -- -h
+compare prepare agents:prepare foo -- -h
+compare macos xcode:setup bad extra -- -h
+compare macos xcode:setup --install-to a --install-to b
+compare macos xcode:setup --install-to=
+compare macos xcode:setup --install-to --bad
+compare macos xcode:setup --install-to a --install-to b missing.app
+compare macos xcode:setup --install-to= missing.app
 compare task search x --bad -h
 compare task unas bad extra
 compare task nuc:logs foo +5 --bad
