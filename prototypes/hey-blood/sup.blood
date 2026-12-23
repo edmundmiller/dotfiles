@@ -112,7 +112,7 @@ fn package_report(host: str, current: Map<str, str>, upstream: Map<str, str>, al
 }
 
 fn sup(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
-    let host = ""
+    let selected: Option<str> = .None
     let all = false
     let specs: Vec<str> = []
     let literal = false
@@ -124,21 +124,19 @@ fn sup(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
         if arg == "--" { literal = true; continue }
         if arg == "--all" || arg == "-a" { all = true; continue }
         if arg == "-H" || arg == "--host" || arg.starts_with("--host=") {
-            if arg.starts_with("--host=") { host = arg[7..arg.len()].clone() }
+            if arg.starts_with("--host=") { selected = .Some(arg[7..arg.len()].clone()) }
             else {
                 if i == args.len() || option_word(args[i]) { missing_value(help_page("prepare", "sup"), "--host <HOST>")? }
-                host = args[i].clone()
+                selected = .Some(args[i].clone())
                 i += 1
             }
-            if host.is_empty() { cli_error(help_page("prepare", "sup"), "the host must not be empty and an input must not be a bare !")? }
         } else if option_word(arg) { bad_option(help_page("prepare", "sup"), arg, specs.len())? }
         else { specs.push(arg) }
     }
-    if specs.contains("!") { cli_error(help_page("prepare", "sup"), "the host must not be empty and an input must not be a bare !")? }
+    if selected == .Some("") || specs.contains("!") { cli_error(help_page("prepare", "sup"), "the host must not be empty and an input must not be a bare !")? }
     let root = project_root()?
     check_flake_lock(root)?
-    if host.is_empty() { host = requested_host() }
-    host = host_alias(host)
+    let host = host_alias(selected ?? requested_host())
     let config = config_with_token()?
     let options = nix_options(config, 1)
     let target = installable(root, host, options)?

@@ -84,6 +84,12 @@ compare snapshot nuc:worktree test nuc extra
 compare nuc nuc revision bad bad extra
 compare task help -h search
 compare prepare sup --bad
+compare prepare sup --host= --host a
+compare prepare sup --host=a --host=
+compare prepare sup -H '' -Ha
+compare prepare sup --host= --bad
+compare prepare sup --host --host a
+compare prepare sup --host= --help
 compare prepare sup -H
 compare prepare sup --host=
 compare prepare agents:prepare --workspace
