@@ -1,7 +1,10 @@
 """Exercise the CLI over a local HA-protocol server, without physical devices."""
 
+from contextlib import redirect_stdout
+import io
 import json
 import os
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -9,6 +12,7 @@ import threading
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 from websockets.exceptions import WebSocketException
 from websockets.sync.server import serve
@@ -55,6 +59,7 @@ class HassHealthTest(unittest.TestCase):
         self.disconnect = False
         self.received = []
         self.server_errors = []
+        self.discovery_events = []
 
         def handler(socket):
             try:
@@ -94,6 +99,9 @@ class HassHealthTest(unittest.TestCase):
                     else:
                         response["result"] = self.responses[command]
                     socket.send(json.dumps(response))
+                    if command == "zeroconf/subscribe_discovery" and not denied:
+                        for event in self.discovery_events:
+                            socket.send(json.dumps({"id": message["id"], "type": "event", "event": event}))
             except (
                 AssertionError,
                 OSError,
@@ -177,6 +185,66 @@ class HassHealthTest(unittest.TestCase):
         code, result = self.invoke("marketplace-inventory")
         self.assertEqual(code, 2)
         self.assertEqual(result["status"], "unknown")
+
+    def test_network_discovery_reports_identity_and_address_changes_without_writes(self):
+        self.responses["config_entries/get"] = [
+            {"entry_id": "vacuum", "domain": "roomba", "state": "setup_retry"},
+            {"entry_id": "printer", "domain": "brother", "state": "setup_retry"},
+        ]
+        self.responses["zeroconf/subscribe_discovery"] = None
+        saved = {"data": {"entries": [
+            {"entry_id": "vacuum", "domain": "roomba", "unique_id": "private-robot-id",
+             "data": {"host": "192.168.40.3", "password": "private credential"}},
+            {"entry_id": "printer", "domain": "brother", "unique_id": "private-serial",
+             "data": {"host": "192.168.40.31"}},
+        ]}}
+        robot_name = "irobot-private-robot-id._amzn-alexa._tcp.local."
+        self.discovery_events = [{"add": [
+            {"name": robot_name, "type": "_amzn-alexa._tcp.local.", "ip_addresses": ["192.168.40.30"]},
+            {"name": "roomba-private-robot-id._amzn-alexa._tcp.local.",
+             "type": "_amzn-alexa._tcp.local.", "ip_addresses": ["192.168.40.32"]},
+            # A prefix-only identity match must not count.
+            {"name": "irobot-private-robot-id-other._amzn-alexa._tcp.local.",
+             "type": "_amzn-alexa._tcp.local.", "ip_addresses": ["192.168.40.3"]},
+            {"name": "Brother private printer._printer._tcp.local.", "type": "_printer._tcp.local.",
+             "properties": {"serial": "PRIVATE-SERIAL", "private": "private credential"},
+             "ip_addresses": ["192.168.40.31", "8.8.8.8", "fd00::31"]},
+            {"name": "Brother other._printer._tcp.local.", "type": "_printer._tcp.local.",
+             "properties": {"serial": "private-other"}, "ip_addresses": ["192.168.40.32"]},
+        ]}, {"remove": [{"name": robot_name}]}]
+        output = io.StringIO()
+        original_open = Path.open
+
+        def storage(path, *args, **kwargs):
+            if str(path) == "/var/lib/hass/.storage/core.config_entries":
+                self.assertEqual(args, ())  # Never open the saved entries for writing.
+                self.assertEqual(kwargs, {})
+                return io.StringIO(json.dumps(saved))
+            return original_open(path, *args, **kwargs)
+
+        # Exercise the public CLI and real WebSocket exchange, substituting only
+        # the fixed private storage read. No test-only path option in production.
+        with patch.object(Path, "open", autospec=True, side_effect=storage), \
+                patch.dict(os.environ, {"HASS_TOKEN": "fixture-token"}), \
+                patch.object(sys, "argv", [str(CLI), "network-discovery", "--url", self.url, "--json"]), \
+                redirect_stdout(output), self.assertRaises(SystemExit) as exit_result:
+            runpy.run_path(str(CLI), run_name="__main__")
+        self.assertEqual(exit_result.exception.code, 0)
+        exported = output.getvalue()
+        for private in ("private", "fixture-token", "192.168.", "8.8.8.8", "fd00::"):
+            self.assertNotIn(private, exported.replace("other_private_address_present", ""))
+        report = json.loads(exported)
+        self.assertEqual(report["entries"][0]["identity_matched_services"], [
+            {"at_saved_address": False, "other_private_address_present": True},
+        ])
+        self.assertEqual(report["entries"][0]["candidate_services"], 2)
+        self.assertEqual(report["entries"][1]["identity_matched_services"], [
+            {"at_saved_address": True, "other_private_address_present": False},
+        ])
+        self.assertFalse(report["event_limit_reached"])
+        self.assertEqual([request["type"] for request in self.received], [
+            "config_entries/get", "zeroconf/subscribe_discovery",
+        ])
 
     def test_homekit_identity_filters_other_devices_and_private_fields(self):
         self.responses["config_entries/get"][0].update(domain="homekit_controller", state="setup_retry")

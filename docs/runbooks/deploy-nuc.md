@@ -332,6 +332,16 @@ covered by the passive socket snapshot. The existing
 `ha_lifecycle_and_roomba_events` field also retains Brother failures so unrelated
 events cannot crowd them out. Nothing edits `.storage`.
 
+For changed-address investigations, `network_discovery=true` additionally observes
+HA's existing discovery API for five seconds, capped at 512 events. It exports
+only Roomba/Brother candidate counts and whether advertisements match saved
+addresses or identities. Roomba names must match the complete saved identifier;
+Brother identity matches require an advertised serial. Neither a name nor an
+address alone establishes identity. Missing advertisements do not prove a device
+is offline. HA may resolve incomplete cached advertisements; this branch starts
+no config flow, scan, reload or address rewrite and exports no private endpoints.
+It defaults off and leaves the normal health checks unchanged.
+
 The diagnostic prefers `/run/agenix/ha-service-token`. Before that rename is
 activated on the host, it uses the existing `/run/agenix/ha-hermes-token` only
 when the new file is absent. It logs the selected path, never the token, and

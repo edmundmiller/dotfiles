@@ -5,6 +5,7 @@
 """Home Assistant health, private-data-filtered traces and explicit HomeKit retry."""
 
 import argparse
+import ipaddress
 import json
 import math
 import os
@@ -378,6 +379,88 @@ def health(ha, args, now):
     }
 
 
+def network_discovery(ha, now):
+    """Observe existing HA discovery for five seconds; never start config flows."""
+    with Path("/var/lib/hass/.storage/core.config_entries").open() as source:
+        saved = json.load(source)["data"]["entries"]
+    entries = {entry["entry_id"]: entry for entry in ha.request("config_entries/get")}
+    ha.request("zeroconf/subscribe_discovery")
+    subscription_id = ha.request_id
+    services = {}
+    deadline = time.monotonic() + 5
+    events = 0
+    while events < 512:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            message = json.loads(ha.socket.recv(timeout=min(1, remaining)))
+        except TimeoutError:
+            continue
+        if message.get("id") != subscription_id or message.get("type") != "event":
+            raise InspectionError("Unexpected discovery response.")
+        events += 1
+        for service in message["event"].get("add", []):
+            services[service["name"]] = service
+        for service in message["event"].get("remove", []):
+            services.pop(service["name"], None)
+
+    def private_addresses(values):
+        result = set()
+        for value in values:
+            try:
+                address = ipaddress.ip_address(value)
+            except ValueError:
+                continue
+            if address.version == 4 and any(address in ipaddress.ip_network(cidr)
+                    for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
+                result.add(str(address))
+        return result
+
+    report = []
+    for saved_entry in saved:
+        domain = saved_entry["domain"]
+        if domain not in {"brother", "roomba"}:
+            continue
+        entry = entries.get(saved_entry["entry_id"])
+        if not entry or entry["domain"] != domain or entry.get("disabled_by") or entry.get("source") == "ignore":
+            continue
+        host = saved_entry["data"].get("host", "")
+        identity = saved_entry.get("unique_id")
+        candidates = [service for service in services.values()
+                      if (domain == "brother" and service["type"] == "_printer._tcp.local."
+                          and service["name"].lower().startswith("brother"))
+                      or (domain == "roomba" and service["type"] == "_amzn-alexa._tcp.local."
+                          and service["name"].lower().startswith(("irobot-", "roomba-")))]
+        matched = []
+        for service in candidates:
+            if not identity:
+                continue
+            if domain == "roomba":
+                matches = service["name"].lower() in {
+                    f"{prefix}-{identity}._amzn-alexa._tcp.local.".lower()
+                    for prefix in ("irobot", "roomba")
+                }
+            else:
+                matches = str(identity).lower() in {
+                    str(service.get("properties", {}).get(key, "")).lower()
+                    for key in ("serial", "serialnumber", "serial_number")
+                }
+            if matches:
+                addresses = private_addresses(service.get("ip_addresses", []))
+                matched.append({"at_saved_address": host in addresses,
+                                "other_private_address_present": bool(addresses - {host})})
+        report.append({"entry_id": saved_entry["entry_id"], "domain": domain,
+                       "state": entry["state"], "saved_address_supported": bool(private_addresses([host])),
+                       "candidate_services": len(candidates),
+                       "saved_address_advertised": any(host in private_addresses(service.get("ip_addresses", []))
+                                                       for service in candidates),
+                       "identity_matched_services": matched})
+    return {"schema_version": 1, "observed_at": now.isoformat(), "status": "ok",
+            "entries": report, "event_limit_reached": events == 512,
+            "coverage": "Bounded HA discovery observations only. Missing advertisements do not prove a device is offline. Brother identity matches require an advertised serial; names and addresses alone are not identity proof. No flows, reloads, scans or configuration changes requested; HA may resolve incomplete cached advertisements. Addresses, names, serials and credentials stay on-host."}
+
+
 def homekit_entry(ha, args, token, now):
     """Identify one HomeKit device; reload only on explicit opt-in and failed state."""
     def entry():
@@ -473,6 +556,10 @@ def parser():
     commands.add_parser(
         "marketplace-inventory", parents=[common],
         help="Read installed Marketplace repositories and retained critical removals without writes.",
+    )
+    commands.add_parser(
+        "network-discovery", parents=[common],
+        help="Observe Roomba/Brother discovery without changing their entries or exporting endpoints.",
     )
     status = commands.add_parser(
         "health",
@@ -584,10 +671,12 @@ def run(args):
                 "HA rejected the token; supply a valid token through HASS_TOKEN or --token-file."
             )
         now = datetime.now(UTC)
-        if args.command in ("marketplace-inventory", "homekit-entry"):
+        if args.command in ("marketplace-inventory", "homekit-entry", "network-discovery"):
             try:
                 if args.command == "marketplace-inventory":
                     return marketplace_inventory(ha, now)
+                if args.command == "network-discovery":
+                    return network_discovery(ha, now)
                 return homekit_entry(ha, args, token, now)
             except InspectionError as error:
                 return {"schema_version": 1, "status": "unknown", "error": str(error)}
