@@ -47,7 +47,7 @@ test "metadata accepts valid fields and nested patch paths" {
         assert data.patches.len() == 1
         assert data.checks.len() == 1
         std.sys.write_text("/repo/packages/demo/package-harness.json", "{\"source\":\"/tmp/upstream\",\"ref\":\"v1\",\"patches\":[\"patches/nested/fix.patch\"],\"checks\":[[\"true\"]],\"unexpected\":true}")?
-        let extra_rejected = try { load_metadata(Unit { group: "packages", name: "demo", path: "/repo/packages/demo" })?; false } catch { std.Malformed { .. } => true, std.json.Bad { .. } => true, std.sys.IoError { .. } => false, std.NotFound { .. } => false }
+        let extra_rejected = try { load_metadata(Unit { group: "packages", name: "demo", path: "/repo/packages/demo" })?; false } catch { std.Malformed { .. } => true, MetadataError.Schema => true, MetadataError.Invalid => true, std.json.Bad { .. } => true, std.sys.IoError { .. } => false, std.NotFound { .. } => false }
         assert extra_rejected
     }
 }
@@ -56,7 +56,7 @@ test "metadata rejects patch traversal" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/repo/packages/demo")?
         std.sys.write_text("/repo/packages/demo/package-harness.json", "{\"source\":\"/tmp/upstream\",\"ref\":\"v1\",\"patches\":[\"../escape.patch\"],\"checks\":[[\"true\"]]}")?
-        let rejected = try { load_metadata(Unit { group: "packages", name: "demo", path: "/repo/packages/demo" })?; false } catch { std.Malformed { .. } => true, std.json.Bad { .. } => false, std.sys.IoError { .. } => false, std.NotFound { .. } => false }
+        let rejected = try { load_metadata(Unit { group: "packages", name: "demo", path: "/repo/packages/demo" })?; false } catch { std.Malformed { .. } => true, MetadataError.Schema => false, MetadataError.Invalid => true, std.json.Bad { .. } => false, std.sys.IoError { .. } => false, std.NotFound { .. } => false }
         assert rejected
     }
 }
