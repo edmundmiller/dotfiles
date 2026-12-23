@@ -140,6 +140,10 @@ CHECKS = {
         "lib/patches.nix",
         "modules/_tests/patched-module/*",
     ],
+    "package-harness-blood-tests": [
+        "packages/package-harness/*",
+        "prototypes/hey-blood/default.nix",
+    ],
     "package-harness-tests": [
         "packages/package-harness/*",
         "packages/*/default.nix",

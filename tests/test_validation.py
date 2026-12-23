@@ -103,6 +103,9 @@ class ValidationTests(unittest.TestCase):
             "packages/nuc-rollout/test.bash": {"nuc-rollout-tests"},
             "bin/prune-nuc-deploy-snapshots": {"hey-native"},
             "bin/write-nuc-deploy-revision": {"hey-native", "nuc-deployment-provenance"},
+            "prototypes/hey-blood/agent-run/receipt_create.blood": {"agent-run-tests", "hey-native"},
+            "packages/hey/oracle/agent-run": {"agent-run-tests"},
+            "packages/package-harness/blood/src/app.blood": {"package-harness-tests", "package-harness-blood-tests"},
             "bin/hey.d/agent/start": {"agent-run-tests", "hey-mise-tests", "validation-tests"},
         }
         for path, required in cases.items():

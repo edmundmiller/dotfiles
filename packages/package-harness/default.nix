@@ -6,42 +6,34 @@
   python3,
   symlinkJoin,
   writeShellApplication,
+  bloodNames ? false,
 }:
 let
   inherit ((import ../../prototypes/hey-blood { inherit pkgs; })) blood;
-  bloodHarness = import ./blood/default.nix {
-    inherit
-      blood
-      bun
-      git
-      lib
-      python3
-      symlinkJoin
-      writeShellApplication
-      ;
-    inherit (pkgs) clang;
-    inherit (pkgs) runCommand;
-  };
+  app = pkgs.callPackage ./blood { inherit blood; };
+  suffix = lib.optionalString bloodNames "-blood";
   command =
-    name: verb: runtimeInputs:
+    verb: runtimeInputs:
     writeShellApplication {
-      inherit name runtimeInputs;
+      name = verb + suffix;
+      inherit runtimeInputs;
       text = ''
-        exec ${bloodHarness.app}/bin/package-harness-blood ${verb} "$@"
+        exec ${app}/bin/package-harness-blood ${verb} "$@"
       '';
     };
 in
 symlinkJoin {
-  name = "package-harness-1.0.0";
+  name = "package-harness${suffix}-1.0.0";
   paths = [
-    (command "pkg-list" "pkg-list" [ ])
-    (command "pkg-check" "pkg-check" [
+    (command "pkg-list" [ ])
+    (command "pkg-check" [
       bun
       git
       python3
     ])
-    (command "pkg-audit" "pkg-audit" [ ])
-  ];
+    (command "pkg-audit" [ ])
+  ]
+  ++ lib.optional bloodNames app;
   meta = {
     description = "Read-only package maintainer checks";
     license = lib.licenses.mit;

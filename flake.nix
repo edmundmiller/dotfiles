@@ -333,9 +333,7 @@
         packages."${linuxSystem}" =
           let
             callPackageWithInputs = lib.callPackageWith (pkgs // { inherit inputs; });
-            packageHarnessBlood = callPackageWithInputs ./packages/package-harness/blood/default.nix {
-              inherit ((import ./prototypes/hey-blood { inherit pkgs; })) blood;
-            };
+            packageHarnessBlood = callPackageWithInputs ./packages/package-harness { bloodNames = true; };
           in
           builtins.removeAttrs (mapModules ./packages (p: callPackageWithInputs p { })) [
             "airband"
@@ -367,9 +365,7 @@
         packages."${darwinSystem}" =
           let
             callPackageWithInputs = lib.callPackageWith (darwinPkgs // { inherit inputs; });
-            packageHarnessBlood = callPackageWithInputs ./packages/package-harness/blood/default.nix {
-              inherit ((import ./prototypes/hey-blood { pkgs = darwinPkgs; })) blood;
-            };
+            packageHarnessBlood = callPackageWithInputs ./packages/package-harness { bloodNames = true; };
           in
           mapModules ./packages (p: callPackageWithInputs p { })
           // {
@@ -1106,18 +1102,13 @@
                     nativeBuildInputs = [
                       pkgs.git
                       pkgs.python3
-                      self.packages.${system}.package-harness-blood
                     ];
+                    BLOOD_PKG_LIST = "${self.packages.${system}.package-harness}/bin/pkg-list";
+                    BLOOD_PKG_CHECK = "${self.packages.${system}.package-harness}/bin/pkg-check";
+                    BLOOD_PKG_AUDIT = "${self.packages.${system}.package-harness}/bin/pkg-audit";
+                    PYTHON_HARNESS = ./packages/package-harness/package_harness.py;
                   }
                   ''
-                    export BLOOD_PKG_LIST="$PWD/bin/pkg-list-blood"
-                    export BLOOD_PKG_CHECK="$PWD/bin/pkg-check-blood"
-                    export BLOOD_PKG_AUDIT="$PWD/bin/pkg-audit-blood"
-                    export PYTHON_HARNESS=${./packages/package-harness/package_harness.py}
-                    mkdir -p bin
-                    ln -s ${self.packages.${system}.package-harness-blood}/bin/pkg-list-blood bin/pkg-list-blood
-                    ln -s ${self.packages.${system}.package-harness-blood}/bin/pkg-check-blood bin/pkg-check-blood
-                    ln -s ${self.packages.${system}.package-harness-blood}/bin/pkg-audit-blood bin/pkg-audit-blood
                     python3 ${./packages/package-harness/blood/wrapper_tests.py}
                     touch "$out"
                   '';
