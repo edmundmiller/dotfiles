@@ -71,6 +71,8 @@ pkgs.stdenvNoCC.mkDerivation {
       ./dispatch_tests.blood
       ./freshness.blood
       ./freshness_tests.blood
+      ./freshness_policy_tests.blood
+      ./freshness_runtime.blood
       ./fixtures
       ./acceptance
       ./policy_tests.blood
@@ -107,8 +109,6 @@ pkgs.stdenvNoCC.mkDerivation {
     export HEY_VERIFY_SOURCE=${verify}
     export HOME="$TMPDIR/home"
     mkdir -p "$HOME" "$out/bin"
-    export HEY_BUILD_PYTHON=${lib.getExe pkgs.python3}
-    export HEY_BUILD_FRESHNESS=${../../packages/hey/freshness.py}
     export HEY_HEADERS=${
       lib.fileset.toSource {
         root = ../../packages/hey;

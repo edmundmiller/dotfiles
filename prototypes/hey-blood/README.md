@@ -14,10 +14,13 @@ bin/hey-task search --help
 nix build --no-link .#checks.aarch64-darwin.{hey-native,hey-mise-tests}
 ```
 
-The dispatcher still runs the existing isolated Python freshness advisory;
-agent-run and other external workers keep their original interpreters. Bend
-is not required to build or run the candidate. Its original derivation and
-Python regression suite remain a separate `hey-bend-reference` check.
+The dispatcher now runs the Blood freshness advisory in an isolated child;
+agent-run and other external workers keep their original interpreters. The
+Python implementation remains the regression oracle and production entrypoints
+outside this prototype are unchanged. Run its focused suite with
+`python3 -B packages/hey/test_freshness.py`. Bend is not required to build or run
+the candidate; its original derivation remains a separate
+`hey-bend-reference` check.
 
 The standalone expression reads the checkout's locked nixpkgs input. It pins
 Blood 0.0.19 and its matching standard library from the same release archive.
@@ -26,20 +29,20 @@ commands for trials: the dispatcher runs real tasks with normal privileges.
 
 ## Run the Blood tests
 
-The Nix build runs both suites. For local iteration with Blood 0.0.19, Clang
-Git, Python and GNU coreutils, from the dotfiles root:
+The Nix build runs the Blood policy and acceptance suites. For local iteration
+with Blood 0.0.19 and Clang, from the dotfiles root:
 
 ```sh
-(cd prototypes/hey-blood && blood pkg fetch && blood test)
-out=$(mktemp -d)
-bash prototypes/hey-blood/build "$out/bin" /unused/mise all
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+bash prototypes/hey-blood/build "$tmp/bin" /unused/mise all
 ```
 
-The first command checks policies and bounded models. The second builds the
-controllers, then runs the separate `acceptance/` package against those binaries
-with temporary directories, fake host tools and local-only Git remotes. Keep the Python suites
-as comparison tests until each scenario has equivalent Blood coverage.
-Neither a model verdict nor a passing fixture proves real host effects.
+This builds the controllers and runs the policy, bounded-model and separate
+`acceptance/` suites against those binaries with temporary directories, fake host
+tools and local-only Git remotes. Keep the Python suite as the behavioral oracle
+and comparison test until each scenario has equivalent Blood coverage. Neither a
+model verdict nor a passing fixture proves real host effects.
 
 ## Compare against Bend
 
@@ -55,13 +58,16 @@ HEY_TEST_DISPATCH_BUILD="$PWD/prototypes/hey-blood/build" python3 -B packages/he
 
 Both commands build against temporary mise fixtures, including executables with
 unusual path bytes. The Blood build runs `blood test`, `check` and `lint` in a
-fresh directory before emitting a static library and its C header.
+fresh directory before emitting a static library and its C header. Freshness
+acceptance covers shared-worktree cache expiry, offline refresh recovery, active
+revision metadata and fallback parsing, and bounded transport cleanup.
 
 A standalone Blood `main` lost inherited ignored SIGBUS and SIGSEGV dispositions
 in the signal probes. With a C entry point and a Blood export the probes pass on
 Apple Silicon. Blood writes an index for each output word; C checks the indices,
-uses the original argv bytes, runs the advisory and calls `execv` on the pinned
-path. No PATH lookup or environment reconstruction is involved.
+uses the original argv bytes, runs the native advisory in a child and calls
+`execv` on the pinned path. No PATH lookup or environment reconstruction is
+involved.
 
 ## Evidence and limits
 
@@ -71,6 +77,8 @@ mutations to listing, help insertion and operand order. The activation model
 requires exploration and controller conformance over 20 reachable states and
 25 edges including confirmed release and cleanup failure, and detects bypassing the resolved-output check. These are finite
 proofs, not symbolic results for unbounded inputs or proofs of syscall effects.
+The freshness policy model covers 33 states and 32 edges and catches a mutation
+that recommends updating dirty or feature work.
 The OS tests use disposable fixtures; no real activation is exercised.
 Apple Silicon macOS was exercised. Linux, including the 1 GiB limit test,
 still needs execution on a Linux builder.

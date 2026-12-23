@@ -2,8 +2,22 @@ namespace hey.freshness
 
 // Source warning policy, separated from Git observations so every branch is
 // testable without host state or network access.
-pub fn source_warning(root: str, knowledge: str, counts: str, branch: str, dirty: bool,
-                      ancestry_known: bool) -> Vec<str> {
+struct SourceEvidence {
+    root: str,
+    knowledge: str,
+    counts: str,
+    branch: str,
+    dirty: bool,
+    ancestry_known: bool,
+}
+
+pub fn source_warning(evidence: SourceEvidence) -> Vec<str> {
+    let root = evidence.root
+    let knowledge = evidence.knowledge
+    let counts = evidence.counts
+    let branch = evidence.branch
+    let dirty = evidence.dirty
+    let ancestry_known = evidence.ancestry_known
     let lines: Vec<str> = []
     let fields = counts.trim().replace("\t", " ").split(" ").filter { field => !field.is_empty() }
     if fields.len() != 2 { lines.push("hey: cannot compare with origin/main; run git fetch origin main when online"); return lines }

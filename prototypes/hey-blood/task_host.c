@@ -250,6 +250,69 @@ void hey_platform(void) {
   set_text(info.sysname);
 }
 
+// A nonblocking shared-worktree lock protects the advisory fetch budget.
+uint64_t hey_freshness_lock(const uint8_t *path, size_t n) {
+  char *name = terminated(path, n);
+  int fd = open(name, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+  free(name);
+  if (fd < 0) return 0;
+  if (flock(fd, LOCK_EX | LOCK_NB)) { close(fd); return 0; }
+  return (uint64_t)fd;
+}
+
+void hey_freshness_unlock(uint64_t fd) { if (fd) close((int)fd); }
+
+uint64_t hey_freshness_revision(const uint8_t *path, size_t n, uint8_t *dst, size_t capacity) {
+  char *name = terminated(path, n);
+  int fd = open(name, O_RDONLY | O_CLOEXEC);
+  free(name);
+  if (fd < 0) return 0;
+  char data[8192] = {0};
+  ssize_t size = read(fd, data, sizeof(data) - 1);
+  close(fd);
+  if (size <= 0) return 0;
+  char *field = strstr(data, "\"configurationRevision\"");
+  if (!field || !(field = strchr(field, ':'))) return 0;
+  field++;
+  while (*field == ' ' || *field == '\t' || *field == '\r' || *field == '\n') field++;
+  if (field < data || (size_t)(data + size - field) < 42 || *field++ != '"') return 0;
+  for (size_t i = 0; i < 40; i++) {
+    unsigned char c = (unsigned char)field[i];
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return 0;
+  }
+  if (field[40] != '"' || capacity < 40) return 0;
+  memcpy(dst, field, 40);
+  return 40;
+}
+
+uint8_t hey_freshness_cache_read(uint64_t fd, uint64_t *values) {
+  char data[256] = {0};
+  if (lseek((int)fd, 0, SEEK_SET) < 0) return 0;
+  ssize_t size = read((int)fd, data, sizeof(data) - 1);
+  if (size <= 0) return 0;
+  char *attempt = strstr(data, "\"attempt\"");
+  char *fresh = strstr(data, "\"fresh\"");
+  if (!attempt || !fresh) return 0;
+  attempt = strchr(attempt, ':');
+  fresh = strchr(fresh, ':');
+  if (!attempt || !fresh) return 0;
+  char *end = NULL;
+  double epoch = strtod(attempt + 1, &end);
+  if (end == attempt + 1 || epoch < 0 || epoch > (double)UINT64_MAX) return 0;
+  while (*fresh == ':' || *fresh == ' ' || *fresh == '\t') fresh++;
+  if (!strncmp(fresh, "true", 4)) values[1] = 1;
+  else if (!strncmp(fresh, "false", 5)) values[1] = 0;
+  else return 0;
+  values[0] = (uint64_t)epoch;
+  return 1;
+}
+
+uint8_t hey_freshness_cache_write(uint64_t fd, uint64_t attempt, uint8_t fresh) {
+  if (ftruncate((int)fd, 0) || lseek((int)fd, 0, SEEK_SET) < 0) return 0;
+  return dprintf((int)fd, "{\"attempt\":%llu,\"fresh\":%s}",
+    (unsigned long long)attempt, fresh ? "true" : "false") > 0;
+}
+
 uint8_t hey_executable(const uint8_t *path, size_t n) {
   char *s = terminated(path, n);
   struct stat info;
@@ -433,6 +496,7 @@ uint8_t hey_spawn(const uint8_t *words, size_t n, uint8_t mode,
   return status;
 }
 
+#ifndef HEY_NO_MAIN
 int main(int argc, char **argv) {
   hey_status_start(argc, argv);
   for (int i = 1; i < argc; i++) {
@@ -447,3 +511,4 @@ int main(int argc, char **argv) {
   clear_streams();
   hey_status_exit(result ? result - 1 : 126);
 }
+#endif

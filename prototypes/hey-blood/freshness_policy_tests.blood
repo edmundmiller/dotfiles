@@ -1,0 +1,62 @@
+namespace hey.freshness.tests
+
+@derive(Copy, Eq, Hash)
+priv struct PolicyCase { index: u64 }
+
+@derive(Copy)
+priv enum PolicyMutation { None, AlwaysRecommend }
+
+@derive(Copy)
+priv struct PolicyModel { mutation: PolicyMutation }
+
+impl verify.Model<PolicyCase, u64> for PolicyModel {
+    fn init(_m: Self, mut out: Vec<PolicyCase>) { out.push(PolicyCase { index: 32 }) }
+    fn actions(_m: Self, s: PolicyCase, mut out: Vec<u64>) {
+        if s.index == 32 { for i in 0..32 { out.push(i) } }
+    }
+    fn step(_m: Self, s: PolicyCase, action: u64) -> Option<PolicyCase> {
+        if s.index == 32 && action < 32 { .Some(PolicyCase { index: action }) } else { .None }
+    }
+    fn check(m: Self, s: PolicyCase, mut broken: Vec<verify.FailureId>) {
+        if s.index == 32 { return }
+        let branch = if s.index % 2 == 0 { "main" } else { "feature" }
+        let ahead = (s.index / 2) % 2 == 1
+        let behind = (s.index / 4) % 2 == 1
+        let dirty = (s.index / 8) % 2 == 1
+        let ancestry = (s.index / 16) % 2 == 1
+        let ahead_count: u64 = if ahead { 1 } else { 0 }
+        let behind_count: u64 = if behind { 1 } else { 0 }
+        let counts = "$ahead_count $behind_count"
+        let lines = hey.freshness.source_warning(hey.freshness.SourceEvidence {
+            root: "/checkout", knowledge: "origin/main", counts, branch: branch.clone(), dirty, ancestry_known: ancestry,
+        })
+        let recommended = false
+        for i in 0..lines.len() {
+            if lines[i].contains("to update explicitly") { recommended = true }
+        }
+        if m.mutation is .AlwaysRecommend && behind { recommended = true }
+        let expected = behind && ancestry && branch == "main" && !dirty && !ahead
+        if recommended != expected {
+            broken.push(verify.FailureId.invariant("freshness-policy", .Custom("wrong update recommendation")))
+        }
+    }
+}
+
+impl verify.Named<u64> for PolicyModel {
+    fn action_name(_m: Self, action: u64) -> str { "case $action" }
+}
+
+priv fn explore_policy(mutation: PolicyMutation) -> verify.Proof<u64> {
+    verify.spec<PolicyModel, PolicyCase, u64>(PolicyModel { mutation }).try_explore(.{ name: "freshness source policy" }).verdict
+}
+
+test "bounded source policy proves update recommendation only for clean main" {
+    let proof = explore_policy(.None)
+    assert proof is .Proved { stats: .Graph { states, edges, .. } } && states == 33 && edges == 32
+}
+
+test "a mutation recommending updates to dirty or feature work is detected" {
+    let proof = explore_policy(.AlwaysRecommend)
+    verify.breaks("mutated freshness policy", proof,
+        .{ op: .Some("freshness-policy"), kind: .Some(.Custom("wrong update recommendation")) }).assert_caught()
+}

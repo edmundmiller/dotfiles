@@ -10,7 +10,7 @@ suite=$(mktemp -d)
 trap 'rm -rf "$work" "$suite"' EXIT
 family=${3:-dispatcher}
 case "$family" in
-    dispatcher) cp "$source_dir"/{package,dispatch,dispatch_tests,freshness,freshness_tests}.blood "$work/" ;;
+    dispatcher) cp "$source_dir"/{package,dispatch,dispatch_tests,freshness,freshness_tests,freshness_policy_tests,freshness_runtime}.blood "$work/" ;;
     all|task|prepare|desktop|macos|nuc|snapshot) cp "$source_dir"/*.blood "$work/" ;;
     *) echo "unknown task family: $family" >&2; exit 2 ;;
 esac
@@ -42,11 +42,13 @@ define_path() {
     define_path HEY_ROM "${HEY_BUILD_ROM:-rom}"
     define_path HEY_MV "$move"
     define_path HEY_MISE "$mise"
-    define_path HEY_PYTHON "${HEY_BUILD_PYTHON:-$(command -v python3)}"
-    define_path HEY_FRESHNESS "${HEY_BUILD_FRESHNESS:-$source_dir/../../packages/hey/freshness.py}"
 } > "$work/paths.h"
 cd "$work"
+# Effectful FFI entrypoints are compiled and checked, while the model test lane
+# loads only pure policy modules (Blood's model engine rejects host effects).
+mv freshness_runtime.blood "$suite/freshness_runtime.blood"
 blood test dispatch.blood freshness.blood ./*_tests.blood
+mv "$suite/freshness_runtime.blood" .
 blood check
 sources=()
 for file in ./*.blood; do
@@ -60,7 +62,7 @@ link_task() {
         "$source_dir/task_host.c" dispatch.a -o "$2" -pthread -lm -ldl
 }
 if [[ $family == dispatcher ]]; then
-    clang -O2 -I. "$source_dir/launcher.c" dispatch.a -o "$output" -pthread -lm -ldl
+    clang -O2 -DHEY_NO_MAIN -I. -I"${HEY_HEADERS:-$source_dir/../../packages/hey}" "$source_dir/launcher.c" "$source_dir/task_host.c" dispatch.a -o "$output" -pthread -lm -ldl
 elif [[ $family == all ]]; then
     mkdir -p "$output"
     for kind in task prepare desktop macos nuc snapshot; do
@@ -72,33 +74,21 @@ elif [[ $family == all ]]; then
     # Exercise the production launcher against pinned, disposable targets.
     fixture_dispatch() {
         define_path HEY_MISE "$2" > paths.h
-        define_path HEY_PYTHON "${3:-/bin/true}" >> paths.h
-        define_path HEY_FRESHNESS "${4:-/unused}" >> paths.h
-        clang -O2 -I. "$source_dir/launcher.c" dispatch.a -o "$suite/bin/$1" -pthread -lm -ldl
+        define_path HEY_ROM "${HEY_BUILD_ROM:-rom}" >> paths.h
+        define_path HEY_MV /usr/bin/false >> paths.h
+        clang -O2 -DHEY_NO_MAIN -I. -I"${HEY_HEADERS:-$source_dir/../../packages/hey}" "$source_dir/launcher.c" "$source_dir/task_host.c" dispatch.a -o "$suite/bin/$1" -pthread -lm -ldl
     }
-    launch="$work/launcher"
-    mkdir "$launch"
-    cp dispatch.blood "$launch/"
-    printf 'Package { name: "hey", ffi: Ffi { symbols: ["hey_dispatch"] } }\n' > "$launch/package.blood"
-    pushd "$launch" >/dev/null
-    blood build hey --emit staticlib --emit-header dispatch.h -o dispatch.a
     target="$suite/"$'mise "\\\n\ré'
     printf '%s\n' '#!/bin/sh' 'printf "%s\\0" "$@"' > "$target"
     chmod +x "$target"
     clang -O2 -Wall -Wextra "$source_dir/fixtures/exec.c" -o "$suite/bin/state"
     fixture_dispatch forward "$suite/bin/state"
-    # Redirect only the active system observation; never inspect the build host.
-    awk '/^CURRENT_SYSTEM = / { $0 = "CURRENT_SYSTEM = Path(os.environ[\"HOME\"]) / \"active\""; seen++ }
-         { print } END { if (seen != 1) exit 1 }' \
-        "${HEY_BUILD_FRESHNESS:-$source_dir/../../packages/hey/freshness.py}" > "$suite/bin/advisory.py"
-    fixture_dispatch advisory "$suite/bin/state" "${HEY_BUILD_PYTHON:-$(command -v python3)}" "$suite/bin/advisory.py"
+    fixture_dispatch advisory "$suite/bin/state"
     fixture_dispatch route "$target"
     fixture_dispatch missing "$suite/no-such-mise"
     printf '%s\n' 'echo forbidden' > "$suite/invalid"
     chmod +x "$suite/invalid"
     fixture_dispatch invalid "$suite/invalid"
-    popd >/dev/null
-    rm -rf "$launch"
     # Rebuild after linking production binaries: probes never enter the package.
     cp "$source_dir/fixtures/safety.blood" .
     blood lint safety.blood
