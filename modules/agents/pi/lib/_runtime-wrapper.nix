@@ -54,8 +54,12 @@ pkgs.stdenvNoCC.mkDerivation {
     ''}
 
     if [ -x "$out/bin/pi" ]; then
-      substituteInPlace "$out/bin/pi" \
-        --replace-fail "${pkgs.llm-agents.pi}/libexec/pi/pi" "$out/libexec/pi/pi"
+      # Standalone packages need their re-signed runtime; upstream's Node
+      # launcher instead keeps its immutable lib/pi assets in the source package.
+      if [ -x "$out/libexec/pi/pi" ]; then
+        substituteInPlace "$out/bin/pi" \
+          --replace-fail "${pkgs.llm-agents.pi}/libexec/pi/pi" "$out/libexec/pi/pi"
+      fi
 
       wrapProgram "$out/bin/pi" \
         --run ${lib.escapeShellArg "${piSecretPreflightScript}"} \

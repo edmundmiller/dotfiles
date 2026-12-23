@@ -2,19 +2,13 @@
 # /// script
 # dependencies = []
 # ///
-"""Refresh only Pi's version, source hash, and npm dependency lock/hash."""
+"""Pin an exact upstream Pi flake release without changing other agent inputs."""
 
 import argparse
-import base64
-import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
-import tarfile
-import tempfile
-from urllib.request import urlopen
 
 
 def main():
@@ -25,51 +19,37 @@ def main():
     if not re.fullmatch(r"\d+\.\d+\.\d+", args.version):
         parser.error("version must be an exact stable release, for example 1.5.0")
 
-    hashes_path = args.directory / "hashes.json"
-    current = json.loads(hashes_path.read_text())
-    if args.version == current["version"]:
+    directory = args.directory.resolve()
+    harness_path = directory / "package-harness.json"
+    harness = json.loads(harness_path.read_text())
+    current = harness["ref"].removeprefix("v")
+    if args.version == current:
         print(f"Pi {args.version} is already pinned; continuing to rebuild.")
         return
-    if tuple(map(int, args.version.split("."))) < tuple(map(int, current["version"].split("."))):
-        parser.error(f"refusing to downgrade Pi from {current['version']} to {args.version}")
+    if tuple(map(int, args.version.split("."))) < tuple(map(int, current.split("."))):
+        parser.error(f"refusing to downgrade Pi from {current} to {args.version}")
 
-    url = f"https://registry.npmjs.org/@earendil-works/pi-coding-agent/-/pi-coding-agent-{args.version}.tgz"
-    with tempfile.TemporaryDirectory(prefix="pi-update-") as tmp:
-        work = Path(tmp)
-        with urlopen(url, timeout=60) as response:
-            tarball = response.read()
-        archive = work / "package.tgz"
-        archive.write_bytes(tarball)
-        with tarfile.open(archive) as package:
-            package.extractall(work, filter="data")
-        package_dir = work / "package"
-        manifest = json.loads((package_dir / "package.json").read_text())
-        if manifest["version"] != args.version:
-            parser.error("downloaded package version does not match the requested release")
+    root = directory.parent.parent
+    flake_path = root / "flake.nix"
+    lock_path = root / "flake.lock"
+    flake, count = re.subn(
+        r'pi\.url = "github:earendil-works/pi/(?:stable|v\d+\.\d+\.\d+)";',
+        f'pi.url = "github:earendil-works/pi/v{args.version}";',
+        flake_path.read_text(),
+    )
+    if count != 1:
+        parser.error("Pi update: expected exactly one upstream Pi input in flake.nix")
 
-        # Generate the same registry lock format used by llm-agents.nix.
-        (package_dir / "npm-shrinkwrap.json").unlink(missing_ok=True)
-        subprocess.run(
-            ["npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"],
-            cwd=package_dir,
-            check=True,
-        )
-        lock = package_dir / "package-lock.json"
-        result = subprocess.run(
-            ["prefetch-npm-deps", str(lock)],
-            env=os.environ | {"NPM_FETCHER_VERSION": "2"},
-            text=True,
-            stdout=subprocess.PIPE,
-            check=True,
-        )
-        hashes = {
-            "version": args.version,
-            "sourceHash": "sha256-" + base64.b64encode(hashlib.sha256(tarball).digest()).decode(),
-            "npmDepsHash": result.stdout.strip(),
-        }
-        # Do not change either source file until the download, lock, and hash succeed.
-        (args.directory / "package-lock.json").write_text(lock.read_text())
-        hashes_path.write_text(json.dumps(hashes, indent=2) + "\n")
+    originals = {path: path.read_bytes() for path in (flake_path, lock_path, harness_path)}
+    try:
+        flake_path.write_text(flake)
+        subprocess.run(["nix", "flake", "lock", str(root)], check=True)
+        harness["ref"] = f"v{args.version}"
+        harness_path.write_text(json.dumps(harness, indent=2) + "\n")
+    except BaseException:
+        for path, content in originals.items():
+            path.write_bytes(content)
+        raise
     print(f"Pinned Pi {args.version}. Rebuild through hey re to activate it.")
 
 

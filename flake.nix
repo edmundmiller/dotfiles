@@ -102,10 +102,13 @@
       flake = false;
     };
 
+    # Keep Pi's official build and dependencies together; the lock pins stable.
+    pi.url = "github:earendil-works/pi/stable";
+
     llm-agents.url = "github:numtide/llm-agents.nix";
     llm-agents.inputs.systems.follows = "systems";
     # Newer llm-agents revision for agents upgraded ahead of the shared input
-    # (overlays/codex and overlays/pi). It keeps its own nixpkgs so those
+    # (overlays/codex). It keeps its own nixpkgs so those
     # packages still substitute from cache.numtide.com. Bump the rev here, then
     # run `nix flake lock`.
     llm-agents-edge.url = "github:numtide/llm-agents.nix/2add2fd83bf01a23357d401ba24155e35d9d93d2";
