@@ -129,6 +129,10 @@ on:
         description: Restart Bluetooth once before HA diagnostics (requires explicit approval)
         default: false
         type: boolean
+      network_discovery:
+        description: Observe HA Roomba/Brother discovery for five seconds without config-entry changes
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -1337,6 +1341,23 @@ jobs:
             fi
             printf "ha_diagnostic_token_file=%s\n" "$token_file" >&2
             exec sudo -n uv run --no-project --script - marketplace-inventory \
+              --url http://127.0.0.1:8123 --token-file "$token_file" --json
+          ' < modules/services/hass/hass-health.py | jq .
+      - name: Observe Roomba and Brother discovery without config-entry changes
+        if: inputs.operation == 'ha-diagnostics' && inputs.network_discovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Existing HA discovery only; no config flow, reload or address rewrite.
+          # shellcheck disable=SC2016
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net '
+            set -eu
+            test "$(hostname)" = nuc
+            token_file=/run/agenix/ha-service-token
+            if ! sudo -n test -e "$token_file"; then
+              token_file=/run/agenix/ha-hermes-token
+            fi
+            exec sudo -n uv run --no-project --script - network-discovery \
               --url http://127.0.0.1:8123 --token-file "$token_file" --json
           ' < modules/services/hass/hass-health.py | jq .
       - name: Inspect retained critical entity failures without activation
