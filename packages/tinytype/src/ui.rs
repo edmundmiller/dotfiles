@@ -571,7 +571,10 @@ mod tests {
         h.until("empty list", |h| h.has_text("No protected words yet"));
         h.press("protected-word-input");
         h.type_text(" FoRm ");
-        h.until("typed word", |h| h.shows("FoRm"));
+        h.until("typed word", |h| {
+            h.shows("FoRm")
+                && h.element("protect-word").is_some_and(|button| button.focusable)
+        });
         click(&mut h, &rx, "protect-word");
         assert!(
             matches!(requests.try_recv(), Ok(Request::ProtectedWords(words)) if words == ["FoRm"])
@@ -583,7 +586,10 @@ mod tests {
         h.until("saved", |h| h.has_text("Zotero"));
         h.press("protected-word-input");
         h.type_text("FORM");
-        h.until("duplicate", |h| h.shows("FORM"));
+        h.until("duplicate", |h| {
+            h.shows("FORM")
+                && h.element("protect-word").is_some_and(|button| button.focusable)
+        });
         click(&mut h, &rx, "protect-word");
         h.until("validation", |h| h.shows("already protected"));
         assert!(requests.try_recv().is_err());
