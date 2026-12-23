@@ -1,0 +1,31 @@
+namespace hey.freshness.tests
+
+test "source warning matches clean main, divergent work and ancestry failures" {
+    let clean = hey.freshness.source_warning("/checkout", "origin/main", "0 2", "main", false, true)
+    assert clean.len() == 2
+    assert clean[0] == "hey: checkout /checkout is 2 commit(s) behind origin/main (branch main)"
+    assert clean[1] == "hey: to update explicitly: git -C '/checkout' fetch origin && git -C '/checkout' merge --ff-only origin/main"
+
+    let dirty = hey.freshness.source_warning("/checkout with spaces", "origin/main", "1 2", "feature", true, true)
+    assert dirty.len() == 2
+    assert dirty[0] == "hey: checkout /checkout with spaces is 2 commit(s) behind origin/main (branch feature, dirty checkout, 1 commit(s) ahead of origin/main)"
+    assert dirty[1] == "hey: checkout left untouched; reconcile this work with main before updating"
+
+    let detached = hey.freshness.source_warning("/checkout", "cached origin/main; refresh failed/offline", "0 2", "HEAD", false, true)
+    assert detached[0].contains("detached HEAD")
+    assert detached[0].contains("cached origin/main; refresh failed/offline")
+    assert detached[1].contains("left untouched")
+
+    let unknown = hey.freshness.source_warning("/checkout", "origin/main", "0 2", "topic", false, false)
+    assert unknown.len() == 1
+    assert unknown[0].contains("no known common ancestor")
+
+    let invalid = hey.freshness.source_warning("/checkout", "origin/main", "not-a-count", "main", false, true)
+    assert invalid.len() == 1 && invalid[0].contains("cannot compare")
+    assert hey.freshness.source_warning("/checkout", "origin/main", "0 0", "main", false, true).is_empty()
+}
+
+test "source update command shell-quotes apostrophes" {
+    let lines = hey.freshness.source_warning("/checkout/it's here", "origin/main", "0 1", "main", false, true)
+    assert lines[1] == "hey: to update explicitly: git -C '/checkout/it'\\''s here' fetch origin && git -C '/checkout/it'\\''s here' merge --ff-only origin/main"
+}

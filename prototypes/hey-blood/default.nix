@@ -69,6 +69,8 @@ pkgs.stdenvNoCC.mkDerivation {
       ./activation_tests.blood
       ./dispatch.blood
       ./dispatch_tests.blood
+      ./freshness.blood
+      ./freshness_tests.blood
       ./fixtures
       ./acceptance
       ./policy_tests.blood

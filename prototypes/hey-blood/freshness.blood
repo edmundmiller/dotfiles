@@ -1,0 +1,34 @@
+namespace hey.freshness
+
+// Source warning policy, separated from Git observations so every branch is
+// testable without host state or network access.
+pub fn source_warning(root: str, knowledge: str, counts: str, branch: str, dirty: bool,
+                      ancestry_known: bool) -> Vec<str> {
+    let lines: Vec<str> = []
+    let fields = counts.trim().replace("\t", " ").split(" ").filter { field => !field.is_empty() }
+    if fields.len() != 2 { lines.push("hey: cannot compare with origin/main; run git fetch origin main when online"); return lines }
+    let ahead = std.num.parse_u64(fields[0]) ?? { lines.push("hey: cannot compare with origin/main; run git fetch origin main when online"); return lines }
+    let behind = std.num.parse_u64(fields[1]) ?? { lines.push("hey: cannot compare with origin/main; run git fetch origin main when online"); return lines }
+    if behind == 0 { return lines }
+    if !ancestry_known {
+        lines.push("hey: checkout $root has no known common ancestor with $knowledge; inspect shallow history before updating")
+        return lines
+    }
+    let details = if branch == "HEAD" { "detached HEAD" } else { "branch $branch" }
+    if dirty { details = "$details, dirty checkout" }
+    if ahead > 0 { details = "$details, $ahead commit(s) ahead of origin/main" }
+    lines.push("hey: checkout $root is $behind commit(s) behind $knowledge ($details)")
+    if branch == "main" && !dirty && ahead == 0 {
+        let quoted = shell_quote(root)
+        lines.push("hey: to update explicitly: git -C $quoted fetch origin && git -C $quoted merge --ff-only origin/main")
+    } else {
+        lines.push("hey: checkout left untouched; reconcile this work with main before updating")
+    }
+    lines
+}
+
+fn shell_quote(value: str) -> str {
+    if value.is_empty() { return "''" }
+    let out = value.replace("'", "'\\''")
+    "'$out'"
+}
