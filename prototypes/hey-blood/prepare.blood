@@ -29,10 +29,6 @@ fn clean_repository(path: str, label: str) needs { Host } fails { Exit } {
 
 fn prepare_workspace(args: Vec<str>) needs { Host, std.sys.Fs } fails { Exit } {
     let workspace = ""
-    if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
-        Host.print(0, "Usage: hey-task agents:prepare [--workspace <PATH>]\nPrepare local agents-workspace pin changes without publishing or deploying\n")
-        return
-    }
     let i: u64 = 1
     while i < args.len() {
         let arg = args[i]

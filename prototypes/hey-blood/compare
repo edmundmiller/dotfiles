@@ -15,7 +15,7 @@ chmod +x "$tmp/bin/nix"
 export PATH="$tmp/bin:$PATH" HEY_PROGRAM_STATUS=0
 for round in fresh edited; do
     if [[ $round == edited ]]; then
-        perl -pi -e 's/Search nixpkgs/Search the package catalog/' tasks.blood "$tmp/bend/simple-tasks.bend"
+        perl -pi -e 's/Search nixpkgs/Search the package catalog/' help.blood "$tmp/bend/simple-tasks.bend"
     fi
     echo "$round: Bend task"
     /usr/bin/time -l bash "$tmp/bend/build" "$tmp/bin/bend-task" /unused/mise task-main.bend

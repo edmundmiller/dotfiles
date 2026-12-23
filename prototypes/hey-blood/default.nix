@@ -82,6 +82,7 @@ pkgs.stdenvNoCC.mkDerivation {
       ./macos.blood
       ./desktop.blood
       ./host.blood
+      ./help.blood
       ./inputs.blood
       ./prepare.blood
       ./sup.blood

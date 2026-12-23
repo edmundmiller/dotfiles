@@ -17,7 +17,7 @@ run() {
     : > calls
     env -i PATH="$tmp" HOME="$tmp" MISE_PROJECT_ROOT="$tmp" "$binary" "$@" >stdout 2>stderr || status=$?
     printf '%s\n' "$status" > "$output"
-    if grep -q 'Usage:' stdout; then printf 'help\n' >> "$output"; fi
+    if grep -q 'Usage:' stdout; then cp stdout "$output.help"; else : > "$output.help"; fi
     cp calls "$output.calls"
 }
 compare() {
@@ -25,7 +25,7 @@ compare() {
     shift
     run "$reference/$family" before "$@"
     run "$candidate/$family" after "$@"
-    if ! cmp before after || ! cmp before.calls after.calls; then
+    if ! cmp before after || ! cmp before.calls after.calls || ! cmp before.help after.help; then
         printf 'argument contract differs: %q ' "$family" "$@" >&2
         exit 1
     fi
@@ -46,6 +46,15 @@ compare task gc -- --keep-generations
 compare task nuc:logs --unknown
 compare task nuc:logs -- -h
 compare task nuc:logs -1
+for count in +5 -0 005 0 4294967295 4294967296 ' 5' '5 ' '' 1_2; do
+    compare task nuc:logs foo "$count"
+done
+for family in task prepare desktop macos nuc snapshot; do
+    compare "$family" --help
+    while read -r task; do
+        compare "$family" "$task" --help
+    done < <("$reference/$family" --help | awk '/^  [a-z]/ && $1 != "help" {print $1}')
+done
 compare task nuc:service -- -x
 compare task unas:recover -x foo
 compare task deploy --unknown

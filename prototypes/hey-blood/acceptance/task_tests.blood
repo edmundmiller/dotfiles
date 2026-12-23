@@ -162,7 +162,24 @@ test "end of options quotes operands and unknown options never reach tools" {
         let _ = task(root, ["gc", "--keep-generations", "--"], "", 0, "$root/nested|nix-store|--gc\n")?
         let _ = task(root, ["nuc:logs", "--", "-h"], "", 0, "$root/nested|ssh|nuc|sudo journalctl -u '-h' -n 50\n")?
         let _ = task(root, ["update", "--", "-h"], "", 0, "$root|nix|flake|update|-h\n")?
+        for count in ["+5", "-0", "1_2", " 5", "5 ", "", "4294967296", "18446744073709551616"] {
+            let _ = task(root, ["nuc:logs", "foo", count.clone()], "", 2, "")?
+        }
         let invalid: Vec<Vec<str>> = [["nuc:logs", "--unknown"], ["nuc:logs", "-1"], ["unas:recover", "-x", "system"], ["gc", "--", "--keep-generations"], ["search", "-x"], ["deploy", "--unknown"]]
         for args in invalid { let _ = task(root, args, "", 2, "")? }
+    }
+}
+
+test "help explains glob exclusions, both override formats and operational defaults" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey help")?
+        defer { tmp.close_quiet() }
+        let root = tmp.path()
+        fixture(root)?
+        let update = task(root, ["update", "--help"], "", 0, "")?
+        assert update.stdout.contains("prefix ! excludes")
+        assert update.stdout.contains("INPUT@REV or INPUT=FLAKE_URI")
+        assert task(root, ["rebuild", "--help"], "", 0, "")?.stdout.contains("[default: switch]")
+        assert task(root, ["nuc:logs", "--help"], "", 0, "")?.stdout.contains("[default: 50]")
     }
 }

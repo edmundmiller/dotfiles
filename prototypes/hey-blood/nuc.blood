@@ -119,7 +119,6 @@ fn privileged_path() -> str needs { Host, std.sys.Fs } fails { Exit } {
 fn nuc(raw: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
     let usage = "Usage: hey nuc [auto|local|wt|worktree|dry-activate|test|switch|build|vm|validate|revision <SHA> [exact|published]]; hey nuc-wt [mode] [configuration]"
     if raw[0] != "nuc" { die(2, usage)? }
-    if task_requests_help(raw) { Host.print(0, "Usage: hey nuc [MODE] [TARGET] [GUARD]\nMODE: auto (default), local, wt, worktree, dry-activate, test, switch, build, vm, validate or revision\nTARGET: worktree action or exact revision, default switch\nGUARD: exact (default) or published\n"); return }
     let args = task_operands(raw, usage)?
     let mode = args.get_cloned(1) ?? "auto"
     if mode == "revision" {

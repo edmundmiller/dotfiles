@@ -1,64 +1,6 @@
 namespace hey
 
-fn task_summary(task: str) -> str {
-    match task {
-        "rebuild" => "Rebuild the current host with activation guards",
-        "test" => "Test a host generation without making it the boot default",
-        "rollback" => "Roll back the current host generation",
-        "agent:adopt" => "Adopt an agent workspace",
-        "agent:checkpoint" => "Record an agent task checkpoint",
-        "agent:complete" => "Complete an agent task receipt",
-        "agent:start" => "Start an agent task receipt",
-        "agent:sweep" => "Inspect agent task receipts",
-        "search" => "Search nixpkgs",
-        "shell" => "Open a shell with a nixpkgs package",
-        "show" => "Show flake outputs",
-        "update" => "Update selected or all flake inputs, with glob and override support",
-        "upgrade" => "Update flake inputs and rebuild the host",
-        "skills:update" => "Update the skills catalog",
-        "skills:sync" => "Sync the skills pin and activate the host",
-        "skills:bump" => "Bump the parent skills input",
-        "pi:update" => "Pin an exact Pi release and rebuild the current host",
-        "qa-changed" => "Run QA for changed paths",
-        "reclaim-mac-development" => "Preview or apply targeted Mac development cleanup",
-        "unas:recover" => "Recover an installed UNAS system from a mounted root",
-        "deploy" => "Deploy a host with deploy-rs",
-        "deploy:dry" => "Dry-run a deployment",
-        "unas" => "Deploy the UNAS",
-        "gc" => "Collect Nix garbage and optionally keep generations",
-        "mole:upgrade" => "Upgrade only Mole through Homebrew",
-        "opencode:update" => "Update OpenCode",
-        "nuc:service" => "Show a NUC service",
-        "nuc:logs" => "Read NUC logs",
-        "nuc:orb-quota" => "Raise the existing NUC orb storage quota to 175 GiB without restarting orbs",
-        "nuc:status" => "Show NUC system status",
-        "deploy:check" => "Check the NUC deploy path with remote dry-activate",
-        "ergodox:build-flash" => "Build and flash Ergodox firmware",
-        "nuc:rebuild" => "Rebuild the NUC",
-        "nuc:test" => "Dry-activate the NUC",
-        "nuc:ssh" => "Connect to the NUC",
-        "unas:ssh" => "Connect to the UNAS",
-        "nuc:generations" => "List NUC generations",
-        "nuc:rollback" => "Roll back the NUC generation",
-        "zbench:baseline" => "Show the Zsh benchmark baseline",
-        "zbench:history" => "Show Zsh benchmark history",
-        _ => "",
-    }
-}
-
-fn task_usage(task: str) -> str {
-    let operands = match task {
-        "search" => " <QUERY>", "shell" => " <PACKAGE>", "rebuild" => " [ACTION] [ARGS]...",
-        "update" => " [-o|--override] [INPUTS]...", "pi:update" => " <VERSION>",
-        "deploy" | "deploy:dry" => " <HOST>", "unas:recover" => " <ROOT> <SYSTEM>",
-        "unas" => " [MODE] (remote or local)", "gc" => " [--keep-generations]",
-        "nuc:service" => " <SERVICE>", "nuc:logs" => " [UNIT] [LINES]",
-        "qa-changed" | "reclaim-mac-development" | "test" => " [ARGS]...",
-        _ if task.starts_with("agent:") => " [ARGS]...",
-        _ => "",
-    }
-    "Usage: hey $task$operands\n${task_summary(task)}"
-}
+fn task_usage(task: str) -> str { help_page("task", task).trim() }
 
 fn run_plain_task(task: str) needs { Host, std.sys.Fs } fails { Exit } {
     match task {
@@ -114,8 +56,7 @@ fn run_plain_task(task: str) needs { Host, std.sys.Fs } fails { Exit } {
 fn main_task(raw: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
     let task = raw[0].clone()
     let usage = task_usage(task)
-    if task_summary(task).is_empty() { die(2, "Usage: hey <task>\nUnknown task: $task")? }
-    if task_requests_help(raw) { Host.print(0, "$usage\n"); return }
+    if usage.is_empty() { die(2, "Usage: hey <task>\nUnknown task: $task")? }
     let args = task_operands(raw, usage)?
     let arg = args.get_cloned(1) ?? ""
     if task.starts_with("agent:") {
@@ -154,7 +95,12 @@ fn main_task(raw: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit
         },
         "nuc:logs" => {
             if args.len() > 3 { die(2, usage)? }
-            let n = std.num.parse_u64(args.get_cloned(2) ?? "50") ?? std.u64.MAX
+            let count = args.get_cloned(2) ?? "50"
+            if count.is_empty() { die(2, usage)? }
+            for digit in count.chars() {
+                if digit < '0' || digit > '9' { die(2, usage)? }
+            }
+            let n = std.num.parse_u64(count) ?? std.u64.MAX
             if n > 4294967295 { die(2, usage)? }
             let unit = if arg.is_empty() { "" } else { " -u ${shell_quote(arg)}" }
             checked(["ssh", "nuc", "sudo journalctl$unit -n $n"])?

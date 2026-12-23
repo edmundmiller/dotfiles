@@ -90,11 +90,10 @@ fn prepare_operation(job: Snapshot, src: Source, action: str, target: str) -> st
 
 fn snapshot(raw: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random } fails { Exit } {
     let usage = "Usage: hey nuc-wt [dry-activate|test|switch|build|vm|validate] [configuration]"
-    let args = if task_requests_help(raw) { raw.clone() } else { task_operands(raw, usage)? }
+    let args = task_operands(raw, usage)?
     let action = args.get_cloned(1) ?? "dry-activate"
     let target = args.get_cloned(2) ?? "nuc"
     let names: Vec<str> = ["nuc", "nuc-buzz-scintillate", "nuc-buzz-scintillate-finn", "nuc-buzz-scintillate-finn-amosburton", "nuc-buzz-scintillate-finn-amosburton-anne"]
-    if task_requests_help(raw) { Host.print(0, "Usage: hey nuc-wt [MODE] [CONFIGURATION]\nMODE: dry-activate (default), test, switch, build, vm or validate\nCONFIGURATION: NUC configuration, default nuc\n"); return }
     if args[0] != "nuc:worktree" || args.len() > 3 || !valid_action(action) || !names.contains(target) { die(2, usage)? }
     let root = project_root()?
     let src = observe_source(root, activating(action))?

@@ -51,7 +51,6 @@ fn setup_xcode(args: Vec<str>) needs { Host, std.sys.Fs } fails { Exit } {
         let arg = args[i].clone()
         i += 1
         if !literal && arg == "--" { literal = true; continue }
-        if !literal && (arg == "--help" || arg == "-h") { Host.print(0, "$usage\n"); return }
         if !literal && arg == "--apply" { apply = true; continue }
         if !literal && arg == "--prompt-admin" { dialog = true; continue }
         if !literal && (arg == "--install-to" || arg.starts_with("--install-to=")) {

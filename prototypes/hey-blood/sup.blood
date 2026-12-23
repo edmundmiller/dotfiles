@@ -123,10 +123,6 @@ fn sup(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
         if literal { specs.push(arg); continue }
         if arg == "--" { literal = true; continue }
         if arg == "--all" || arg == "-a" { all = true; continue }
-        if arg == "--help" || arg == "-h" {
-            Host.print(0, "Usage: hey-task sup [-a|--all] [-H|--host HOST] [INPUTS]...\nShow installed host package version changes available upstream\n")
-            return
-        }
         if arg == "-H" || arg == "--host" || arg.starts_with("--host=") {
             if arg.starts_with("--host=") { host = arg[7..arg.len()].clone() }
             else {
