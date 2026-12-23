@@ -132,9 +132,11 @@ priv fn match_run_flag(command: RunCommand, flags: Vec<str>, name: str, word: st
 priv fn parse_run_arguments(words: Vec<str>) -> RunArguments fails { RunCliError } {
     let root_words: Vec<str> = []
     let command_names: Vec<str> = ["start", "adopt", "checkpoint", "complete", "sweep"]
+    let literal_command = false
     for i in 0u64..words.len() {
         let word = words[i]
-        if (word.starts_with("-h") && !word.starts_with("-h=")) || word == "--help" || word == "--hel" || word == "--he" || word == "--h" {
+        if !literal_command && word == "--" { literal_command = true; continue }
+        if !literal_command && ((word.starts_with("-h") && !word.starts_with("-h=")) || word == "--help" || word == "--hel" || word == "--he" || word == "--h") {
             return .{ command: .Root, help: true, values: Map.new() }
         }
         let command: RunCommand = match word {
@@ -144,7 +146,7 @@ priv fn parse_run_arguments(words: Vec<str>) -> RunArguments fails { RunCliError
         if !(command is .Root) {
             return parse_run_flags(command, words.slice(i+1, words.len()), root_words)?
         }
-        if word == "--" || !option_word(word) {
+        if literal_command || !option_word(word) {
             fail RunCliError { command: .Root, message: choice_error("command", word, command_names) }
         }
         if word.starts_with("--h=") || word.starts_with("--he=") || word.starts_with("--hel=") || word.starts_with("--help=") || word.starts_with("-h=") {

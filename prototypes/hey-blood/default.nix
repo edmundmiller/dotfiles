@@ -137,12 +137,7 @@ pkgs.stdenvNoCC.mkDerivation {
     for family in prepare desktop macos nuc snapshot; do
       ln -s "../libexec/hey/$family" "$out/bin/hey-task-$family"
     done
-    cp ${../../bin/agent-run} "$out/libexec/hey/agent-run.py"
-    printf '%s\n' '#!${pkgs.stdenvNoCC.shell}' \
-      "exec ${lib.getExe pkgs.python3} \"$out/libexec/hey/agent-run.py\" \"\$@\"" > "$out/bin/agent-run"
-    chmod +x "$out/bin/agent-run"
-    # Keep the Python entrypoint until CLI and cross-platform parity are verified.
-    bash build-agent-run "$out/bin/agent-run-blood"
+    bash build-agent-run "$out/bin/agent-run"
   '';
   passthru = { inherit blood verify; };
   meta = {

@@ -90,9 +90,13 @@ This does not check whether individual installed tools match their source.
 Use `HEY_FRESHNESS=0` to skip the advisory. Direct `mise run` calls bypass it.
 Existing installed versions need a one-time package update before they can warn;
 using an updated checkout's `bin/hey` builds the new dispatcher without host
-activation. Python is pinned by the package; Git comes from the caller's PATH.
-The advisory uses isolated Python startup, ignoring settings such as
-`PYTHONINSPECT` and `PYTHONPATH` without changing the eventual task's environment.
+activation. The Blood advisory runs in a separate child and uses Git from
+the caller's PATH. It does not start Python or modify the task's environment.
+
+The package also installs the native `agent-run` receipt CLI. The checkout's
+`bin/agent-run` launcher builds that same package. The Python implementation
+in `packages/hey/oracle/agent-run` remains the compatibility oracle and the
+fallback for non-Nix checkouts and the minimal Orb bootstrap.
 
 ## Program status
 

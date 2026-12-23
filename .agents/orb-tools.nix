@@ -35,7 +35,7 @@ let
   };
   agentRun = pkgs.writeScriptBin "agent-run" ''
     #!${pkgs.runtimeShell}
-    exec ${pkgs.python3}/bin/python3 ${../bin/agent-run} "$@"
+    exec ${pkgs.python3}/bin/python3 ${../packages/hey/oracle/agent-run} "$@"
   '';
 in
 pkgs.buildEnv {

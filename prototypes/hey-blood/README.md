@@ -14,10 +14,9 @@ bin/hey-task search --help
 nix build --no-link .#checks.aarch64-darwin.{hey-native,hey-mise-tests}
 ```
 
-The dispatcher now runs the Blood freshness advisory in an isolated child;
-agent-run and other external workers keep their original interpreters. The
-Python implementation remains the regression oracle and production entrypoints
-outside this prototype are unchanged. Run its focused suite with
+The dispatcher runs the Blood freshness advisory in an isolated child.
+The package also builds [agent-run](agent-run/README.md) natively.
+Python remains the independent oracle for both. Run the freshness suite with
 `python3 -B packages/hey/test_freshness.py`. Bend is not required to build or run
 the candidate; its original derivation remains a separate
 `hey-bend-reference` check.

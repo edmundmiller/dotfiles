@@ -49,9 +49,14 @@ class RexSample:
         rex = shutil.which("rex")
         if not rex:
             raise FileNotFoundError("Rex benchmarks require rex")
+        # Resolve once before timing; the benchmark PATH excludes Nix.
+        hey = subprocess.check_output(
+            ["nix", "build", "--no-link", "--print-out-paths", "--no-write-lock-file", f"{ROOT}#hey"],
+            text=True,
+        ).strip()
         for name, argv in {
             "rex": [rex, "--autostart=false", "-S", self.endpoint],
-            "agent-run": [sys.executable, str(ROOT / "bin/agent-run")],
+            "agent-run": [f"{hey}/bin/agent-run"],
         }.items():
             wrapper = self.bin / name
             wrapper.write_text("#!/bin/sh\nexec " + shlex.join(argv) + ' "$@"\n')

@@ -1195,6 +1195,8 @@
                     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest \
                       tests/test_agent_run.py \
                       tests/test_validate_skills.py
+                    python3 -B prototypes/hey-blood/verify-agent-run.py \
+                      ${toolingHey}/bin/agent-run
                     touch $out
                   '';
 

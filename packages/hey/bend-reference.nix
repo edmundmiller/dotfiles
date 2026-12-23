@@ -111,7 +111,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     ln -s "$out/libexec/hey/prepare" "$out/bin/hey-task-prepare"
     ln -s "$out/libexec/hey/nuc" "$out/bin/hey-task-nuc"
     ln -s "$out/libexec/hey/snapshot" "$out/bin/hey-task-snapshot"
-    cp ${../../bin/agent-run} "$out/libexec/hey/agent-run.py"
+    cp ${./oracle/agent-run} "$out/libexec/hey/agent-run.py"
     cat > "$out/bin/agent-run" <<EOF
     #!${stdenvNoCC.shell}
     exec ${lib.getExe python3} "$out/libexec/hey/agent-run.py" "\$@"

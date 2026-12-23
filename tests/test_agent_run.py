@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "bin" / "agent-run"
+SCRIPT = ROOT / "packages/hey/oracle/agent-run"
 TASKS = ROOT / "bin/hey.d"
 FLAKE = ROOT / "flake.nix"
 ORB_SETUP = ROOT / ".agents" / "setup"

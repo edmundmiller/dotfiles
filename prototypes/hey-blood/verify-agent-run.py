@@ -17,7 +17,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-ORACLE = [sys.executable, str(ROOT / "bin/agent-run")]
+ORACLE = [sys.executable, str(ROOT / "packages/hey/oracle/agent-run")]
 EXISTING = runpy.run_path(str(ROOT / "tests/test_agent_run.py"))
 CANDIDATE: list[str] = []
 
@@ -84,6 +84,8 @@ class AgentRunCompatibility(unittest.TestCase):
             [],
             ["unknown"],
             ["--unknown"],
+            ["--"],
+            ["--", "--help"],
             ["--", "start"],
             ["--unknown", "sweep"],
             ["start"],

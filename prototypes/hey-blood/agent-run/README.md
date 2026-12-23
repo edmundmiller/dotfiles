@@ -1,9 +1,9 @@
-# Blood agent-run candidate
+# Blood agent-run
 
-`agent-run-blood` handles `start`, `adopt`, `checkpoint`, `complete`, and
-`sweep`. The package installs it beside `agent-run`; the latter and
-[`bin/agent-run`](../../../bin/agent-run) still run the Python implementation.
-No launcher, freshness, or bootstrap paths select the candidate.
+The packaged `agent-run` handles `start`, `adopt`, `checkpoint`, `complete`, and
+`sweep`. The checkout launcher selects this same binary. The Python
+[oracle](../../../packages/hey/oracle/agent-run) also serves the minimal
+Orb bootstrap without Hey and checkouts without Nix.
 
 The candidate uses the same state root and repository hash, and reads and
 writes schema 1 and 2 receipts. A v1 checkpoint upgrades the schema; a v1
@@ -21,7 +21,8 @@ entries; explicit receipt and evidence paths still resolve symlinks.
 
 ## Local checks
 
-From the checkout root, with Blood 0.0.19, Git, jj, and Python on hand:
+From the checkout root, with Blood 0.0.19, Git, jj, and the packaged Python 3.14
+on hand (older argparse versions use different wrapping and `--` rules):
 
 ```sh
 scratch="$PWD/prototypes/hey-blood/.blood/agent-run-dev"
@@ -41,7 +42,7 @@ record handling, and runs the unchanged receipt tests against the binary.
 
 ## Remaining compatibility gaps
 
-The candidate is not the production entrypoint. The regression suite compares
+The regression suite compares
 all six default-width help screens, representative parser errors and read
 failures, and stdout plus persisted bytes for closeout (excluding the clock).
 The candidate does not reflow help for `COLUMNS` changes. It accepts ASCII

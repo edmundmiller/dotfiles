@@ -168,6 +168,11 @@ CHECKS = {
         "overlays/hunk/*",
     ],
     "agent-run-tests": [
+        "packages/hey/oracle/agent-run",
+        "prototypes/hey-blood/agent-run/*",
+        "prototypes/hey-blood/build-agent-run",
+        "prototypes/hey-blood/verify-agent-run.py",
+        "prototypes/hey-blood/default.nix",
         "bin/agent-*",
         "bin/hey.d/agent/*",
         "tests/test_agent_run.py",
