@@ -167,30 +167,45 @@ fn expand_short_options(args: Vec<str>) -> Vec<str> {
 
 fn option_word(word: str) -> bool { word.len() > 1 && word.starts_with("-") }
 
-// Run after help detection. Keep "--" and all subsequent bytes on raw tasks;
-// parsers with value-taking options consume their own separator.
-fn task_operands(args: Vec<str>, usage: str) -> Vec<str> needs { Host } fails { Exit } {
+// None selects help. A scan fault freezes the first diagnostic, but an
+// exact help flag can still supersede it unless literal mode was entered.
+fn task_operands(args: Vec<str>, page: str) -> Option<Vec<str>> needs { Host } fails { Exit } {
     let name = args[0]
-    if forwards_arguments(name) || name == "update" { return args.clone() }
+    if forwards_arguments(name) || name == "update" || name == "sup" || name == "agents:prepare" || name == "xcode:setup" {
+        if task_requests_help(args) { return .None }
+        return .Some(args.clone())
+    }
+    let capacity: u64 = match name {
+        "nuc" => 3,
+        "nuc:worktree" | "nuc:logs" | "unas:recover" => 2,
+        "search" | "shell" | "pi:update" | "nuc:service" | "deploy" | "deploy:dry" | "unas" | "ergodox:flash" => 1,
+        _ => 0,
+    }
     let result: Vec<str> = [name.clone()]
     let literal = false
-    let flag = match name {
-        "gc" => "--keep-generations",
-        "setup-caches" => "--apply",
-        _ => "",
-    }
     for i in 1..args.len() {
         let word = args[i]
-        if !literal && word == "--" { literal = true; continue }
-        if !flag.is_empty() && !literal && word == flag {
-            if result.len() == 1 { result.push(word.clone()) }
-            continue
+        if !literal {
+            if word == "--" { literal = true; continue }
+            if word == "--help" || word.starts_with("-h") { return .None }
+            if (name == "gc" && word == "--keep-generations") || (name == "setup-caches" && word == "--apply") {
+                if result.len() == 1 { result.push(word.clone()) }
+                continue
+            }
         }
-        if !literal && option_word(word) { bad_option(usage, word, result.len()-1)? }
-        if !flag.is_empty() { unexpected(usage, word, false, 0)? }
+        let option = !literal && option_word(word)
+        if option || result.len()-1 >= capacity {
+            if !literal {
+                for j in i+1..args.len() {
+                    if args[j] == "--help" || args[j] == "-h" { return .None }
+                }
+            }
+            if option { bad_option(page, word, result.len()-1)? }
+            unexpected(page, word, false, result.len()-1)?
+        }
         result.push(word.clone())
     }
-    move result
+    .Some(move result)
 }
 
 fn run_task(family: str) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random } fails { Exit } {
@@ -219,7 +234,10 @@ fn run_task(family: str) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random }
         bad_option(root, name, 0)?
     }
     if page.is_empty() || name.is_empty() { unknown_topic(help_page(family, ""), name)? }
-    if task_requests_help(args) { Host.print(0, page); return }
+    match task_operands(args, page)? {
+        .None => { Host.print(0, page); return },
+        .Some(words) => { args = move words },
+    }
     match family {
         "prepare" => match args[0] {
             "sup" => sup(args)?,

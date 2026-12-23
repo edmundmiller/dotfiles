@@ -53,11 +53,10 @@ fn run_plain_task(task: str) needs { Host, std.sys.Fs } fails { Exit } {
     }
 }
 
-fn main_task(raw: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
-    let task = raw[0].clone()
+fn main_task(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
+    let task = args[0].clone()
     let usage = task_usage(task)
     if usage.is_empty() { die(2, "Usage: hey <task>\nUnknown task: $task")? }
-    let args = task_operands(raw, usage)?
     let arg = args.get_cloned(1) ?? ""
     if task.starts_with("agent:") {
         let command: Vec<str> = ["agent-run", task[6..task.len()].clone()]

@@ -40,6 +40,23 @@ compare task search -
 compare task search --bad
 compare task search
 compare task search one two
+for option in --bad -x --help -ha; do
+    compare task search x y "$option"
+    compare task show extra "$option"
+    compare task nuc:logs foo 5 extra "$option"
+    compare desktop ergodox:flash one two "$option"
+    compare snapshot nuc:worktree test nuc extra "$option"
+    compare nuc nuc revision bad bad extra "$option"
+done
+compare task search x --bad y
+compare task search x y -- -h
+compare task search -- x y -h
+compare task search --bad -- -h
+compare task search --bad -ha
+compare task search x y --help
+compare task search x --bad -h
+compare task unas bad extra
+compare task nuc:logs foo +5 --bad
 compare task search -xyz
 compare task search hello --bad
 compare task help search --bad

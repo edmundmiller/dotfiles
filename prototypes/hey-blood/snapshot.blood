@@ -88,11 +88,8 @@ fn prepare_operation(job: Snapshot, src: Source, action: str, target: str) -> st
     worker(job.root, "nuc-lifecycle.sh", args)?
 }
 
-fn snapshot(raw: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random } fails { Exit } {
+fn snapshot(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random } fails { Exit } {
     let usage = "Usage: hey nuc-wt [dry-activate|test|switch|build|vm|validate] [configuration]"
-    let page = help_page("snapshot", raw[0])
-    let args = task_operands(raw, page)?
-    if args.len() > 3 { unexpected(page, args[3], false, 2)? }
     let action = args.get_cloned(1) ?? "dry-activate"
     let target = args.get_cloned(2) ?? "nuc"
     let names: Vec<str> = ["nuc", "nuc-buzz-scintillate", "nuc-buzz-scintillate-finn", "nuc-buzz-scintillate-finn-amosburton", "nuc-buzz-scintillate-finn-amosburton-anne"]

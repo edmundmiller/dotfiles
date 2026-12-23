@@ -227,3 +227,19 @@ test "diagnostic tips rank near spellings and locate misplaced options" {
         assert task(root, ["unas", "remot"], "", 2, "")?.stderr.contains("a similar value exists: 'remote'")
     }
 }
+
+test "the first scanner error wins unless an explicit help flag follows it" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey first error")?
+        defer { tmp.close_quiet() }
+        let root = tmp.path()
+        fixture(root)?
+        for option in ["--bad", "-x", "-ha"] {
+            let extra = task(root, ["search", "x", "y", option.clone()], "", 2, "")?
+            assert extra.stderr.starts_with("error: unexpected argument 'y' found\n")
+        }
+        assert task(root, ["search", "x", "--bad", "y"], "", 2, "")?.stderr.contains("argument '--bad'")
+        assert task(root, ["search", "x", "y", "--", "-h"], "", 0, "")?.stdout.contains("Search nixpkgs")
+        assert task(root, ["search", "--", "x", "y", "-h"], "", 2, "")?.stderr.contains("argument 'y'")
+    }
+}
