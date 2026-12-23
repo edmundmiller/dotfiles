@@ -54,6 +54,9 @@ candidate
           --replace-fail 'source: .Blood' 'source: .Path { path: "pkg/verify" }'
         bash "$HEY_TEST_DISPATCH_BUILD" "$TMPDIR/controllers" /unused/mise all
         python3 -B -m unittest discover -v -s packages/hey
+        bash "$HEY_TEST_DISPATCH_BUILD" "$TMPDIR/advisory" ${lib.getExe' pkgs.coreutils "true"}
+        HEY_TEST_FRESHNESS_DISPATCH="$TMPDIR/advisory" python3 -B -m unittest discover -v \
+          -s packages/hey -p test_freshness.py -k timeout -k cancelling
         for family in task desktop macos prepare nuc snapshot; do
           test -x "${candidate}/libexec/hey/$family"
         done

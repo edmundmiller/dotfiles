@@ -7,6 +7,7 @@ extern service FreshnessHost {
     fn now_ms() -> u64 = "hey_freshness_now_ms"
     fn file_size(path: [u8]) -> u64 = "hey_freshness_file_size"
     fn file_read(path: [u8], mut bytes: [u8]) -> u64 = "hey_freshness_file_read"
+    fn fetch(words: [u8]) -> u8 = "hey_freshness_fetch"
     fn cache_lock(path: [u8]) -> u64 = "hey_freshness_lock"
     fn cache_size(fd: u64) -> u64 = "hey_freshness_cache_size"
     fn cache_read(fd: u64, mut bytes: [u8]) -> u64 = "hey_freshness_cache_read"
@@ -86,11 +87,17 @@ fn source_knowledge(root: str) -> str needs { FreshnessHost, std.sys.Process } {
     let was_refreshed = fresh
     if now >= attempt && now - attempt >= 900000 {
         let _ = FreshnessHost.cache_write(fd, now, 0)
-        was_refreshed = git_succeeded([
+        let fetch = git_command([
             "-C", root.clone(), "-c", "maintenance.auto=false", "-c", "gc.auto=0",
             "-c", "core.hooksPath=/dev/null", "fetch", "--no-tags", "--no-write-fetch-head",
             "origin", "+refs/heads/main:refs/remotes/origin/main",
         ])
+        let words = std.bytes.Bytes.new()
+        for word in fetch.args {
+            words.push_str(word)
+            words.push_byte(0)
+        }
+        was_refreshed = FreshnessHost.fetch(words.view_of()) != 0
         let _ = FreshnessHost.cache_write(fd, now, if was_refreshed { 1 } else { 0 })
     }
     FreshnessHost.cache_unlock(fd)

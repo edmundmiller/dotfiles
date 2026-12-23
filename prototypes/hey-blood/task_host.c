@@ -311,6 +311,76 @@ uint64_t hey_freshness_file_read(const uint8_t *path, size_t n, uint8_t *dst, si
   return used;
 }
 
+// The advisory runs in a forked child. Blood's default timeout force-kills
+// immediately, but Git needs a grace period to remove its ref locks.
+static volatile sig_atomic_t fetch_cancelled;
+static void cancel_fetch(int sig) { fetch_cancelled = sig; }
+
+static int64_t monotonic_ms(void) {
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+uint8_t hey_freshness_fetch(const uint8_t *words, size_t n) {
+  if (!n || words[n - 1]) return 0;
+  char **argv = io_mem(calloc(n + 2, sizeof(char *)));
+  size_t count = 0;
+  argv[count++] = "/usr/bin/env";
+  for (size_t i = 0; i < n; i++)
+    if (!i || !words[i - 1]) argv[count++] = (char *)words + i;
+
+  struct sigaction handler = {.sa_handler = cancel_fetch}, old_int, old_term;
+  sigemptyset(&handler.sa_mask);
+  sigaction(SIGINT, NULL, &old_int);
+  sigaction(SIGTERM, NULL, &old_term);
+  if (old_int.sa_handler != SIG_IGN) sigaction(SIGINT, &handler, NULL);
+  if (old_term.sa_handler != SIG_IGN) sigaction(SIGTERM, &handler, NULL);
+
+  pid_t pid;
+  posix_spawnattr_t attr;
+  posix_spawn_file_actions_t actions;
+  int error = posix_spawnattr_init(&attr);
+  if (!error) {
+    error = posix_spawn_file_actions_init(&actions);
+    if (!error) {
+      error = posix_spawnattr_setpgroup(&attr, 0);
+      if (!error) error = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
+      for (int fd = 0; !error && fd < 3; fd++)
+        error = posix_spawn_file_actions_addopen(&actions, fd, "/dev/null", O_RDWR, 0);
+      if (!error) error = posix_spawn(&pid, argv[0], &actions, &attr, argv, environ);
+      posix_spawn_file_actions_destroy(&actions);
+    }
+    posix_spawnattr_destroy(&attr);
+  }
+  free(argv);
+  int status = 0;
+  if (!error) {
+    int64_t deadline = monotonic_ms() + 1000;
+    for (;;) {
+      pid_t result = waitpid(pid, &status, WNOHANG);
+      if (result == pid) break;
+      if (result < 0 && errno != EINTR) { error = errno; break; }
+      if (fetch_cancelled || monotonic_ms() >= deadline) {
+        // Hold the group leader unreaped through escalation, even if Git
+        // exits before its SSH/credential helper.
+        kill(-pid, SIGTERM);
+        struct timespec grace = {.tv_nsec = 200000000};
+        while (nanosleep(&grace, &grace) < 0 && errno == EINTR) {}
+        kill(-pid, SIGKILL);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+        error = ETIMEDOUT;
+        break;
+      }
+      poll(NULL, 0, 10);
+    }
+  }
+  sigaction(SIGINT, &old_int, NULL);
+  sigaction(SIGTERM, &old_term, NULL);
+  if (fetch_cancelled) _exit(128 + fetch_cancelled);
+  return !error && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 // A nonblocking shared-worktree lock protects the advisory fetch budget.
 uint64_t hey_freshness_lock(const uint8_t *path, size_t n) {
   char *name = terminated(path, n);

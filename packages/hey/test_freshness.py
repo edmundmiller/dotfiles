@@ -22,6 +22,11 @@ freshness = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(freshness)
 
 
+# The Nix test lane also replays transport cases through the real dispatcher
+# with a no-op target, not through a Python proxy.
+NATIVE = os.environ.get("HEY_TEST_FRESHNESS_DISPATCH")
+
+
 class FreshnessTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -37,6 +42,7 @@ class FreshnessTests(unittest.TestCase):
             "GIT_COMMITTER_NAME": "Fixture",
             "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
         }
+        self.env.pop("HEY_FRESHNESS", None)
         self.git(self.remote, "init", "-q", "-b", "main")
         (self.remote / "packages/hey").mkdir(parents=True)
         (self.remote / "packages/hey/default.nix").touch()
@@ -63,7 +69,7 @@ class FreshnessTests(unittest.TestCase):
 
     def run_check(self, root=None):
         return subprocess.run(
-            [sys.executable, str(SOURCE / "freshness.py")],
+            [NATIVE] if NATIVE else [sys.executable, str(SOURCE / "freshness.py")],
             cwd=root or self.root,
             env=self.env,
             capture_output=True,
@@ -215,7 +221,7 @@ class FreshnessTests(unittest.TestCase):
                 stopped.unlink(missing_ok=True)
                 group = None
                 with subprocess.Popen(
-                    [sys.executable, "-I", str(SOURCE / "freshness.py")],
+                    [NATIVE] if NATIVE else [sys.executable, "-I", str(SOURCE / "freshness.py")],
                     cwd=self.root, env=self.env, start_new_session=True,
                     preexec_fn=interactive_signals, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 ) as child:
@@ -231,8 +237,12 @@ class FreshnessTests(unittest.TestCase):
                         os.killpg(child.pid, signum)
                         output, errors = child.communicate(timeout=2.5)
                         self.assertLess(time.monotonic() - started, 2.5)
+                        if NATIVE:
+                            # The launcher dies by signal; its advisory child cleans up independently.
+                            while not stopped.exists() and time.monotonic() - started < 2.5:
+                                time.sleep(0.01)
                         self.assertTrue(stopped.exists(), "cancelled fetch transport was left running")
-                        self.assertEqual(child.returncode, 128 + signum)
+                        self.assertEqual(child.returncode, -signum if NATIVE else 128 + signum)
                         self.assertEqual(output, b"")
                         self.assertEqual(errors, b"")
                     finally:
