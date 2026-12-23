@@ -21,7 +21,9 @@ type GhMetadata = {
   };
 };
 
-function extractPromptMatch(prompt: string): PromptMatch | undefined {
+function extractPromptMatch(prompt: string | undefined): PromptMatch | undefined {
+  // Custom-message runs (e.g. goal resumes) start the agent without a prompt.
+  if (!prompt) return undefined;
   const prMatch = prompt.match(PR_PROMPT_PATTERN);
   if (prMatch?.[1]) {
     return { kind: "pr", url: prMatch[1].trim() };
