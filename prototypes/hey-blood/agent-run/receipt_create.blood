@@ -14,7 +14,7 @@ struct AdoptedRevisions {
 }
 
 priv fn start_run(args: StartRun) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Stdio }
-    fails { RunError, std.sys.IoError, std.json.Bad, std.os.Errno } {
+    fails { RunError, std.sys.IoError, std.json.Bad, std.Malformed, std.os.Errno } {
     let run = inspect_workspace(args.repo)?
     if args.workspace is .Some(destination) && !destination.is_empty() {
         let result = add_run_workspace(mut run, destination, args.task, args.base)?
@@ -26,7 +26,7 @@ priv fn start_run(args: StartRun) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys
 }
 
 priv fn adopt_run(args: AdoptRun) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Stdio }
-    fails { RunError, std.sys.IoError, std.json.Bad, std.os.Errno } {
+    fails { RunError, std.sys.IoError, std.json.Bad, std.Malformed, std.os.Errno } {
     let run = inspect_workspace(args.repo)?
     let .Some(start) = resolve_run_revision(run, args.start_revision) else {
         fail RunError { message: "start revision is not valid in this repository: ${args.start_revision}" }
@@ -58,7 +58,7 @@ priv fn repository_receipt_key(repository: str) -> str {
 
 priv fn create_run_receipt(run: RunWorkspace, request: RunRequest, adopted: Option<AdoptedRevisions>)
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Stdio }
-    fails { RunError, std.sys.IoError, std.json.Bad, std.os.Errno } {
+    fails { RunError, std.sys.IoError, std.json.Bad, std.Malformed, std.os.Errno } {
     let state = state_directory(request.state_dir)?
     let date = std.sys.Clock.wall()
     let prefix = std.time.format_civil(std.time.utc(date), "%Y%m%dT%H%M%SZ")
@@ -99,7 +99,7 @@ priv fn create_run_receipt(run: RunWorkspace, request: RunRequest, adopted: Opti
     fields.insert("workspaceRoot", std.json.encode(run.workspace))
     fields.insert("backend", std.json.encode(if run.backend is .Jj { "jj" } else { "git" }))
     fields.insert("status", "\"active\"")
-    fields.insert("startedAt", std.json.encode(std.time.format_rfc3339(date)))
+    fields.insert("startedAt", std.json.encode(receipt_timestamp(date)))
     fields.insert("vcs", object_json(vcs))
     fields.insert("provenance", object_json(provenance))
     fields.insert("authority", "{\"mode\":${std.json.encode(authority_name(request.authority))}}")

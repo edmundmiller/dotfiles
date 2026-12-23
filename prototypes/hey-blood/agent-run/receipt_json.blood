@@ -35,9 +35,9 @@ priv fn object_fields(node: std.json.DocNode) -> Map<str, str> fails { std.Malfo
 priv fn read_run_json(path: str, label: str) -> str needs { std.sys.Fs } fails { RunError } {
     try {
         // Fail explicitly on pipes/devices and oversized records rather than hanging sweep.
-        std.sys.Fs.read_regular_bounded_nofollow(path, MAX_RECEIPT_BYTES)?.to_str()?
+        std.sys.Fs.read_regular_bounded_nofollow(path, MAX_RECEIPT_BYTES)?.to_str()?.replace("\r\n", "\n").replace("\r", "\n")
     } catch {
-        std.sys.IoError { kind, .. } => fail RunError { message: "cannot read $label $path: ${kind.message()}" },
+        std.sys.IoError { kind, .. } => fail RunError { message: "cannot read $label $path: ${read_os_diagnostic(kind, path)}" },
         std.Malformed { .. } => fail RunError { message: "cannot read $label $path: invalid UTF-8" },
     }
 }
@@ -64,8 +64,8 @@ priv fn print_run_line(line: str) needs { std.sys.Stdio } fails { std.sys.IoErro
     std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))?
 }
 
-priv fn publish_receipt(path: str, fields: Map<str, str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.json.Bad, RunError } {
-    let json = object_json(fields)
+priv fn publish_receipt(path: str, fields: Map<str, str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.json.Bad, std.Malformed, RunError } {
+    let json = receipt_stdout_json(object_json(fields))?
     let pretty = std.json.format_pretty(json)?
     if pretty.len() >= MAX_RECEIPT_BYTES {
         fail RunError { message: "receipt exceeds the 16 MiB record limit: $path" }
@@ -73,7 +73,7 @@ priv fn publish_receipt(path: str, fields: Map<str, str>) needs { std.sys.Fs, st
     // SystemFs.write_os atomically replaces and synchronizes the target;
     // new receipts are private and existing permission bits are preserved.
     std.sys.Fs.write_os(std.path.OsPath.from_str(path), std.bytes.of_str("$pretty\n"))?
-    print_run_line(json.replace("\n", "").replace("\r", ""))?
+    print_run_line(json)?
 }
 
 priv fn optional_json(value: Option<str>) -> str {
@@ -88,4 +88,151 @@ priv fn receipt_schema(root: std.json.DocNode) -> u64 {
 priv fn json_field_text(node: std.json.DocNode, key: str) -> str {
     if node.get(key) is .Some(value) { return value.as_str() ?? "" }
     ""
+}
+
+priv fn append_receipt_json(mut out: std.bytes.Bytes, node: std.json.DocNode) fails { std.Malformed } {
+    if node.is_object() {
+        out.push_byte('{')
+        let keys: Vec<str> = []
+        let seen: Set<str> = Set.new()
+        let fields = node.fields()
+        while fields.next(node) is .Some(field) {
+            let key = field.key_str()
+            if seen.insert(key.clone()) { keys.push(key) }
+        }
+        keys.sort()
+        let first = true
+        for key in keys {
+            let .Some(value) = node.get(key) else { fail std.Malformed { at: 0 } }
+            if !first { out.push_str(", ") }
+            first = false
+            push_receipt_string(mut out, key)
+            out.push_str(": ")
+            append_receipt_json(mut out, value)?
+        }
+        out.push_byte('}')
+    } else if node.is_array() {
+        out.push_byte('[')
+        let elems = node.elems()
+        let first = true
+        while elems.next(node) is .Some(value) {
+            if !first { out.push_str(", ") }
+            first = false
+            append_receipt_json(mut out, value)?
+        }
+        out.push_byte(']')
+    } else if node.is_str() {
+        let .Some(text) = node.as_str() else { fail std.Malformed { at: 0 } }
+        push_receipt_string(mut out, text)
+    } else {
+        let raw = std.text.from_utf8_slice(node.raw_bytes())?
+        // Do not round evidence numbers to f64 just to reproduce Python's spelling.
+        out.push_str(if raw == "-0" { "0" } else { raw.clone() })
+    }
+}
+
+priv fn push_receipt_string(mut out: std.bytes.Bytes, text: str) {
+    std.json.push_str_with(mut out, text, .{ escape_del: true, escape_non_ascii: true })
+}
+
+priv fn receipt_stdout_json(raw: str) -> str fails { std.json.Bad, std.Malformed } {
+    let doc = std.json.Doc.parse(raw)?
+    let out = std.bytes.Bytes.new()
+    append_receipt_json(mut out, doc.root())?
+    out.to_str()?
+}
+
+priv fn receipt_timestamp(time: std.time.Timestamp) -> str {
+    let seconds = std.time.format_civil(std.time.utc(time), "%Y-%m-%dT%H:%M:%S")
+    let nanos = time.ns % 1000000000
+    let micros = (if nanos < 0 { nanos + 1000000000 } else { nanos }) / 1000
+    if micros == 0 { return "${seconds}Z" }
+    let digits = "${1000000 + micros}"
+    "$seconds.${digits[1..7]}Z"
+}
+
+priv fn schema_diagnostic(node: std.json.DocNode) -> str {
+    if node.is_str() { return node.as_str() ?? "" }
+    if node.is_null() { return "None" }
+    if node.as_bool() is .Some(value) { return if value { "True" } else { "False" } }
+    node.encode()
+}
+
+priv fn resolve_run_read_path(path: str, label: str) -> str needs { std.sys.Env, std.sys.Fs } fails { RunError } {
+    let explicit = if path.is_empty() { "." } else { expand_run_path(path) }
+    try { std.sys.Fs.resolve(explicit)? } catch {
+        std.sys.IoError { kind, path: failed } => fail RunError {
+            message: "cannot read $label $explicit: ${read_os_diagnostic(kind, failed)}",
+        },
+    }
+}
+
+priv fn read_os_diagnostic(kind: std.sys.IoKind, path: str) -> str {
+    let number = match kind {
+        .NotFound => std.os.ENOENT, .Denied => std.os.EACCES, .IsDir => std.os.EISDIR,
+        .NotDir => std.os.ENOTDIR, .Exists => std.os.EEXIST, .Invalid => std.os.EINVAL,
+        .Other { code } => code, _ => return kind.message(),
+    }
+    "[Errno $number] ${kind.message()}: ${diagnostic_quote(path)}"
+}
+
+// The Blood parser reports a malformed quoted token at its opening quote.
+// Recover the usual JSONDecodeError locations without accepting invalid JSON.
+priv fn json_string_diagnostic(text: str, start: u64) -> (str, u64) {
+    let i = start + 1
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == '"' { break }
+        if b < 32 { return ("Invalid control character at", i) }
+        if b == '\\' {
+            let slash = i
+            i += 1
+            if i == text.len() { break }
+            let token = text.byte(i)
+            if token == 'u' {
+                if i + 4 >= text.len() { return ("Invalid \\uXXXX escape", i) }
+                for hex in i+1..i+5 {
+                    let h = text.byte(hex)
+                    if !ascii_digit(h) && !(h >= 'a' && h <= 'f') && !(h >= 'A' && h <= 'F') {
+                        return ("Invalid \\uXXXX escape", i)
+                    }
+                }
+                i += 4
+            } else if token != '"' && token != '\\' && token != '/' && token != 'b' && token != 'f'
+                && token != 'n' && token != 'r' && token != 't' {
+                return ("Invalid \\escape", slash)
+            }
+        }
+        i += 1
+    }
+    if i == text.len() { return ("Unterminated string starting at", start) }
+    ("", start)
+}
+
+priv fn json_read_diagnostic(bad: std.json.Bad, text: str) -> str {
+    let at = bad.at
+    let reason = match bad.expected {
+        "a JSON value" => "Expecting value",
+        "str" => "Expecting property name enclosed in double quotes",
+        "the end of the input" => "Extra data",
+        "`:`" => "Expecting ':' delimiter",
+        "`,` or `}`" | "`,` or `]`" => "Expecting ',' delimiter",
+        _ => return bad.format_in(std.bytes.of_str(text)),
+    }
+    if bad.expected == "str" && at < text.len() && text.byte(at) == '"' {
+        let (string_reason, position) = json_string_diagnostic(text, at)
+        if string_reason.is_empty() { return bad.format_in(std.bytes.of_str(text)) }
+        reason = string_reason.clone()
+        at = position
+    }
+    let end = text.floor_char_boundary(std.num.min(at, text.len()))
+    let chars = 0u64
+    let line = 1u64
+    let column = 1u64
+    for scalar in text[0..end].chars() {
+        chars += 1
+        if scalar == '\n' { line += 1; column = 1 }
+        else { column += 1 }
+    }
+    "$reason: line $line column $column (char $chars)"
 }

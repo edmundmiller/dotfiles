@@ -102,7 +102,7 @@ priv fn accumulate_receipt(mut summary: SweepSummary, text: str, cutoff: (i64, i
     }
 }
 
-priv fn sweep_runs(args: SweepRuns) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, RunError } {
+priv fn sweep_runs(args: SweepRuns) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, std.json.Bad, std.Malformed, RunError } {
     let path = state_directory(args.state_dir)?
     let statuses: Map<str, u64> = Map.new()
     for status in ["active", "done", "done_local", "landed_cleanup_deferred", "pr_merge_pending", "local_only", "blocked", "false_done"] {
@@ -126,7 +126,7 @@ priv fn sweep_runs(args: SweepRuns) -> u8 needs { std.sys.Fs, std.sys.Env, std.s
             RunError { .. } | std.json.Bad { .. } | std.Malformed { .. } | std.Overflow { .. } => summary.invalid_receipts += 1,
         }
     }
-    if args.json { print_run_line(std.json.encode(summary))? }
+    if args.json { print_run_line(receipt_stdout_json(std.json.encode(summary))?)? }
     else {
         print_run_line("agent sweep: runs=${summary.runs} complete=${summary.complete} active=${summary.active} false_done=${summary.false_done} retries=${summary.retries} corrections=${summary.user_corrections} errors=${summary.errors} invalid=${summary.invalid_receipts}")?
         print_run_line("receipts: $path")?

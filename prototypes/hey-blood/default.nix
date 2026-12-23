@@ -93,6 +93,8 @@ pkgs.stdenvNoCC.mkDerivation {
       ./build-agent-run
       ./agent-run/package.blood
       ./agent-run/package.lock
+      ./agent-run/receipt_arguments.blood
+      ./agent-run/receipt_help.blood
       ./agent-run/receipt_commands.blood
       ./agent-run/receipt_create.blood
       ./agent-run/receipt_vcs.blood

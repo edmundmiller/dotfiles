@@ -1,6 +1,6 @@
 namespace agent_run
 
-@derive(Copy, cli.Value)
+@derive(Copy)
 enum RunAuthority {
     Full,
     CommitPush,
@@ -16,11 +16,11 @@ priv fn authority_name(mode: RunAuthority) -> str {
     }
 }
 
-@derive(Copy, cli.Value)
+@derive(Copy)
 enum CheckpointOutcome {
-    @cli.Value(name: "landed_cleanup_deferred") LandedCleanupDeferred,
-    @cli.Value(name: "pr_merge_pending") PrMergePending,
-    @cli.Value(name: "local_only") LocalOnly,
+    LandedCleanupDeferred,
+    PrMergePending,
+    LocalOnly,
     Blocked,
 }
 
@@ -31,100 +31,113 @@ priv fn checkpoint_name(outcome: CheckpointOutcome) -> str {
     }
 }
 
-@derive(Copy, cli.Value)
+@derive(Copy)
 enum CompleteOutcome {
     Done,
-    @cli.Value(name: "done_local") DoneLocal,
+    DoneLocal,
 }
 
-@derive(cli.Command)
 struct StartRun {
-    @cli.Command(default: ".", last_wins: true) repo: str,
-    @cli.Command(last_wins: true) workspace: Option<str>,
-    @cli.Command(last_wins: true) base: Option<str>,
-    @cli.Command(last_wins: true) task: str,
-    @cli.Command(default: "unknown", last_wins: true) runtime: str,
-    @cli.Command(last_wins: true) model: Option<str>,
-    @cli.Command(last_wins: true) state_dir: Option<str>,
-    @cli.Command(default: "full", last_wins: true) authority: RunAuthority,
+    repo: str,
+    workspace: Option<str>,
+    base: Option<str>,
+    task: str,
+    runtime: str,
+    model: Option<str>,
+    state_dir: Option<str>,
+    authority: RunAuthority,
 }
 
-@derive(cli.Command)
 struct AdoptRun {
-    @cli.Command(default: ".", last_wins: true) repo: str,
-    @cli.Command(last_wins: true) task: str,
-    @cli.Command(last_wins: true) start_revision: str,
+    repo: str,
+    task: str,
+    start_revision: str,
     task_revision: Vec<str>,
-    @cli.Command(default: "unknown", last_wins: true) runtime: str,
-    @cli.Command(last_wins: true) model: Option<str>,
-    @cli.Command(last_wins: true) state_dir: Option<str>,
-    @cli.Command(default: "full", last_wins: true) authority: RunAuthority,
+    runtime: str,
+    model: Option<str>,
+    state_dir: Option<str>,
+    authority: RunAuthority,
 }
 
-@derive(cli.Command)
 struct CheckpointRun {
-    @cli.Command(positional: true) receipt: str,
-    @cli.Command(last_wins: true) outcome: CheckpointOutcome,
+    receipt: str,
+    outcome: CheckpointOutcome,
     task_revision: Vec<str>,
-    @cli.Command(last_wins: true) evidence_json: Option<str>,
-    @cli.Command(last_wins: true) error: Option<str>,
+    evidence_json: Option<str>,
+    error: Option<str>,
 }
 
-@derive(cli.Command)
 struct CompleteRun {
-    @cli.Command(positional: true) receipt: str,
-    @cli.Command(last_wins: true) revision: Option<str>,
-    @cli.Command(last_wins: true) local_tip: str,
-    @cli.Command(last_wins: true) remote_tip: Option<str>,
-    @cli.Command(default: "done", last_wins: true) outcome: CompleteOutcome,
+    receipt: str,
+    revision: Option<str>,
+    local_tip: str,
+    remote_tip: Option<str>,
+    outcome: CompleteOutcome,
     task_revision: Vec<str>,
-    @cli.Command(last_wins: true) evidence_json: Option<str>,
-    @cli.Command(default: "0", last_wins: true, allow_non_letter_hyphens: true) retries: i64,
-    @cli.Command(default: "0", last_wins: true, allow_non_letter_hyphens: true) user_corrections: i64,
-    @cli.Command(last_wins: true) error: Option<str>,
+    evidence_json: Option<str>,
+    retries: i64,
+    user_corrections: i64,
+    error: Option<str>,
 }
 
-@derive(cli.Command)
 struct SweepRuns {
-    @cli.Command(last_wins: true) state_dir: Option<str>,
-    @cli.Command(default: "200", alias: "--commits", last_wins: true, allow_non_letter_hyphens: true) limit: i64,
-    @cli.Command(default: "30", last_wins: true, allow_non_letter_hyphens: true) since_days: i64,
+    state_dir: Option<str>,
+    limit: i64,
+    since_days: i64,
     json: bool,
 }
-
-priv fn root_usage() -> str { "usage: agent-run [-h] {start,adopt,checkpoint,complete,sweep} ..." }
 
 /// Durable agent run receipts, with Git and jj metadata recorded at start/adopt.
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         try {
-            let words = std.os.args()
-            let command = words.get_cloned(0) ?? ""
-            let args = words.slice(if words.is_empty() { 0 } else { 1 }, words.len())
-            match command {
-                "start" => start_run(cli.parse_versioned<StartRun>("agent-run start", "", args)?)?,
-                "adopt" => adopt_run(cli.parse_versioned<AdoptRun>("agent-run adopt", "", args)?)?,
-                "checkpoint" => checkpoint_run(cli.parse_versioned<CheckpointRun>("agent-run checkpoint", "", args)?)?,
-                "complete" => complete_run(cli.parse_versioned<CompleteRun>("agent-run complete", "", args)?)?,
-                "sweep" => sweep_runs(cli.parse_versioned<SweepRuns>("agent-run sweep", "", args)?)?,
-                "-h" | "--help" => {
-                    print_run_line(root_usage())?
-                    print_run_line("\npositional arguments:\n  {start,adopt,checkpoint,complete,sweep}\n\noptions:\n  -h, --help            show this help message and exit")?
-                    0
+            let parsed = parse_run_arguments(std.os.args())?
+            if parsed.help {
+                print_run_line(run_help(parsed.command))?
+                return 0
+            }
+            let state_dir = parsed.option("--state-dir")
+            let task_revisions = parsed.values.get_cloned("--task-revision") ?? []
+            let repo = parsed.text("--repo", ".")
+            let task = parsed.text("--task", "")
+            let runtime = parsed.text("--runtime", "unknown")
+            let model = parsed.option("--model")
+            let authority: RunAuthority = match parsed.text("--authority", "full") {
+                "commit-push" => .CommitPush, "publish-branch" => .PublishBranch,
+                "verify" => .Verify, "local-only" => .LocalOnly, _ => .Full,
+            }
+            match parsed.command {
+                .Start => start_run(.{ repo, task, runtime, model, state_dir, authority,
+                    workspace: parsed.option("--workspace"), base: parsed.option("--base") })?,
+                .Adopt => adopt_run(.{ repo, task, runtime, model, state_dir, authority,
+                    start_revision: parsed.text("--start-revision", ""), task_revision: task_revisions })?,
+                .Checkpoint => {
+                    let outcome: CheckpointOutcome = match parsed.text("--outcome", "") {
+                        "landed_cleanup_deferred" => .LandedCleanupDeferred, "pr_merge_pending" => .PrMergePending,
+                        "local_only" => .LocalOnly, _ => .Blocked,
+                    }
+                    checkpoint_run(.{ receipt: parsed.receipt.clone(), outcome, task_revision: task_revisions,
+                        evidence_json: parsed.option("--evidence-json"), error: parsed.option("--error") })?
                 },
-                _ => {
-                    std.sys.Stdio.eprintln(root_usage())
-                    if command.is_empty() { std.sys.Stdio.eprintln("agent-run: error: the following arguments are required: command") }
-                    else { std.sys.Stdio.eprintln("agent-run: error: invalid command: $command") }
-                    2
-                },
+                .Complete => complete_run(.{ receipt: parsed.receipt.clone(), task_revision: task_revisions,
+                    revision: parsed.option("--revision"), local_tip: parsed.text("--local-tip", ""),
+                    remote_tip: parsed.option("--remote-tip"), outcome: if parsed.text("--outcome", "") == "done_local" { .DoneLocal } else { .Done },
+                    evidence_json: parsed.option("--evidence-json"), error: parsed.option("--error"),
+                    retries: parsed.integer("--retries", 0), user_corrections: parsed.integer("--user-corrections", 0) })?,
+                .Sweep => sweep_runs(.{ state_dir, limit: parsed.integer("--limit", 200),
+                    since_days: parsed.integer("--since-days", 30), json: parsed.values.contains("--json") })?,
+                .Root => 2,
             }
         } catch {
+            RunCliError { command, message } => {
+                std.sys.Stdio.eprintln(run_usage(command))
+                std.sys.Stdio.eprintln("${command_program(command)}: error: $message")
+                2
+            },
             RunError { message } => { std.sys.Stdio.eprintln(message); 2 },
             std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("agent-run: $path: ${kind.message()}"); 2 },
-            std.json.Bad { .. } => { std.sys.Stdio.eprintln("agent-run: cannot serialize receipt JSON"); 2 },
+            std.json.Bad { .. } | std.Malformed { .. } => { std.sys.Stdio.eprintln("agent-run: cannot serialize receipt JSON"); 2 },
             std.os.Errno { code } => { std.sys.Stdio.eprintln("agent-run: cannot generate run id (errno $code)"); 2 },
-            usage => cli.report(move usage),
         }
     }
 }

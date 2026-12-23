@@ -1,0 +1,231 @@
+namespace agent_run
+
+@derive(Copy)
+enum RunCommand { Root, Start, Adopt, Checkpoint, Complete, Sweep }
+
+struct RunCliError { command: RunCommand, message: str }
+
+struct RunArguments {
+    command: RunCommand,
+    help: bool = false,
+    receipt: str = "",
+    values: Map<str, Vec<str>>,
+}
+
+fn RunArguments.option(args: RunArguments, name: str) -> Option<str> {
+    if args.values.get_view(name) is .Some(values) && !values.is_empty() {
+        return values.get_cloned(values.len() - 1)
+    }
+    .None
+}
+
+fn RunArguments.text(args: RunArguments, name: str, default: str) -> str {
+    args.option(name) ?? default.clone()
+}
+
+fn RunArguments.integer(args: RunArguments, name: str, default: i64) -> i64 {
+    if args.option(name) is .Some(value) { return parse_run_integer(value) ?? default }
+    default
+}
+
+priv fn command_program(command: RunCommand) -> str {
+    match command {
+        .Root => "agent-run", .Start => "agent-run start", .Adopt => "agent-run adopt",
+        .Checkpoint => "agent-run checkpoint", .Complete => "agent-run complete", .Sweep => "agent-run sweep",
+    }
+}
+
+priv fn command_flags(command: RunCommand) -> Vec<str> {
+    match command {
+        .Root => [],
+        .Start => ["--repo", "--workspace", "--base", "--task", "--runtime", "--model", "--state-dir", "--authority"],
+        .Adopt => ["--repo", "--task", "--start-revision", "--task-revision", "--runtime", "--model", "--state-dir", "--authority"],
+        .Checkpoint => ["--outcome", "--task-revision", "--evidence-json", "--error"],
+        .Complete => ["--revision", "--local-tip", "--remote-tip", "--outcome", "--task-revision", "--evidence-json", "--retries", "--user-corrections", "--error"],
+        .Sweep => ["--state-dir", "--limit", "--commits", "--since-days", "--json"],
+    }
+}
+
+priv fn argument_aliases(name: str) -> str {
+    match name { "--limit" => "--limit/--commits", "--help" => "-h/--help", _ => name.clone() }
+}
+
+priv fn command_required(command: RunCommand) -> Vec<str> {
+    match command {
+        .Start => ["--task"], .Adopt => ["--task", "--start-revision"], .Checkpoint => ["receipt", "--outcome"],
+        .Complete => ["receipt", "--local-tip"], .Root | .Sweep => [],
+    }
+}
+
+// Python repr normally uses single quotes, falling back to double quotes for a lone apostrophe.
+priv fn diagnostic_quote(value: str) -> str {
+    if value.contains("'") && !value.contains("\"") { return std.json.encode(value) }
+    let escaped = value.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    "'$escaped'"
+}
+
+priv fn choice_error(field: str, actual: str, choices: Vec<str>) -> str {
+    let rendered = std.text.join([diagnostic_quote(value) for value in choices], ", ")
+    "argument $field: invalid choice: ${diagnostic_quote(actual)} (choose from $rendered)"
+}
+
+priv fn parse_run_integer(value: str) -> i64 fails { std.Malformed, std.Overflow } {
+    let text = value.trim()
+    // argparse's int() accepts underscores only between digits.
+    let normalized = ""
+    if text.starts_with("+") && (text.len() < 2 || !ascii_digit(text.byte(1))) { fail std.Malformed { at: 0 } }
+    for i in 0u64..text.len() {
+        if text.byte(i) == '_' {
+            if i == 0 || i + 1 == text.len() || !ascii_digit(text.byte(i - 1)) || !ascii_digit(text.byte(i + 1)) {
+                fail std.Malformed { at: i }
+            }
+        } else if i != 0 || text.byte(i) != '+' {
+            // Copy runs of ASCII only; Unicode decimal input is rejected by this candidate.
+            if text.byte(i) >= 128 { fail std.Malformed { at: i } }
+            normalized.push(text[i..i+1])
+        }
+    }
+    std.num.parse_i64(normalized)?
+}
+
+priv fn ascii_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+priv fn option_word(word: str) -> bool {
+    if word.len() < 2 || !word.starts_with("-") || word.contains(" ") { return false }
+    // With no negative-number options, argparse treats -12 and -.5 as values.
+    let dots = 0u64
+    for i in 1u64..word.len() {
+        let c = word.byte(i)
+        if c == '.' { dots += 1 }
+        else if !ascii_digit(c) { return true }
+    }
+    dots > 1 || word.ends_with(".")
+}
+
+priv fn check_flag_value(command: RunCommand, name: str, value: str) fails { RunCliError } {
+    let choices: Vec<str> = match name {
+        "--authority" => ["full", "commit-push", "publish-branch", "verify", "local-only"],
+        "--outcome" => if command is .Complete { ["done", "done_local"] } else { ["landed_cleanup_deferred", "pr_merge_pending", "local_only", "blocked"] },
+        _ => [],
+    }
+    if !choices.is_empty() && !choices.contains(value) {
+        fail RunCliError { command, message: choice_error(name, value, choices) }
+    }
+    if name == "--limit" || name == "--since-days" || name == "--retries" || name == "--user-corrections" {
+        let parsed: Option<i64> = try parse_run_integer(value)
+        if parsed is .None {
+            fail RunCliError { command, message: "argument ${argument_aliases(name)}: invalid int value: ${diagnostic_quote(value)}" }
+        }
+    }
+}
+
+priv fn match_run_flag(command: RunCommand, flags: Vec<str>, name: str, word: str) -> Option<str> fails { RunCliError } {
+    if flags.contains(name) { return .Some(name.clone()) }
+    if !name.starts_with("--") { return .None }
+    let matches = [flag.clone() for flag in flags if flag.starts_with(name)]
+    if matches.len() > 1 {
+        fail RunCliError { command, message: "ambiguous option: $word could match ${std.text.join(matches, ", ")}" }
+    }
+    matches.get_cloned(0)
+}
+
+priv fn parse_run_arguments(words: Vec<str>) -> RunArguments fails { RunCliError } {
+    let root_words: Vec<str> = []
+    let command_names: Vec<str> = ["start", "adopt", "checkpoint", "complete", "sweep"]
+    for i in 0u64..words.len() {
+        let word = words[i]
+        if (word.starts_with("-h") && !word.starts_with("-h=")) || word == "--help" || word == "--hel" || word == "--he" || word == "--h" {
+            return .{ command: .Root, help: true, values: Map.new() }
+        }
+        let command: RunCommand = match word {
+            "start" => .Start, "adopt" => .Adopt, "checkpoint" => .Checkpoint,
+            "complete" => .Complete, "sweep" => .Sweep, _ => .Root,
+        }
+        if !(command is .Root) {
+            return parse_run_flags(command, words.slice(i+1, words.len()), root_words)?
+        }
+        if word == "--" || !option_word(word) {
+            fail RunCliError { command: .Root, message: choice_error("command", word, command_names) }
+        }
+        if word.starts_with("--h=") || word.starts_with("--he=") || word.starts_with("--hel=") || word.starts_with("--help=") || word.starts_with("-h=") {
+            let equal = word.find("=") ?? 0
+            fail RunCliError { command: .Root, message: "argument -h/--help: ignored explicit argument ${diagnostic_quote(word[equal+1..word.len()])}" }
+        }
+        root_words.push(word.clone())
+    }
+    fail RunCliError { command: .Root, message: "the following arguments are required: command" }
+}
+
+priv fn parse_run_flags(command: RunCommand, words: Vec<str>, extras: Vec<str>) -> RunArguments fails { RunCliError } {
+    let flags: Vec<str> = ["--help"]
+    for flag in command_flags(command) { flags.push(flag.clone()) }
+    let args = RunArguments { command, values: Map.new() }
+    let unknown = extras.clone()
+    let has_receipt = false
+    let literal = false
+    let i = 0u64
+    while i < words.len() {
+        let word = words[i]
+        i += 1
+        if !literal && word == "--" {
+            literal = true
+            if !(command is .Checkpoint || command is .Complete) { unknown.push(word.clone()) }
+            continue
+        }
+        if literal || !option_word(word) {
+            if (command is .Checkpoint || command is .Complete) && !has_receipt {
+                args.receipt = word.clone()
+                has_receipt = true
+            } else { unknown.push(word.clone()) }
+            continue
+        }
+        if word.starts_with("-h") && !word.starts_with("-h=") { args.help = true; return args }
+        let name = word.clone()
+        let attached: Option<str> = .None
+        let split = try word.find("=")
+        if split is .Ok(eq) {
+            name = word[0..eq].clone()
+            attached = .Some(word[eq+1..word.len()].clone())
+        }
+        if name.starts_with("-h") { name = "--help" }
+        let .Some(flag) = match_run_flag(command, flags, name, word)? else {
+            unknown.push(word.clone())
+            continue
+        }
+        let key = if flag == "--commits" { "--limit" } else { flag.clone() }
+        if key == "--help" || key == "--json" {
+            if attached is .Some(value) {
+                fail RunCliError { command, message: "argument ${argument_aliases(key)}: ignored explicit argument ${diagnostic_quote(value)}" }
+            }
+            if key == "--help" { args.help = true; return args }
+            args.values.insert(key.clone(), [])
+            continue
+        }
+        let value = ""
+        if attached is .Some(text) { value = text.clone() }
+        else {
+            if i == words.len() || option_word(words[i]) {
+                fail RunCliError { command, message: "argument ${argument_aliases(key)}: expected one argument" }
+            }
+            value = words[i].clone()
+            i += 1
+        }
+        check_flag_value(command, key, value)?
+        let seen = args.values.get_cloned(key) ?? []
+        seen.push(value)
+        args.values.insert(key, seen)
+    }
+    let missing: Vec<str> = []
+    for required in command_required(command) {
+        if (required == "receipt" && !has_receipt) || (required != "receipt" && !args.values.contains(required)) {
+            missing.push(required.clone())
+        }
+    }
+    if !missing.is_empty() {
+        fail RunCliError { command, message: "the following arguments are required: ${std.text.join(missing, ", ")}" }
+    }
+    if !unknown.is_empty() {
+        fail RunCliError { command: .Root, message: "unrecognized arguments: ${std.text.join(unknown, " ")}" }
+    }
+    args
+}

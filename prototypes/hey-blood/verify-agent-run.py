@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import re
 import shutil
 import subprocess
 import sys
@@ -50,6 +51,187 @@ class AgentRunCompatibility(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         self.assertEqual(len(result.stdout.splitlines()), 1)
         return json.loads(result.stdout)
+
+    def assert_exact_cli(self, args, expected_status):
+        env = os.environ | {
+            "COLUMNS": "80",
+            "XDG_STATE_HOME": str(self.root / "unused"),
+        }
+        old, new = (invoke(cli, *args, env=env) for cli in (ORACLE, CANDIDATE))
+        self.assertEqual(old.returncode, expected_status, old.stderr)
+        self.assertEqual(
+            (new.returncode, new.stdout, new.stderr),
+            (old.returncode, old.stdout, old.stderr),
+        )
+        return new
+
+    def test_default_width_help_and_cli_errors_are_byte_identical(self):
+        for command in (
+            [],
+            ["start"],
+            ["adopt"],
+            ["checkpoint"],
+            ["complete"],
+            ["sweep"],
+        ):
+            for flag in ("--help", "-h"):
+                with self.subTest(command=command, flag=flag):
+                    self.assertIn(
+                        "usage: agent-run",
+                        self.assert_exact_cli([*command, flag], 0).stdout,
+                    )
+        for args in (
+            [],
+            ["unknown"],
+            ["--unknown"],
+            ["--", "start"],
+            ["--unknown", "sweep"],
+            ["start"],
+            ["adopt"],
+            ["checkpoint"],
+            ["complete"],
+            ["start", "--unknown"],
+            ["start", "--task=x", "--unknown", "value"],
+            ["start", "--task"],
+            ["start", "--task", "--help"],
+            ["start", "--task=x", "--authority", "wrong"],
+            ["adopt", "--sta=x"],
+            ["checkpoint", "run.json", "--outcome=done"],
+            ["complete", "run.json", "--outcome=local_only", "--local-tip=x"],
+            ["sweep", "--commits", "wrong"],
+            ["sweep", "--limit"],
+            ["sweep", "--json=foo"],
+            ["sweep", "--s"],
+            ["sweep", "--", "x"],
+        ):
+            with self.subTest(args=args):
+                failure = self.assert_exact_cli(args, 2)
+                self.assertEqual(failure.stdout, "")
+                self.assertIn(": error:", failure.stderr)
+        self.assert_exact_cli(["sweep", "--j", "--commits", "1_0", "--limit=-1"], 0)
+
+    def test_exact_receipt_and_evidence_diagnostics_and_no_mutation(self):
+        receipt = self.root / "run 'é'.json"
+        evidence = self.root / "evidence.json"
+        args = ["complete", receipt, "--local-tip", "r", "--remote-tip", "r"]
+        self.assertIn(
+            "No such file or directory", self.assert_exact_cli(args, 2).stderr
+        )
+        receipt.mkdir()
+        self.assertIn("Is a directory", self.assert_exact_cli(args, 2).stderr)
+        receipt.rmdir()
+        for text in (
+            "",
+            "{broken",
+            '{"schemaVersion":2} trailing',
+            '{"schemaVersion":"v3"}',
+            '{"é":[1\n}',
+            '{"schemaVersion" 2}',
+            '{"a":"unterminated}',
+            r'{"a":"\q"}',
+            r'{"a":"\u00l0"}',
+            '{"a":"x\t"}',
+        ):
+            with self.subTest(text=text):
+                receipt.write_text(text)
+                self.assert_exact_cli(args, 2)
+                self.assertEqual(receipt.read_text(), text)
+
+        original = '{"schemaVersion":2}\n'
+        receipt.write_text(original)
+        evidence_args = [*args, "--evidence-json", evidence]
+        self.assert_exact_cli(evidence_args, 2)
+        for text in ("{broken", "[]", '{"é": true} trailing'):
+            evidence.write_text(text)
+            self.assert_exact_cli(evidence_args, 2)
+            self.assertEqual(receipt.read_text(), original)
+
+    def test_json_stdout_and_saved_receipt_match_apart_from_clock(self):
+        path, evidence = self.root / "run.json", self.root / "evidence.json"
+        # Reverse ordering, Unicode including DEL, and a wide integer exercise wire formatting.
+        evidence.write_text(
+            '{"z": [{"p": 100000000000000000001, "a": "雪"}], "a": "é\\u007f"}'
+        )
+        initial = '{"custom":{"z":0,"a":1},"schemaVersion":2,"startedAt":"2026-01-01T00:00:00Z"}'
+        timestamp = r'"(20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:]+(?:\.[0-9]{6})?Z)"'
+
+        def normalize(text):
+            return re.sub(r'("completedAt": )' + timestamp, r'\1"<clock>"', text)
+
+        for right_tip, status in (("a", 0), ("b", 1)):
+            results = []
+            for cli in (ORACLE, CANDIDATE):
+                path.write_text(initial)
+                completed = invoke(
+                    cli,
+                    "complete",
+                    path,
+                    "--local-tip",
+                    "a",
+                    "--remote-tip",
+                    right_tip,
+                    "--evidence-json",
+                    evidence,
+                    "--retries",
+                    "-3",
+                    "--error",
+                    "é",
+                )
+                self.assert_receipt(completed, status)
+                self.assertRegex(completed.stdout, r'"completedAt": ' + timestamp)
+                results.append(
+                    (normalize(completed.stdout), normalize(path.read_text()))
+                )
+            self.assertEqual(*results)
+        os.utime(evidence, (1, 1))
+        for flags in ([], ["--json"]):
+            self.assert_exact_cli(
+                [
+                    "sweep",
+                    "--since-days",
+                    "3650",
+                    "--state-dir",
+                    self.root,
+                    "--limit=1",
+                    *flags,
+                ],
+                1,
+            )
+
+    def test_safety_differences_from_python_are_deliberate(self):
+        path, evidence = self.root / "run.json", self.root / "evidence.json"
+        args = ["complete", path, "--local-tip=r", "--remote-tip=r"]
+        for raw, message in (
+            (b"[]", "receipt JSON must be an object"),
+            (b"\xff", "invalid UTF-8"),
+        ):
+            path.write_bytes(raw)
+            old, new = (invoke(cli, *args) for cli in (ORACLE, CANDIDATE))
+            self.assertEqual((old.returncode, new.returncode), (1, 2))
+            self.assertIn("Traceback", old.stderr)
+            self.assertNotIn("Traceback", new.stderr)
+            self.assertIn(message, new.stderr)
+            self.assertEqual(new.stdout, "")
+            self.assertEqual(path.read_bytes(), raw)
+        initial = '{"schemaVersion":2}'
+        path.write_text(initial)
+        os.mkfifo(evidence)
+        refused = invoke(CANDIDATE, *args, "--evidence-json", evidence)
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("cannot read evidence JSON", refused.stderr)
+        self.assertEqual(path.read_text(), initial)
+
+        oversized = self.root / "oversized.json"
+        with oversized.open("wb") as handle:
+            # Valid JSON plus whitespace, just beyond the native bounded read.
+            handle.write(b"{}")
+            handle.write(b" " * (16 * 1024 * 1024 - 1))
+        oversized_args = [*args, "--evidence-json", oversized]
+        rejected = invoke(CANDIDATE, *oversized_args)
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("cannot read evidence JSON", rejected.stderr)
+        self.assertEqual(path.read_text(), initial)
+        self.assert_receipt(invoke(ORACLE, *oversized_args), 0)
 
     def test_create_and_read_each_others_receipts(self):
         repo = self.root / "git with é & spaces"

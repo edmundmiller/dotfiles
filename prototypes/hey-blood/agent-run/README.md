@@ -39,6 +39,18 @@ uses the vendored copy instead of resolving the lock through Git. The Python
 comparison checks interoperability, return codes, diagnostics, malformed
 record handling, and runs the unchanged receipt tests against the binary.
 
-The candidate is not the production entrypoint: Blood CLI help and some parse
-and I/O diagnostics are worded differently, integer metrics and timestamp
-ranges are bounded, and Linux package/runtime parity has not been verified.
+## Remaining compatibility gaps
+
+The candidate is not the production entrypoint. The regression suite compares
+all six default-width help screens, representative parser errors and read
+failures, and stdout plus persisted bytes for closeout (excluding the clock).
+The candidate does not reflow help for `COLUMNS` changes. It accepts ASCII
+decimal options within signed 64-bit range, not Python’s arbitrary-size ints
+or Unicode decimal digits. Sweep uses Blood’s RFC 3339 parser and nanosecond
+clock range, a subset of Python’s `datetime.fromisoformat`.
+
+Invalid root JSON shapes and invalid UTF-8 produce a clean refusal rather than
+a Python traceback. Uncommon JSON/OS diagnostics can differ; nonstandard JSON
+such as `NaN` is rejected and valid number lexemes are preserved rather than
+rounded and reformatted as Python floats. Linux package/runtime parity has
+not been verified.
