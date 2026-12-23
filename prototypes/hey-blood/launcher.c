@@ -12,7 +12,7 @@
 static void check_freshness(void) {
     pid_t child = fork();
     if (child == 0) {
-        execl(HEY_PYTHON, HEY_PYTHON, "-I", HEY_FRESHNESS, (char *)NULL);
+        (void)hey_freshness((const uint8_t *)"freshness", sizeof("freshness") - 1);
         _exit(0);
     }
     if (child > 0) {

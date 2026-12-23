@@ -8,7 +8,7 @@ priv fn repo_command(home: str, cwd: str, tool: str, args: Vec<str>) -> std.sys.
     let path = std.sys.Env.var("PATH") ?? ""
     cmd.env = .Some(["HOME=$home", "PATH=$path", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
         "GIT_ALLOW_PROTOCOL=file", "GIT_AUTHOR_NAME=Fixture", "GIT_AUTHOR_EMAIL=fixture@example.invalid",
-        "GIT_COMMITTER_NAME=Fixture", "GIT_COMMITTER_EMAIL=fixture@example.invalid"])
+        "GIT_COMMITTER_NAME=Fixture", "GIT_COMMITTER_EMAIL=fixture@example.invalid", "HEY_CURRENT_SYSTEM=$home/active"])
     cmd.timeout_ns = 5000000000
     move cmd
 }
@@ -36,9 +36,26 @@ priv fn history(home: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.
     move root
 }
 
-priv fn advisory(home: str, root: str) -> str needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+priv fn advisory_with_path(home: str, root: str, path: str) -> str needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
     let here = std.sys.Env.var("PWD") ?? ""
     let cmd = repo_command(home, root, "$here/bin/advisory", ["advisory", "a b", ""])
+    cmd.env = .Some(["HOME=$home", "PATH=$path", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
+        "GIT_ALLOW_PROTOCOL=file", "GIT_AUTHOR_NAME=Fixture", "GIT_AUTHOR_EMAIL=fixture@example.invalid",
+        "GIT_COMMITTER_NAME=Fixture", "GIT_COMMITTER_EMAIL=fixture@example.invalid", "HEY_CURRENT_SYSTEM=$home/active"])
+    let result = std.sys.Process.run_status(cmd)?
+    assert result.status is .Code { code: 23 }
+    assert result.stdout == "[run][advisory][a b][]"
+    result.stderr.clone()
+}
+
+priv fn advisory(home: str, root: str) -> str needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let path = std.sys.Env.var("PATH") ?? ""
+    advisory_with_path(home, root, path)?
+}
+
+priv fn advisory_closed_stdin(home: str, root: str) -> str needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let here = std.sys.Env.var("PWD") ?? ""
+    let cmd = repo_command(home, root, "/bin/sh", ["-c", "exec 0<&-; exec '$here/bin/advisory' advisory 'a b' ''"])
     let result = std.sys.Process.run_status(cmd)?
     assert result.status is .Code { code: 23 }
     assert result.stdout == "[run][advisory][a b][]"
@@ -54,6 +71,8 @@ test "freshness warns on clean main without pulling and stays quiet after explic
         let base = git(home, root, ["rev-parse", "HEAD"])?
         let warning = advisory(home, root)?
         assert warning.contains("2 commit(s) behind origin/main (branch main)")
+        let cache = std.sys.Fs.read_text("$root/.git/hey-freshness")?
+        assert cache.contains("\"attempt\":") && cache.contains(".")
         assert warning.contains("git -C '$root' fetch origin")
         assert warning.contains("merge --ff-only origin/main")
         assert git(home, root, ["rev-parse", "HEAD"])? == base
@@ -91,7 +110,212 @@ test "dirty divergent branches and detached HEAD retain local work and get no up
     }
 }
 
-test "Python startup settings cannot trap the advisory or change the task environment" {
+test "missing package or flake files on disk skip freshness before fetch" {
+    provide { std.sys.Host } {
+        for missing in ["packages/hey/default.nix", "flake.nix"] {
+            let tmp = std.r#test.TempDir.with_prefix("hey freshness files")?
+            defer { tmp.close_quiet() }
+            let home = tmp.path()
+            let root = history(home)?
+            let remove = repo_command(home, root, "rm", [missing.clone()])
+            assert std.sys.Process.run_status(remove)?.status is .Code { code: 0 }
+            assert advisory(home, root)?.is_empty()
+            assert !std.sys.Fs.exists("$root/.git/hey-freshness")?
+        }
+    }
+}
+
+test "Python-style fractional cache timestamps are read without fetching" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey freshness shared cache")?
+        defer { tmp.close_quiet() }
+        let home = tmp.path()
+        let root = history(home)?
+        let _ = git(home, root, ["fetch", "origin"])?
+        let _ = git(home, "$home/remote", ["commit", "--allow-empty", "-qm", "upstream three"])?
+        let date = repo_command(home, home, "/bin/date", ["+%s"])
+        let now = std.num.parse_u64(std.sys.Process.run_status(date)?.stdout.trim()) ?? 0
+        assert now > 0
+        let future = now + 60
+        std.sys.write_text("$root/.git/hey-freshness", "{\"attempt\":$future.750,\"fresh\":true}")?
+        let warning = advisory(home, root)?
+        assert warning.contains("2 commit(s) behind origin/main")
+        assert !warning.contains("3 commit(s) behind")
+    }
+}
+
+test "cache JSON uses top-level Python semantics for nested malformed and late fields" {
+    provide { std.sys.Host } {
+        for mode in ["nested", "malformed", "late"] {
+            let tmp = std.r#test.TempDir.with_prefix("hey freshness cache JSON")?
+            defer { tmp.close_quiet() }
+            let home = tmp.path()
+            let root = history(home)?
+            let _ = git(home, root, ["fetch", "origin"])?
+            let _ = git(home, "$home/remote", ["commit", "--allow-empty", "-qm", "upstream three"])?
+            let date = repo_command(home, home, "/bin/date", ["+%s"])
+            let now = std.num.parse_u64(std.sys.Process.run_status(date)?.stdout.trim()) ?? 0
+            assert now > 0
+            let future = now + 60
+            let state = if mode == "nested" {
+                "{\"nested\":{\"attempt\":$future.750,\"fresh\":true}}"
+            } else if mode == "malformed" {
+                "{\"attempt\":$future.750,\"fresh\":true} trailing"
+            } else {
+                let padding = ""
+                for _ in 0..300 { padding.push("x") }
+                "{\"padding\":\"$padding\",\"attempt\":$future.750,\"fresh\":true}"
+            }
+            std.sys.write_text("$root/.git/hey-freshness", state)?
+            let warning = advisory(home, root)?
+            if mode == "late" {
+                assert warning.contains("2 commit(s) behind origin/main")
+                assert !warning.contains("3 commit(s) behind")
+            } else {
+                assert warning.contains("3 commit(s) behind origin/main")
+            }
+        }
+    }
+}
+
+test "fd zero remains a valid locked cache descriptor when stdin is closed" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey freshness fd zero")?
+        defer { tmp.close_quiet() }
+        let home = tmp.path()
+        let root = history(home)?
+        let here = std.sys.Env.var("PWD") ?? ""
+        let c_probe = repo_command(home, home, "$here/bin/cache-fd-zero", ["$root/.git/hey-freshness"])
+        assert std.sys.Process.run_status(c_probe)?.status is .Code { code: 0 }
+        let _ = git(home, root, ["fetch", "origin"])?
+        let date = repo_command(home, home, "/bin/date", ["+%s"])
+        let now = std.num.parse_u64(std.sys.Process.run_status(date)?.stdout.trim()) ?? 0
+        let future = now + 60
+        std.sys.write_text("$root/.git/hey-freshness", "{\"attempt\":$future.750,\"fresh\":true}")?
+        let warning = advisory_closed_stdin(home, root)?
+        assert warning.contains("2 commit(s) behind origin/main")
+        assert !warning.contains("refresh unavailable")
+    }
+}
+
+test "busy cache reports unavailable and refreshes after the holder releases" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey freshness busy")?
+        defer { tmp.close_quiet() }
+        let home = tmp.path()
+        let root = history(home)?
+        let _ = git(home, root, ["fetch", "origin"])?
+        let common = git(home, root, ["rev-parse", "--path-format=absolute", "--git-common-dir"])?
+        let here = std.sys.Env.var("PWD") ?? ""
+        let holder = "$here/bin/hold-cache-lock"
+        let ready = "$home/lock-ready"
+        let start = repo_command(home, home, "/bin/sh", ["-c", "'$holder' '$common/hey-freshness' '$ready' >/dev/null 2>&1 &"])
+        assert std.sys.Process.run_status(start)?.status is .Code { code: 0 }
+        let ready_seen = false
+        for _ in 0..50 {
+            if std.sys.Fs.exists(ready)? { ready_seen = true; break }
+            let pause = repo_command(home, home, "/bin/sleep", ["0.02"])
+            let _ = std.sys.Process.run_status(pause)?
+        }
+        assert ready_seen
+        let pid = std.sys.Fs.read_text(ready)?.trim()
+        let warning = advisory(home, root)?
+        assert warning.contains("2 commit(s) behind cached origin/main; refresh unavailable")
+        let _ = git(home, "$home/remote", ["commit", "--allow-empty", "-qm", "upstream three"])?
+        let stop = repo_command(home, home, "kill", ["-TERM", pid.clone()])
+        assert std.sys.Process.run_status(stop)?.status is .Code { code: 0 }
+        let refreshed = advisory(home, root)?
+        assert refreshed.contains("3 commit(s) behind origin/main")
+    }
+}
+
+test "strict workspace provenance accepts only one optional dirty suffix" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey freshness provenance")?
+        defer { tmp.close_quiet() }
+        let home = tmp.path()
+        let root = history(home)?
+        let base = git(home, root, ["rev-parse", "HEAD"])?
+        let _ = advisory(home, root)?
+        let _ = git(home, root, ["merge", "--ff-only", "origin/main"])?
+        let agent = ""
+        for _ in 0..40 { agent.push("a") }
+        let version = "$home/active/sw/bin/nixos-version"
+        let setup = repo_command(home, home, "mkdir", ["-p", "$home/active/sw/bin"])
+        assert std.sys.Process.run_status(setup)?.status is .Code { code: 0 }
+        let valid = "dotfiles=$base;agents-workspace=$agent-dirty"
+        std.sys.write_text(version, "#!/bin/sh\nprintf '%s\n' '$valid'\n")?
+        let executable = repo_command(home, home, "chmod", ["+x", version.clone()])
+        assert std.sys.Process.run_status(executable)?.status is .Code { code: 0 }
+        let warning = "active system ${base[0..12]} is 2 commit(s) behind this checkout"
+        assert advisory(home, root)?.contains(warning)
+        std.sys.write_text(version, "#!/bin/sh\nprintf '%s\n' '$base'\n")?
+        assert advisory(home, root)?.contains(warning)
+        for invalid in [
+            "dotfiles=$base;agents-workspace=$agent-dirty-dirty",
+            "dotfiles=$base;agents-workspace=$agent-dirty-extra",
+            "dotfiles=$base;agents-workspace=$agent-extra-dirty",
+        ] {
+            std.sys.write_text(version, "#!/bin/sh\nprintf '%s\n' '$invalid'\n")?
+            assert !advisory(home, root)?.contains("active system")
+        }
+    }
+}
+
+test "Git status failure never implies a clean checkout or update advice" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey freshness status failure")?
+        defer { tmp.close_quiet() }
+        let home = tmp.path()
+        let root = history(home)?
+        let finder = repo_command(home, home, "/bin/sh", ["-c", "command -v git"])
+        let found = std.sys.Process.run_status(finder)?
+        assert found.status is .Code { code: 0 }
+        let real_git = found.stdout.trim()
+        let shim_dir = "$home/git-shim"
+        let make_dir = repo_command(home, home, "mkdir", ["-p", shim_dir.clone()])
+        assert std.sys.Process.run_status(make_dir)?.status is .Code { code: 0 }
+        let shim = "$shim_dir/git"
+        std.sys.write_text(shim, "#!/bin/sh\ncase \"$*\" in *' status --porcelain '*) exit 1;; esac\nexec '$real_git' \"$@\"\n")?
+        let executable = repo_command(home, home, "chmod", ["+x", shim.clone()])
+        assert std.sys.Process.run_status(executable)?.status is .Code { code: 0 }
+        let normal_path = std.sys.Env.var("PATH") ?? ""
+        let warning = advisory_with_path(home, root, "$shim_dir:$normal_path")?
+        assert warning.contains("2 commit(s) behind")
+        assert warning.contains("checkout status unavailable")
+        assert !warning.contains("to update explicitly")
+    }
+}
+
+test "current checkout avoids status and merge-base work when not behind" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey freshness current")?
+        defer { tmp.close_quiet() }
+        let home = tmp.path()
+        let root = history(home)?
+        let _ = advisory(home, root)?
+        let _ = git(home, root, ["merge", "--ff-only", "origin/main"])?
+        let finder = repo_command(home, home, "/bin/sh", ["-c", "command -v git"])
+        let found = std.sys.Process.run_status(finder)?
+        assert found.status is .Code { code: 0 }
+        let real_git = found.stdout.trim()
+        let shim_dir = "$home/git-shim"
+        let make_dir = repo_command(home, home, "mkdir", ["-p", shim_dir.clone()])
+        assert std.sys.Process.run_status(make_dir)?.status is .Code { code: 0 }
+        let log = "$home/git-calls"
+        let shim = "$shim_dir/git"
+        std.sys.write_text(shim, "#!/bin/sh\nprintf '%s\n' \"$*\" >> '$log'\nexec '$real_git' \"$@\"\n")?
+        let executable = repo_command(home, home, "chmod", ["+x", shim.clone()])
+        assert std.sys.Process.run_status(executable)?.status is .Code { code: 0 }
+        let normal_path = std.sys.Env.var("PATH") ?? ""
+        assert advisory_with_path(home, root, "$shim_dir:$normal_path")?.is_empty()
+        let calls = std.sys.Fs.read_text(log)?
+        assert !calls.contains("status --porcelain")
+        assert !calls.contains("merge-base")
+    }
+}
+
+test "startup settings cannot trap the advisory or change the task environment" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("hey startup")?
         defer { tmp.close_quiet() }
@@ -127,6 +351,87 @@ test "linked worktrees share the fetch budget until expiry" {
     }
 }
 
+test "failed refresh is cached and the shared lock is released" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey freshness offline")?
+        defer { tmp.close_quiet() }
+        let home = tmp.path()
+        let root = history(home)?
+        let common = git(home, root, ["rev-parse", "--path-format=absolute", "--git-common-dir"])?
+        let _ = advisory(home, root)?
+        std.sys.write_text("$common/hey-freshness", "{\"attempt\":0}")?
+        let _ = git(home, root, ["remote", "set-url", "origin", "https://invalid.invalid/repository.git"])?
+        let warning = advisory(home, root)?
+        assert warning.contains("2 commit(s) behind cached origin/main; refresh failed/offline")
+        let _ = git(home, root, ["remote", "set-url", "origin", "$home/remote"])?
+        std.sys.write_text("$common/hey-freshness", "{\"attempt\":0}")?
+        let restored = advisory(home, root)?
+        assert restored.contains("2 commit(s) behind origin/main")
+        assert !restored.contains("cached origin/main; refresh failed/offline")
+    }
+}
+
+test "fetch timeout bounds latency and terminates its upload-pack process group" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey freshness transport")?
+        defer { tmp.close_quiet() }
+        let home = tmp.path()
+        let root = history(home)?
+        let _ = advisory(home, root)?
+        let common = git(home, root, ["rev-parse", "--path-format=absolute", "--git-common-dir"])?
+        let sleeper = "$home/slow-upload-pack"
+        let marker = "$home/transport-survived"
+        std.sys.write_text(sleeper, "#!/bin/sh\nsleep 2\ntouch '$marker'\nexit 1\n")?
+        let executable = repo_command(home, home, "chmod", ["+x", sleeper.clone()])
+        assert std.sys.Process.run_status(executable)?.status is .Code { code: 0 }
+        let _ = git(home, root, ["config", "remote.origin.uploadpack", sleeper.clone()])?
+        std.sys.write_text("$common/hey-freshness", "{\"attempt\":0}")?
+        let warning = advisory(home, root)?
+        assert warning.contains("2 commit(s) behind cached origin/main; refresh failed/offline")
+        let pause = repo_command(home, home, "sleep", ["2.2"])
+        assert std.sys.Process.run_status(pause)?.status is .Code { code: 0 }
+        assert !std.sys.Fs.exists(marker)?
+        let _ = git(home, root, ["config", "--unset", "remote.origin.uploadpack"])?
+    }
+}
+
+test "outer timeout kills the started launcher sleeper process group" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey freshness cancelled")?
+        defer { tmp.close_quiet() }
+        let home = tmp.path()
+        let root = history(home)?
+        let date = repo_command(home, home, "/bin/date", ["+%s"])
+        let now = std.num.parse_u64(std.sys.Process.run_status(date)?.stdout.trim()) ?? 0
+        let future = now + 60
+        std.sys.write_text("$root/.git/hey-freshness", "{\"attempt\":$future.750,\"fresh\":true}")?
+        let started = "$home/cancelled-sleeper-started"
+        let late = "$home/cancelled-sleeper-survived"
+        let here = std.sys.Env.var("PWD") ?? ""
+        let path = std.sys.Env.var("PATH") ?? ""
+        let cmd = repo_command(home, root, "$here/bin/slow-advisory", ["advisory", "a b", ""])
+        cmd.env = .Some(["HOME=$home", "PATH=$path",
+            "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ALLOW_PROTOCOL=file",
+            "GIT_AUTHOR_NAME=Fixture", "GIT_AUTHOR_EMAIL=fixture@example.invalid",
+            "GIT_COMMITTER_NAME=Fixture", "GIT_COMMITTER_EMAIL=fixture@example.invalid",
+            "HEY_CURRENT_SYSTEM=$home/active", "HEY_SLOW_STARTED=$started", "HEY_SLOW_LATE=$late"])
+        cmd.timeout_ns = 3000000000
+        let timed_out = try {
+            let _ = std.sys.Process.run_status(cmd)?
+            false
+        } catch {
+            std.sys.IoError { kind: .TimedOut, .. } => true,
+            error => fail error,
+        }
+        assert timed_out
+        assert std.sys.Fs.exists(started)?
+        let pause = repo_command(home, home, "sleep", ["5.5"])
+        pause.timeout_ns = 7000000000
+        assert std.sys.Process.run_status(pause)?.status is .Code { code: 0 }
+        assert !std.sys.Fs.exists(late)?
+    }
+}
+
 test "active system is independent of the built result and stale source history" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("hey freshness")?
@@ -147,9 +452,39 @@ test "active system is independent of the built result and stale source history"
         assert advisory(home, root)?.contains(warning)
         std.sys.write_text(metadata, current)?
         assert advisory(home, root)?.is_empty()
+        for invalid_json in [
+            "{\"nested\":{\"configurationRevision\":\"$base\"}}",
+            "{\"configurationRevision\":\"$base\"} trailing",
+        ] {
+            std.sys.write_text(metadata, invalid_json)?
+            assert !advisory(home, root)?.contains("active system")
+        }
+        let padding = ""
+        for _ in 0..9000 { padding.push("x") }
+        std.sys.write_text(metadata, "{\"padding\":\"$padding\",\"configurationRevision\":\"$base\"}")?
+        assert advisory(home, root)?.contains(warning)
         std.sys.write_text(metadata, "{\"configurationRevision\":\"$base\"}")?
         let _ = git(home, root, ["remote", "remove", "origin"])?
         let missing = advisory(home, root)?
         assert missing.contains("cannot compare") && missing.contains(warning)
+        let remove_metadata = repo_command(home, home, "rm", [metadata.clone()])
+        assert std.sys.Process.run_status(remove_metadata)?.status is .Code { code: 0 }
+        let version = "$home/active/sw/bin/nixos-version"
+        let setup_version = repo_command(home, home, "mkdir", ["-p", "$home/active/sw/bin"])
+        assert std.sys.Process.run_status(setup_version)?.status is .Code { code: 0 }
+        let agent = ""
+        for _ in 0..40 { agent.push("a") }
+        std.sys.write_text(version, "#!/bin/sh\nprintf 'dotfiles=$base;agents-workspace=$agent\n'\n")?
+        let executable = repo_command(home, home, "chmod", ["+x", version.clone()])
+        assert std.sys.Process.run_status(executable)?.status is .Code { code: 0 }
+        let fallback_warning = advisory(home, root)?
+        assert fallback_warning.contains(warning)
+        for invalid in [
+            "dotfiles=$base-dirty;agents-workspace=$agent",
+            "dotfiles=$base;agents-workspace=invalid",
+        ] {
+            std.sys.write_text(version, "#!/bin/sh\nprintf '%s\n' '$invalid'\n")?
+            assert !advisory(home, root)?.contains("active system")
+        }
     }
 }

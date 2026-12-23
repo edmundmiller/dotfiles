@@ -1,0 +1,206 @@
+namespace hey.freshness.runtime
+
+extern service FreshnessHost {
+    fn print(err: u8, text: [u8]) = "hey_print"
+    fn regular_file(path: [u8]) -> u8 = "hey_freshness_regular_file"
+    fn current_system(mut bytes: [u8]) -> u64 = "hey_freshness_current_system"
+    fn now_ms() -> u64 = "hey_freshness_now_ms"
+    fn file_size(path: [u8]) -> u64 = "hey_freshness_file_size"
+    fn file_read(path: [u8], mut bytes: [u8]) -> u64 = "hey_freshness_file_read"
+    fn cache_lock(path: [u8]) -> u64 = "hey_freshness_lock"
+    fn cache_size(fd: u64) -> u64 = "hey_freshness_cache_size"
+    fn cache_read(fd: u64, mut bytes: [u8]) -> u64 = "hey_freshness_cache_read"
+    fn cache_unlock(fd: u64) = "hey_freshness_unlock"
+    fn cache_write(fd: u64, attempt: u64, fresh: u8) -> u8 = "hey_freshness_cache_write"
+}
+
+// Run Git with a strict budget and noninteractive credentials. Any failure is
+// advisory-only; the caller always continues to dispatch.
+fn external_command(move tool: str, move args: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command("/usr/bin/env")
+    let command: Vec<str> = [
+        "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never",
+        "GIT_ASKPASS=", "SSH_ASKPASS_REQUIRE=never", "GIT_OPTIONAL_LOCKS=0", tool,
+    ]
+    for i in 0..args.len() { command.push(args[i].clone()) }
+    cmd.args = command
+    cmd.timeout_ns = 1000000000
+    cmd
+}
+
+fn git_command(move args: Vec<str>) -> std.sys.Command { external_command("git", move args) }
+
+fn git_output(move args: Vec<str>) -> str needs { std.sys.Process } {
+    let result = std.sys.Process.run_status(git_command(args)) catch { std.sys.IoError { .. } => return "" }
+    if result.status is .Code { code: 0 } { result.stdout.trim() } else { "" }
+}
+
+fn git_succeeded(move args: Vec<str>) -> bool needs { std.sys.Process } {
+    let result = std.sys.Process.run_status(git_command(args)) catch { std.sys.IoError { .. } => return false }
+    result.status is .Code { code: 0 }
+}
+
+fn read_file_text(path: str) -> Option<str> needs { FreshnessHost } {
+    let token = FreshnessHost.file_size(path)
+    if token == 0 { return .None }
+    let size = token - 1
+    let bytes = std.bytes.Bytes.new()
+    bytes.resize(size, 0)
+    if FreshnessHost.file_read(path, mut bytes.slice_mut(0, size)) != size { return .None }
+    try { .Some(std.bytes.to_str(bytes.view_of())?) } catch { std.Malformed { .. } => .None }
+}
+
+fn cache_state(fd: u64) -> (u64, bool) needs { FreshnessHost } {
+    let size_token = FreshnessHost.cache_size(fd)
+    if size_token == 0 { return (0, false) }
+    let size = size_token - 1
+    let bytes = std.bytes.Bytes.new()
+    bytes.resize(size, 0)
+    if FreshnessHost.cache_read(fd, mut bytes.slice_mut(0, size)) != size { return (0, false) }
+    let text = try { std.bytes.to_str(bytes.view_of())? } catch { std.Malformed { .. } => return (0, false) }
+    let document = try { std.json.decode<std.json.Value>(text)? } catch {
+        std.json.Bad { .. } => return (0, false),
+    }
+    let attempt = try { std.json.Value.get(document, "attempt")? } catch {
+        std.NotFound { .. } => return (0, false),
+    }
+    let fresh = try { std.json.Value.get(document, "fresh")? } catch {
+        std.NotFound { .. } => return (0, false),
+    }
+    let seconds = match attempt {
+        std.json.Value.Number { value } => std.num.parse_f64(value.text) ?? return (0, false),
+        _ => return (0, false),
+    }
+    let is_fresh = fresh.as_bool() ?? return (0, false)
+    if !std.f64.is_finite(seconds) || seconds < 0.0 || seconds > 18446744073709551.0 { return (0, false) }
+    ((seconds * 1000.0).to_u64(), is_fresh)
+}
+
+fn source_knowledge(root: str) -> str needs { FreshnessHost, std.sys.Process } {
+    let common = git_output(["-C", root.clone(), "rev-parse", "--path-format=absolute", "--git-common-dir"])
+    if common.is_empty() { return "cached origin/main; refresh unavailable" }
+    let fd = FreshnessHost.cache_lock("$common/hey-freshness")
+    if fd == 0 { return "cached origin/main; refresh unavailable" }
+    let (attempt, fresh) = cache_state(fd)
+    let now = FreshnessHost.now_ms()
+    let was_refreshed = fresh
+    if now >= attempt && now - attempt >= 900000 {
+        let _ = FreshnessHost.cache_write(fd, now, 0)
+        was_refreshed = git_succeeded([
+            "-C", root.clone(), "-c", "maintenance.auto=false", "-c", "gc.auto=0",
+            "-c", "core.hooksPath=/dev/null", "fetch", "--no-tags", "--no-write-fetch-head",
+            "origin", "+refs/heads/main:refs/remotes/origin/main",
+        ])
+        let _ = FreshnessHost.cache_write(fd, now, if was_refreshed { 1 } else { 0 })
+    }
+    FreshnessHost.cache_unlock(fd)
+    if was_refreshed { "origin/main" } else { "cached origin/main; refresh failed/offline" }
+}
+
+fn valid_revision(value: str) -> bool {
+    if value.len() != 40 { return false }
+    for ch in value.chars() {
+        if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')) { return false }
+    }
+    true
+}
+
+fn revision_from_version(value: str) -> str {
+    let trimmed = value.trim()
+    if valid_revision(trimmed) { return trimmed.clone() }
+    let fields = trimmed.split(";agents-workspace=")
+    if fields.len() != 2 || !fields[0].starts_with("dotfiles=") { return "" }
+    let revision = fields[0][9..fields[0].len()]
+    let agent = fields[1]
+    let agent_revision = if agent.len() == 46 && agent.ends_with("-dirty") {
+        agent[0..40].clone()
+    } else if agent.len() == 40 {
+        agent.clone()
+    } else {
+        return ""
+    }
+    if valid_revision(revision) && valid_revision(agent_revision) { revision.clone() } else { "" }
+}
+
+fn metadata_revision(path: str) -> str needs { FreshnessHost } {
+    let .Some(text) = read_file_text(path) else { return "" }
+    let document = try { std.json.decode<std.json.Value>(text)? } catch {
+        std.json.Bad { .. } => return "",
+    }
+    let revision = try { std.json.Value.get(document, "configurationRevision")? } catch {
+        std.NotFound { .. } => return "",
+    }
+    if revision is std.json.Value.Str { value } && valid_revision(value) { value } else { "" }
+}
+
+fn active_revision(system: str) -> str needs { FreshnessHost, std.sys.Process } {
+    let revision = metadata_revision("$system/darwin-version.json")
+    if !revision.is_empty() { return revision }
+    let version = std.sys.Process.run_status(external_command("$system/sw/bin/nixos-version", ["--configuration-revision"])) catch {
+        std.sys.IoError { .. } => return ""
+    }
+    if version.status is .Code { code: 0 } { revision_from_version(version.stdout) } else { "" }
+}
+
+fn current_system() -> str needs { FreshnessHost } {
+    let bytes = std.bytes.Bytes.new()
+    bytes.resize(4096, 0)
+    let size = FreshnessHost.current_system(mut bytes.slice_mut(0, 4096))
+    if size == 0 { return "/run/current-system" }
+    bytes.resize(size, 0)
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+fn active_warning(root: str, system: str) -> str needs { FreshnessHost, std.sys.Process } {
+    let revision = active_revision(system)
+    if revision.is_empty() || !git_succeeded(["-C", root.clone(), "merge-base", "--is-ancestor", revision.clone(), "HEAD"]) { return "" }
+    let count = std.num.parse_u64(git_output(["-C", root.clone(), "rev-list", "--count", "$revision..HEAD"])) ?? 0
+    if count > 0 { "hey: active system ${revision[0..12]} is $count commit(s) behind this checkout; source updates do not activate it" } else { "" }
+}
+
+fn counts_behind(counts: str) -> u64 {
+    let fields = counts.trim().replace("\t", " ").split(" ").filter { field => !field.is_empty() }
+    if fields.len() != 2 { return 0 }
+    std.num.parse_u64(fields[1]) ?? 0
+}
+
+fn git_status(root: str) -> (bool, bool) needs { std.sys.Process } {
+    let result = std.sys.Process.run_status(git_command([
+        "-C", root.clone(), "status", "--porcelain", "--untracked-files=normal",
+    ])) catch { std.sys.IoError { .. } => return (false, false) }
+    if result.status is .Code { code: 0 } { return (!result.stdout.trim().is_empty(), true) }
+    (false, false)
+}
+
+fn print_source_warnings() needs { FreshnessHost, std.sys.Env, std.sys.Process } {
+    if (std.sys.Env.var("HEY_FRESHNESS") ?? "") == "0" { return }
+    let root = git_output(["rev-parse", "--show-toplevel"])
+    if root.is_empty() { return }
+    if FreshnessHost.regular_file("$root/packages/hey/default.nix") == 0 ||
+       FreshnessHost.regular_file("$root/flake.nix") == 0 { return }
+    let knowledge = source_knowledge(root)
+    let counts = git_output(["-C", root.clone(), "rev-list", "--left-right", "--count", "HEAD...origin/main"])
+    let behind = counts_behind(counts)
+    let base = if behind > 0 { git_output(["-C", root.clone(), "merge-base", "HEAD", "origin/main"]) } else { "" }
+    let inspect = behind > 0 && !base.is_empty()
+    let branch = if inspect { git_output(["-C", root.clone(), "rev-parse", "--abbrev-ref", "HEAD"]) } else { "" }
+    let status = if inspect { git_status(root) } else { (false, false) }
+    let lines = hey.freshness.source_warning(hey.freshness.SourceEvidence {
+        root: root.clone(), knowledge, counts, branch, dirty: status.0,
+        status_known: status.1, ancestry_known: !base.is_empty(),
+    })
+    let output = ""
+    for i in 0..lines.len() { output = "$output${lines[i]}\n" }
+    let system = current_system()
+    let active = active_warning(root, system)
+    if !active.is_empty() { output = "$output$active\n" }
+    if !output.is_empty() { FreshnessHost.print(1, output) }
+}
+
+@export("hey_freshness")
+pub fn hey_freshness(_family: [u8]) -> u32 {
+    provide { FreshnessHost, std.sys.Host } {
+        print_source_warnings()
+        0
+    }
+}

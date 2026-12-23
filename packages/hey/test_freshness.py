@@ -265,6 +265,25 @@ class FreshnessTests(unittest.TestCase):
         self.assertNotIn("ahead of origin/main", result.stderr)
         self.assertNotIn("to update explicitly", result.stderr)
 
+    def test_cache_json_uses_top_level_python_semantics_and_reads_late_fields(self):
+        self.git(self.root, "fetch", "origin")
+        upstream_two = self.git(self.root, "rev-parse", "origin/main")
+        self.commit(self.remote, "upstream three")
+        future = time.time() + 60.75
+        for mode in ("nested", "malformed", "late"):
+            with self.subTest(cache=mode):
+                self.git(self.root, "update-ref", "refs/remotes/origin/main", upstream_two)
+                if mode == "nested":
+                    state = {"nested": {"attempt": future, "fresh": True}}
+                elif mode == "malformed":
+                    state = f'{{"attempt":{future},"fresh":true}} trailing'
+                else:
+                    state = {"padding": "x" * 300, "attempt": future, "fresh": True}
+                self.cache.write_text(state if isinstance(state, str) else json.dumps(state))
+                result = self.run_check()
+                expected = 2 if mode == "late" else 3
+                self.assertIn(f"{expected} commit(s) behind origin/main", result.stderr)
+
     def test_active_revision_is_separate_from_checkout_and_result_link(self):
         self.git(self.root, "fetch", "origin")
         self.git(self.root, "merge", "--ff-only", "origin/main")
@@ -272,6 +291,10 @@ class FreshnessTests(unittest.TestCase):
         active.mkdir()
         metadata = active / "darwin-version.json"
         metadata.write_text(json.dumps({"configurationRevision": self.base}))
+        nixos_version = active / "sw/bin/nixos-version"
+        nixos_version.parent.mkdir(parents=True)
+        nixos_version.write_text("#!/bin/sh\nexit 0\n")
+        nixos_version.chmod(0o755)
         built = self.home / "built"
         built.mkdir()
         (built / "darwin-version.json").write_text(json.dumps({"configurationRevision": self.git(self.root, "rev-parse", "HEAD")}))
@@ -289,9 +312,22 @@ class FreshnessTests(unittest.TestCase):
                 with redirect_stderr(output):
                     freshness.check()
                 self.assertEqual(output.getvalue(), "")
+                for document in (
+                    {"nested": {"configurationRevision": self.base}},
+                    f'{{"configurationRevision":"{self.base}"}} trailing',
+                ):
+                    with self.subTest(metadata=document):
+                        metadata.write_text(document if isinstance(document, str) else json.dumps(document))
+                        output = io.StringIO()
+                        with redirect_stderr(output):
+                            freshness.check()
+                        self.assertNotIn("active system", output.getvalue())
+                metadata.write_text(json.dumps({"padding": "x" * 9000, "configurationRevision": self.base}))
+                output = io.StringIO()
+                with redirect_stderr(output):
+                    freshness.check()
+                self.assertIn(f"active system {self.base[:12]} is 2 commit(s) behind this checkout", output.getvalue())
                 metadata.unlink()
-                nixos_version = active / "sw/bin/nixos-version"
-                nixos_version.parent.mkdir(parents=True)
                 nixos_version.write_text(
                     f"#!{sys.executable}\n"
                     f"print('dotfiles={self.base};agents-workspace={'a' * 40}')\n"

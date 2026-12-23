@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <errno.h>
+#include <time.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -250,6 +251,114 @@ void hey_platform(void) {
   set_text(info.sysname);
 }
 
+uint8_t hey_freshness_regular_file(const uint8_t *path, size_t n) {
+  char *name = terminated(path, n);
+  struct stat info;
+  int result = stat(name, &info);
+  free(name);
+  return result == 0 && S_ISREG(info.st_mode);
+}
+
+uint64_t hey_freshness_current_system(uint8_t *dst, size_t capacity) {
+#ifdef HEY_FRESHNESS_TEST
+  const char *path = getenv("HEY_CURRENT_SYSTEM");
+  if (!path || !*path) path = "/run/current-system";
+#else
+  const char *path = "/run/current-system";
+#endif
+  size_t size = strlen(path);
+  if (size >= capacity) return 0;
+  memcpy(dst, path, size);
+  return size;
+}
+
+uint64_t hey_freshness_now_ms(void) {
+  struct timespec now;
+  if (clock_gettime(CLOCK_REALTIME, &now) != 0 || now.tv_sec < 0) return 0;
+  return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
+}
+
+// Whole-file bytes go to Blood's RFC-compliant JSON decoder, never a prefix scanner.
+uint64_t hey_freshness_file_size(const uint8_t *path, size_t n) {
+  char *name = terminated(path, n);
+  struct stat info;
+  int result = stat(name, &info);
+  free(name);
+  if (result || !S_ISREG(info.st_mode) || info.st_size < 0) return 0;
+  return (uint64_t)info.st_size + 1;
+}
+
+uint64_t hey_freshness_file_read(const uint8_t *path, size_t n, uint8_t *dst, size_t capacity) {
+  char *name = terminated(path, n);
+  int fd = open(name, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+  free(name);
+  if (fd < 0) return 0;
+  struct stat info;
+  if (fstat(fd, &info) || !S_ISREG(info.st_mode)) { close(fd); return 0; }
+  size_t used = 0;
+  while (used < capacity) {
+    ssize_t got = read(fd, dst + used, capacity - used);
+    if (got < 0 && errno == EINTR) continue;
+    if (got < 0) { close(fd); return 0; }
+    if (got == 0) break;
+    used += (size_t)got;
+  }
+  uint8_t extra;
+  ssize_t got;
+  do { got = read(fd, &extra, 1); } while (got < 0 && errno == EINTR);
+  close(fd);
+  if (got != 0) return 0;
+  return used;
+}
+
+// A nonblocking shared-worktree lock protects the advisory fetch budget.
+uint64_t hey_freshness_lock(const uint8_t *path, size_t n) {
+  char *name = terminated(path, n);
+  int fd = open(name, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+  free(name);
+  if (fd < 0) return 0;
+  if (flock(fd, LOCK_EX | LOCK_NB)) { close(fd); return 0; }
+  return (uint64_t)fd + 1;
+}
+
+uint64_t hey_freshness_cache_size(uint64_t token) {
+  if (!token) return 0;
+  struct stat info;
+  int fd = (int)(token - 1);
+  if (fstat(fd, &info) || !S_ISREG(info.st_mode) || info.st_size < 0) return 0;
+  return (uint64_t)info.st_size + 1;
+}
+
+uint64_t hey_freshness_cache_read(uint64_t token, uint8_t *dst, size_t capacity) {
+  if (!token) return 0;
+  int fd = (int)(token - 1);
+  struct stat info;
+  if (fstat(fd, &info) || !S_ISREG(info.st_mode) || info.st_size < 0 ||
+      (uint64_t)info.st_size != capacity) return 0;
+  size_t used = 0;
+  while (used < capacity) {
+    ssize_t got = pread(fd, dst + used, capacity - used, (off_t)used);
+    if (got < 0 && errno == EINTR) continue;
+    if (got <= 0) return 0;
+    used += (size_t)got;
+  }
+  uint8_t extra;
+  ssize_t got;
+  do { got = pread(fd, &extra, 1, (off_t)capacity); } while (got < 0 && errno == EINTR);
+  return got == 0 ? used : 0;
+}
+
+void hey_freshness_unlock(uint64_t token) { if (token) close((int)(token - 1)); }
+
+uint8_t hey_freshness_cache_write(uint64_t token, uint64_t attempt, uint8_t fresh) {
+  if (!token) return 0;
+  int fd = (int)(token - 1);
+  if (ftruncate(fd, 0) || lseek(fd, 0, SEEK_SET) < 0) return 0;
+  return dprintf(fd, "{\"attempt\":%llu.%03llu,\"fresh\":%s}",
+    (unsigned long long)(attempt / 1000), (unsigned long long)(attempt % 1000),
+    fresh ? "true" : "false") > 0;
+}
+
 uint8_t hey_executable(const uint8_t *path, size_t n) {
   char *s = terminated(path, n);
   struct stat info;
@@ -433,6 +542,7 @@ uint8_t hey_spawn(const uint8_t *words, size_t n, uint8_t mode,
   return status;
 }
 
+#ifndef HEY_NO_MAIN
 int main(int argc, char **argv) {
   hey_status_start(argc, argv);
   for (int i = 1; i < argc; i++) {
@@ -447,3 +557,4 @@ int main(int argc, char **argv) {
   clear_streams();
   hey_status_exit(result ? result - 1 : 126);
 }
+#endif
