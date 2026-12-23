@@ -82,6 +82,32 @@ class RepairTest(unittest.TestCase):
         self.inputs = dict(enabled="probe-only", run=self.run_data, failed_steps=[HEALTH], main=self.sha,
                            source=self.before.replace(GOOD, BAD))
 
+    def test_failed_health_step_names_only_an_unambiguous_probe_and_preserves_repair(self):
+        job = dict(id=17, steps=[dict(name=HEALTH, conclusion="failure")])
+        stamp = "2026-12-23T03:53:14.8486127Z "
+        for gatus, monitor, expected in [
+            ("200", "503", "HA monitor HTTP 503"),
+            ("200", "000", "HA monitor health check"),
+            ("503", "200", "Gatus health check"),
+            ("500", "503", "HA post-activation checks"),
+            ("200", "503 extra text", "HA post-activation checks"),
+            ("200", "200", "HA post-activation checks"),
+        ]:
+            log = f"{stamp}gatus:8084 HTTP {gatus}\n{stamp}ha-monitor:8124 HTTP {monitor}\n"
+            with (self.subTest(gatus=gatus, monitor=monitor),
+                  patch.dict(os.environ, GITHUB_EVENT_PATH="event.json", RUNNER_TEMP="unused"),
+                  patch.object(Path, "read_text", return_value=json.dumps({"workflow_run": self.run_data})),
+                  patch("scripts.nuc_repair.api", return_value=self.run_data),
+                  patch("scripts.nuc_repair.jobs", return_value=[job]),
+                  patch("scripts.nuc_repair.job_log", return_value=log),
+                  patch("scripts.nuc_repair.record_signature") as record,
+                  patch("scripts.nuc_repair.source_at", return_value=self.inputs["source"]),
+                  patch("scripts.nuc_repair.notify", side_effect=RuntimeError("probe requested")) as notify):
+                with self.assertRaisesRegex(RuntimeError, "probe requested"):
+                    main("propose")
+                notify.assert_called_once_with("probe", self.run_data)
+                record.assert_called_once_with(expected)
+
     def test_ha_check_does_not_try_a_service_repair(self):
         with (patch.dict(os.environ, GITHUB_EVENT_PATH="event.json"),
               patch.object(Path, "read_text", return_value=json.dumps({"workflow_run": self.run_data})),

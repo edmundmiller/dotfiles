@@ -153,6 +153,27 @@ def failure_observation(run):
     return "build-or-activation-failure"
 
 
+def health_signature(run):
+    fallback = "HA post-activation checks"
+    try:
+        checks = [job for job in jobs(run) if any(step["name"] == HEALTH and step["conclusion"] == "failure"
+                                                 for step in job.get("steps", []))]
+        if len(checks) != 1:
+            return fallback
+        log = job_log(checks[0])
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        return fallback
+    probes = re.findall(r"(?m)^\S+Z (gatus:8084|ha-monitor:8124) HTTP (\d{3})\r?$", log)
+    if [name for name, _ in probes] != ["gatus:8084", "ha-monitor:8124"]:
+        return fallback
+    gatus, monitor = (code for _, code in probes)
+    if gatus == "200" and (monitor == "000" or monitor >= "400"):
+        return "HA monitor HTTP 503" if monitor == "503" else "HA monitor health check"
+    if monitor == "200" and (gatus == "000" or gatus >= "400"):
+        return "Gatus health check"
+    return fallback
+
+
 def record_signature(signature):
     if os.environ.get("GITHUB_ENV"):
         with open(os.environ["GITHUB_ENV"], "a") as output:
@@ -363,7 +384,9 @@ def main(command):
             "Wait for exact-main CI in GitHub": "CI gate",
             "Fetch, build, activate and verify on the NUC": "activation",
         }.get(failed[0])
-        if signature:
+        if failed == [HEALTH]:
+            record_signature(health_signature(run))
+        elif signature:
             record_signature(signature)
             if signature.startswith("HA "):
                 raise ValueError("HA operation failed; automatic Nix service repair is not applicable")
