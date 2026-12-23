@@ -39,7 +39,12 @@ fn prepare_workspace(args: Vec<str>) needs { Host, std.sys.Fs } fails { Exit } {
             i += 1
         } else if arg.starts_with("--workspace=") {
             workspace = arg[12..arg.len()].clone()
-        } else { die(2, "Usage: hey-task agents:prepare [--workspace <PATH>]")? }
+        } else {
+            let page = help_page("prepare", "agents:prepare")
+            if arg == "--workspace" { missing_value(page, "--workspace <PATH>")? }
+            if option_word(arg) && arg != "--" { bad_option(page, arg, 0)? }
+            unexpected(page, if arg == "--" { args[i].clone() } else { arg.clone() }, false, 0)?
+        }
     }
     let root = project_root()?
     if workspace.is_empty() {

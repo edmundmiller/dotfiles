@@ -17,7 +17,11 @@ run() {
     : > calls
     env -i PATH="$tmp" HOME="$tmp" MISE_PROJECT_ROOT="$tmp" "$binary" "$@" >stdout 2>stderr || status=$?
     printf '%s\n' "$status" > "$output"
-    if grep -q 'Usage:' stdout; then cp stdout "$output.help"; else : > "$output.help"; fi
+    cp stdout "$output.stdout"
+    # Bend writes a blank line when propagating a failing child status.
+    # Compare all parser diagnostics verbatim, including empty stderr.
+    if [[ $status == 41 ]] && [[ ! -s stderr ]]; then printf '\n' > stderr; fi
+    cp stderr "$output.stderr"
     cp calls "$output.calls"
 }
 compare() {
@@ -25,8 +29,8 @@ compare() {
     shift
     run "$reference/$family" before "$@"
     run "$candidate/$family" after "$@"
-    if ! cmp before after || ! cmp before.calls after.calls || ! cmp before.help after.help; then
-        printf 'argument contract differs: %q ' "$family" "$@" >&2
+    if ! cmp before after || ! cmp before.calls after.calls || ! cmp before.stdout after.stdout || ! diff -u before.stderr after.stderr; then
+        printf 'argument contract differs: %s %s\n' "$family" "$*" >&2
         exit 1
     fi
     printf 'passed: %s %s\n' "$family" "$*"
@@ -34,6 +38,20 @@ compare() {
 for word in hello -h --help -- - -x; do compare task search -- "$word"; done
 compare task search -
 compare task search --bad
+compare task search
+compare task search one two
+compare task search -xyz
+compare task search hello --bad
+compare task help search --bad
+compare task help search foo --help
+compare task help search --help foo
+compare task help search --
+compare task unas:recover
+compare task unas:recover /root
+compare task show unexpected
+compare task unas bad
+compare task gc --bad
+compare task search --bad=value
 compare task search hello --
 compare task search --help=1
 compare task search --bad -h
@@ -51,8 +69,16 @@ for count in +5 -0 005 0 4294967295 4294967296 ' 5' '5 ' '' 1_2; do
 done
 for family in task prepare desktop macos nuc snapshot; do
     compare "$family" --help
+    compare "$family" help
+    compare "$family" help -h
+    compare "$family" help --help
+    compare "$family" help --bad
+    compare "$family" help unknown
     while read -r task; do
         compare "$family" "$task" --help
+        compare "$family" help "$task"
+        compare "$family" help "$task" -h
+        compare "$family" help "$task" foo
     done < <("$reference/$family" --help | awk '/^  [a-z]/ && $1 != "help" {print $1}')
 done
 compare task nuc:service -- -x

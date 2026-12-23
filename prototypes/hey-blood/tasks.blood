@@ -85,7 +85,10 @@ fn main_task(raw: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit
             checked(["nix-collect-garbage", "-d"])?
         },
         "unas" => {
-            if args.len() > 2 || (args.len() == 2 && arg != "local" && arg != "remote") { die(2, usage)? }
+            if args.len() > 2 { unexpected(usage, args[2], false, 1)? }
+            if args.len() == 2 && arg != "local" && arg != "remote" {
+                cli_error(usage, "invalid value '$arg' for '[MODE]': expected one of 'remote', 'local'")?
+            }
             enter(project_root()?)?
             if arg == "local" {
                 Host.hostname()
@@ -94,19 +97,21 @@ fn main_task(raw: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit
             } else { checked(["nix", "run", ".#deploy-rs", "--", ".#unas", "--skip-checks"])? }
         },
         "nuc:logs" => {
-            if args.len() > 3 { die(2, usage)? }
+            if args.len() > 3 { unexpected(usage, args[3], false, 2)? }
             let count = args.get_cloned(2) ?? "50"
-            if count.is_empty() { die(2, usage)? }
+            let invalid = "invalid value '$count' for '[LINES]': expected a whole number from 0 to 4294967295"
+            if count.is_empty() { cli_error(usage, invalid)? }
             for digit in count.chars() {
-                if digit < '0' || digit > '9' { die(2, usage)? }
+                if digit < '0' || digit > '9' { cli_error(usage, invalid)? }
             }
             let n = std.num.parse_u64(count) ?? std.u64.MAX
-            if n > 4294967295 { die(2, usage)? }
+            if n > 4294967295 { cli_error(usage, invalid)? }
             let unit = if arg.is_empty() { "" } else { " -u ${shell_quote(arg)}" }
             checked(["ssh", "nuc", "sudo journalctl$unit -n $n"])?
         },
         "search" | "shell" | "pi:update" | "nuc:service" | "deploy" | "deploy:dry" => {
-            if args.len() != 2 { die(2, usage)? }
+            if args.len() < 2 { missing_operands(usage, 0)? }
+            if args.len() > 2 { unexpected(usage, args[2], false, 1)? }
             match task {
                 "search" => checked(["nix", "search", "nixpkgs", arg])?,
                 "shell" => checked(["nix", "shell", "nixpkgs#$arg"])?,
@@ -125,7 +130,9 @@ fn main_task(raw: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit
                 },
             }
         },
+        "unas:recover" if args.len() < 3 => missing_operands(usage, args.len()-1)?,
+        "unas:recover" => unexpected(usage, args[3], false, 2)?,
         _ if args.len() == 1 => run_plain_task(task)?,
-        _ => die(2, usage)?,
+        _ => unexpected(usage, args[1], false, 0)?,
     }
 }

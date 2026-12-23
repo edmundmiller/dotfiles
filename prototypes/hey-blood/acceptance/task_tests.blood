@@ -183,3 +183,33 @@ test "help explains glob exclusions, both override formats and operational defau
         assert task(root, ["nuc:logs", "--help"], "", 0, "")?.stdout.contains("[default: 50]")
     }
 }
+
+test "help follows the command tree without dispatching trailing words" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("hey help path")?
+        defer { temp.close_quiet() }
+        let root = temp.path()
+        fixture(root)?
+        for flag in ["-h", "--help"] {
+            assert task(root, ["help", flag.clone()], "", 0, "")?.stdout.contains("Usage: hey <COMMAND>")
+            assert task(root, ["help", "search", flag.clone()], "", 0, "")?.stdout.contains("Usage: hey search <QUERY>")
+        }
+        let invalid = task(root, ["help", "search", "foo", "--help"], "", 2, "")?
+        assert invalid.stdout.is_empty()
+        assert invalid.stderr == "error: unrecognized subcommand 'foo'\n\nUsage: hey search <QUERY>\n\nFor more information, try '--help'.\n"
+    }
+}
+
+test "unexpected options identify the argument and explain literal forwarding" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey diagnostic")?
+        defer { tmp.close_quiet() }
+        let root = tmp.path()
+        fixture(root)?
+        let result = task(root, ["search", "--bad"], "", 2, "")?
+        assert result.stdout.is_empty()
+        assert result.stderr == "error: unexpected argument '--bad' found\n\n  tip: to pass '--bad' as a value, use '-- --bad'\n\nUsage: hey search <QUERY>\n\nFor more information, try '--help'.\n"
+        let full = task(root, ["search", "item", "--bad"], "", 2, "")?
+        assert !full.stderr.contains("tip:")
+    }
+}

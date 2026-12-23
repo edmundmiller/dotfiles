@@ -72,3 +72,70 @@ fn help_page(family: str, task: str) -> str {
         _ => "",
     }
 }
+
+// Help topics are a path, not task operands. Stop at the first invalid
+// component; a later help flag must not erase that error.
+fn show_topic(family: str, args: Vec<str>) needs { Host } fails { Exit } {
+    let page = help_page(family, "")
+    for i in 1..args.len() {
+        let word = args[i]
+        if word == "--help" || word == "-h" { break }
+        if word.starts_with("-") { unexpected(page, word, true, 0)? }
+        let next = help_page(family, word)
+        if i > 1 || next.is_empty() || word.is_empty() { unknown_topic(page, word)? }
+        page = next
+    }
+    Host.print(0, page)
+}
+
+fn cli_error(page: str, reason: str) needs { Host } fails { Exit } {
+    let usage = page.lines()[2].clone()
+    die(2, "error: $reason\n\n$usage\n\nFor more information, try '--help'.")?
+}
+
+fn unknown_topic(page: str, word: str) needs { Host } fails { Exit } {
+    let tip = if word == "help" { "\n\n  tip: a similar subcommand exists: 'help'" } else { "" }
+    cli_error(page, "unrecognized subcommand '$word'$tip")?
+}
+
+fn unexpected(page: str, word: str, option: bool, used: u64) needs { Host } fails { Exit } {
+    let reason = "unexpected argument '$word' found"
+    if option && page.contains("\nArguments:\n") {
+        let usage = page.lines()[2].clone()
+        let slots = usage.split(" ").filter { field => field.starts_with("<") || (field.starts_with("[") && field != "[OPTIONS]") }
+        if used < slots.len() || usage.ends_with("...") {
+            reason = "$reason\n\n  tip: to pass '$word' as a value, use '-- $word'"
+        }
+    }
+    cli_error(page, reason)?
+}
+
+fn bad_option(page: str, word: str, used: u64) needs { Host } fails { Exit } {
+    if word.starts_with("--") {
+        let flag = word.split("=")[0].clone()
+        if word.contains("=") && (flag == "--help" || page.contains("$flag  ")) {
+            let value = word[flag.len()+1..word.len()]
+            cli_error(page, "unexpected value '$value' for '$flag' found; no more were expected")?
+        }
+        unexpected(page, flag, true, used)?
+    } else {
+        let end: u64 = 2
+        while end < word.len() && !word.is_char_boundary(end) { end += 1 }
+        unexpected(page, word[0..end], true, used)?
+    }
+}
+
+fn missing_value(page: str, flag: str) needs { Host } fails { Exit } {
+    cli_error(page, "a value is required for '$flag' but none was supplied")?
+}
+
+fn missing_operands(page: str, used: u64) needs { Host } fails { Exit } {
+    let reason = "the following required arguments were not provided:"
+    let index: u64 = 0
+    for field in page.lines()[2].split(" ") {
+        if !field.starts_with("<") { continue }
+        if index >= used { reason = "$reason\n  $field" }
+        index += 1
+    }
+    cli_error(page, reason)?
+}

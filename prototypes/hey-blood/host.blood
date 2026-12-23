@@ -186,7 +186,8 @@ fn task_operands(args: Vec<str>, usage: str) -> Vec<str> needs { Host } fails { 
             if result.len() == 1 { result.push(word.clone()) }
             continue
         }
-        if !flag.is_empty() || (!literal && option_word(word)) { die(2, usage)? }
+        if !literal && option_word(word) { bad_option(usage, word, result.len()-1)? }
+        if !flag.is_empty() { unexpected(usage, word, false, 0)? }
         result.push(word.clone())
     }
     move result
@@ -201,14 +202,19 @@ fn run_task(family: str) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random }
     if args.is_empty() { die(2, help_page(family, "").trim())?; return }
     args = expand_short_options(args)
     let name = args[0].clone()
-    if name == "--help" || name == "-h" || name == "help" || task_requests_help(args) {
-        let topic = if name == "help" { args.get_cloned(1) ?? "" }
-            else if name == "--help" || name == "-h" { "" } else { name.clone() }
-        let page = help_page(family, topic)
-        if page.is_empty() { die(2, "Unknown task: $topic")? }
-        Host.print(0, page)
-        return
+    if name == "help" { show_topic(family, args)?; return }
+    let page = help_page(family, name)
+    if option_word(name) {
+        let root = help_page(family, "")
+        if name == "--help" || name.starts_with("-h") || (name != "--" && task_requests_help(args)) {
+            Host.print(0, root)
+            return
+        }
+        if name == "--" && args.len() > 1 { unexpected(root, args[1], false, 0)? }
+        bad_option(root, name, 0)?
     }
+    if page.is_empty() || name.is_empty() { unknown_topic(help_page(family, ""), name)? }
+    if task_requests_help(args) { Host.print(0, page); return }
     match family {
         "prepare" => match args[0] {
             "sup" => sup(args)?,

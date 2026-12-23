@@ -174,7 +174,7 @@ fn configure_caches(apply: bool) needs { Host, std.sys.Fs, std.sys.Env } fails {
 
 fn desktop(raw: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
     let task = raw[0].clone()
-    let args = task_operands(raw, "Usage: hey-task $task")?
+    let args = task_operands(raw, help_page("desktop", task))?
     if task == "setup-caches" {
         if args.len() > 2 || (args.len() == 2 && args[1] != "--apply") { die(2, "Usage: hey-task setup-caches [--apply]")? }
         configure_caches(args.len() == 2)?

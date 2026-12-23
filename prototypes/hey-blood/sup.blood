@@ -126,12 +126,12 @@ fn sup(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
         if arg == "-H" || arg == "--host" || arg.starts_with("--host=") {
             if arg.starts_with("--host=") { host = arg[7..arg.len()].clone() }
             else {
-                if i == args.len() || option_word(args[i]) { die(2, "missing host")? }
+                if i == args.len() || option_word(args[i]) { missing_value(help_page("prepare", "sup"), "--host <HOST>")? }
                 host = args[i].clone()
                 i += 1
             }
             if host.is_empty() { die(2, "the host must not be empty")? }
-        } else if option_word(arg) { die(2, "unknown option: $arg")? }
+        } else if option_word(arg) { bad_option(help_page("prepare", "sup"), arg, specs.len())? }
         else { specs.push(arg) }
     }
     if specs.contains("!") { die(2, "an input must not be a bare !")? }
