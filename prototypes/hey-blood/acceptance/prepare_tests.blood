@@ -18,7 +18,7 @@ priv fn run_prepare_case(root: str, args: Vec<str>, condition: str, status: u8) 
     std.sys.write_text("$root/nix", "#!/bin/sh\necho \"nix $$*\" >>log\n[ \"$$NIX_CONFIG\" = 'caller-setting = keep\naccess-tokens = github.com=fixture-token' ] || exit 98\nif [ \"$$FAIL\" = yes ]; then exit 23; fi\necho updated >flake.lock\n")?
     let setup = std.sys.command("/bin/sh")
     setup.cwd = root.clone()
-    setup.args = ["-ec", "chmod +x git gh nix"]
+    setup.args = ["-ec", "chmod +x git gh nix; mkdir -p workspace/child; ln -s workspace/child link"]
     assert std.sys.Process.run_status(setup)?.status is .Code { code: 0 }
     let here = std.sys.Env.var("PWD") ?? ""
     let cmd = std.sys.command("$here/bin/prepare")
@@ -59,6 +59,9 @@ test "prepare accepts default, inline, and separate workspace paths; auth reache
     provide { std.sys.Host } {
         prepare_case([], "", 0)?
         prepare_case(["--workspace=workspace"], "", 0)?
+        prepare_case(["--workspace", "~/workspace"], "", 0)?
+        prepare_case(["--workspace=link/.."], "", 0)?
+        prepare_case(["--workspace", "link/missing/../.."], "", 0)?
         prepare_case(["--workspace", "workspace"], "", 0)?
         prepare_case(["--workspace", "workspace"], "yes", 23)?
     }

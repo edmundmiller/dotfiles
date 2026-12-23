@@ -32,13 +32,10 @@ fn prepare_workspace(raw: str) needs { Host, std.sys.Fs } fails { Exit } {
     let root = project_root()?
     if workspace.is_empty() {
         let home = env("HOME")
-        if home.is_empty() { die(1, "HOME is required")? }
+        if home.is_empty() { die(1, "hey: required environment variable is empty: HOME")? }
         workspace = "$home/src/personal/agents-workspace"
     }
-    if !workspace.starts_with("/") {
-        if Host.cwd() != 0 { die(1, "hey: cannot read working directory")? }
-        workspace = std.path.join(stream(0), workspace)
-    }
+    workspace = absolute_path(workspace)?
     clean_repository(workspace, "agents-workspace")?
     clean_repository(root, "dotfiles")?
     let revision = output(["git", "-C", workspace, "rev-parse", "HEAD"])?

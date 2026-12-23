@@ -67,10 +67,12 @@ static char *terminated(const uint8_t *data, size_t len) {
 uint8_t hey_account_home(const uint8_t *name, size_t n) {
   clear_streams();
   char *user = terminated(name, n);
-  struct passwd *record = getpwnam(user);
+  struct passwd *record = n ? getpwnam(user) : NULL;
   free(user);
-  if (!record || !hey_valid_utf8(record->pw_dir)) return 1;
-  set_text(record->pw_dir);
+  const char *home = n ? (record ? record->pw_dir : NULL) : getenv("HOME");
+  if (!home || !*home) return 1;
+  if (!hey_valid_utf8(home)) return 2;
+  set_text(home);
   return 0;
 }
 
@@ -80,8 +82,12 @@ uint8_t hey_real_path(const uint8_t *path, size_t n) {
   char *resolved = realpath(input, NULL);
   int error = errno;
   free(input);
-  if (!resolved) return error == ENOENT || error == ENOTDIR ? 1 : 2;
-  if (!hey_valid_utf8(resolved)) { free(resolved); return 2; }
+  if (!resolved) {
+    if (error == ENOENT || error == ENOTDIR) return 1;
+    set_text(strerror(error));
+    return 2;
+  }
+  if (!hey_valid_utf8(resolved)) { free(resolved); return 3; }
   streams[0] = resolved;
   sizes[0] = strlen(resolved);
   return 0;
@@ -273,6 +279,7 @@ uint8_t hey_cwd(void) {
   clear_streams();
   streams[0] = getcwd(NULL, 0);
   if (!streams[0]) return 1;
+  if (!hey_valid_utf8(streams[0])) return 2;
   sizes[0] = strlen(streams[0]);
   return 0;
 }

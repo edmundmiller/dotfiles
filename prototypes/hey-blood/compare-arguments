@@ -15,7 +15,7 @@ run() {
     local binary=$1 output=$2 status=0
     shift 2
     : > calls
-    env -i PATH="$tmp" HOME="$tmp" MISE_PROJECT_ROOT="$tmp" "$binary" "$@" >stdout 2>stderr || status=$?
+    env -i PATH="$tmp" HOME="${fixture_home-$tmp}" MISE_PROJECT_ROOT="$tmp" "$binary" "$@" >stdout 2>stderr || status=$?
     printf '%s\n' "$status" > "$output"
     cp stdout "$output.stdout"
     # Bend writes a blank line when propagating a failing child status.
@@ -165,6 +165,19 @@ compare task test -- switch -h
 compare desktop zbench --foo --help
 compare desktop ergodox:flash --bad
 compare prepare agents:prepare --workspace -foo
+mkdir -p workspace/child
+ln -s workspace/child link
+# Pass a literal tilde for the controller, not the shell, to expand.
+tilde_path=\~/workspace
+compare prepare agents:prepare --workspace "$tilde_path"
+compare prepare agents:prepare --workspace=link/..
+compare prepare agents:prepare --workspace 'link/missing/../..'
+compare prepare agents:prepare --workspace "~$(id -un)/hey-fixture"
+ln -s loop loop
+compare prepare agents:prepare --workspace loop
+fixture_home=$'\xff' compare prepare agents:prepare --workspace "$tilde_path"
+fixture_home=$'\xff' compare prepare agents:prepare
+fixture_home='' compare prepare agents:prepare
 compare prepare sup -ah
 compare prepare sup --host --
 compare nuc nuc --bad

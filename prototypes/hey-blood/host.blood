@@ -46,6 +46,37 @@ fn stream(index: u8) -> str needs { Host } {
     std.text.from_utf8_lossy(bytes.view_of())
 }
 
+fn absolute_path(path: str) -> str needs { Host } fails { Exit } {
+    let absolute = path.clone()
+    if path.starts_with("~") {
+        let first = path.split("/")[0].clone()
+        let status = Host.account_home(first[1..first.len()])
+        if status == 2 { die(2, "hey: home directory is not valid UTF-8")? }
+        if status != 0 { die(1, "hey: cannot expand home directory $first")? }
+        let home = stream(0)
+        absolute = "$home${path[first.len()..path.len()]}"
+    }
+    if !absolute.starts_with("/") {
+        let status = Host.cwd()
+        if status == 2 { die(2, "hey: current directory is not valid UTF-8")? }
+        if status != 0 { die(1, "Cannot read working directory")? }
+        absolute = "${stream(0)}/$absolute"
+    }
+    // Resolve the longest existing prefix before folding any trailing '..'.
+    let prefix = absolute.clone()
+    for _ in 0..=absolute.len() {
+        let status = Host.real_path(prefix)
+        if status == 0 {
+            return std.path.normalize("${stream(0)}/${absolute[prefix.len()..absolute.len()]}")
+        }
+        if status == 3 { die(2, "hey: absolute path is not valid UTF-8")? }
+        if status != 1 { die(1, "hey: realpath $prefix: ${stream(0)}")? }
+        prefix = std.path.parent(prefix) ?? break
+    }
+    die(1, "Cannot resolve path $absolute")?
+    ""
+}
+
 fn env(name: str) -> str needs { Host } {
     let _ = Host.getenv(name)
     stream(0)
