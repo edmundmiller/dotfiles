@@ -40,7 +40,7 @@ fn protect_destination(path: str) needs { Host, std.sys.Fs } fails { Exit } {
 
 fn setup_xcode(args: Vec<str>) needs { Host, std.sys.Fs } fails { Exit } {
     let usage = "Usage: hey-task xcode:setup <APP> [--apply] [--prompt-admin] [--install-to <PATH>]"
-    if args[0] != "xcode:setup" { die(2, usage)? }
+    let page = help_page("macos", "xcode:setup")
     let apply = false
     let dialog = false
     let app = ""
@@ -56,17 +56,18 @@ fn setup_xcode(args: Vec<str>) needs { Host, std.sys.Fs } fails { Exit } {
         if !literal && (arg == "--install-to" || arg.starts_with("--install-to=")) {
             if !dest.is_empty() { die(2, usage)? }
             if arg == "--install-to" {
-                if i >= args.len() || option_word(args[i]) { die(2, usage)? }
+                if i >= args.len() || option_word(args[i]) { missing_value(page, "--install-to <PATH>")? }
                 dest = args[i].clone()
                 i += 1
             } else { dest = arg[13..arg.len()].clone() }
             if dest.is_empty() { die(2, usage)? }
             continue
         }
-        if (!literal && option_word(arg)) || !app.is_empty() || arg.is_empty() { die(2, usage)? }
+        if !literal && option_word(arg) { bad_option(page, arg, if app.is_empty() { 0 } else { 1 })? }
+        if !app.is_empty() || arg.is_empty() { unexpected(page, arg, false, 1)? }
         app = arg
     }
-    if app.is_empty() { die(2, usage)? }
+    if app.is_empty() { missing_operands(page, 0)? }
     if platform() != "Darwin" { die(1, "Xcode setup is only supported on macOS")? }
     app = absolute_path(app)?
     let dev = "$app/Contents/Developer"

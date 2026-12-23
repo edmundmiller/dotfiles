@@ -87,7 +87,8 @@ fn main_task(raw: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit
         "unas" => {
             if args.len() > 2 { unexpected(usage, args[2], false, 1)? }
             if args.len() == 2 && arg != "local" && arg != "remote" {
-                cli_error(usage, "invalid value '$arg' for '[MODE]': expected one of 'remote', 'local'")?
+                let tip = similar(arg, "value", ["remote", "local"])
+                cli_error(usage, "invalid value '$arg' for '[MODE]': expected one of 'remote', 'local'\n\n$tip".trim())?
             }
             enter(project_root()?)?
             if arg == "local" {

@@ -213,3 +213,17 @@ test "unexpected options identify the argument and explain literal forwarding" {
         assert !full.stderr.contains("tip:")
     }
 }
+
+test "diagnostic tips rank near spellings and locate misplaced options" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hey typos")?
+        defer { tmp.close_quiet() }
+        let root = tmp.path()
+        fixture(root)?
+        assert task(root, ["serach"], "", 2, "")?.stderr.contains("a similar subcommand exists: 'search'")
+        assert task(root, ["skill:update"], "", 2, "")?.stderr.contains("some similar subcommands exist: 'skills:update', 'pi:update'")
+        assert task(root, ["--override"], "", 2, "")?.stderr.contains("'--override' belongs to subcommand 'hey update'")
+        assert task(root, ["update", "--overide"], "", 2, "")?.stderr.contains("a similar argument exists: '--override'")
+        assert task(root, ["unas", "remot"], "", 2, "")?.stderr.contains("a similar value exists: 'remote'")
+    }
+}

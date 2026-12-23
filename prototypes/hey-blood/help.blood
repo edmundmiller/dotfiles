@@ -80,7 +80,10 @@ fn show_topic(family: str, args: Vec<str>) needs { Host } fails { Exit } {
     for i in 1..args.len() {
         let word = args[i]
         if word == "--help" || word == "-h" { break }
-        if word.starts_with("-") { unexpected(page, word, true, 0)? }
+        if word.starts_with("-") {
+            if i == 1 { misplaced_option(family, word)? }
+            unexpected(page, word, true, 0)?
+        }
         let next = help_page(family, word)
         if i > 1 || next.is_empty() || word.is_empty() { unknown_topic(page, word)? }
         page = next
@@ -94,20 +97,31 @@ fn cli_error(page: str, reason: str) needs { Host } fails { Exit } {
 }
 
 fn unknown_topic(page: str, word: str) needs { Host } fails { Exit } {
-    let tip = if word == "help" { "\n\n  tip: a similar subcommand exists: 'help'" } else { "" }
-    cli_error(page, "unrecognized subcommand '$word'$tip")?
+    let tip = similar(word, "subcommand", visible_names(page, false))
+    cli_error(page, "unrecognized subcommand '$word'\n\n$tip".trim())?
 }
 
 fn unexpected(page: str, word: str, option: bool, used: u64) needs { Host } fails { Exit } {
-    let reason = "unexpected argument '$word' found"
+    let tips = if option { similar(word, "argument", visible_names(page, true)) } else { "" }
     if option && page.contains("\nArguments:\n") {
         let usage = page.lines()[2].clone()
         let slots = usage.split(" ").filter { field => field.starts_with("<") || (field.starts_with("[") && field != "[OPTIONS]") }
         if used < slots.len() || usage.ends_with("...") {
-            reason = "$reason\n\n  tip: to pass '$word' as a value, use '-- $word'"
+            tips = "${tips}  tip: to pass '$word' as a value, use '-- $word'"
         }
     }
-    cli_error(page, reason)?
+    cli_error(page, "unexpected argument '$word' found\n\n$tips".trim())?
+}
+
+fn misplaced_option(family: str, word: str) needs { Host } fails { Exit } {
+    if word == "--help" || !word.starts_with("--") { return }
+    let root = help_page(family, "")
+    for task in visible_names(root, false) {
+        if task == "help" { continue }
+        if visible_names(help_page(family, task), true).contains(word) {
+            cli_error(root, "unexpected argument '$word' found\n\n  tip: '$word' belongs to subcommand 'hey $task'")?
+        }
+    }
 }
 
 fn bad_option(page: str, word: str, used: u64) needs { Host } fails { Exit } {
@@ -138,4 +152,74 @@ fn missing_operands(page: str, used: u64) needs { Host } fails { Exit } {
         index += 1
     }
     cli_error(page, reason)?
+}
+
+// Optimal string alignment: adjacent transpositions count as one typo.
+// Only the first 64 code points participate, as in the reference CLI.
+fn spelling_distance(typed: Vec<std.text.Char>, name: str) -> u64 {
+    let target: Vec<std.text.Char> = []
+    for ch in name.chars() {
+        if target.len() == 64 { break }
+        target.push(ch)
+    }
+    let prev: Vec<u64> = []
+    for j in 0..target.len()+1 { prev.push(j) }
+    let older = prev.clone()
+    for i in 0..typed.len() {
+        let row: Vec<u64> = [i+1]
+        for j in 0..target.len() {
+            let replace = if typed[i] == target[j] { prev[j] } else { prev[j]+1 }
+            let cost = std.num.min(replace, std.num.min(prev[j+1], row[j])+1)
+            if i > 0 && j > 0 && typed[i] == target[j-1] && typed[i-1] == target[j] {
+                cost = std.num.min(cost, older[j-1]+1)
+            }
+            row.push(cost)
+        }
+        older = move prev
+        prev = move row
+    }
+    prev[target.len()]
+}
+
+// Use the visible command and option spellings for diagnostics only.
+fn visible_names(page: str, options: bool) -> Vec<str> {
+    let names: Vec<str> = []
+    let section = if options { "Options:" } else { "Commands:" }
+    let active = false
+    for line in page.lines() {
+        if line == section { active = true; continue }
+        if !active { continue }
+        if line.is_empty() { break }
+        if options {
+            for field in line.trim().split(" ") {
+                if field.starts_with("--") { names.push(field.clone()); break }
+            }
+        } else if line.starts_with("  ") && !line.starts_with("   ") {
+            names.push(line.trim().split(" ")[0].clone())
+        }
+    }
+    if !options && names.is_empty() { names.push("help") }
+    move names
+}
+
+fn similar(word: str, kind: str, names: Vec<str>) -> str {
+    let typed: Vec<std.text.Char> = []
+    let length: u64 = 0
+    for ch in word.chars() {
+        if typed.len() < 64 { typed.push(ch) }
+        if length != 0 || ch != '-' { length += 1 }
+    }
+    let limit = std.num.min(64, std.num.max(1, length/3))
+    let costs: Vec<u64> = []
+    for name in names { costs.push(spelling_distance(typed, name)) }
+    let found: Vec<str> = []
+    for distance in 0..limit+1 {
+        for i in 0..names.len() {
+            if costs[i] == distance && found.len() < 3 { found.push("'${names[i]}'") }
+        }
+    }
+    if found.is_empty() { return "" }
+    if found.len() == 1 { return "  tip: a similar $kind exists: ${found[0]}\n" }
+    let list = std.text.join(found, ", ")
+    "  tip: some similar ${kind}s exist: $list\n"
 }

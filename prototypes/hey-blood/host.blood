@@ -210,7 +210,12 @@ fn run_task(family: str) needs { Host, std.sys.Fs, std.sys.Env, std.sys.Random }
             Host.print(0, root)
             return
         }
-        if name == "--" && args.len() > 1 { unexpected(root, args[1], false, 0)? }
+        if name == "--" {
+            if args.len() > 1 { unexpected(root, args[1], false, 0)? }
+            let commands = std.text.join(visible_names(root, false), ", ")
+            cli_error(root, "'hey' requires a subcommand but none was provided\n  [subcommands: $commands]")?
+        }
+        misplaced_option(family, name.split("=")[0])?
         bad_option(root, name, 0)?
     }
     if page.is_empty() || name.is_empty() { unknown_topic(help_page(family, ""), name)? }

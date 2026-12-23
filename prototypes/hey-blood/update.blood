@@ -59,10 +59,12 @@ fn update_inputs(args: Vec<str>) needs { Host, std.sys.Fs } fails { Exit } {
         let arg = args[i].clone()
         if !literal && arg == "--" { literal = true; continue }
         if !literal && (arg == "-o" || arg == "--override") { override = true; continue }
-        if (!literal && option_word(arg)) || arg == "!" { die(2, "Usage: hey update [-o] [INPUTS]...")? }
+        if !literal && option_word(arg) { bad_option(help_page("task", "update"), arg, specs.len())? }
         specs.push(arg)
     }
-    if override && specs.is_empty() { die(2, "Usage: hey update -o INPUT@REV or INPUT=URI")? }
+    if (override && specs.is_empty()) || specs.contains("!") {
+        cli_error(help_page("task", "update"), "a bare ! or an empty override list selects no flake input")?
+    }
     let root = project_root()?
     enter(root)?
     if override {

@@ -174,7 +174,12 @@ fn configure_caches(apply: bool) needs { Host, std.sys.Fs, std.sys.Env } fails {
 
 fn desktop(raw: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
     let task = raw[0].clone()
-    let args = task_operands(raw, help_page("desktop", task))?
+    let page = help_page("desktop", task)
+    let args = task_operands(raw, page)?
+    if !forwards_arguments(task) && task != "setup-caches" {
+        let max: u64 = if task == "ergodox:flash" { 1 } else { 0 }
+        if args.len() > max+1 { unexpected(page, args[max+1], false, max)? }
+    }
     if task == "setup-caches" {
         if args.len() > 2 || (args.len() == 2 && args[1] != "--apply") { die(2, "Usage: hey-task setup-caches [--apply]")? }
         configure_caches(args.len() == 2)?
@@ -188,10 +193,8 @@ fn desktop(raw: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit }
         "ztest" => ztest(root, args)?,
         "zbench" | "zbench:check" | "zbench:compare" | "zbench:save" => benchmark(root, args)?,
         "ergodox:flash" => {
-            if args.len() > 2 { die(2, "Usage: hey-task ergodox:flash [HEX]")? }
             flash_firmware(args.get_cloned(1) ?? default_hex)?
         },
-        _ if args.len() != 1 => die(2, "Usage: hey-task $task")?,
         "ergodox:build" => build_firmware(root)?,
         "ergodox:edit" => {
             if env("EDITOR").is_empty() {

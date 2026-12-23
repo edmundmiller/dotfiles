@@ -130,11 +130,11 @@ fn sup(args: Vec<str>) needs { Host, std.sys.Fs, std.sys.Env } fails { Exit } {
                 host = args[i].clone()
                 i += 1
             }
-            if host.is_empty() { die(2, "the host must not be empty")? }
+            if host.is_empty() { cli_error(help_page("prepare", "sup"), "the host must not be empty and an input must not be a bare !")? }
         } else if option_word(arg) { bad_option(help_page("prepare", "sup"), arg, specs.len())? }
         else { specs.push(arg) }
     }
-    if specs.contains("!") { die(2, "an input must not be a bare !")? }
+    if specs.contains("!") { cli_error(help_page("prepare", "sup"), "the host must not be empty and an input must not be a bare !")? }
     let root = project_root()?
     check_flake_lock(root)?
     if host.is_empty() { host = requested_host() }

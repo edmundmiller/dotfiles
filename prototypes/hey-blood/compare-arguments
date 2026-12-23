@@ -52,6 +52,44 @@ compare task show unexpected
 compare task unas bad
 compare task gc --bad
 compare task search --bad=value
+compare task search --hel
+compare task search --hepl
+compare task serach
+compare task skill:update
+compare task help hel
+compare task help search --hel
+compare task update --overide
+compare task update --override=foo
+compare task update -o
+compare task update '!'
+compare task update -x
+compare task gc --keep-generations=y
+compare task --help=1
+compare task -- search
+compare task --
+compare task -ha
+compare task help help
+compare task help search help
+compare task --bad
+compare task --override
+compare task help --override
+compare task unas remot
+compare task search one --hel
+compare prepare --host
+compare desktop --apply
+compare macos --apply
+compare desktop ergodox:flash one two
+compare desktop repl extra
+compare snapshot nuc:worktree test nuc extra
+compare nuc nuc revision bad bad extra
+compare task help -h search
+compare prepare sup --bad
+compare prepare sup -H
+compare prepare sup --host=
+compare prepare agents:prepare --workspace
+compare macos xcode:setup --bad
+compare macos xcode:setup --install-to
+compare macos xcode:setup
 compare task search hello --
 compare task search --help=1
 compare task search --bad -h
