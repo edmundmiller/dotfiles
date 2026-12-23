@@ -1,0 +1,188 @@
+namespace app
+
+@derive(std.Json)
+struct Metadata {
+    source: str,
+    ref: str,
+    patches: Vec<str>,
+    checks: Vec<Vec<str>>,
+    directory: Option<str> = .None,
+}
+
+struct Unit { group: str, name: str, path: str }
+
+fn repo_root(start: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
+    let current = std.path.normalize(start)
+    for _ in 0..256 {
+        if std.sys.Fs.exists("$current/flake.nix")? && std.sys.Fs.exists("$current/packages")? && std.sys.Fs.exists("$current/overlays")? { return .Some(current) }
+        let parent = std.path.parent(current)?
+        if parent == current { break }
+        current = parent
+    }
+    .None
+}
+
+fn discover(root: str) -> Vec<Unit> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let units: Vec<Unit> = []
+    for group in ["overlays", "packages"] {
+        let base = "$root/$group"
+        let entries = std.sys.Fs.list(base)?
+        for entry in entries {
+            let name = entry.name.clone()
+            if name.starts_with(".") || name == "AGENTS.md" { continue }
+            let path = "$base/$name"
+            if entry.kind is .Dir { units.push(Unit { group: group.clone(), name, path }) }
+            else if name.ends_with(".nix") { units.push(Unit { group: group.clone(), name: name[0..name.len() - 4].clone(), path }) }
+        }
+    }
+    units
+}
+
+fn metadata_path(unit: Unit) -> str {
+    if unit.path.ends_with(".nix") { "${unit.path}.package-harness.json" }
+    else { "${unit.path}/package-harness.json" }
+}
+
+fn list_name(unit: Unit) -> str {
+    if unit.path.ends_with(".nix") { "${unit.name}.nix" } else { unit.name.clone() }
+}
+
+fn has_parent_segment(path: str) -> bool {
+    for segment in path.split("/") { if segment == ".." { return true } }
+    false
+}
+
+fn has_fixed_schema(text: str) -> bool fails { std.json.Bad, std.Malformed } {
+    let bytes = std.bytes.of_str(text)
+    let cursor = std.json.Cursor.new(bytes.view_of())
+    loop (cursor: std.json.Cursor = cursor, count: u64 = 0) {
+        let .Some(field) = cursor.next_field()? else { break count == 4 || count == 5 }
+        let key = std.text.from_utf8_slice(field.key_raw)?
+        if key != "source" && key != "ref" && key != "patches" && key != "checks" && key != "directory" { break false }
+        continue(cursor, count + 1)
+    }
+}
+
+fn load_metadata(unit: Unit) -> Metadata needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed, std.NotFound } {
+    let text = std.sys.Fs.read_text(metadata_path(unit))?
+    if !has_fixed_schema(text)? { fail std.Malformed { at: 0 } }
+    let data = std.json.decode<Metadata>(text)?
+    if data.source.is_empty() || data.ref.is_empty() || data.checks.is_empty() { fail std.Malformed { at: 0 } }
+    for command in data.checks {
+        if command.is_empty() { fail std.Malformed { at: 0 } }
+        for word in command { if word.is_empty() { fail std.Malformed { at: 0 } } }
+    }
+    let patch_root = if unit.path.ends_with(".nix") { std.path.parent(unit.path)? } else { unit.path.clone() }
+    let resolved_root = std.path.resolve(patch_root)?
+    for patch in data.patches {
+        if patch.is_empty() || std.path.is_abs_in(std.path.host_flavor(), patch) || has_parent_segment(patch) { fail std.Malformed { at: 0 } }
+        let patch_path = std.path.normalize("$patch_root/$patch")
+        if !std.sys.Fs.exists(patch_path)? { fail std.Malformed { at: 0 } }
+        let resolved_patch = std.path.resolve(patch_path)?
+        let relative = std.path.relative(resolved_root, resolved_patch)
+        if has_parent_segment(relative) { fail std.Malformed { at: 0 } }
+    }
+    if data.directory is .Some(directory) && (directory.is_empty() || std.path.is_abs_in(std.path.host_flavor(), directory) || has_parent_segment(directory)) { fail std.Malformed { at: 0 } }
+    data
+}
+
+fn resolve_unit(root: str, name: str) -> Unit needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let matches: Vec<Unit> = []
+    for unit in discover(root)? { if unit.name == name { matches.push(unit.clone()) } }
+    if matches.len() != 1 { fail std.Malformed { at: 0 } }
+    let unit = matches[0].clone()
+    if !std.sys.Fs.exists(metadata_path(unit))? { fail std.Malformed { at: 0 } }
+    unit
+}
+
+@overflow(wrap)
+fn signal_exit(number: u8) -> u8 { 0 - number }
+
+fn run_command(args: Vec<str>, cwd: str) -> u8 needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let command = std.sys.command(args[0].clone())
+    command.args = args.slice(1, args.len())
+    command.cwd = cwd.clone()
+    command.stdout = .Inherit
+    command.stderr = .Inherit
+    let words = std.text.join(args, " ")
+    std.sys.Stdio.write_out(std.bytes.of_str("+ $words\n"))?
+    let output = std.sys.Process.run_status(command) catch { std.sys.IoError { .. } => {
+        let effective_cwd = if cwd.is_empty() { std.sys.Env.var("PWD") ?? "." } else { cwd.clone() }
+        std.sys.Stdio.eprintln("pkg-check: failed to launch $words in $effective_cwd")
+        return 2
+    } }
+    match output.status {
+        .Code { code } => code,
+        .Signal { number } => signal_exit(number),
+        .Unknown => 1,
+    }
+}
+
+fn apply_patch(checkout: str, patch_file: str, directory: Option<str>) -> u8 needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let args: Vec<str> = ["git", "-C", checkout.clone(), "apply"]
+    if directory is .Some(path) { args.push("--directory=$path") }
+    args.push(patch_file.clone())
+    run_command(args, "")?
+}
+
+fn run_check(words: Vec<str>, checkout: str) -> u8 needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    run_command(words, checkout)?
+}
+
+fn check_unit(unit: Unit) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.json.Bad, std.Malformed, std.NotFound } {
+    let data = load_metadata(unit)?
+    let temp = std.r#test.TempDir.with_prefix("pkg-check-${unit.name}-")?
+    defer { temp.close_quiet() }
+    let checkout = temp.join("upstream")?
+    let clone: Vec<str> = ["git", "clone", "--no-checkout", data.source.clone(), checkout.clone()]
+    let result = run_command(clone, "")?
+    if result != 0 { return result }
+    let result = run_command(["git", "-C", checkout.clone(), "checkout", "--detach", data.ref.clone()], "")?
+    if result != 0 { return result }
+    let patch_root = if unit.path.ends_with(".nix") { std.path.parent(unit.path)? } else { unit.path.clone() }
+    for patch in data.patches {
+        let patch_file = std.path.normalize("$patch_root/$patch")
+        let result = apply_patch(checkout, patch_file, data.directory)?
+        if result != 0 { return result }
+    }
+    for words in data.checks {
+        let result = run_check(words, checkout)?
+        if result != 0 { return result }
+    }
+    0
+}
+
+fn list_units(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let units = discover(root)?
+    for unit in units {
+        let state = if std.sys.Fs.exists(metadata_path(unit))? { "declared" } else { "undeclared" }
+        std.sys.Stdio.write_out(std.bytes.of_str("${unit.group}/${list_name(unit)}\t$state\n"))?
+    }
+    0
+}
+
+fn main() -> u8 fails { std.sys.IoError, std.NotFound } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let verb = args.get(0) ?? ""
+        let start = std.sys.Env.var("PWD") ?? "."
+        let root = repo_root(start)?
+        let .Some(root) = root else {
+            std.sys.Stdio.eprintln("pkg-list: repository root not found (expected flake.nix, packages/, and overlays/)")
+            return 2
+        }
+        if verb == "pkg-list" && args.len() == 1 { return list_units(root)? }
+        if verb == "pkg-check" && args.len() == 2 {
+            let unit = resolve_unit(root, args[1]) catch { std.Malformed { .. } | std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("pkg-check: unit not found, ambiguous, or undeclared")
+                return 2
+            } }
+            return check_unit(unit) catch { std.sys.IoError { .. } | std.json.Bad { .. } | std.Malformed { .. } | std.NotFound { .. } => {
+                std.sys.Stdio.eprintln("pkg-check: unable to run package harness")
+                2
+            } }
+        }
+        std.sys.Stdio.eprintln("usage: pkg-list | pkg-check <unit>")
+        2
+    }
+}
