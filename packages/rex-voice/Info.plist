@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>dev.edmundmiller.rex-voice</string>
+  <key>CFBundleExecutable</key><string>RexVoice</string>
+  <key>CFBundleName</key><string>Rex Voice</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>2</string>
+  <key>LSUIElement</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Listen locally for Yo Rex and dictate into the focused Pi pane.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Check which local Rex session is in front before acting on voice commands.</string>
+</dict></plist>

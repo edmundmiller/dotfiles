@@ -90,8 +90,20 @@ def _u32s(obj, selector, scope, cmio_api=False):
     return list(buf) if status == 0 else []
 
 
+def only_rex_voice() -> bool:
+    """Ignore the wake listener alone, never another simultaneous mic user."""
+    inputs = [p for p in _u32s(SYSTEM_OBJECT, fourcc("prs#"), GLOBAL) if any(_u32s(p, fourcc("piri"), GLOBAL))]
+    if len(inputs) != 1:
+        return False
+    pid = _u32s(inputs[0], fourcc("ppid"), GLOBAL)
+    if len(pid) != 1:
+        return False
+    result = subprocess.run(["/bin/ps", "-p", str(pid[0]), "-o", "comm="], capture_output=True, text=True)
+    return result.stdout.strip().endswith("/Rex Voice.app/Contents/MacOS/RexVoice")
+
+
 def mic_in_use() -> bool:
-    """True when a physical input device is running for any process."""
+    """True when a physical input device is running beyond wake listening."""
     for dev in _u32s(SYSTEM_OBJECT, DEVICES, GLOBAL):
         if not _u32s(dev, STREAMS, INPUT):
             continue
@@ -99,7 +111,7 @@ def mic_in_use() -> bool:
         if transport and transport[0] in (VIRTUAL, AGGREGATE):
             continue
         if any(_u32s(dev, RUNNING_SOMEWHERE, GLOBAL)):
-            return True
+            return not only_rex_voice()
     return False
 
 
