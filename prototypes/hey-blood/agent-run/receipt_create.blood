@@ -1,0 +1,114 @@
+namespace agent_run
+
+struct RunRequest {
+    task: str,
+    runtime: str,
+    model: Option<str>,
+    state_dir: Option<str>,
+    authority: RunAuthority,
+}
+
+struct AdoptedRevisions {
+    start: str,
+    task: Vec<str>,
+}
+
+priv fn start_run(args: StartRun) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    fails { RunError, std.sys.IoError, std.json.Bad, std.Malformed, std.os.Errno } {
+    let run = inspect_workspace(args.repo)?
+    if args.workspace is .Some(destination) && !destination.is_empty() {
+        let result = add_run_workspace(mut run, destination, args.task, args.base)?
+        if result != 0 { return result }
+    }
+    create_run_receipt(run, .{ task: args.task.clone(), runtime: args.runtime.clone(), model: args.model.clone(),
+        state_dir: args.state_dir.clone(), authority: args.authority }, .None)?
+    0
+}
+
+priv fn adopt_run(args: AdoptRun) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    fails { RunError, std.sys.IoError, std.json.Bad, std.Malformed, std.os.Errno } {
+    let run = inspect_workspace(args.repo)?
+    let .Some(start) = resolve_run_revision(run, args.start_revision) else {
+        fail RunError { message: "start revision is not valid in this repository: ${args.start_revision}" }
+    }
+    let revisions: Vec<str> = []
+    for revision in args.task_revision {
+        let .Some(id) = resolve_run_revision(run, revision) else {
+            fail RunError { message: "task revision is not valid in this repository: $revision" }
+        }
+        revisions.push(id)
+    }
+    create_run_receipt(run, .{ task: args.task.clone(), runtime: args.runtime.clone(), model: args.model.clone(),
+        state_dir: args.state_dir.clone(), authority: args.authority }, .Some(AdoptedRevisions { start, task: revisions }))?
+    0
+}
+
+priv fn repository_receipt_key(repository: str) -> str {
+    let hash = std.crypto.sha256(std.bytes.of_str(repository))
+    let alphabet = "0123456789abcdef"
+    let key = ""
+    for i in 0u64..6u64 {
+        let a = (hash[i] / 16).to_u64()
+        let b = (hash[i] % 16).to_u64()
+        key.push(alphabet[a..a+1])
+        key.push(alphabet[b..b+1])
+    }
+    key
+}
+
+priv fn create_run_receipt(run: RunWorkspace, request: RunRequest, adopted: Option<AdoptedRevisions>)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    fails { RunError, std.sys.IoError, std.json.Bad, std.Malformed, std.os.Errno } {
+    let state = state_directory(request.state_dir)?
+    let date = std.sys.Clock.wall()
+    let prefix = std.time.format_civil(std.time.utc(date), "%Y%m%dT%H%M%SZ")
+    let uuid = std.Uuid.v4()?.text().replace("-", "")
+    let id = "$prefix-${uuid[0..12]}"
+    let dir = std.path.join(state, repository_receipt_key(run.repository))
+    let path = std.path.join(dir, "$id.json")
+    let identity = run_identity(run)
+    let start_revision = identity.commit.clone()
+    let revisions = "[]"
+    if adopted is .Some(info) {
+        start_revision = .Some(info.start.clone())
+        revisions = std.json.encode(info.task)
+    }
+    let vcs: Map<str, str> = Map.new()
+    let provenance: Map<str, str> = Map.new()
+    vcs.insert("commitId", optional_json(identity.commit))
+    provenance.insert("lateAdopted", std.json.encode(adopted.is_some()))
+    provenance.insert("startRevision", optional_json(start_revision))
+    provenance.insert("destinationAtStart", optional_json(identity.destination))
+    provenance.insert("remoteAtStart", optional_json(identity.remote))
+    if run.backend is .Jj {
+        vcs.insert("changeId", optional_json(identity.change))
+        vcs.insert("operationId", optional_json(identity.operation))
+        provenance.insert("startChangeId", optional_json(identity.change))
+        provenance.insert("startOperationId", optional_json(identity.operation))
+    } else {
+        vcs.insert("branch", optional_json(identity.branch))
+        vcs.insert("isWorktree", std.json.encode(run.git_worktree))
+    }
+    let fields: Map<str, str> = Map.new()
+    fields.insert("schemaVersion", "2")
+    fields.insert("runId", std.json.encode(id))
+    fields.insert("task", std.json.encode(request.task))
+    fields.insert("runtime", std.json.encode(request.runtime))
+    fields.insert("model", optional_json(request.model))
+    fields.insert("repositoryRoot", std.json.encode(run.repository))
+    fields.insert("workspaceRoot", std.json.encode(run.workspace))
+    fields.insert("backend", std.json.encode(if run.backend is .Jj { "jj" } else { "git" }))
+    fields.insert("status", "\"active\"")
+    fields.insert("startedAt", std.json.encode(receipt_timestamp(date)))
+    fields.insert("vcs", object_json(vcs))
+    fields.insert("provenance", object_json(provenance))
+    fields.insert("authority", "{\"mode\":${std.json.encode(authority_name(request.authority))}}")
+    fields.insert("metrics", "{\"retries\":0,\"userCorrections\":0}")
+    fields.insert("closeout", "{\"status\":\"active\",\"taskRevisions\":$revisions}")
+    fields.insert("receiptPath", std.json.encode(path))
+    std.sys.Fs.make_dir_all(dir)?
+    if !(std.sys.Fs.lstat(dir)?.kind is .Dir) {
+        fail RunError { message: "receipt directory is not a real directory: $dir" }
+    }
+    publish_receipt(path, fields)?
+}

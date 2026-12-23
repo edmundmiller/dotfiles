@@ -1,0 +1,26 @@
+namespace agent_run
+
+// These strings preserve the Python oracle’s default 80-column help contract.
+priv fn run_usage(command: RunCommand) -> str {
+    match command {
+        .Root => "usage: agent-run [-h] {start,adopt,checkpoint,complete,sweep} ...",
+        .Start => "usage: agent-run start [-h] [--repo REPO] [--workspace WORKSPACE]\n                       [--base BASE] --task TASK [--runtime RUNTIME]\n                       [--model MODEL] [--state-dir STATE_DIR]\n                       [--authority {full,commit-push,publish-branch,verify,local-only}]",
+        .Adopt => "usage: agent-run adopt [-h] [--repo REPO] --task TASK --start-revision\n                       START_REVISION [--task-revision TASK_REVISION]\n                       [--runtime RUNTIME] [--model MODEL]\n                       [--state-dir STATE_DIR]\n                       [--authority {full,commit-push,publish-branch,verify,local-only}]",
+        .Checkpoint => "usage: agent-run checkpoint [-h] --outcome\n                            {landed_cleanup_deferred,pr_merge_pending,local_only,blocked}\n                            [--task-revision TASK_REVISION]\n                            [--evidence-json EVIDENCE_JSON] [--error ERROR]\n                            receipt",
+        .Complete => "usage: agent-run complete [-h] [--revision REVISION] --local-tip LOCAL_TIP\n                          [--remote-tip REMOTE_TIP]\n                          [--outcome {done,done_local}]\n                          [--task-revision TASK_REVISION]\n                          [--evidence-json EVIDENCE_JSON] [--retries RETRIES]\n                          [--user-corrections USER_CORRECTIONS]\n                          [--error ERROR]\n                          receipt",
+        .Sweep => "usage: agent-run sweep [-h] [--state-dir STATE_DIR] [--limit LIMIT]\n                       [--since-days SINCE_DAYS] [--json]",
+    }
+}
+
+priv fn run_help_body(command: RunCommand) -> str {
+    match command {
+        .Root => "positional arguments:\n  {start,adopt,checkpoint,complete,sweep}\n\noptions:\n  -h, --help            show this help message and exit",
+        .Start => "options:\n  -h, --help            show this help message and exit\n  --repo REPO\n  --workspace WORKSPACE\n  --base BASE\n  --task TASK\n  --runtime RUNTIME\n  --model MODEL\n  --state-dir STATE_DIR\n  --authority {full,commit-push,publish-branch,verify,local-only}",
+        .Adopt => "options:\n  -h, --help            show this help message and exit\n  --repo REPO\n  --task TASK\n  --start-revision START_REVISION\n  --task-revision TASK_REVISION\n  --runtime RUNTIME\n  --model MODEL\n  --state-dir STATE_DIR\n  --authority {full,commit-push,publish-branch,verify,local-only}",
+        .Checkpoint => "positional arguments:\n  receipt\n\noptions:\n  -h, --help            show this help message and exit\n  --outcome {landed_cleanup_deferred,pr_merge_pending,local_only,blocked}\n  --task-revision TASK_REVISION\n  --evidence-json EVIDENCE_JSON\n  --error ERROR",
+        .Complete => "positional arguments:\n  receipt\n\noptions:\n  -h, --help            show this help message and exit\n  --revision REVISION\n  --local-tip LOCAL_TIP\n  --remote-tip REMOTE_TIP\n  --outcome {done,done_local}\n  --task-revision TASK_REVISION\n  --evidence-json EVIDENCE_JSON\n  --retries RETRIES\n  --user-corrections USER_CORRECTIONS\n  --error ERROR",
+        .Sweep => "options:\n  -h, --help            show this help message and exit\n  --state-dir STATE_DIR\n  --limit LIMIT, --commits LIMIT\n  --since-days SINCE_DAYS\n  --json",
+    }
+}
+
+priv fn run_help(command: RunCommand) -> str { "${run_usage(command)}\n\n${run_help_body(command)}" }

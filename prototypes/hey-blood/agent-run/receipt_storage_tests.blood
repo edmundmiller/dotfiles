@@ -1,0 +1,51 @@
+namespace agent_run
+
+test "wrong evidence cannot overwrite a receipt even with matching tips" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("agent-run-evidence")?
+        defer { tmp.close_quiet() }
+        let path = tmp.join("run.json")?
+        let evidence = tmp.join("evidence.json")?
+        let original = "{\"schemaVersion\":2,\"status\":\"active\",\"approval\":\"retain\"}\n"
+        std.sys.write_text(path, original)?
+        std.sys.write_text(evidence, "[1,2]")?
+        let result = try {
+            complete_run(.{ receipt: path.clone(), revision: .None, error: .None, local_tip: "ref", remote_tip: .Some("ref"),
+                outcome: .Done, task_revision: [], evidence_json: .Some(evidence.clone()), retries: 0, user_corrections: 0 })?
+        } catch {
+            RunError { message } => {
+                assert message == "evidence JSON must be an object: ${std.sys.Fs.resolve(evidence)?}"
+                2u8
+            },
+            _ => ?,
+        }
+        assert result == 2
+        assert std.sys.Fs.read_text(path)? == original
+    }
+}
+
+test "sweep aggregation rejects an overflowing record without partial metrics" {
+    let statuses: Map<str, u64> = Map.new()
+    statuses.insert("done", 0)
+    let summary = SweepSummary { state_directory: "unused", closeout_statuses: statuses }
+    let accepted = "{\"schemaVersion\":2,\"startedAt\":\"2026-01-01T00:00:00Z\",\"status\":\"complete\",\"closeout\":{\"status\":\"done\"},\"metrics\":{\"retries\":9223372036854775807,\"userCorrections\":2}}"
+    let overflow = "{\"schemaVersion\":2,\"startedAt\":\"2026-01-01T00:00:00Z\",\"status\":\"false_done\",\"error\":\"lost\",\"metrics\":{\"retries\":1,\"userCorrections\":3}}"
+    let cutoff = (0i64, 0i64)
+    accumulate_receipt(mut summary, accepted, cutoff)?
+    let rejected = try {
+        accumulate_receipt(mut summary, overflow, cutoff)?
+        false
+    } catch {
+        std.Overflow { .. } => true,
+        _ => ?,
+    }
+    assert rejected
+    assert summary.runs == 1 && summary.complete == 1 && summary.false_done == 0 && summary.errors == 0
+    assert summary.closeout_statuses.get("done")? == 1
+    assert summary.retries == 9223372036854775807 && summary.user_corrections == 2
+}
+
+test "Git receipt keys use the repository path's SHA-256 prefix" {
+    assert repository_receipt_key("/repo") == "816fc349d3fa"
+    assert repository_receipt_key("/repo/child") != repository_receipt_key("/repo")
+}

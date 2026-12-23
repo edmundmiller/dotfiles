@@ -94,6 +94,20 @@ pkgs.stdenvNoCC.mkDerivation {
       ./task_host.c
       ./launcher.c
       ./build
+      ./build-agent-run
+      ./agent-run/package.blood
+      ./agent-run/package.lock
+      ./agent-run/receipt_arguments.blood
+      ./agent-run/receipt_help.blood
+      ./agent-run/receipt_commands.blood
+      ./agent-run/receipt_create.blood
+      ./agent-run/receipt_vcs.blood
+      ./agent-run/receipt_json.blood
+      ./agent-run/receipt_closeout.blood
+      ./agent-run/receipt_sweep.blood
+      ./agent-run/receipt_policy.blood
+      ./agent-run/receipt_policy_tests.blood
+      ./agent-run/receipt_storage_tests.blood
     ];
   };
   nativeBuildInputs = [
@@ -127,6 +141,8 @@ pkgs.stdenvNoCC.mkDerivation {
     printf '%s\n' '#!${pkgs.stdenvNoCC.shell}' \
       "exec ${lib.getExe pkgs.python3} \"$out/libexec/hey/agent-run.py\" \"\$@\"" > "$out/bin/agent-run"
     chmod +x "$out/bin/agent-run"
+    # Keep the Python entrypoint until CLI and cross-platform parity are verified.
+    bash build-agent-run "$out/bin/agent-run-blood"
   '';
   passthru = { inherit blood verify; };
   meta = {

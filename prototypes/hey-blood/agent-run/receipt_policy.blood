@@ -1,0 +1,21 @@
+namespace agent_run
+
+@derive(Copy, Eq, Hash)
+enum ReceiptStatus { Active, Complete, FalseDone }
+
+@derive(Copy, Eq, Hash)
+enum ReceiptWrite { Reject, Checkpoint, Complete, FalseDone }
+
+/// Decide whether a receipt may be written and whether the write signals success.
+priv fn decide_receipt_write(schema: u64, checkpoint: bool, evidence_ok: bool, local: str, remote: str, local_only: bool) -> ReceiptWrite {
+    if schema != 1 && schema != 2 { return .Reject }
+    if !evidence_ok && (checkpoint || schema == 2) { return .Reject }
+    if checkpoint { return .Checkpoint }
+    if !local.is_empty() && (local_only || local == remote) { return .Complete }
+    .FalseDone
+}
+
+/// Sweep only exits cleanly when there are no false completions, errors or malformed records.
+fn sweep_clean(false_done: u64, errors: u64, invalid: u64) -> bool {
+    false_done == 0 && errors == 0 && invalid == 0
+}

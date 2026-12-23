@@ -1,0 +1,175 @@
+namespace agent_run
+
+@derive(Copy)
+enum RunBackend { Git, Jj }
+
+struct RunWorkspace {
+    backend: RunBackend,
+    repository: str,
+    workspace: str,
+    git_worktree: bool = false,
+}
+
+struct RunIdentity {
+    commit: Option<str> = .None,
+    change: Option<str> = .None,
+    operation: Option<str> = .None,
+    branch: Option<str> = .None,
+    destination: Option<str> = .None,
+    remote: Option<str> = .None,
+}
+
+priv fn vcs_result(program: str, cwd: str, args: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    cmd.cwd = cwd.clone()
+    cmd.args = args.clone()
+    std.sys.Process.run_status(cmd)?
+}
+
+priv fn vcs_line(program: str, cwd: str, args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    let result = try vcs_result(program, cwd, args)
+    if result is .Ok(out) {
+        if out.status is .Code { code: 0 } {
+            let text = out.stdout.trim()
+            if !text.is_empty() { return .Some(text) }
+        }
+    }
+    .None
+}
+
+priv fn linked_git_worktree(path: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let .Some(git_dir) = vcs_line("git", path, ["rev-parse", "--path-format=absolute", "--git-dir"]) else { return false }
+    let .Some(common) = vcs_line("git", path, ["rev-parse", "--path-format=absolute", "--git-common-dir"]) else { return false }
+    let git_resolved = std.sys.Fs.resolve(git_dir) ?? git_dir.clone()
+    let common_resolved = std.sys.Fs.resolve(common) ?? common.clone()
+    git_resolved != common_resolved
+}
+
+priv fn inspect_workspace(path: str) -> RunWorkspace needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, RunError } {
+    let repo = std.sys.Fs.resolve(expand_run_path(path))?
+    let metadata = try std.sys.Fs.stat(repo)
+    if !(metadata is .Ok(stat) && stat.kind is .Dir) {
+        fail RunError { message: "repository path does not exist: $repo" }
+    }
+    if vcs_line("jj", repo, ["root", "--ignore-working-copy"]) is .Some(jj_root) {
+        let root = std.sys.Fs.resolve(jj_root)?
+        return .{ backend: .Jj, repository: root.clone(), workspace: root }
+    }
+    if vcs_line("git", repo, ["rev-parse", "--show-toplevel"]) is .Some(git_root) {
+        return .{ backend: .Git, repository: std.sys.Fs.resolve(git_root)?, workspace: repo.clone(), git_worktree: linked_git_worktree(repo) }
+    }
+    fail RunError { message: "not a jj or Git repository: $repo" }
+}
+
+priv fn workspace_name(task: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let separator = false
+    for b in std.bytes.of_str(task) {
+        if (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '.' || b == '_' || b == '-' {
+            if separator { out.push_byte('-') }
+            separator = false
+            out.push_byte(b)
+        } else { separator = true }
+    }
+    let text = out.to_str() ?? ""
+    let left = 0u64
+    let right = text.len()
+    while left < right && text.byte(left) == '-' { left += 1 }
+    while right > left && text.byte(right - 1) == '-' { right -= 1 }
+    if left == right { "agent-run" } else { text[left..right].clone() }
+}
+
+priv fn add_run_workspace(mut run: RunWorkspace, destination: str, task: str, base: Option<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, RunError } {
+    let path = std.sys.Fs.resolve(expand_run_path(destination))?
+    if run.backend is .Git {
+        let boundary = if run.git_worktree { "Git worktree" } else { "Git-only repository" }
+        fail RunError { message: "$boundary: refusing to invent nested jj metadata; initialize jj from the primary checkout, then rerun agent-start there" }
+    }
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+    let args: Vec<str> = ["workspace", "add", "-R", run.repository.clone(), "--name", workspace_name(task), path.clone()]
+    if base is .Some(revision) {
+        if !revision.is_empty() { args.push("-r"); args.push(revision.clone()) }
+    }
+    let result = try vcs_result("jj", run.repository, args)
+    match result {
+        .Ok(out) => match out.status {
+            .Code { code } => {
+                if code != 0 { std.sys.Stdio.eprintln(out.stderr.trim_end()); return code }
+            },
+            _ => fail RunError { message: "jj workspace add terminated without an exit code" },
+        },
+        .Err(err) => {
+            if err.kind is .NotFound {
+                std.sys.Stdio.eprintln("jj: command not found")
+                return 127
+            }
+            fail err
+        },
+    }
+    run.workspace = path.clone()
+    0
+}
+
+priv fn resolve_run_revision(run: RunWorkspace, revision: str) -> Option<str> needs { std.sys.Process } {
+    if run.backend is .Jj {
+        vcs_line("jj", run.workspace, ["log", "--ignore-working-copy", "-r", revision.clone(), "--no-graph", "-T", "commit_id ++ \"\\n\""])
+    } else {
+        vcs_line("git", run.repository, ["rev-parse", "--verify", "--end-of-options", "${revision}^{commit}"])
+    }
+}
+
+priv fn first_remote(lines: Option<str>, jj: bool) -> Option<str> {
+    let names: Vec<str> = []
+    if lines is .Some(text) {
+        for line in text.lines() {
+            let name = if jj { (line.split(" ")).get_cloned(0) ?? "" } else { line.clone() }
+            if !name.is_empty() { names.push(name.clone()) }
+        }
+    }
+    names.sort()
+    names.get_cloned(0)
+}
+
+priv fn run_identity(run: RunWorkspace) -> RunIdentity needs { std.sys.Process } {
+    let path = run.workspace
+    if run.backend is .Jj {
+        let ids = vcs_line("jj", path, ["log", "--ignore-working-copy", "-r", "@", "--no-graph", "-T", "change_id ++ \"\\n\" ++ commit_id ++ \"\\n\""]) ?? ""
+        let lines = ids.lines()
+        return .{
+            change: lines.get_cloned(0), commit: lines.get_cloned(1),
+            operation: vcs_line("jj", path, ["op", "log", "--limit", "1", "--no-graph", "-T", "id ++ \"\\n\""]),
+            destination: vcs_line("jj", path, ["log", "--ignore-working-copy", "-r", "trunk()", "--no-graph", "-T", "bookmarks ++ \"\\n\""]),
+            remote: first_remote(vcs_line("jj", path, ["git", "remote", "list"]), true),
+        }
+    }
+    let identity = RunIdentity {
+        commit: vcs_line("git", run.repository, ["rev-parse", "HEAD"]),
+        branch: vcs_line("git", run.repository, ["branch", "--show-current"]),
+    }
+    if vcs_line("git", path, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]) is .Some(upstream) {
+        let split = try upstream.find("/")
+        if split is .Ok(i) {
+            identity.remote = .Some(upstream[0..i].clone())
+            identity.destination = .Some(upstream[i + 1..upstream.len()].clone())
+            return identity
+        }
+    }
+    identity.remote = first_remote(vcs_line("git", path, ["remote"]), false)
+    if identity.remote is .Some(remote) {
+        let prefix = "refs/remotes/$remote/"
+        if vcs_line("git", path, ["symbolic-ref", "${prefix}HEAD"]) is .Some(sym) {
+            if sym.starts_with(prefix) {
+                identity.destination = .Some(sym[prefix.len()..sym.len()].clone())
+                return identity
+            }
+        }
+    }
+    for branch in ["main", "master"] {
+        if vcs_line("git", path, ["show-ref", "--verify", "refs/heads/$branch"]).is_some() {
+            identity.destination = .Some(branch.clone())
+            break
+        }
+    }
+    identity
+}

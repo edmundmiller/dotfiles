@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+output=${1:?usage: build-agent-run OUTPUT}
+[[ $output == /* ]] || output=$PWD/$output
+source_dir=$(cd "$(dirname "$0")/agent-run" && pwd)
+blood=${BLOOD:-blood}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp "$source_dir"/*.blood "$work/"
+if [[ -n ${HEY_VERIFY_SOURCE:-} ]]; then
+    # Nix vendors the pinned verify dependency; the sandbox has no Git mirror.
+    cp -R "$HEY_VERIFY_SOURCE/pkg" "$work/"
+    chmod -R u+w "$work/pkg"
+    awk '{ sub(/source: \.Blood/, "source: .Path { path: \"pkg/verify\" }"); print }' \
+        "$source_dir/package.blood" > "$work/package.blood"
+    printf 'Workspace { members: [".", "pkg/verify"] }\n' > "$work/workspace.blood"
+else
+    cp "$source_dir/package.lock" "$work/"
+fi
+cd "$work"
+# List only this package's tests; don't run verify's own test suite.
+sources=(receipt_*.blood)
+runner=("$blood" --db "$work/.blood/store-main")
+"${runner[@]}" test "${sources[@]}"
+"${runner[@]}" check
+"${runner[@]}" lint "${sources[@]}"
+"${runner[@]}" build agent_run.main -o "$output"

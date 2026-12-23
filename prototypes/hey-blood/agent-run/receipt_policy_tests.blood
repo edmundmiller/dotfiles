@@ -1,0 +1,115 @@
+namespace agent_run
+
+@derive(Copy, Eq, Hash)
+struct ReceiptHistory {
+    status: ReceiptStatus = .Active,
+    writes: u64 = 0,
+    result: ReceiptWrite = .Reject,
+    attempts: u64 = 0,
+}
+
+@derive(Copy)
+struct ReceiptAttempt {
+    schema: u64,
+    checkpoint: bool,
+    evidence: bool,
+    local_only: bool,
+    tips: u8,
+}
+
+@derive(Copy)
+struct ReceiptContract {}
+
+impl verify.Model<ReceiptHistory, ReceiptAttempt> for ReceiptContract {
+    fn init(_m: Self, mut out: Vec<ReceiptHistory>) { out.push(.{}) }
+    fn actions(_m: Self, s: ReceiptHistory, mut out: Vec<ReceiptAttempt>) {
+        if s.attempts >= 2 { return }
+        for schema in 1u64..4u64 {
+            for evidence in [false, true] {
+                out.push(.{ schema, checkpoint: true, evidence, local_only: false, tips: 0 })
+                for local_only in [false, true] {
+                    for tips in 0u8..5u8 {
+                        out.push(.{ schema, checkpoint: false, evidence, local_only, tips })
+                    }
+                }
+            }
+        }
+    }
+    fn step(_m: Self, s: ReceiptHistory, a: ReceiptAttempt) -> Option<ReceiptHistory> {
+        if s.attempts >= 2 { return .None }
+        let n = s
+        n.attempts += 1
+        n.result = .Reject
+        match a.schema {
+            1 => { if a.checkpoint && !a.evidence { return .Some(n) } },
+            2 => { if !a.evidence { return .Some(n) } },
+            _ => return .Some(n),
+        }
+        n.writes += 1
+        if a.checkpoint {
+            n.status = .Active
+            n.result = .Checkpoint
+        } else if a.tips == 4 || (a.local_only && (a.tips == 2 || a.tips == 3)) {
+            n.status = .Complete
+            n.result = .Complete
+        } else {
+            n.status = .FalseDone
+            n.result = .FalseDone
+        }
+        .Some(n)
+    }
+}
+
+impl verify.Named<ReceiptAttempt> for ReceiptContract {
+    fn action_name(_m: Self, a: ReceiptAttempt) -> str {
+        "schema=${a.schema} checkpoint=${a.checkpoint} evidence=${a.evidence} local=${a.local_only} tips=${a.tips}"
+    }
+}
+
+@derive(Copy)
+enum ReceiptMutant { None, SkipEvidence, IgnoreMismatch, RequireRemote }
+
+@derive(Copy)
+struct ReceiptController { history: ReceiptHistory, mutant: ReceiptMutant }
+
+impl verify.Sut<ReceiptHistory, ReceiptAttempt> for ReceiptController {
+    fn reset(mut sut: Self) { sut.history = .{} }
+    fn apply(mut sut: Self, a: ReceiptAttempt) fails { verify.Refused } {
+        if sut.history.attempts == 2 { fail verify.Refused {} }
+        let (local, remote) = match a.tips {
+            0 => ("", ""), 1 => ("", "b"), 2 => ("a", ""), 3 => ("a", "b"), _ => ("a", "a"),
+        }
+        let receipt = decide_receipt_write(a.schema, a.checkpoint, a.evidence || sut.mutant is .SkipEvidence,
+            local, remote, (a.local_only && !(sut.mutant is .RequireRemote)) || sut.mutant is .IgnoreMismatch)
+        sut.history.attempts += 1
+        sut.history.result = receipt
+        match receipt {
+            .Reject => return,
+            .Checkpoint => sut.history.status = .Active,
+            .Complete => sut.history.status = .Complete,
+            .FalseDone => sut.history.status = .FalseDone,
+        }
+        sut.history.writes += 1
+    }
+    fn observe(sut: Self) -> ReceiptHistory { sut.history }
+}
+
+test "two receipt attempts cover schema, evidence and landing decisions" {
+    let spec = verify.spec<ReceiptContract, ReceiptHistory, ReceiptAttempt>(.{})
+    let graph = spec.try_explore(.{ name: "receipt lifecycle", max_states: .Some(64), max_depth: .Some(3) })
+    assert graph.verdict is .Proved { stats: .Graph { edges, .. } } && edges >= 300
+    let live = ReceiptController { history: .{}, mutant: .None }
+    assert spec.try_conform(graph.space, mut live, .{}) is .Proved { .. }
+    for mutant in [ReceiptMutant.SkipEvidence, ReceiptMutant.IgnoreMismatch, ReceiptMutant.RequireRemote] {
+        let broken = ReceiptController { history: .{}, mutant }
+        let result = spec.try_conform(graph.space, mut broken, .{})
+        verify.breaks("receipt mutation", result, .{ kind: .Some(.ConformDrift) }).assert_caught()
+    }
+}
+
+test "every independently unhealthy sweep fails" {
+    assert sweep_clean(0, 0, 0)
+    assert !sweep_clean(1, 0, 0)
+    assert !sweep_clean(0, 1, 0)
+    assert !sweep_clean(0, 0, 1)
+}
