@@ -91,11 +91,12 @@ jobs:
             exit 0
           fi
           outputs=$(nix eval --impure --json --file .agents/orb-tools.nix paths \
-            --apply 'ps: let hey = builtins.head ps; in { runtime = hey.outPath; generated = hey.generated.outPath; }')
+            --apply 'ps: let hey = builtins.head ps; in { runtime = hey.outPath; compiler = hey.blood.outPath; verify = hey.verify.outPath; }')
           runtime=$(jq -r .runtime <<< "$outputs")
-          generated=$(jq -r .generated <<< "$outputs")
-          printf 'runtime=%s\ngenerated=%s\nkey=%s\ngeneration=%s\n' \
-            "$runtime" "$generated" "${runtime##*/}" "${generated##*/}" >> "$GITHUB_OUTPUT"
+          compiler=$(jq -r .compiler <<< "$outputs")
+          verify=$(jq -r .verify <<< "$outputs")
+          printf 'runtime=%s\ncompiler=%s\nverify=%s\nkey=%s\ntoolchain=%s\n' \
+            "$runtime" "$compiler" "$verify" "${runtime##*/}" "${compiler##*/}-${verify##*/}" >> "$GITHUB_OUTPUT"
       - name: Restore public Hey build cache
         id: public-hey-restore
         if: steps.public-hey.outputs.key != ''
@@ -103,18 +104,19 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/public-hey-cache
-          key: public-hey-v1-${{ runner.os }}-${{ steps.public-hey.outputs.generation }}-${{ steps.public-hey.outputs.key }}
-          restore-keys: public-hey-v1-${{ runner.os }}-${{ steps.public-hey.outputs.generation }}-
+          key: public-hey-v2-${{ runner.os }}-${{ steps.public-hey.outputs.toolchain }}-${{ steps.public-hey.outputs.key }}
+          restore-keys: public-hey-v2-${{ runner.os }}-${{ steps.public-hey.outputs.toolchain }}-
       - name: Import public Hey outputs
         if: steps.public-hey-restore.outputs.cache-matched-key != ''
         continue-on-error: true
         env:
           HEY_RUNTIME: ${{ steps.public-hey.outputs.runtime }}
-          HEY_GENERATED: ${{ steps.public-hey.outputs.generated }}
+          HEY_COMPILER: ${{ steps.public-hey.outputs.compiler }}
+          HEY_VERIFY: ${{ steps.public-hey.outputs.verify }}
         run: |
           cache="file://$RUNNER_TEMP/public-hey-cache"
-          nix copy --no-check-sigs --from "$cache" "$HEY_GENERATED"
-          # A generation-only hit still avoids Bend when the native runtime changed.
+          nix copy --no-check-sigs --from "$cache" "$HEY_COMPILER" "$HEY_VERIFY"
+          # A toolchain-only hit still avoids fetching Blood when the runtime changed.
           if nix path-info --store "$cache" "$HEY_RUNTIME" >/dev/null 2>&1; then
             nix copy --no-check-sigs --from "$cache" "$HEY_RUNTIME"
           fi
@@ -174,10 +176,11 @@ jobs:
         continue-on-error: true
         env:
           HEY_RUNTIME: ${{ steps.public-hey.outputs.runtime }}
-          HEY_GENERATED: ${{ steps.public-hey.outputs.generated }}
+          HEY_COMPILER: ${{ steps.public-hey.outputs.compiler }}
+          HEY_VERIFY: ${{ steps.public-hey.outputs.verify }}
         run: |
-          if nix path-info "$HEY_RUNTIME" "$HEY_GENERATED" >/dev/null 2>&1; then
-            nix copy --to "file://$RUNNER_TEMP/public-hey-cache-export?compression=zstd" "$HEY_RUNTIME" "$HEY_GENERATED"
+          if nix path-info "$HEY_RUNTIME" "$HEY_COMPILER" "$HEY_VERIFY" >/dev/null 2>&1; then
+            nix copy --to "file://$RUNNER_TEMP/public-hey-cache-export?compression=zstd" "$HEY_RUNTIME" "$HEY_COMPILER" "$HEY_VERIFY"
             rm -rf -- "$RUNNER_TEMP/public-hey-cache"
             mv "$RUNNER_TEMP/public-hey-cache-export" "$RUNNER_TEMP/public-hey-cache"
             echo 'ready=true' >> "$GITHUB_OUTPUT"
@@ -188,9 +191,9 @@ jobs:
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/public-hey-cache
-          key: public-hey-v1-${{ runner.os }}-${{ steps.public-hey.outputs.generation }}-${{ steps.public-hey.outputs.key }}
+          key: public-hey-v2-${{ runner.os }}-${{ steps.public-hey.outputs.toolchain }}-${{ steps.public-hey.outputs.key }}
       # Orbs substitute these from the public R2 cache instead of compiling
-      # Bend output. Only green main pushes in this repository can sign.
+      # Hey locally. Only green main pushes in this repository can sign.
       # Check the cache itself rather than the validation plan: a Hey change
       # whose own run was cancelled or failed is published by the next green push.
       - name: Publish public Hey outputs to the Nix cache
@@ -206,11 +209,12 @@ jobs:
             exit 0
           fi
           outputs=$(nix eval --impure --json --file .agents/orb-tools.nix paths \
-            --apply 'ps: let hey = builtins.head ps; in { runtime = hey.outPath; generated = hey.generated.outPath; }')
+            --apply 'ps: let hey = builtins.head ps; in { runtime = hey.outPath; compiler = hey.blood.outPath; verify = hey.verify.outPath; }')
           HEY_RUNTIME=$(jq -r .runtime <<< "$outputs")
-          HEY_GENERATED=$(jq -r .generated <<< "$outputs")
+          HEY_COMPILER=$(jq -r .compiler <<< "$outputs")
+          HEY_VERIFY=$(jq -r .verify <<< "$outputs")
           published=true
-          for path in "$HEY_RUNTIME" "$HEY_GENERATED"; do
+          for path in "$HEY_RUNTIME" "$HEY_COMPILER" "$HEY_VERIFY"; do
             hash=${path#/nix/store/}
             if ! curl --fail --silent --show-error --output /dev/null "https://nix-cache.edmundmiller.dev/${hash%%-*}.narinfo"; then
               published=false
@@ -229,7 +233,7 @@ jobs:
           # Nix skips paths the bucket already holds.
           nix copy \
             --to "s3://dotfiles-nix-cache?endpoint=https://57398029d3d0add95bdad89deaa41864.r2.cloudflarestorage.com&region=auto&compression=zstd&secret-key=$key_file" \
-            "$HEY_RUNTIME" "$HEY_GENERATED"
+            "$HEY_RUNTIME" "$HEY_COMPILER" "$HEY_VERIFY"
       - name: Save main empty check outputs
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'edmundmiller/dotfiles'
         continue-on-error: true

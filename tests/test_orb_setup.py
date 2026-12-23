@@ -281,9 +281,14 @@ test -z "${ORB_TEST_HOST_PROFILE:-}"
 case "$*" in
   'config show eval-cores') exit 1 ;;
   'eval --raw --impure --file '*'orb-tools.nix paths --apply '*)
-    echo '/nix/store/fixture-hey /nix/store/fixture-generated' ;;
-  path-info*) exit "${ORB_TEST_LOCAL_STATUS:-1}" ;;
+    echo '/nix/store/fixture-hey /nix/store/fixture-blood /nix/store/fixture-verify' ;;
+  path-info*)
+    [[ "$#" == 4 && "$2" == /nix/store/fixture-hey &&
+       "$3" == /nix/store/fixture-blood && "$4" == /nix/store/fixture-verify ]]
+    exit "${ORB_TEST_LOCAL_STATUS:-1}" ;;
   'copy --from https://nix-cache.edmundmiller.dev '*)
+    [[ "$#" == 6 && "$4" == /nix/store/fixture-hey &&
+       "$5" == /nix/store/fixture-blood && "$6" == /nix/store/fixture-verify ]]
     exit "${ORB_TEST_CACHE_STATUS:-0}" ;;
   'build '*'/orb-tools.nix --arg withHey '*' --out-link '*)
     if [[ -n "${ORB_TEST_BUILD_SIGNAL:-}" ]]; then

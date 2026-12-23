@@ -188,11 +188,12 @@ class CheckCacheTests(unittest.TestCase):
                         "RUNNER_TEMP": str(root),
                         "GITHUB_OUTPUT": str(root / "outputs"),
                         "HEY_RUNTIME": f"/nix/store/{runtime}",
-                        "HEY_GENERATED": "/nix/store/generated-c",
+                        "HEY_COMPILER": "/nix/store/blood-compiler",
+                        "HEY_VERIFY": "/nix/store/blood-verify",
                     },
                     check=True, capture_output=True, text=True,
                 )
-                self.assertEqual({path.name for path in restored.iterdir()}, {runtime, "generated-c"})
+                self.assertEqual({path.name for path in restored.iterdir()}, {runtime, "blood-compiler", "blood-verify"})
 
     def test_successful_candidate_imports_empty_output(self):
         imported, output = self.restore()
