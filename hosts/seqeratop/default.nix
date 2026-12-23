@@ -151,13 +151,15 @@
             id = "openai/gpt-6-luna-decisions";
           };
           defaultProvider = "anthropic";
-          defaultModel = "claude-opus-5-5";
-          # Ctrl+P cycle for the human: Opus, Astra, Fable. Agents can still pick
-          # any available model with --model.
+          defaultModel = "claude-opus-5-6";
+          # Ctrl+P cycle for the human: Opus 5.6, Astra, Fable (Rex coordinator),
+          # then Opus 5.5 for side-by-side checks of prompts tuned on it.
+          # Agents can still pick any available model with --model.
           enabledModels = [
-            "anthropic/claude-opus-5-5"
+            "anthropic/claude-opus-5-6"
             "openai-codex/gpt-6.3-astra"
             "anthropic/claude-fable-5-2"
+            "anthropic/claude-opus-5-5"
           ];
         };
         agentsview.enable = true;
