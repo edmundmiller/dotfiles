@@ -196,6 +196,7 @@ in
 {
   options.modules.agents.pi = {
     enable = mkBoolOpt false;
+    roam.enable = mkBoolOpt false;
     enabledModels = mkOption {
       type = types.listOf types.str;
       default = piSettingsParsed.enabledModels or [ ];
@@ -313,7 +314,12 @@ in
   };
 
   config = mkIf cfg.enable {
-    assertions = settings.piConflictAssertions;
+    assertions = settings.piConflictAssertions ++ [
+      {
+        assertion = !cfg.roam.enable || isDarwin;
+        message = "Pi Roam currently supports macOS only.";
+      }
+    ];
 
     # When Ghostty is enabled, add pi-specific keybindings
     # mkAfter ensures pi's shift+enter binding wins over opencode's
@@ -321,7 +327,7 @@ in
       "${configDir}/ghostty/pi-keybindings.conf"
     ]);
 
-    user.packages = [
+    "user.packages" = [
       (lib.hiPrio piPackageWithRuntimeWrapper)
       pkgs.llm-agents."beads-rust"
       pkgs.llm-agents.rtk
@@ -329,7 +335,8 @@ in
       pkgs.llm-agents.zat
       pkgs.bun # still needed for extensions/packages workspace
       pkgs.delta # syntax-highlighted diffs
-    ];
+    ]
+    ++ lib.optionals (cfg.roam.enable && isDarwin) [ pkgs.my.pi-roam ];
     env.BUN_INSTALL = mkDefault "$HOME/.bun";
     env.PATH = mkAfter [ "$HOME/.bun/bin" ];
     # PI_SKIP_VERSION_CHECK already set by llm-agents wrapper, but keep for bun-installed tools

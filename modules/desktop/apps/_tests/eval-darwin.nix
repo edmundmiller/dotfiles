@@ -122,6 +122,26 @@ let
     ++ (hostAssertions work "Seqeratop")
     ++ [
       {
+        test = any (
+          package: (package.pname or "") == "pi-with-runtime-wrapper"
+        ) personal.home-manager.users.${personal.user.name}.home.packages;
+        msg = "MacTraitor-Pro must install the wrapped upstream Pi through Home Manager";
+      }
+      {
+        test = personal.modules.agents.pi.roam.enable;
+        msg = "MacTraitor-Pro must enable Pi Roam";
+      }
+      {
+        test = any (
+          package: (package.pname or "") == "pi-roam"
+        ) personal.home-manager.users.${personal.user.name}.home.packages;
+        msg = "MacTraitor-Pro must install Pi Roam through Home Manager copyApps";
+      }
+      {
+        test = !work.modules.agents.pi.roam.enable;
+        msg = "Pi Roam must remain opt-in on Seqeratop";
+      }
+      {
         test = hasCask "steipete/tap/codexbar" personal;
         msg = "MacTraitor-Pro must keep CodexBar installed beside Tinybar";
       }

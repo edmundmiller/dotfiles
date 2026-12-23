@@ -343,6 +343,7 @@
             "lgtm"
             "neorex"
             "pedal-meet"
+            "pi-roam"
             "quill"
             "work-calendar-busy"
           ]

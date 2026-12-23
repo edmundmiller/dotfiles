@@ -171,6 +171,7 @@ in
         };
         pi = {
           enable = true;
+          roam.enable = true;
         };
         agentsview.enable = true;
         claude.enable = true;
