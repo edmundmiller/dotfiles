@@ -90,8 +90,12 @@ def fetch(url):
         return json.load(response)
 
 
-def roomba_network_snapshot():
+def integration_network_snapshot(domain):
     """Read saved endpoints and passive kernel state; never export addresses/data."""
+    socket_name, socket_args = {
+        "roomba": ("mqtt_sockets", ["ss", "-Htn", "dport", "=", ":8883"]),
+        "brother": ("snmp_sockets", ["ss", "-Hun", "dport", "=", ":161"]),
+    }[domain]
     report = {"observed_at": datetime.now(UTC).isoformat(), "entries": []}
     addresses = {}
     try:
@@ -101,7 +105,7 @@ def roomba_network_snapshot():
         report["error_type"] = type(error).__name__
         return addresses, report
     for entry in entries:
-        if entry["domain"] != "roomba":
+        if entry["domain"] != domain:
             continue
         item = {"entry_id": entry["entry_id"], "saved_address_supported": False}
         report["entries"].append(item)
@@ -119,15 +123,15 @@ def roomba_network_snapshot():
         for name, argv in (
             ("route", ["ip", "-j", "route", "get", host]),
             ("neighbor", ["ip", "-j", "neigh", "show", "to", host]),
-            ("mqtt_sockets", ["ss", "-Htn", "dst", host, "dport", "=", ":8883"]),
+            (socket_name, [*socket_args[:2], "dst", host, *socket_args[2:]]),
         ):
             try:
                 output = subprocess.run(argv, check=True, capture_output=True, text=True, timeout=5).stdout
-                if name == "mqtt_sockets":
+                if name == socket_name:
                     states = {line.split()[0] for line in output.splitlines() if line.strip()}
                     item[name] = sorted(states.intersection({
                         "ESTAB", "SYN-SENT", "SYN-RECV", "FIN-WAIT-1", "FIN-WAIT-2",
-                        "TIME-WAIT", "CLOSE-WAIT", "LAST-ACK", "CLOSING", "CLOSE", "UNKNOWN",
+                        "TIME-WAIT", "CLOSE-WAIT", "LAST-ACK", "CLOSING", "CLOSE", "UNKNOWN", "UNCONN",
                     }))
                 elif name == "route":
                     item[name] = [{"type": route.get("type", "unicast"),
@@ -203,7 +207,9 @@ def incident_diagnostics(since_hours=2):
             {"name": name, "pid": int(pid)}
             for name, pid in re.findall(r'\("([A-Za-z0-9_-]+)",pid=(\d+),', listeners.stdout)
         ]
-    roomba_addresses, result["roomba_network"] = roomba_network_snapshot()
+    saved_addresses = {}
+    for domain in ("roomba", "brother"):
+        saved_addresses[domain], result[f"{domain}_network"] = integration_network_snapshot(domain)
     # journalctl -u includes both _SYSTEMD_UNIT output and PID 1 UNIT records.
     records = subprocess.run(
         ["journalctl", "-u", "home-assistant.service", "-u", "gatus.service", "-u", "gatus-email.service",
@@ -245,7 +251,7 @@ def incident_diagnostics(since_hours=2):
     # NUC is Linux. Normalize only these known errno values, not arbitrary numbers.
     errno_codes = {"1": "EPERM", "13": "EACCES", "101": "ENETUNREACH", "104": "ECONNRESET",
                    "110": "ETIMEDOUT", "111": "ECONNREFUSED", "113": "EHOSTUNREACH"}
-    component_domains = {"roomba", "matter", "homekit_controller", "bluetooth", "zha",
+    component_domains = {"roomba", "brother", "matter", "homekit_controller", "bluetooth", "zha",
                          "backup", "automation", "script"}
     service_results = {"success", "exit-code", "signal", "core-dump", "watchdog",
                        "timeout", "oom-kill", "resources", "protocol", "start-limit-hit"}
@@ -316,7 +322,17 @@ def incident_diagnostics(since_hours=2):
             # This is a match to today's saved address, not historical ownership
             # or proof of which entry emitted an integration/library-wide log.
             event["current_saved_address_matches"] = sorted(
-                entry_id for address, entry_ids in roomba_addresses.items()
+                entry_id for address, entry_ids in saved_addresses["roomba"].items()
+                if re.search(r"(?<![\d.])" + re.escape(address) + r"(?![\d.])", message)
+                for entry_id in entry_ids
+            )
+        if unit == "home-assistant.service" and not is_manager and re.search(
+            r"\[homeassistant\.components\.brother(?:[.\]])|"
+            r"\[homeassistant\.config_entries\].*(?:for brother\b|Setup of brother\b)", message
+        ):
+            event["brother_scope"] = "integration_wide"
+            event["current_saved_address_matches"] = sorted(
+                entry_id for address, entry_ids in saved_addresses["brother"].items()
                 if re.search(r"(?<![\d.])" + re.escape(address) + r"(?![\d.])", message)
                 for entry_id in entry_ids
             )
@@ -395,7 +411,7 @@ def incident_diagnostics(since_hours=2):
         log_summary["error_type"] = type(error).__name__
     result["homebridge_log"] = log_summary
     # Keep focused evidence even when unrelated recurring errors fill the general tail.
-    focused = [event for event in events if "roomba_scope" in event
+    focused = [event for event in events if "roomba_scope" in event or "brother_scope" in event
                or (event["unit"] == "home-assistant.service" and "lifecycle" in event)]
     result["journal"] = {"retained_records": dict(retained), "nontext_omissions": nontext,
                          "matched_records": len(events), "events": events[-300:],

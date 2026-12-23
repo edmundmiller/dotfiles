@@ -314,19 +314,23 @@ existing SSH connection. NUC's `uv` runs the reader with its declared dependency
 this can populate the tool cache but does not activate a system configuration.
 
 `incident_since_hours` selects a 2-hour default, 24-hour or 48-hour journal window.
-The incident reader exports categorized lifecycle, Roomba scope, known exception
+The incident reader exports categorized lifecycle, Roomba/Brother scope, known exception
 classes and error codes, never raw messages. Its general and focused HA event
 tails are each capped at 300 records with omitted counts. An integration/library
 log is not entry-specific evidence; absent events do not prove health.
 
-For Roomba, the reader also reads saved entry addresses on-host and reports only
-entry IDs, route type/gateway presence, cached neighbor states and existing MQTT
-socket states. It runs no DNS lookup, LAN scan or device connection. Only saved
+For Roomba and Brother, the reader also reads saved entry addresses on-host and
+reports only entry IDs, route type/gateway presence, cached neighbor states and
+existing MQTT (TCP 8883) or SNMP (UDP 161) socket states. It runs no DNS lookup,
+LAN scan or device connection. Only saved
 RFC1918 IPv4 addresses are supported; unavailable evidence stays unknown. Raw
 addresses, device names, MACs and credentials never leave the host. Journal
 address matches refer to the current saved configuration, not historical address
 ownership or the entry that emitted a library-wide error. An empty neighbor or
-socket result does not prove a vacuum is offline. Nothing edits `.storage`.
+socket result does not prove a device is offline. Nonstandard SNMP ports are not
+covered by the passive socket snapshot. The existing
+`ha_lifecycle_and_roomba_events` field also retains Brother failures so unrelated
+events cannot crowd them out. Nothing edits `.storage`.
 
 The diagnostic prefers `/run/agenix/ha-service-token`. Before that rename is
 activated on the host, it uses the existing `/run/agenix/ha-hermes-token` only
