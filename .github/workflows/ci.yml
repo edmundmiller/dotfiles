@@ -144,6 +144,23 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: python3 -m scripts.ci_check_cache restore-main "$RUNNER_TEMP/empty-check-cache"
+      - name: Shadow Blood validation plans
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          VALIDATION_PACKAGE_BUILDS: ${{ github.event_name == 'workflow_dispatch' && inputs.package_builds }}
+        run: |
+          set -euo pipefail
+          out=$(nix build --impure --no-link --print-out-paths --file scripts/validation-blood/default.nix package)
+          export DOTFILES_VALIDATION_ROOT="$GITHUB_WORKSPACE"
+          flags=(--ci --plan)
+          if [[ "$VALIDATION_PACKAGE_BUILDS" == true ]]; then
+            flags+=(--package-builds)
+          fi
+          python3 scripts/validation.py "${flags[@]}" | jq -S . > "$RUNNER_TEMP/validation-python-plan.json"
+          "$out/bin/validation-blood" "${flags[@]}" | jq -S . > "$RUNNER_TEMP/validation-blood-plan.json"
+          diff -u "$RUNNER_TEMP/validation-python-plan.json" "$RUNNER_TEMP/validation-blood-plan.json"
+      # Python remains the required CI gate; the shadow only compares plans.
       - name: Validate (same runner as hey check)
         env:
           CI_CHECK_CACHE_DIR: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/candidate/')) && format('{0}/empty-check-cache', runner.temp) || '' }}
