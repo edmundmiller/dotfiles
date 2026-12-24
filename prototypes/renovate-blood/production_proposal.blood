@@ -1,0 +1,96 @@
+namespace renovate_admission
+
+priv fn live_open_proposals(lane: Lane) -> std.json.Value needs { std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Held } {
+    let prs = live_github("pulls?state=open&head=edmundmiller:renovate/${lane_slug(lane)}&per_page=100", false)?
+    require_array(prs)?
+    prs
+}
+
+priv fn live_release_age(lane: Lane, version: str) needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { Held } {
+    let names: Vec<str> = [lane_dependency(lane)]
+    match lane {
+        .BunTypes => names.push("bun-types"),
+        .Tsgolint => { for name in PLATFORMS { names.push(name.clone()) } },
+    }
+    for name in names {
+        let url = "https://registry.npmjs.org/${name.replace("/", "%2F")}"
+        let metadata = decode_admission(checked_command(production_command(["curl", "--fail", "--silent", "--show-error", "--max-time", "30", url], "", true, NETWORK_NS), false)?)?
+        let released = timestamp(text(field(metadata, "time")?, version)?)?
+        let now = std.time.wall_ns()
+        if now < std.i64.MIN + 259200000000000i64 || released.ns > now - 259200000000000i64 {
+            policy_hold<()>("$name has not passed the three-day stability window")?
+        }
+    }
+}
+
+priv fn live_manual_release(version: str) needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { Held } {
+    if live_open_proposals(.BunTypes)?.len() != 0 { hold<()>("Manual admission must not bypass an existing types proposal or hold")? }
+    live_release_age(.BunTypes, version)?
+}
+
+priv fn live_proposal(number: u64, lane: Lane, base: str) -> (str, str) needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { Held } {
+    let pr = live_github("pulls/$number", false)?
+    let introduced = if lane == .BunTypes {
+        live_git(["log", "--diff-filter=A", "--format=%cI", "--", WORKFLOW])?
+    } else {
+        live_git(["log", "-1", "--format=%cI", "-S", "\"groupSlug\": \"${lane_slug(lane)}\"", "--", "renovate.json"])?
+    }
+    let source = check_proposal_metadata(pr, introduced, lane)?
+    check_proposal_paths(live_github("pulls/$number/files?per_page=100", true)?)?
+    check_artifact_status(field(live_github("commits/$source/status", false)?, "statuses")?)?
+    let _fetch = live_git(["fetch", "--no-tags", "origin", source.clone()])?
+    let ancestor = live_git(["merge-base", base.clone(), source.clone()])?
+    let file = "$PACKAGE/package.json"
+    let version = manifest_version(live_json_at(ancestor, file)?, live_json_at(source, file)?, lane)?
+    let _updated = updated_manifest(live_json_at(base, file)?, lane, version)?
+    live_release_age(lane, version)?
+    (source, version)
+}
+
+priv fn live_pick_lane(lane: Lane, base: str, before: std.json.Value) -> Option<Selection> needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { Held } {
+    let prs = live_open_proposals(lane)?
+    let name = lane_dependency(lane)
+    if prs.len() == 0 { return .None }
+    if prs.len() != 1 { policy_hold<()>("Ambiguous $name proposal")? }
+    let pr = element(prs, 0)?
+    let number = positive_id(pr, "number")?
+    let listed = sha_field(field(pr, "head")?, "sha")?
+    let _fetch = live_git(["fetch", "--no-tags", "origin", listed.clone()])?
+    let after = live_json_at(listed, "$PACKAGE/package.json")?
+    if text(field(before, "devDependencies")?, name)? == text(field(after, "devDependencies")?, name)? { return .None }
+    let (source, version) = live_proposal(number, lane, base)?
+    .Some(Selection { base: base.clone(), source, pr: .Some(number), version, dependency: name })
+}
+
+priv fn production_select(manual: Option<str>) -> std.json.Value needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { Held } {
+    let base = live_git(["rev-parse", "HEAD"])?
+    let before = live_json_at(base, "$PACKAGE/package.json")?
+    let selection = if manual is .Some(version) {
+        let _updated = updated_manifest(before, .BunTypes, version)?
+        live_manual_release(version)?
+        Selection { base: base.clone(), source: base.clone(), pr: .None, version: version.clone(), dependency: lane_dependency(.BunTypes) }
+    } else {
+        let picked: Option<Selection> = .None
+        let held: Vec<str> = []
+        for lane in [Lane.BunTypes, Lane.Tsgolint] {
+            picked = try { live_pick_lane(lane, base, before)? } catch {
+                Held { reason, retry_lane } => {
+                    if !retry_lane { fail Held { reason, retry_lane } }
+                    held.push(reason)
+                    .None
+                },
+            }
+            if picked.is_some() { break }
+        }
+        let .Some(result) = move picked else {
+            if !held.is_empty() { return hold(std.text.join(held, "; "))? }
+            return no_selection()
+        }
+        result
+    }
+    if live_remote_sha(MAIN_REF)? != base { hold<()>("Main moved; wait for the next Renovate run")? }
+    let outstanding = live_github("git/matching-refs/heads/candidate/$base/", false)?
+    require_array(outstanding)?
+    if outstanding.len() > 0 { hold<()>("An outstanding candidate already owns this base")? }
+    decode_admission(std.json.encode(selection))?
+}

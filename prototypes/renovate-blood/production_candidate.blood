@@ -1,0 +1,150 @@
+namespace renovate_admission
+
+priv fn live_passing_candidate(candidate: CandidateId) -> str needs { std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Held } {
+    let branch = candidate_branch(candidate)?.replace("/", "%2F")
+    let query = "actions/workflows/ci.yml/runs?branch=$branch&event=push&head_sha=${candidate.sha}&per_page=1"
+    let runs = field(live_github(query, false)?, "workflow_runs")?
+    let run = passing_run(candidate, runs)?
+    let id = positive_id(run, "id")?
+    let attempt = positive_id(run, "run_attempt")?
+    check_required_jobs(live_github("actions/runs/$id/attempts/$attempt/jobs?per_page=100", true)?)?
+    let again = field(live_github(query, false)?, "workflow_runs")?
+    if !same_json(runs, again) { hold<()>("CI changed during inspection; inspect the latest attempt again")? }
+    text(run, "html_url")?
+}
+
+@derive(std.Json)
+priv struct PublicationReceipt { sha: str, base: str, branch: str, ci: Option<str>, publishedRef: str }
+
+priv fn reports_policy_bypass(raw: str) -> bool {
+    let bytes = std.bytes.Bytes.new()
+    for i in 0..raw.len() {
+        let c = raw.byte(i)
+        bytes.push_byte(if c >= 'A' && c <= 'Z' { c + 32u8 } else { c })
+    }
+    (bytes.to_str() ?? "").contains("bypass")
+}
+
+priv fn uncertain_push_diagnostic(candidate: CandidateId, target: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Stdio } {
+    let observed: Option<str> = try { .Some(live_remote_sha(target)?) } catch { Held { .. } => .None }
+    if observed == .Some(candidate.sha.clone()) {
+        return "Remote ref identifies the candidate, but push compliance could not be confirmed; do not retry"
+    }
+    "Push did not confirm success; inspect remote refs before retrying"
+}
+
+priv fn live_publish(candidate: CandidateId, landing: bool) -> std.json.Value needs { std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Held } {
+    let branch = candidate_branch(candidate)?
+    let urls = live_git(["config", "--get-all", "remote.origin.url"])?.lines()
+    let push_url = command_result(production_command(["git", "config", "--get-all", "remote.origin.pushurl"], "", false, NETWORK_NS))?
+    let origin = set_field(fixture_json_field("origin_urls", decode_admission(std.json.encode(urls))?),
+        "origin_has_push_url", .Bool { value: !(push_url.status is .Code { code: 1 }) })?
+    require_origin(origin)?
+    require_clean_base(candidate.sha, "Commit task changes first; HEAD must be the exact clean candidate")?
+    let _fetch = live_git(["fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main"])?
+    let _ancestor = live_git(["merge-base", "--is-ancestor", candidate.base.clone(), candidate.sha.clone()])?
+    if live_remote_sha(MAIN_REF)? != candidate.base { hold<()>("Main moved; reconcile, validate, and submit a new candidate")? }
+    let target = "refs/heads/$branch"
+    let url: Option<str> = .None
+    if landing {
+        if live_remote_sha(target)? != candidate.sha { hold<()>("Candidate ref no longer identifies the requested SHA")? }
+        url = .Some(live_passing_candidate(candidate)?)
+        if live_remote_sha(MAIN_REF)? != candidate.base { hold<()>("Main moved during CI inspection; submit a new candidate")? }
+        target = MAIN_REF
+    }
+    // Never force, retry, or report success on an uncertain push response.
+    let result = try { command_result(production_command(["git", "push", "origin", "${candidate.sha}:$target"], "", false, NETWORK_NS))? } catch {
+        Held { .. } => return hold(uncertain_push_diagnostic(candidate, target))?,
+    }
+    write_diagnostic("${result.stdout}${result.stderr}")
+    if !(result.status is .Code { code: 0 }) {
+        if landing {
+            for line in result.stderr.lines() {
+                if line.contains("[rejected]") && (line.contains(" -> main (fetch first)") || line.contains(" -> main (non-fast-forward)")) {
+                    hold<()>("Main rejected this fast-forward; prepare a fresh candidate")?
+                }
+            }
+        }
+        hold<()>(uncertain_push_diagnostic(candidate, target))?
+    }
+    if reports_policy_bypass("${result.stdout}${result.stderr}") {
+        hold<()>("Ref was published with a policy bypass; do not report compliant landing")?
+    }
+    if live_remote_sha(target)? != candidate.sha { hold<()>("Published ref changed; inspect remote state before continuing")? }
+    decode_admission(std.json.encode(PublicationReceipt { sha: candidate.sha.clone(), base: candidate.base.clone(), branch, ci: url, publishedRef: target }))?
+}
+
+priv fn production_submit(path: str) -> std.json.Value needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { Held } {
+    let record = decode_admission(read_artifact_text(path)?)?
+    if !boolean(field(live_github("", false)?, "permissions")?, "push")? {
+        hold<()>("Candidate credential lacks repository push access")?
+    }
+    live_publish(CandidateId { base: text(record, "base")?, sha: text(record, "sha")? }, false)?
+}
+
+priv fn download_publisher_record(publisher: PublisherAttempt) -> std.json.Value needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { Held } {
+    let temp = try { std.r#test.TempDir.with_prefix("types-provenance")? } catch { std.sys.IoError { .. } => fail Held { reason: "Cannot allocate provenance artifact directory" } }
+    defer std.r#test.TempDir.close_quiet(move temp)
+    let root = temp.path()
+    let env: Vec<str> = []
+    for (key, value) in std.sys.Env.vars() { if key != "GH_HOST" { env.push("$key=$value") } }
+    env.push("GH_HOST=github.com")
+    let command = production_command(["gh", "run", "download", "${publisher.run}", "--repo", REPOSITORY,
+        "--name", "types-candidate-${publisher.attempt}", "--dir", root.clone()], "", false, NETWORK_NS)
+    command.env = .Some(env)
+    let _download = checked_command(command, true)?
+    let files = artifact_names(root)?
+    if files.len() != 1 || files[0].name != "record.json" || !(files[0].kind is .File) {
+        hold<()>("Invalid candidate provenance artifact")?
+    }
+    decode_admission(read_artifact_text("$root/record.json")?)?
+}
+
+priv fn production_land(path: str) -> std.json.Value needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Clock } fails { Held } {
+    let event = decode_admission(read_artifact_text(path)?)?
+    let current = field(event, "workflow_run")?
+    let .Some(candidate) = workflow_branch(text(current, "head_branch")?) else { return no_selection() }
+    if text(current, "path")? != CI_WORKFLOW { return no_selection() }
+    let base = candidate.base.clone()
+    let sha = candidate.sha.clone()
+    if text(current, "head_sha")? != sha { hold<()>("Event does not identify the candidate")? }
+    let _fetch = live_git(["fetch", "--no-tags", "origin", sha.clone()])?
+    let message = live_git(["show", "-s", "--format=%B", sha.clone()])?
+    let .Some(publisher) = publisher_attempt(message)? else { return no_selection() }
+    check_candidate_objects(candidate)?
+    let origin = live_github("actions/runs/${publisher.run}", false)?
+    let origin_event = text(origin, "event")?
+    if text(origin, "path")? != WORKFLOW || (origin_event != "workflow_run" && origin_event != "workflow_dispatch")
+        || text(origin, "head_sha")? != base || text(origin, "head_branch")? != "main"
+        || field(origin, "run_attempt")?.as_u64() != .Some(publisher.attempt)
+        || text(origin, "status")? != "completed" || !(field(origin, "conclusion")? is .Str { value: "success" }) {
+        hold<()>("Candidate publisher is not the successful trusted workflow attempt")?
+    }
+    let record = download_publisher_record(publisher)?
+    if text(record, "base")? != base || text(record, "sha")? != sha
+        || field(record, "run")?.as_u64() != .Some(publisher.run) || field(record, "attempt")?.as_u64() != .Some(publisher.attempt) {
+        hold<()>("Publisher record does not bind this candidate and current proposal")?
+    }
+    let lane = if has_field(record, "dependency") { parse_lane(text(record, "dependency")?)? } else { Lane.BunTypes }
+    let pr = field(record, "pr")?
+    let version = text(record, "version")?
+    if pr.is_null() {
+        if lane != .BunTypes || origin_event != "workflow_dispatch" || text(record, "source")? != base {
+            hold<()>("Manual candidate requires the trusted main dispatch")?
+        }
+        live_manual_release(version)?
+    } else {
+        if origin_event != "workflow_run" { hold<()>("Scheduled candidate requires its current unheld proposal")? }
+        let (source, current_version) = live_proposal(positive_id(record, "pr")?, lane, base)?
+        if text(record, "source")? != source || version != current_version {
+            hold<()>("Scheduled candidate requires its current unheld proposal")?
+        }
+    }
+    if live_remote_sha(MAIN_REF)? != base { hold<()>("Main moved; regenerate on the next Renovate run")? }
+    let _ci_url = live_passing_candidate(candidate)?
+    check_provider_pages(live_github("commits/$sha/check-runs?per_page=100", true)?)?
+    let bin = trusted_base_tools(base)?
+    let _checkout = live_git(["checkout", "--detach", sha.clone()])?
+    if live_tree_version(base, bin, lane)? != version { hold<()>("Candidate version differs from publisher record")? }
+    live_publish(candidate, true)?
+}

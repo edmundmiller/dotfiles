@@ -1,0 +1,103 @@
+namespace renovate_admission
+
+priv const NETWORK_NS: u64 = 30000000000
+priv const TOOL_NS: u64 = 900000000000
+
+priv fn production_command(words: Vec<str>, directory: str, isolated: bool, budget: u64) -> std.sys.Command needs { std.sys.Env } {
+    let command = std.sys.command(words[0])
+    command.cwd = directory.clone()
+    command.timeout_ns = budget
+    for i in 1..words.len() { command.args.push(words[i].clone()) }
+    if isolated {
+        let env: Vec<str> = []
+        for key in ["PATH", "HOME", "TMPDIR", "NIX_SSL_CERT_FILE", "SSL_CERT_FILE"] {
+            if std.sys.Env.var(key) is .Some(value) { env.push("$key=$value") }
+        }
+        command.env = .Some(env)
+    }
+    command
+}
+
+priv fn command_result(command: std.sys.Command) -> std.sys.Output needs { std.sys.Process } fails { Held } {
+    try { std.sys.Process.run_status(command)? } catch {
+        std.sys.IoError { .. } => hold("Could not run ${command.program}")?,
+    }
+}
+
+priv fn write_diagnostic(text: str) needs { std.sys.Stdio, std.sys.Env } {
+    let safe = text.clone()
+    for name in ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "RENOVATE_TOKEN"] {
+        if std.sys.Env.var(name) is .Some(secret) {
+            if !secret.is_empty() { safe = safe.replace(secret, "[redacted]") }
+        }
+    }
+    if !safe.is_empty() { std.sys.Stdio.eprintln(if safe.ends_with("\n") { safe[0..safe.len() - 1].clone() } else { safe.clone() }) }
+}
+
+priv fn checked_command(command: std.sys.Command, output: bool) -> str needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Held } {
+    let result = command_result(command)?
+    write_diagnostic(result.stderr)
+    if output { write_diagnostic(result.stdout) }
+    if !(result.status is .Code { code: 0 }) { hold<()>("Command failed: ${command.program} ${command.args.get_cloned(0) ?? ""}")? }
+    result.stdout
+}
+
+priv fn live_git(words: Vec<str>) -> str needs { std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Held } {
+    let args: Vec<str> = ["git"]
+    for word in words { args.push(word.clone()) }
+    checked_command(production_command(args, "", false, NETWORK_NS), false)?.trim()
+}
+
+priv fn live_github(endpoint: str, paginate: bool) -> std.json.Value needs { std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Held } {
+    let path = if endpoint.is_empty() { "repos/$REPOSITORY" } else { "repos/$REPOSITORY/$endpoint" }
+    let args: Vec<str> = ["gh", "api", "--hostname", "github.com", path]
+    if paginate { args.push("--paginate"); args.push("--slurp") }
+    decode_admission(checked_command(production_command(args, "", false, NETWORK_NS), false)?)?
+}
+
+priv fn live_remote_sha(ref: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Held } {
+    let rows = live_git(["ls-remote", "--exit-code", "origin", ref.clone()])?.split("\t")
+    if rows.len() != 2 || rows[1] != ref || !exact_sha(rows[0]) { hold<()>("Ambiguous remote ref: $ref")? }
+    rows[0].clone()
+}
+
+priv fn git_blob(sha: str, path: str) -> str needs { std.sys.Process, std.sys.Env } fails { Held } {
+    let command = production_command(["git", "cat-file", "blob", "$sha:$path"], "", false, NETWORK_NS)
+    let captured = try { std.sys.run_bytes(command, 16777216)? } catch { std.sys.IoError { .. } => hold<std.sys.BytesOutput>("Cannot read Git blob '$path'")? }
+    if !(captured.status is .Code { code: 0 }) { hold<()>("Cannot read Git blob '$path'")? }
+    try { std.text.from_utf8(captured.stdout)? } catch { std.Malformed { .. } => hold<str>("Git blob is not UTF-8: $path")? }
+}
+
+priv fn live_json_at(sha: str, path: str) -> std.json.Value needs { std.sys.Process, std.sys.Env } fails { Held } {
+    decode_admission(git_blob(sha, path)?)?
+}
+
+priv fn live_environment(name: str) -> str needs { std.sys.Env } fails { Held } {
+    let .Some(value) = std.sys.Env.var(name) else { return hold("Missing environment variable '$name'")? }
+    value
+}
+
+priv fn filesystem_kind(path: str) -> std.sys.Stat needs { std.sys.Fs } fails { Held } {
+    try { std.sys.Fs.lstat(path)? } catch { std.sys.IoError { .. } => hold("Cannot inspect admission path '$path'")? }
+}
+
+priv fn write_admission_file(path: str, value: str) needs { std.sys.Fs } fails { Held } {
+    try { std.sys.write_text(path, value)? } catch { std.sys.IoError { .. } => hold<()>("Cannot write admission file '$path'")? }
+}
+
+priv fn new_directory(path: str) needs { std.sys.Fs } fails { Held } {
+    let present = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => hold<bool>("Cannot inspect artifact directory '$path'")? }
+    if present { hold<()>("Artifact output already exists: $path")? }
+    try { std.sys.Fs.make_dir_all(path)? } catch { std.sys.IoError { .. } => hold<()>("Cannot create artifact directory '$path'")? }
+}
+
+priv fn artifact_names(path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { Held } {
+    try { std.sys.Fs.list(path)? } catch { std.sys.IoError { .. } => hold("Cannot read artifact directory '$path'")? }
+}
+
+priv fn read_artifact_text(path: str) -> str needs { std.sys.Fs } fails { Held } {
+    if !(filesystem_kind(path)?.kind is .File) { hold<()>("Expected a regular admission file '$path'")? }
+    try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => hold<str>("Cannot read admission file '$path' as UTF-8")?,
+    }
+}

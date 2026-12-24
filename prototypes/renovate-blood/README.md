@@ -1,13 +1,16 @@
 # Renovate admission in Blood
 
-This is a **side-by-side policy replay candidate**, not a production entrypoint.
-The workflow still runs `scripts/renovate_admission.py`. The Blood `replay`
-command reads one UTF-8 fixture and prints its verdict without a process
-provider. The separate `observe-fixture-land` command runs only fixed,
-read-only Git commands in disposable fixture repos. Neither command can
-invoke GitHub, Bun, Nix, or a registry, modify a repository, or publish. A
-fixture verdict is not evidence about a real candidate and must not be used
-to authorize one.
+This is an **opt-in admission CLI**, not the workflow entrypoint. The workflow
+still runs `scripts/renovate_admission.py`, which remains the rollback and
+independent oracle. The Blood CLI has matching `select`, `prepare`, `stage`,
+`submit`, `land`, and `check-generated` subcommands. `submit` and `land` can
+write refs with the caller’s credential; do not point them at a live repo
+until authorized separately.
+
+The Blood `replay` command has no process provider. `observe-fixture-land`
+only runs fixed, read-only Git commands in disposable fixtures. Neither replay
+command can invoke GitHub, Bun, Nix, or a registry, modify a repository, or
+publish. A fixture verdict must never be used to authorize a real write.
 
 ## Run offline
 
@@ -22,6 +25,7 @@ mkdir -p build
 blood build -o build/renovate-admission
 python3 -B compare_admission.py
 python3 -B git_fixture_admission.py
+python3 -B test_production_admission.py
 ```
 
 `compare_admission.py` runs the compiled CLI and the unchanged Python controller
@@ -92,21 +96,41 @@ of wrong SHA, unsuccessful run, missing job, duplicate job, and a changed
 attempt on reread. Conformance invokes the Blood decision function; mutations
 that accept stale attempts or omit required jobs fail conformance.
 
+## Production adapter boundaries
+
+The existing workflow separates the read-only GitHub token in `select` and
+`stage`, credential-free `prepare`, and the write token in `submit` and
+`land`. Blood uses `gh` and Git for the GitHub steps. Nix, Bun, formatters,
+and registry `curl` run with only PATH, HOME, TMPDIR, and certificate-path
+variables. Diagnostics redact known token values. A failed push is never
+retried; an ambiguous response triggers a ref read. If the remote already
+has the candidate, the command still withholds a success receipt: a lost
+response cannot establish that server policy was not bypassed.
+
+The landing adapter checks the parent, paths, modes, and unchanged flake
+objects before candidate checkout or Nix evaluation, then resolves tools
+from a separate checkout of the trusted base. It still revalidates the full
+tree and rereads main before pushing. Prepare and stage resolve tools before
+writing package or artifact data to the checkout. This is defense in depth:
+the legacy ordering is reachable only with a successful trusted publisher
+and a record already binding that exact SHA. No bypass was demonstrated.
+
+The production suite reruns the unchanged Python test methods through the
+Blood CLI. Additional cases cover GitHub 5xx and multi-page responses, a
+registry timeout, a real local JSONC parse, Git object gate ordering, the
+main race, a rejected push, and a lost response after a local ref update.
+A separate select test runs with no `python3` on PATH. The external GitHub
+CLI is modeled by a fixture transport over loopback; Git pushes target
+only local bare repos and no fixture evaluates Nix.
+
 ## Parity limits
 
-The local Git path tests the manual Bun types lane with UTF-8 files and the
-strict-JSON subset of a Bun lock. The independent observation comparison
-also tests both scheduled lanes. No live adapter is shipped: API, registry,
-workflow artifacts, and the tools that generate lock/Nix output are still
-fixtures. Blood collects local landing evidence; Python still constructs the fixture
-repos and acquires observations for replayed preparation, staging, and
-submission. The deterministic mid-CI main-move case still uses replayed
-observations on the Blood side; the native observer rereads main and rejects
-an already moved real fixture ref even when JSON claims it is current. The
-Blood binary does not serialize bundles or Git commits in production. Full Bun JSONC parsing, real isolated tool execution, hosted
-artifact transport, and the non-force push/post-push receipt and policy bypass
-handling stay with Python. Network failures and races at an actual remote
-write have not been exercised. The replay accepts RFC 3339 clock data,
-compares JSON numbers by spelling, and rejects duplicate keys and invalid
-identity types rather than mimicking Python coercions. Its CLI usage,
-malformed-evidence diagnostics, and simulated write results intentionally differ.
+The production adapter uses real external tools by name, but has not run
+against GitHub or the hosted workflow. The actual Nix build, dependency
+installation and bundle generator have only been exercised with fixture
+substitutes here. Hosted artifact download and server-side branch protection
+are unverified; no real workflow or remote credentials were used. The
+fixture observer remains separate from the real adapter. Blood accepts RFC
+3339 clock data, compares JSON numbers by spelling, and rejects duplicate
+keys and invalid identity types rather than mimicking Python coercions.
+CLI help and malformed-evidence diagnostics are not byte-identical.

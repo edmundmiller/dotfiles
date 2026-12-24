@@ -32,15 +32,17 @@ priv fn print_replay(value: str) -> u8 needs { std.sys.Stdio } {
     catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("Renovate admission held: Cannot write replay output"); 1u8 } }
 }
 
-/// Replay remains pure; only the separate fixture observation command provides Git.
+/// Replay never receives process capabilities; production subcommands use explicit host layers.
 pub fn main() -> u8 {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
         let args = std.os.args()
         if args.len() == 1 && args[0] == "observe-fixture-land" {
             return provide { std.sys.SystemProcess } { run_git_fixture_observer() }
         }
-        if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") { return print_replay(USAGE) }
-        if args.len() != 3 || args[0] != "replay" {
+        if args.get_cloned(0) != .Some("replay") {
+            return provide { std.sys.SystemProcess, std.sys.Clock.Live } { production_cli(args) }
+        }
+        if args.len() != 3 {
             std.sys.Stdio.eprintln(USAGE)
             return 2u8
         }

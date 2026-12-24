@@ -102,10 +102,9 @@ priv fn dedicated_labels(labels: std.json.Value, lane: Lane) -> bool fails { Hel
     actual.len() == 3 && actual.contains("dependencies") && actual.contains("javascript") && actual.contains(pilot)
 }
 
-priv fn proposal(fixture: std.json.Value, number: u64, lane: Lane, head: str) -> (str, str) fails { Held } {
-    let pr = github(fixture, "pulls/$number")?
+priv fn check_proposal_metadata(pr: std.json.Value, introduced_at: str, lane: Lane) -> str fails { Held } {
     let name = lane_dependency(lane)
-    let introduced = text(field(fixture, "introduced")?, name)?.trim().lines()
+    let introduced = introduced_at.trim().lines()
     let eligible_after = introduced.get_cloned(if introduced.is_empty() { 0 } else { introduced.len() - 1 }) ?? ""
     let auto_merge = pr.get("auto_merge") ?? std.json.Value.Null
     let head_info = field(pr, "head")?
@@ -118,7 +117,10 @@ priv fn proposal(fixture: std.json.Value, number: u64, lane: Lane, head: str) ->
         || !dedicated_labels(field(pr, "labels")?, lane)? {
         policy_hold<()>("Only new, unheld, dedicated $name proposals are eligible")?
     }
-    let pages = github(fixture, "pulls/$number/files?per_page=100")?
+    sha_field(head_info, "sha")?
+}
+
+priv fn check_proposal_paths(pages: std.json.Value) fails { Held } {
     require_array(pages)?
     let manifest_present = false
     for i in 0..pages.len() {
@@ -131,8 +133,9 @@ priv fn proposal(fixture: std.json.Value, number: u64, lane: Lane, head: str) ->
         }
     }
     if !manifest_present { policy_hold<()>("Proposal contains files outside the callstack dependency lane")? }
-    let source = sha_field(head_info, "sha")?
-    let statuses = field(github(fixture, "commits/$source/status")?, "statuses")?
+}
+
+priv fn check_artifact_status(statuses: std.json.Value) fails { Held } {
     require_array(statuses)?
     for i in 0..statuses.len() {
         let status = element(statuses, i)?
@@ -140,6 +143,13 @@ priv fn proposal(fixture: std.json.Value, number: u64, lane: Lane, head: str) ->
             policy_hold<()>("Renovate artifact failure is held")?
         }
     }
+}
+
+priv fn proposal(fixture: std.json.Value, number: u64, lane: Lane, head: str) -> (str, str) fails { Held } {
+    let pr = github(fixture, "pulls/$number")?
+    let source = check_proposal_metadata(pr, text(field(fixture, "introduced")?, lane_dependency(lane))?, lane)?
+    check_proposal_paths(github(fixture, "pulls/$number/files?per_page=100")?)?
+    check_artifact_status(field(github(fixture, "commits/$source/status")?, "statuses")?)?
     let ancestor = sha_lookup(fixture, "merge_bases", "$head/$source")?
     let version = manifest_version(manifest_at(fixture, ancestor)?, manifest_at(fixture, source)?, lane)?
     let _updated = updated_manifest(manifest_at(fixture, head)?, lane, version)?

@@ -44,8 +44,7 @@ priv fn publisher_attempt(message: str) -> Option<PublisherAttempt> fails { Held
     found
 }
 
-priv fn passing_candidate(fixture: std.json.Value, candidate: CandidateId, runs: std.json.Value,
-                         observed_again: std.json.Value) -> str fails { Held } {
+priv fn passing_run(candidate: CandidateId, runs: std.json.Value) -> std.json.Value fails { Held } {
     require_array(runs)?
     if runs.len() == 0 { hold<()>("Candidate CI has not started; resume on its completion event")? }
     let run = element(runs, 0)?
@@ -57,8 +56,10 @@ priv fn passing_candidate(fixture: std.json.Value, candidate: CandidateId, runs:
     }
     let attempt = (run.get("run_attempt") ?? std.json.Value.Null).as_u64() ?? 0
     if attempt == 0 { hold<()>("Missing CI attempt identity")? }
-    let id = positive_id(run, "id")?
-    let pages = github(fixture, "actions/runs/$id/attempts/$attempt/jobs?per_page=100")?
+    run
+}
+
+priv fn check_required_jobs(pages: std.json.Value) fails { Held } {
     require_array(pages)?
     let passing = Set.new<str>()
     for i in 0..pages.len() {
@@ -74,6 +75,14 @@ priv fn passing_candidate(fixture: std.json.Value, candidate: CandidateId, runs:
         }
     }
     if passing.len() != REQUIRED_CHECKS.len { hold<()>("Required candidate checks are missing or unsuccessful")? }
+}
+
+priv fn passing_candidate(fixture: std.json.Value, candidate: CandidateId, runs: std.json.Value,
+                         observed_again: std.json.Value) -> str fails { Held } {
+    let run = passing_run(candidate, runs)?
+    let id = positive_id(run, "id")?
+    let attempt = positive_id(run, "run_attempt")?
+    check_required_jobs(github(fixture, "actions/runs/$id/attempts/$attempt/jobs?per_page=100")?)?
     if !same_json(runs, observed_again) { hold<()>("CI changed during inspection; inspect the latest attempt again")? }
     text(run, "html_url")?
 }
@@ -88,7 +97,10 @@ priv fn inspect_ci(fixture: std.json.Value, candidate: CandidateId, phase: str) 
 }
 
 priv fn actions_provider_checks(fixture: std.json.Value, sha: str) fails { Held } {
-    let pages = github(fixture, "commits/$sha/check-runs?per_page=100")?
+    check_provider_pages(github(fixture, "commits/$sha/check-runs?per_page=100")?)?
+}
+
+priv fn check_provider_pages(pages: std.json.Value) fails { Held } {
     require_array(pages)?
     let found = Set.new<str>()
     for i in 0..pages.len() {

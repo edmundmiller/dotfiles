@@ -1,0 +1,179 @@
+namespace renovate_admission
+
+priv const TOOL_EXPRESSION: str = "let f = builtins.getFlake (toString ./.); system = builtins.currentSystem; p = import f.inputs.nixpkgs { inherit system; }; in p.buildEnv { name = \"renovate-types-tools\"; paths = [ p.bun p.deadnix p.nixfmt f.inputs.bun2nix.packages.$${system}.bun2nix ]; }"
+
+priv fn cleanup_base_checkout(path: str) needs { std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Held } {
+    let _removed = live_git(["-c", "core.hooksPath=/dev/null", "worktree", "remove", "--", path.clone()])?
+}
+
+priv fn trusted_base_tools(base: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { Held } {
+    if !exact_sha(base) { hold<()>("Trusted tool base requires an exact SHA")? }
+    let temp = try { std.r#test.TempDir.with_prefix("renovate-base")? } catch { std.sys.IoError { .. } => fail Held { reason: "Cannot allocate trusted tool checkout" } }
+    defer std.r#test.TempDir.close_quiet(move temp)
+    let root = "${temp.path()}/base"
+    let _checkout = live_git(["-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", "--detach", "--", root.clone(), base.clone()])?
+    defer cleanup_base_checkout(root)?
+    let pinned = checked_command(production_command(["nix", "--accept-flake-config", "build", "--impure", "--no-link",
+        "--no-write-lock-file", "--print-out-paths", "--expr", TOOL_EXPRESSION], root, true, TOOL_NS), false)?.trim()
+    if !pinned.starts_with("/") || pinned.contains("\n") { hold<()>("Pinned tools did not resolve to a single absolute path")? }
+    "$pinned/bin"
+}
+
+priv fn read_bun_lock(bin: str, raw: str) -> std.json.Value needs { std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Held } {
+    let command = production_command(["$bin/bun", "-e", "console.log(JSON.stringify(Bun.JSONC.parse(await Bun.stdin.text())))"], "", true, TOOL_NS)
+    let result = try {
+        let child = std.sys.spawn_stdin(command)?
+        try { std.sys.PipeChild.write_all(mut child, std.bytes.of_str(raw))? } catch {
+            std.sys.IoError { kind, path } => { std.sys.PipeChild.abort(move child); fail std.sys.IoError { kind, path } },
+        }
+        std.sys.PipeChild.close(move child)?
+    } catch { std.sys.IoError { .. } => hold<std.sys.Output>("Bun JSONC lock parser failed")? }
+    write_diagnostic(result.stderr)
+    if !(result.status is .Code { code: 0 }) { hold<()>("Bun JSONC lock parser failed")? }
+    decode_admission(result.stdout)?
+}
+
+priv fn run_generation(bin: str, target: str) needs { std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Held } {
+    let _generate = checked_command(production_command(["$bin/bun2nix", "-l", "$PACKAGE/bun.lock", "-o", target.clone()], "", true, TOOL_NS), true)?
+    let _normalize = checked_command(production_command(["$bin/deadnix", "--edit", target.clone()], "", true, TOOL_NS), true)?
+    let _format = checked_command(production_command(["$bin/nixfmt", target.clone()], "", true, TOOL_NS), true)?
+}
+
+priv fn live_generated_matches(bin: str) needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { Held } {
+    let temp = try { std.r#test.TempDir.with_prefix("types-generation")? } catch { std.sys.IoError { .. } => fail Held { reason: "Cannot allocate generated file comparison" } }
+    defer std.r#test.TempDir.close_quiet(move temp)
+    let path = "${temp.path()}/bun.nix"
+    run_generation(bin, path)?
+    if read_artifact_text(path)? != read_artifact_text("$PACKAGE/bun.nix")? {
+        hold<()>("bun.nix does not reproduce from the pinned generator")?
+    }
+}
+
+priv fn check_changed_paths(paths: Vec<str>) fails { Held } {
+    if paths.is_empty() { hold<()>("Candidate changes files outside the callstack dependency lane")? }
+    for path in paths {
+        if !allowed_path(path) { hold<()>("Candidate changes files outside the callstack dependency lane")? }
+    }
+}
+
+priv fn check_lane_mode(mode: str) fails { Held } {
+    if mode == "100755" { hold<()>("Executable dependency files are not allowed")? }
+    if mode != "100644" { hold<()>("Candidate dependencies must be regular files")? }
+}
+
+priv fn lane_diff(words: Vec<str>) -> Vec<str> needs { std.sys.Process, std.sys.Env } fails { Held } {
+    let args: Vec<str> = ["git"]
+    for word in words { args.push(word.clone()) }
+    let result = try { std.sys.run_bytes(production_command(args, "", false, NETWORK_NS), 4194304)? }
+        catch { std.sys.IoError { .. } => hold<std.sys.BytesOutput>("Cannot read changed Git paths")? }
+    if !(result.status is .Code { code: 0 }) { hold<()>("Cannot read changed Git paths")? }
+    let raw = try { std.text.from_utf8(result.stdout)? } catch { std.Malformed { .. } => hold<str>("Candidate changes files outside the callstack dependency lane")? }
+    let paths: Vec<str> = []
+    for path in raw.split("\0") { if !path.is_empty() { paths.push(path.clone()) } }
+    paths
+}
+
+// This gate may only inspect Git objects. No checkout, tools or file execution.
+priv fn check_candidate_objects(candidate: CandidateId) needs { std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Held } {
+    let base = candidate.base.clone()
+    let sha = candidate.sha.clone()
+    if live_git(["rev-parse", "$sha^@"])?.trim() != base { hold<()>("Invalid types candidate ancestry or provenance")? }
+    let paths = lane_diff(["diff-tree", "--no-commit-id", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-r", "-z", base.clone(), sha.clone(), "--"])?
+    check_changed_paths(paths)?
+    for file in FILES {
+        let row = live_git(["ls-tree", sha.clone(), "--", "$PACKAGE/$file"])?
+        check_lane_mode(row.split(" ").get_cloned(0) ?? "")?
+    }
+    for file in ["flake.nix", "flake.lock"] {
+        let old = live_git(["ls-tree", base.clone(), "--", file.clone()])?
+        let new = live_git(["ls-tree", sha.clone(), "--", file.clone()])?
+        if old != new { hold<()>("Candidate changes the trusted flake")? }
+    }
+}
+
+priv fn check_worktree_lane_files() needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { Held } {
+    for file in FILES {
+        let path = "$PACKAGE/$file"
+        let stat = filesystem_kind(path)?
+        if !(stat.kind is .File) { hold<()>("Candidate dependencies must be regular files")? }
+        let row = live_git(["ls-files", "--stage", "--", path])?
+        if row.split(" ").get_cloned(0) != .Some("100644") || (stat.mode & 73u16) != 0 {
+            hold<()>("Executable dependency files are not allowed")?
+        }
+    }
+}
+
+priv fn live_tree_version(base: str, bin: str, lane: Lane) -> str needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { Held } {
+    check_changed_paths(lane_diff(["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", base.clone(), "--"])?)?
+    check_worktree_lane_files()?
+    let manifest = "$PACKAGE/package.json"
+    let lock = "$PACKAGE/bun.lock"
+    let version = manifest_version(live_json_at(base, manifest)?, decode_admission(read_artifact_text(manifest)?)?, lane)?
+    validate_lock(read_bun_lock(bin, git_blob(base, lock)?)?, read_bun_lock(bin, read_artifact_text(lock)?)?, version, lane)?
+    version
+}
+
+priv fn require_clean_base(base: str, reason: str) needs { std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Held } {
+    if !live_git(["status", "--porcelain"])?.is_empty() || live_git(["rev-parse", "HEAD"])? != base { hold<()>(reason)? }
+}
+
+priv fn production_prepare(selection_path: str, output: str) needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { Held } {
+    let raw = decode_admission(read_artifact_text(selection_path)?)?
+    let selection = read_selection(raw)?
+    require_clean_base(selection.base, "Preparation requires the exact clean selected base")?
+    check_worktree_lane_files()?
+    let bin = trusted_base_tools(selection.base)?
+    let lane = parse_lane(selection.dependency)?
+    let manifest = "$PACKAGE/package.json"
+    let updated = updated_manifest(live_json_at(selection.base, manifest)?, lane, selection.version)?
+    let serialized = try { std.json.format_pretty_with(updated.encode(), .{ escape_non_ascii: true })? } catch { std.json.Bad { .. } => hold<str>("Cannot serialize admission manifest")? }
+    write_admission_file(manifest, "${serialized.trim()}\n")?
+    let _install = checked_command(production_command(["$bin/bun", "install", "--lockfile-only", "--ignore-scripts"], PACKAGE, true, TOOL_NS), true)?
+    if live_tree_version(selection.base, bin, lane)? != selection.version { hold<()>("Generated version does not match the proposal")? }
+    run_generation(bin, "$PACKAGE/bun.nix")?
+    check_worktree_lane_files()?
+    new_directory(output)?
+    for name in FILES { write_admission_file("$output/$name", read_artifact_text("$PACKAGE/$name")?)? }
+    write_admission_file("$output/selection.json", raw.encode())?
+}
+
+priv fn production_stage(bundle: str) -> std.json.Value needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Clock } fails { Held } {
+    let entries = artifact_names(bundle)?
+    if entries.len() != 4 { hold<()>("Unexpected generation artifact contents")? }
+    for entry in entries {
+        if !includes_word(["package.json", "bun.lock", "bun.nix", "selection.json"], entry.name) { hold<()>("Unexpected generation artifact contents")? }
+        if !(entry.kind is .File) { hold<()>("Generation artifact must contain only regular files")? }
+    }
+    let raw = decode_admission(read_artifact_text("$bundle/selection.json")?)?
+    let record = read_selection(raw)?
+    let lane = parse_lane(record.dependency)?
+    let moved = "Main or proposal moved, or proposal is held"
+    require_clean_base(record.base, moved)?
+    if live_remote_sha(MAIN_REF)? != record.base { hold<()>(moved)? }
+    if record.pr is .Some(pr) {
+        let (source, version) = live_proposal(pr, lane, record.base)?
+        if source != record.source || version != record.version { hold<()>("Proposal moved, is held or differs from the artifact")? }
+    } else {
+        if lane != .BunTypes || (std.sys.Env.var("GITHUB_EVENT_NAME") ?? "") != "workflow_dispatch"
+            || (std.sys.Env.var("GITHUB_REF") ?? "") != MAIN_REF
+            || (std.sys.Env.var("TYPES_VERSION") ?? "") != record.version || record.source != record.base {
+            hold<()>("Manual selection must bind the trusted main dispatch and version")?
+        }
+        live_manual_release(record.version)?
+    }
+    check_worktree_lane_files()?
+    let bin = trusted_base_tools(record.base)?
+    for name in FILES { write_admission_file("$PACKAGE/$name", read_artifact_text("$bundle/$name")?)? }
+    if live_tree_version(record.base, bin, lane)? != record.version { hold<()>("Generated version does not match the proposal")? }
+    live_generated_matches(bin)?
+    let run = std.num.parse_u64(live_environment("GITHUB_RUN_ID")?) ?? 0
+    let attempt = std.num.parse_u64(live_environment("GITHUB_RUN_ATTEMPT")?) ?? 0
+    if run == 0 || attempt == 0 { hold<()>("Invalid workflow attempt identity")? }
+    let _add = live_git(["add", "--", "$PACKAGE/bun.lock", "$PACKAGE/bun.nix", "$PACKAGE/package.json"])?
+    let source = if record.pr is .Some(pr) { "Source-PR: https://github.com/$REPOSITORY/pull/$pr" } else { "Source: isolated manual types dispatch" }
+    let message = "chore(callstack-diff): update ${record.dependency} to ${record.version}\n\nRenovate-Types-Run: $run/$attempt\n$source"
+    let _commit = live_git(["-c", "user.name=Renovate candidate admission", "-c", "user.email=renovate@users.noreply.github.com", "commit", "--no-gpg-sign", "-m", message])?
+    let receipt = set_field(raw, "run", std.json.Value.from_u64(run))?
+    receipt = set_field(receipt, "attempt", std.json.Value.from_u64(attempt))?
+    set_field(receipt, "sha", json_string(live_git(["rev-parse", "HEAD"])?))?
+}
