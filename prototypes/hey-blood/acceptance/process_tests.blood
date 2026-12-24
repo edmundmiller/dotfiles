@@ -174,13 +174,14 @@ test "owned resources are released on success and failure but not after transfer
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("hey cleanup")?
         defer { tmp.close_quiet() }
+        let here = std.sys.Env.var("PWD") ?? ""
         for mode in ["finish", "fail", "transfer"] {
             let resource = tmp.join(mode)?
             let setup = std.sys.command("mkdir")
             setup.args = [resource.clone()]
             assert std.sys.Process.run_status(setup)?.status is .Code { code: 0 }
             std.sys.write_text("$resource/owned", "temporary data")?
-            let result = process_probe(tmp.path(), [mode.clone(), "/bin/sh", "-c", "PATH=/usr/bin:/bin; rm -rf -- \"$$1\"", "test", resource.clone()])?
+            let result = process_probe(tmp.path(), [mode.clone(), "$here/bin/rm", "-rf", "--", resource.clone()])?
             let expected: u8 = if mode == "fail" { 23 } else { 0 }
             assert result.status == std.sys.Exit.Code { code: expected }
             if mode == "transfer" { assert std.sys.Fs.read_text("$resource/owned")? == "temporary data" }

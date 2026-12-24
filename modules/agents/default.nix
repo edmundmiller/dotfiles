@@ -46,6 +46,7 @@ in
     "user.packages" = [
       codingAgent
       pkgs.my.bend
+      pkgs.my.blood
       pkgs.my.callstack-diff
       pkgs.my.darkline
       pkgs.my.fx

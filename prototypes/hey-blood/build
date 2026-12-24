@@ -68,6 +68,8 @@ elif [[ $family == all ]]; then
     done
     cp "$source_dir"/acceptance/*.blood "$suite/"
     mkdir "$suite/bin"
+    # Cleanup probes replace PATH, and Nix sandboxes have no /bin/rm.
+    cp -L "$(command -v rm)" "$suite/bin/rm"
     cp "$output"/{task,prepare,macos,desktop,nuc,snapshot} "$suite/bin/"
     # Exercise the production launcher against pinned, disposable targets.
     fixture_dispatch() {
@@ -100,6 +102,11 @@ elif [[ $family == all ]]; then
     popd >/dev/null
     rm -rf "$launch"
     # Rebuild after linking production binaries: probes never enter the package.
+    if [[ ! -x /usr/bin/env ]]; then
+        # The Linux Nix sandbox has no /usr/bin for the fake sudo invocation.
+        sed "s|/usr/bin/env|$(command -v env)|g" lease.blood > lease.tmp
+        mv lease.tmp lease.blood
+    fi
     cp "$source_dir/fixtures/safety.blood" .
     blood lint safety.blood
     cp "$source_dir/fixtures/process.blood" .

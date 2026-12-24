@@ -40,21 +40,55 @@ let
     mkdir -p "$dir"
     tar xzf ${verifySource} -C "$dir" --strip-components=3 blood-${verifyRev}/pkg/verify
   '';
-  blood = pkgs.stdenvNoCC.mkDerivation {
+  release = pkgs.stdenvNoCC.mkDerivation {
     pname = "blood";
     inherit version;
     src = pkgs.fetchurl {
       url = "https://github.com/anomalyco/blood/releases/download/v${version}/blood-${version}-${archive.name}.tar.gz";
       inherit (archive) sha256;
     };
-    nativeBuildInputs = lib.optional stdenv.isLinux pkgs.autoPatchelfHook;
-    buildInputs = lib.optional stdenv.isLinux stdenv.cc.cc.lib;
+    nativeBuildInputs = lib.optionals stdenv.isLinux [
+      pkgs.patchelf
+      pkgs.clang
+      pkgs.lld
+    ];
     dontUnpack = true;
     dontStrip = true;
+    dontPatchELF = true;
     installPhase = ''
       mkdir -p "$out/bin"
       tar -xzf "$src" -C "$out/bin"
+    ''
+    + lib.optionalString stdenv.isLinux ''
+      # Blood seals std-store against the exact compiler executable. Rebuild
+      # it after changing the interpreter, using the matching release source.
+      for prog in blood blood-dev; do
+        patchelf --set-interpreter ${stdenv.cc.bintools.dynamicLinker} "$out/bin/$prog"
+      done
+      tar xzf ${verifySource} --strip-components=1
+      export HOME=$TMPDIR BLOOD_CC=${lib.getExe pkgs.clang} BLOOD_JOBS=$NIX_BUILD_CORES
+      rm -rf "$out/bin/std-store"
+      "$out/bin/blood" build --std-store "$out/bin/std-store"
     '';
+  };
+  toolchainPath = lib.makeBinPath [
+    pkgs.llvmPackages.clang
+    pkgs.llvmPackages.lld
+  ];
+  blood = pkgs.stdenvNoCC.mkDerivation {
+    pname = "blood";
+    inherit version;
+    nativeBuildInputs = [ pkgs.makeBinaryWrapper ];
+    dontUnpack = true;
+    installPhase = ''
+      mkdir -p "$out/bin"
+      for prog in blood blood-dev; do
+        makeWrapper ${release}/bin/$prog "$out/bin/$prog" \
+          --set-default BLOOD_CC ${lib.getExe pkgs.llvmPackages.clang} \
+          --suffix PATH : ${toolchainPath}
+      done
+    '';
+    meta.mainProgram = "blood";
   };
 in
 pkgs.stdenvNoCC.mkDerivation {
