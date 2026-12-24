@@ -5,7 +5,10 @@
   ...
 }:
 {
-  imports = [ ./agento11y.nix ];
+  imports = [
+    ./agento11y.nix
+    ./seqera-skills.nix
+  ];
 
   config = {
     modules = {
