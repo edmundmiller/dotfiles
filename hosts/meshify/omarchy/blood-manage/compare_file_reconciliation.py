@@ -41,7 +41,7 @@ class Fixture:
             shutil.copy2(OMARCHY / "manage-blood", self.command)
             (self.module / "blood-manage").mkdir()
             for adapter in (
-                "file-effects.sh", "plugin-effects.sh", "fixture-transport.sh", "plugin-update-effects.sh",
+                "file-effects.sh", "plugin-effects.sh", "fixture-transport.sh", "plugin-update-effects.sh", "load-effects.sh",
             ):
                 shutil.copy2(OMARCHY / "blood-manage" / adapter, self.module / "blood-manage" / adapter)
         self.metadata(

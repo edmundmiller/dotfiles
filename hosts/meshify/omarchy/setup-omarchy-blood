@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Explicit, non-Nix installer. Neither engine downloads or switches at runtime.
+fail() { printf 'setup-omarchy-blood: %s\n' "$*" >&2; exit 1; }
+[[ $# == 0 ]] || fail 'usage: setup-omarchy-blood'
+[[ $(uname -s) == Linux ]] || fail 'requires Linux'
+version=0.0.19
+# Match the pinned release in prototypes/hey-blood/default.nix.
+case "$(uname -m)" in
+  x86_64) arch=linux-x86_64; sha=1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8 ;;
+  aarch64) arch=linux-arm64; sha=248d179c4d42c238a05ab8508b5de2c9ee32782290532274e8056393e46d1e90 ;;
+  *) fail 'unsupported Linux architecture' ;;
+esac
+src="$(cd -- "$(dirname -- "$0")/blood-manage" && pwd)"
+dest="$HOME/.local/libexec/meshify-omarchy"
+mkdir -p -- "$dest"
+work=$(mktemp -d "$dest/.build.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+archive=blood.tar.gz
+url="https://github.com/anomalyco/blood/releases/download/v$version/blood-$version-$arch.tar.gz"
+cd -- "$work"
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+  --max-time 120 "$url" -o "$archive"
+printf '%s  %s\n' "$sha" "$archive" | sha256sum --check --status \
+  || fail "Blood archive checksum mismatch ($version $arch)"
+clang_path=$(command -v clang) || fail 'install Clang and LLD before building the planner'
+command -v ld.lld >/dev/null || fail 'install LLD before building the planner'
+
+mkdir toolchain source cache-home
+# Never put a Git mirror, downloads or build caches in the installed location.
+tar -xzf "$archive" -C toolchain
+for source in "$src"/*.blood; do
+  case "${source##*/}" in package.blood|*_tests.blood) continue ;; esac
+  cp -- "$source" "source/"
+done
+printf 'Package { name: "omarchy-manage" }\n' > source/package.blood
+(
+  cd source
+  export HOME="$work/cache-home" XDG_CACHE_HOME="$work/cache-home/.cache"
+  export BLOOD_CC="$clang_path" BLOOD_JOBS=2
+  timeout --foreground 180s "$work/toolchain/blood" build omarchy_manage.main -o "$work/omarchy-manage-plan"
+)
+[[ $("$work/omarchy-manage-plan" planner-protocol) == meshify-omarchy-plan-v1 ]] \
+  || fail 'built Blood planner did not report the expected protocol'
+install -m 0755 -- "$work/omarchy-manage-plan" "$work/install"
+mv -fT -- "$work/install" "$dest/omarchy-manage-plan"
+printf 'setup-omarchy-blood: installed Blood %s planner at %s (Bash remains the default)\n' \
+  "$version" "$dest/omarchy-manage-plan"

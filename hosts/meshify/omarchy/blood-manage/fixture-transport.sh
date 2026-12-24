@@ -58,8 +58,8 @@ clone_plugin_fixture() (
   verify_plugin_fixture_checkout "$checkout"
   verify_plugin_fixture_url "$url" "$SCRIPT_DIR"
   stage="$(mktemp -d "${checkout%/*}/.restore-$id.XXXXXX")"
-  trap 'rm -rf -- "$stage"' EXIT
+  trap '[[ -z $stage ]] || rm -rf -- "$stage"' EXIT
   fixture_git -C "$SCRIPT_DIR" clone --quiet -- "$url" "$stage"
-  [[ ! -e $checkout && ! -L $checkout ]] || fail "plugin path appeared during fixture clone: $id"
-  mv -T -- "$stage" "$checkout"
+  publish_blood_plugin_clone "$checkout" "$stage"
+  stage=
 )

@@ -32,16 +32,16 @@ priv fn plan_plugin_check(plugin: PluginObservation) -> Vec<PluginDrift> {
 }
 
 // Only an admitted fixture transport can provision checkouts or fetch commits.
-priv fn plan_plugin_restore(plugin: PluginObservation, fixture_transport: bool) -> PluginRestorePlan {
+priv fn plan_plugin_restore(plugin: PluginObservation, transport_allowed: bool) -> PluginRestorePlan {
     match plugin.path {
-        .Missing => return if fixture_transport { .Clone } else { .Missing },
+        .Missing => return if transport_allowed { .Clone } else { .Missing },
         .Other => return .NonGit,
         .Symlink => return .Symlink,
         .Checkout => {},
     }
     if !plugin.patched && !plugin.tree_matches { return .Dirty }
     if !plugin.origin_matches { return .Origin }
-    if !plugin.locked_commit_present { return if fixture_transport { .Fetch } else { .LockedCommit } }
+    if !plugin.locked_commit_present { return if transport_allowed { .Fetch } else { .LockedCommit } }
     if !plugin.tree_matches { return .Dirty }
     .Checkout
 }

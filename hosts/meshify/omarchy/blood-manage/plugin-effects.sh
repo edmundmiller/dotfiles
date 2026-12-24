@@ -10,8 +10,9 @@ observe_plugin() {
   plugin_manifest=0
   plugin_patched=0
   plugin_transport=0
-  if plugin_fixture_url_allowed "$url"; then plugin_transport=1; fi
-  if [[ $action != check-plugin && ( -L $checkout || -L $checkout/.git ) ]]; then
+  if [[ $BLOOD_MANAGE_MODE == production ]] || plugin_fixture_url_allowed "$url"; then plugin_transport=1; fi
+  # Keep fixture containment stricter than the production Bash checkout rules.
+  if [[ $BLOOD_MANAGE_MODE == fixture && $action != check-plugin && ( -L $checkout || -L $checkout/.git ) ]]; then
     plugin_path=symlink
     return
   elif [[ ! -d $checkout/.git ]]; then
@@ -71,6 +72,37 @@ check_plugins() {
   done < <(jq -r '.plugins[] | [.id, .url, .revision] | @tsv' "$LOCKFILE")
 }
 
+publish_blood_plugin_clone() {
+  local checkout="$1" stage="$2"
+  [[ ! -e $checkout && ! -L $checkout ]] || fail "plugin path appeared during clone: $checkout"
+  # GNU mv -nT prevents replacing even an empty directory created after the
+  # probe. A skipped move can exit zero, so require ownership to transfer.
+  mv -nT -- "$stage" "$checkout"
+  [[ ! -e $stage ]] || fail "plugin path appeared during clone: $checkout"
+}
+
+clone_blood_plugin() (
+  local checkout="$1" url="$2" id="$3" stage
+  if [[ $BLOOD_MANAGE_MODE == fixture ]]; then
+    clone_plugin_fixture "$checkout" "$url" "$id"
+    return
+  fi
+  stage="$(mktemp -d "${checkout%/*}/.restore-$id.XXXXXX")"
+  trap '[[ -z $stage ]] || rm -rf -- "$stage"' EXIT
+  git clone --quiet -- "$url" "$stage"
+  publish_blood_plugin_clone "$checkout" "$stage"
+  stage=
+)
+
+fetch_blood_plugin_revision() {
+  local checkout="$1" url="$2" revision="$3"
+  if [[ $BLOOD_MANAGE_MODE == fixture ]]; then
+    fetch_plugin_fixture_revision "$checkout" "$url" "$revision"
+  else
+    git -C "$checkout" fetch --quiet origin "$revision"
+  fi
+}
+
 restore_plugins() {
   local id url revision checkout plan plugins="$TARGET_HOME/.config/omarchy/plugins"
   local plugin_path plugin_origin plugin_revision plugin_locked_commit plugin_tree plugin_manifest plugin_patched plugin_transport
@@ -82,13 +114,13 @@ restore_plugins() {
     observe_plugin restore-plugin "$id" "$checkout" "$url" "$revision"
     plan="$(request_plugin_plan restore-plugin)" || exit 1
     if [[ $plan == clone ]]; then
-      clone_plugin_fixture "$checkout" "$url" "$id"
+      clone_blood_plugin "$checkout" "$url" "$id"
       printf 'restore: cloned plugin %s\n' "$id"
       observe_plugin restore-plugin "$id" "$checkout" "$url" "$revision"
       plan="$(request_plugin_plan restore-plugin)" || exit 1
     fi
     if [[ $plan == fetch ]]; then
-      fetch_plugin_fixture_revision "$checkout" "$url" "$revision"
+      fetch_blood_plugin_revision "$checkout" "$url" "$revision"
       observe_plugin restore-plugin "$id" "$checkout" "$url" "$revision"
       plan="$(request_plugin_plan restore-plugin)" || exit 1
     fi
@@ -108,5 +140,6 @@ restore_plugins() {
     esac
     [[ $(jq -r '.id // empty' "$checkout/manifest.json") == "$id" ]] \
       || fail "plugin manifest id does not match lock: $id"
+    if (( ! NO_SYSTEM )); then omarchy plugin validate "$checkout" >/dev/null; fi
   done < <(jq -r '.plugins[] | [.id, .url, .revision] | @tsv' "$LOCKFILE")
 }

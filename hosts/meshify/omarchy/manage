@@ -1383,5 +1383,15 @@ manage_dispatch() {
 # The side-by-side Blood candidate sources these Linux effect adapters.
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   parse_arguments "$@"
+  case "${MESHIFY_OMARCHY_ENGINE-}" in
+    '') ;; # Bootstrap and existing automation keep Bash and their output contract.
+    bash) printf 'manage: selected Bash engine\n' >&2 ;;
+    blood)
+      # shellcheck source=blood-manage/load-effects.sh
+      source "$SCRIPT_DIR/blood-manage/load-effects.sh"
+      load_blood_manage_effects production
+      ;;
+    *) fail "unknown MESHIFY_OMARCHY_ENGINE: $MESHIFY_OMARCHY_ENGINE (use bash or blood)" ;;
+  esac
   manage_dispatch
 fi

@@ -65,7 +65,7 @@ priv fn plan_plugin_arguments(args: Vec<str>) -> Option<str> {
     let .Some(tree_matches) = flag_argument(args[5]) else { return .None }
     let .Some(manifest_matches) = flag_argument(args[6]) else { return .None }
     let .Some(patched) = flag_argument(args[7]) else { return .None }
-    let .Some(fixture_transport) = flag_argument(args[8]) else { return .None }
+    let .Some(transport_allowed) = flag_argument(args[8]) else { return .None }
     let plugin = PluginObservation { path, origin_matches, revision_matches, locked_commit_present, tree_matches, manifest_matches, patched }
     match args[0] {
         "check-plugin" => {
@@ -78,12 +78,12 @@ priv fn plan_plugin_arguments(args: Vec<str>) -> Option<str> {
             }
             .Some(if names.is_empty() { "keep" } else { std.text.join(names, " ") })
         },
-        "restore-plugin" => .Some(match plan_plugin_restore(plugin, fixture_transport) {
+        "restore-plugin" => .Some(match plan_plugin_restore(plugin, transport_allowed) {
             .Missing => "missing", .NonGit => "non-git", .Symlink => "symlink", .Dirty => "dirty",
             .Origin => "origin", .LockedCommit => "locked-commit", .Clone => "clone",
             .Fetch => "fetch", .Checkout => "checkout",
         }),
-        "admit-plugin-update" => .Some(match admit_plugin_update(plugin, fixture_transport) {
+        "admit-plugin-update" => .Some(match admit_plugin_update(plugin, transport_allowed) {
             .Missing => "missing", .Symlink => "symlink", .Dirty => "dirty", .Origin => "origin",
             .Revision => "revision", .Transport => "transport", .Fetch => "fetch",
         }),
@@ -94,7 +94,7 @@ priv fn plan_plugin_arguments(args: Vec<str>) -> Option<str> {
 priv fn update_transition_arguments(args: Vec<str>) -> Option<str> {
     let phase: PluginUpdatePhase = match args[1] {
         "fetch" => .Fetch, "ancestry" => .Ancestry, "review" => .Review,
-        "checkout" => .Checkout, "validate" => .Validate,
+        "checkout" => .Checkout, "validate" => .Validate, "validate-platform" => .ValidatePlatform,
         _ => return .None,
     }
     let event: PluginUpdateEvent = match args[2] {
@@ -102,12 +102,14 @@ priv fn update_transition_arguments(args: Vec<str>) -> Option<str> {
         "fast-forward" => .FastForward, "diverged" => .Diverged,
         "accepted" => .Accepted, "declined" => .Declined, "checked-out" => .CheckedOut,
         "manifest-valid" => .ManifestValid, "manifest-invalid" => .ManifestInvalid,
+        "platform-valid" => .PlatformValid, "platform-invalid" => .PlatformInvalid,
         _ => return .None,
     }
     let .Some(next) = advance_plugin_update(phase, event) else { return .None }
     .Some(match next {
         .Fetch => "fetch", .Ancestry => "ancestry", .Review => "review", .Checkout => "checkout",
-        .Validate => "validate", .Advance => "advance", .Rollback => "rollback",
+        .Validate => "validate", .ValidatePlatform => "validate-platform",
+        .Advance => "advance", .Rollback => "rollback",
         .Current => "current", .Diverged => "diverged", .Skipped => "skipped",
     })
 }
@@ -132,6 +134,10 @@ priv fn reconciliation_arguments(args: Vec<str>) -> Option<str> {
 // Internal effect-adapter interface. Only observations cross argv; never file contents.
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
     let args = std.os.args()
+    if args.len() == 1 && args[0] == "planner-protocol" {
+        std.sys.Stdio.write_out(std.bytes.of_str("meshify-omarchy-plan-v1\n"))?
+        return 0
+    }
     let .Some(plan) = reconciliation_arguments(args) else {
         std.sys.Stdio.eprintln("omarchy-manage-plan: invalid reconciliation arguments")
         return 64

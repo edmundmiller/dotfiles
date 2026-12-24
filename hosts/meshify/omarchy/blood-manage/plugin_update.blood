@@ -12,22 +12,25 @@ priv fn classify_plugin_upstream(reachable: bool, head_matches_lock: bool) -> Up
 @derive(Copy, Eq)
 priv enum UpdateAdmission { Missing, Symlink, Dirty, Origin, Revision, Transport, Fetch }
 
-priv fn admit_plugin_update(plugin: PluginObservation, fixture_transport: bool) -> UpdateAdmission {
+priv fn admit_plugin_update(plugin: PluginObservation, transport_allowed: bool) -> UpdateAdmission {
     if plugin.path == .Symlink { return .Symlink }
     if plugin.path != .Checkout { return .Missing }
     if !plugin.tree_matches { return .Dirty }
     if !plugin.origin_matches { return .Origin }
     if !plugin.revision_matches { return .Revision }
-    if !fixture_transport { return .Transport }
+    if !transport_allowed { return .Transport }
     .Fetch
 }
 
 @derive(Copy, Eq, Hash)
-priv enum PluginUpdatePhase { Fetch, Ancestry, Review, Checkout, Validate, Advance, Rollback, Current, Diverged, Skipped }
+priv enum PluginUpdatePhase {
+    Fetch, Ancestry, Review, Checkout, Validate, ValidatePlatform, Advance, Rollback, Current, Diverged, Skipped,
+}
 
 @derive(Copy, Eq, Hash)
 priv enum PluginUpdateEvent {
-    SameHead, ChangedHead, FastForward, Diverged, Accepted, Declined, CheckedOut, ManifestValid, ManifestInvalid,
+    SameHead, ChangedHead, FastForward, Diverged, Accepted, Declined, CheckedOut,
+    ManifestValid, ManifestInvalid, PlatformValid, PlatformInvalid,
 }
 
 // Advance the lock only after a fast-forward, consent, checkout and manifest validation.
@@ -40,8 +43,10 @@ priv fn advance_plugin_update(phase: PluginUpdatePhase, event: PluginUpdateEvent
         (.Review, .Accepted) => .Some(.Checkout),
         (.Review, .Declined) => .Some(.Skipped),
         (.Checkout, .CheckedOut) => .Some(.Validate),
-        (.Validate, .ManifestValid) => .Some(.Advance),
+        (.Validate, .ManifestValid) => .Some(.ValidatePlatform),
         (.Validate, .ManifestInvalid) => .Some(.Rollback),
+        (.ValidatePlatform, .PlatformValid) => .Some(.Advance),
+        (.ValidatePlatform, .PlatformInvalid) => .Some(.Rollback),
         _ => .None,
     }
 }

@@ -20,7 +20,7 @@ test "an unreachable fixture is never reported as an upstream revision change" {
 }
 
 @derive(Copy)
-priv enum UpdateMutation { None, SkipAncestry, SkipConsent, SkipValidation }
+priv enum UpdateMutation { None, SkipAncestry, SkipConsent, SkipValidation, SkipPlatformValidation }
 
 @derive(Copy)
 priv struct UpdateWorkflow { mutation: UpdateMutation }
@@ -32,12 +32,14 @@ priv struct UpdateHistory {
     consent: bool = false,
     checked_out: bool = false,
     valid_manifest: bool = false,
+    valid_platform: bool = false,
 }
 
 priv fn mutated_plugin_transition(m: UpdateMutation, phase: PluginUpdatePhase, event: PluginUpdateEvent) -> Option<PluginUpdatePhase> {
     if m is .SkipAncestry && phase is .Fetch && event is .ChangedHead { return .Some(.Review) }
     if m is .SkipConsent && phase is .Review && event is .Declined { return .Some(.Checkout) }
     if m is .SkipValidation && phase is .Checkout && event is .CheckedOut { return .Some(.Advance) }
+    if m is .SkipPlatformValidation && phase is .Validate && event is .ManifestValid { return .Some(.Advance) }
     advance_plugin_update(phase, event)
 }
 
@@ -47,7 +49,7 @@ impl verify.Model<UpdateHistory, PluginUpdateEvent> for UpdateWorkflow {
     fn actions(m: Self, s: UpdateHistory, mut out: Vec<PluginUpdateEvent>) {
         let events: Vec<PluginUpdateEvent> = [
             .SameHead, .ChangedHead, .FastForward, .Diverged, .Accepted, .Declined, .CheckedOut,
-            .ManifestValid, .ManifestInvalid,
+            .ManifestValid, .ManifestInvalid, .PlatformValid, .PlatformInvalid,
         ]
         for event in events {
             if mutated_plugin_transition(m.mutation, s.phase, event).is_some() { out.push(event) }
@@ -62,6 +64,7 @@ impl verify.Model<UpdateHistory, PluginUpdateEvent> for UpdateWorkflow {
             consent: s.consent || event is .Accepted,
             checked_out: s.checked_out || event is .CheckedOut,
             valid_manifest: s.valid_manifest || event is .ManifestValid,
+            valid_platform: s.valid_platform || event is .PlatformValid,
         })
     }
 
@@ -72,7 +75,7 @@ impl verify.Model<UpdateHistory, PluginUpdateEvent> for UpdateWorkflow {
         if s.phase is .Checkout && (!s.fast_forward || !s.consent) {
             broken.push(verify.FailureId.invariant("update checkout", .Custom("not confirmed")))
         }
-        if s.phase is .Advance && (!s.fast_forward || !s.consent || !s.checked_out || !s.valid_manifest) {
+        if s.phase is .Advance && (!s.fast_forward || !s.consent || !s.checked_out || !s.valid_manifest || !s.valid_platform) {
             broken.push(verify.FailureId.invariant("update lock", .Custom("not validated")))
         }
     }
@@ -84,6 +87,7 @@ impl verify.Named<PluginUpdateEvent> for UpdateWorkflow {
             .SameHead => "unchanged", .ChangedHead => "changed", .FastForward => "fast-forward",
             .Diverged => "diverged", .Accepted => "confirmed", .Declined => "declined",
             .CheckedOut => "checked out", .ManifestValid => "valid manifest", .ManifestInvalid => "invalid manifest",
+            .PlatformValid => "valid platform", .PlatformInvalid => "invalid platform",
         }
     }
 }
@@ -95,8 +99,9 @@ priv fn explore_plugin_update(mutation: UpdateMutation) -> verify.Proof<PluginUp
 
 test "update workflow reaches each outcome without bypassing ancestry, consent or validation" {
     assert explore_plugin_update(.None) is .Proved { stats: .Graph { states, edges, .. } }
-        && states == 10 && edges == 9
+        && states == 12 && edges == 11
     assert advance_plugin_update(.Validate, .ManifestInvalid) is .Some(.Rollback)
+    assert advance_plugin_update(.ValidatePlatform, .PlatformInvalid) is .Some(.Rollback)
     assert advance_plugin_update(.Fetch, .Accepted) is .None
 }
 
@@ -106,5 +111,7 @@ test "update model catches preview before ancestry, checkout without consent and
     verify.breaks("missing confirmation", explore_plugin_update(.SkipConsent),
         .{ op: .Some("update checkout"), kind: .Some(.Custom("not confirmed")) }).assert_caught()
     verify.breaks("missing manifest", explore_plugin_update(.SkipValidation),
+        .{ op: .Some("update lock"), kind: .Some(.Custom("not validated")) }).assert_caught()
+    verify.breaks("missing platform validation", explore_plugin_update(.SkipPlatformValidation),
         .{ op: .Some("update lock"), kind: .Some(.Custom("not validated")) }).assert_caught()
 }
