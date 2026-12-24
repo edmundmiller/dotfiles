@@ -1,7 +1,7 @@
 namespace validation
 
 fn main() {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, SnapshotMetadata } {
         let code = try { validation_main()? } catch {
             ValidationError { detail } => { std.sys.Stdio.eprintln("Validation failed: $detail"); 1u8 },
             std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("Validation failed: ${io_description(kind)}: '$path'"); 1u8 },
@@ -37,7 +37,31 @@ fn validation_argv() -> Vec<str> needs { std.sys.Env } fails { ValidationError }
     move args
 }
 
-fn validation_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, ValidationError, std.json.Bad, std.Malformed } {
+fn validation_checkout(env: Vec<str>) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, ValidationError } {
+    let root = std.sys.Env.var("DOTFILES_VALIDATION_ROOT") ?? ""
+    if root.is_empty() {
+        // An in-tree build carries its checkout in its own executable path;
+        // installed binaries are bound explicitly by the repository launcher.
+        let binary = std.sys.Process.self_path()?
+        let output = std.path.parent(binary) ?? ""
+        let package = std.path.parent(output) ?? ""
+        let scripts = std.path.parent(package) ?? ""
+        if output.ends_with("/build") && package.ends_with("/validation-blood") && scripts.ends_with("/scripts") {
+            root = std.path.parent(scripts) ?? ""
+        }
+    }
+    if !root.starts_with("/") {
+        reject_validation("No validation checkout bound; invoke bin/hey.d/check or bin/qa-changed from the intended checkout.")?
+    }
+    let directory = git_path_output(root, env, ["rev-parse", "--show-toplevel"])?
+    let git_root = if directory.ends_with("\n") { directory[0..directory.len() - 1].clone() } else { directory.clone() }
+    if std.sys.Fs.resolve(root)? != git_root {
+        reject_validation("Validation checkout is not a Git root: $root")?
+    }
+    move git_root
+}
+
+fn validation_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, SnapshotMetadata } fails { std.sys.IoError, ValidationError, std.json.Bad, std.Malformed } {
     let parsed = parse_validation_cli(validation_argv()?, std.sys.Env.var("VALIDATION_BASE") ?? "")
     let options = match move parsed {
         .Options(value) => move value,
@@ -45,8 +69,7 @@ fn validation_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std
         .Invalid(detail) => { cli_diagnostic(detail); return 2 },
     }
     let env = validation_environment()?
-    let directory = git_path_output("", env, ["rev-parse", "--show-toplevel"])?
-    let root = if directory.ends_with("\n") { directory[0..directory.len() - 1].clone() } else { directory.clone() }
+    let root = validation_checkout(env)?
     let sys = std.sys.Process.run_status(validation_command("uname", ["-s"], root, env))?.stdout.trim()
     let arch = std.sys.Process.run_status(validation_command("uname", ["-m"], root, env))?.stdout.trim()
     let linux = sys == "Linux" && arch == "x86_64"
@@ -74,7 +97,7 @@ fn validation_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std
     0
 }
 
-fn execute_validation_plan(root: str, env: Vec<str>, sources: Vec<str>, before: [u8; 32], plan: ValidationPlan) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, ValidationError, std.json.Bad, std.Malformed } {
+fn execute_validation_plan(root: str, env: Vec<str>, sources: Vec<str>, before: [u8; 32], plan: ValidationPlan) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, SnapshotMetadata } fails { std.sys.IoError, ValidationError, std.json.Bad, std.Malformed } {
     print_validation("Validation: ${plan.files.len()} files, ${plan.checks.len()} Nix checks, ${plan.packages.len()} packages")?
     if !plan.deferred_checks.is_empty() {
         print_validation("Package builds deferred (use --package-builds or --full): ${std.text.join(plan.deferred_checks, ", ")}")?
@@ -85,8 +108,8 @@ fn execute_validation_plan(root: str, env: Vec<str>, sources: Vec<str>, before: 
         return 0
     }
     let target = std.r#test.TempDir.with_prefix("dotfiles-check")?
-    defer { target.close_quiet() }
-    copy_validation_snapshot(root, target.path(), env, sources, before)?
+    defer { clear_snapshot_flags(target.path(), sources); target.close_quiet() }
+    copy_validation_snapshot(root, target.path(), env, sources, plan.files, before)?
     let copied = if snapshot_source_unchanged(root, env, before)? { ValidationObservation.CopyMatched } else { ValidationObservation.CopyChanged }
     let gate = require_validation_gate(.Copying, copied)?
     if gate != .Checking { reject_validation("Source changed while copying; rerun hey check.")? }

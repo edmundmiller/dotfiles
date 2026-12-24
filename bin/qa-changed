@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Compatibility entry for package publication; selection and execution live in
-# the shared validator. Prefer hey check for everyday work.
+# Package-only local validation. Prefer hey check for everyday work.
 set -euo pipefail
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-exec python3 "$root/scripts/validation.py" --packages-only "$@"
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+if [[ ${HEY_VALIDATION_RUNNER:-blood} == python ]]; then
+  exec python3 "$root/scripts/validation.py" --packages-only "$@"
+fi
+exec bash "$root/scripts/validation-blood/launch" --packages-only "$@"

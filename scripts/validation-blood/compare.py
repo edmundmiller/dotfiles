@@ -1,4 +1,5 @@
 """Compare public behavior with the independent, unchanged Python validator."""
+import errno
 import json
 import os
 import platform
@@ -12,7 +13,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 ORACLE = ROOT / "scripts/validation.py"
-BINARY = HERE / "build/validation"
+BINARY = Path(os.environ.get("BLOOD_VALIDATION_BINARY", HERE / "build/validation")).resolve()
 
 
 def clean_env(**overrides):
@@ -27,12 +28,12 @@ def clean_env(**overrides):
     return env | {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"} | overrides
 
 
-def compare(root, args, expected=0, env=None, plan=True):
-    env = clean_env() if env is None else env
+def compare(root, args, expected=0, env=None, plan=True, caller=None):
+    env = (clean_env() if env is None else env) | {"DOTFILES_VALIDATION_ROOT": str(root)}
     oracle = [sys.executable, "-B", str(root / "scripts/validation.py")]
     tail = (["--plan"] if plan else []) + args
     reference, candidate = [
-        subprocess.run(cmd + tail, cwd=root, env=env, text=True,
+        subprocess.run(cmd + tail, cwd=caller or root, env=env, text=True,
                        capture_output=True, timeout=30)
         for cmd in (oracle, [str(BINARY)])
     ]
@@ -110,11 +111,35 @@ def planner_cases(root):
     compare(root, ["--hygiene"], 2)
     compare(root, ["../other"], 1)
     compare(root, ["--help"], plan=False)
+    compare(root, ["--plan", "--invalid", "--second-invalid"], 2, plan=False)
+    compare(root, ["--platform", "\"weird'"], 2)
+    compare(root, ["--bad", "--help"], plan=False)
+    compare(root, ["-hx"], plan=False)
+    compare(root, ["-h=extra"], 2, plan=False)
+    compare(root, ["--plan", "-42"], plan=False)
+    compare(root, ["packages/callstack-diff"], caller=root.parent)
+    other = root.parent / "other-checkout"
+    other.mkdir()
+    git(other, "init", "-q")
+    compare(root, ["packages/callstack-diff"], caller=other)
     compare(root, ["--base-ref"], 2)
     compare(root, ["--base=" + base, "--platfo=darwin"])
     compare(root, ["--pack"], 2)
+    if sys.version_info[:2] == (3, 14):
+        compare(root, ["--help", "--pack=2"], plan=False)
+        compare(root, ["--platform", "--pack"], 2)
+    else:
+        print("Skipped mixed invalid/help precedence comparison: requires Nix-pinned CPython 3.14.")
     compare(root, ["--full=1"], 2)
-    compare(root, ["--ci", "--platform=nixos", "ignored"], env=clean_env(VALIDATION_BASE=base))
+    for suite, path in (("darwin", "hosts/mactraitorpro"), ("nixos", "hosts/nuc"), ("services-vm", "modules/services")):
+        skipped = compare(root, ["--ci", f"--platform={suite}", path], env=clean_env(VALIDATION_BASE=base))
+        if suite != "nixos":
+            assert skipped["platform"] is None
+    write(root, "modules/services/demo/default.nix", "{}\n")
+    result = compare(root, ["--ci", "--platform=services-vm", "modules/services"], env=clean_env(VALIDATION_BASE=base))
+    assert result["checks"] == ["vm-services-gatus-vm-test"]
+    result = compare(root, ["--ci", "--platform=darwin", "modules/services"], env=clean_env(VALIDATION_BASE=base))
+    assert result["platform"] == "darwin"
     write(root, "packages/pi-packages/pi-first/package.json", "deleted next\n")
     (root / "packages/pi-packages/pi-first/package.json").unlink()
     result = compare(root, ["packages/pi-packages/pi-first/package.json"])
@@ -139,7 +164,7 @@ def git_path_encoding_cases(root):
     # Feed Git bytes directly: APFS may refuse to create the malformed name,
     # but its Git index can still represent a name made on another filesystem.
     malformed = b"literal-\xff.txt"
-    env = clean_env(TMPDIR=str(root.parent))
+    env = clean_env(TMPDIR=str(root.parent), DOTFILES_VALIDATION_ROOT=str(root))
     subprocess.run(["git", "update-index", "-z", "--index-info"], cwd=root, env=env,
                    input=b"100644 " + blob + b"\t" + malformed + b"\0", check=True, timeout=10)
     listed = subprocess.check_output(["git", "ls-files", "-z"], cwd=root, env=env, timeout=10).split(b"\0")
@@ -158,7 +183,7 @@ def git_path_encoding_cases(root):
     assert not list(root.parent.glob("validation-git-paths*"))
 
 
-TOOL = r'''import json, os, pathlib, sys
+TOOL = r'''import json, os, pathlib, stat, subprocess, sys
 name = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
 root = pathlib.Path(os.environ["FIXTURE_ROOT"])
@@ -184,6 +209,20 @@ if name == "prek":
     assert (cwd / "flake.nix").read_text() == "worktree version\n"
     assert not (cwd / "ignored/state").exists()
     assert (cwd / "dangling").is_symlink()
+    if mode in ("metadata", "no-python-metadata"):
+        data = cwd / "meta-data"
+        assert data.stat().st_mode & 0o777 == 0o641
+        assert data.stat().st_mtime_ns == 1_700_000_000_123_456_789
+        assert os.readlink(cwd / "relative") == "meta-data"
+        if os.environ.get("FIXTURE_EXPECT_XATTR") == "yes":
+            assert os.getxattr(data, "user.validation-fixture") == b"preserved"
+        if os.environ.get("FIXTURE_EXPECT_XATTR") == "darwin-omit":
+            listing = subprocess.check_output(["/usr/bin/xattr", str(data)], text=True)
+            assert "org.dotfiles.validation-fixture" not in listing.splitlines()
+        if os.environ.get("FIXTURE_EXPECT_FLAGS") == "yes":
+            assert data.stat().st_flags & stat.UF_NODUMP
+    if mode == "special-bits":
+        assert (cwd / "flake.nix").stat().st_mode & 0o7777 == 0o755
     if mode == "snapshot-mutation":
         (cwd / "flake.nix").write_text("formatter wrote here\n")
     if mode == "source-mutation":
@@ -242,10 +281,42 @@ def execute_case(root, mode, args, expected, compare_logs=True):
     index = tools / "caller-index"
     index.write_text("not a Git index\n")
     env = clean_env(PATH=str(tools), FIXTURE_LOG=str(log), FIXTURE_MODE=mode,
-                    FIXTURE_ROOT=str(root), TMPDIR=str(root.parent), GIT_INDEX_FILE=str(index),
+                    FIXTURE_ROOT=str(root), DOTFILES_VALIDATION_ROOT=str(root), TMPDIR=str(root.parent), GIT_INDEX_FILE=str(index),
                     CI_CHECK_CACHE_DIR=str(root.parent / "cache"))
+    if mode in ("metadata", "no-python-metadata"):
+        data = root / "meta-data"
+        write(root, data.name, "metadata fixture\n")
+        data.chmod(0o641)
+        os.utime(data, ns=(1_700_000_000_123_456_789,) * 2)
+        (root / "relative").symlink_to(data.name)
+        if hasattr(os, "setxattr"):
+            os.setxattr(data, "user.validation-fixture", b"preserved")
+            env["FIXTURE_EXPECT_XATTR"] = "yes"
+        elif platform.system() == "Darwin":
+            import stat
+            try:
+                set_attr = subprocess.run(["/usr/bin/xattr", "-w", "org.dotfiles.validation-fixture",
+                                           "Darwin CPython copystat omits this", str(data)],
+                                          capture_output=True, text=True, timeout=10)
+                if set_attr.returncode == 0:
+                    env["FIXTURE_EXPECT_XATTR"] = "darwin-omit"
+                else:
+                    print("Darwin xattr fixture unavailable:", set_attr.stderr.strip())
+            except FileNotFoundError:
+                print("Darwin xattr fixture unavailable: /usr/bin/xattr not in sandbox.")
+            try:
+                os.chflags(data, stat.UF_NODUMP)
+            except OSError as error:
+                if error.errno not in (errno.ENOTSUP, errno.EPERM):
+                    raise
+            else:
+                env["FIXTURE_EXPECT_FLAGS"] = "yes"
     if mode == "missing-bun":
         (tools / "bun").rename(tools / "hidden-bun")
+    if mode == "no-python-metadata":
+        (tools / "python3").rename(tools / "hidden-python3")
+        env.pop("CI_CHECK_CACHE_DIR", None)
+        assert shutil.which("python3", path=env["PATH"]) is None
     outputs = []
     for cmd in ([sys.executable, "-B", str(root / "scripts/validation.py")], [str(BINARY)]):
         write(root, "flake.nix", "worktree version\n")
@@ -262,6 +333,8 @@ def execute_case(root, mode, args, expected, compare_logs=True):
             "editor wrote here\n" if mode == "source-mutation" else "worktree version\n"
         )
         outputs.append((transcript, result.stderr, calls))
+    if mode == "no-python-metadata":
+        (tools / "hidden-python3").rename(tools / "python3")
     python, blood = outputs
     if compare_logs:
         assert python == blood, (mode, python, blood)
@@ -272,6 +345,12 @@ def execution_cases(parent):
     root = parent / "repo"
     execution_fixture(root)
     _, passed = execute_case(root, "success", [], 0)
+    execute_case(root, "no-python-metadata", ["flake.nix"], 0)
+    absolute = root / "absolute"
+    absolute.symlink_to(root / "meta-data")
+    _, rejected = execute_case(root, "absolute-symlink", ["flake.nix"], 1)
+    assert rejected[1] == "Validation failed: External symlink cannot be validated safely: absolute\n"
+    absolute.unlink()
     assert passed[0].endswith("PASS: selected validation completed; working tree untouched.\n")
     assert any(call[0] == "cache" and any(record.startswith("validation-tests=") for record in call[1]) for call in passed[2])
     _, failed = execute_case(root, "nix-failure", [], 1)
@@ -299,8 +378,68 @@ def execution_cases(parent):
         assert "==> full NixOS flake" in linux[0] and "==> format and lint:" not in linux[0]
         _, vm = execute_case(root, "vm-fixture", ["--platform", "hosts-vm"], 0)
         assert any(call[0] == "nix" and any(arg.endswith(".vm-nuc-lan-routing") for arg in call[1]) for call in vm[2])
+        _, services = execute_case(root, "services-vm-fixture", ["--platform", "services-vm"], 0)
+        assert any(call[0] == "nix" and any(arg.endswith(".vm-services-gatus-vm-test") for arg in call[1]) for call in services[2])
     _, missing = execute_case(root, "missing-bun", ["--packages-only", "--package=pi-demo"], 1)
     assert "missing bun; enter the repository dev shell" in missing[1]
+
+
+def snapshot_edge_cases(parent):
+    root = parent / "repo"
+    execution_fixture(root)
+    # First seed the tool fixture and compare ordinary dangling paths.
+    execute_case(root, "success", [], 0)
+    tools = parent / "tools"
+    env = clean_env(PATH=str(tools), TMPDIR=str(parent), DOTFILES_VALIDATION_ROOT=str(root),
+                    FIXTURE_ROOT=str(root), FIXTURE_LOG=str(tools / "calls.jsonl"))
+
+    def validate(*args, mode="fixture"):
+        return subprocess.run([str(BINARY), *args], cwd=parent, env=env | {"FIXTURE_MODE": mode},
+                              capture_output=True, text=True, timeout=30)
+
+    # Track the names first so a filesystem type not represented by Git's
+    # index still makes it into a snapshot's dirty-source list.
+    for name in ("fifo", "socket", "blocked/child"):
+        write(root, name, "index version\n")
+        git(root, "add", name)
+    git(root, "commit", "-qm", "track paths later replaced by odd filesystem objects")
+    for name in ("fifo", "socket", "blocked/child"):
+        (root / name).unlink()
+    (root / "blocked").rmdir()
+    write(root, "blocked", "not a directory\n")
+    os.mkfifo(root / "fifo")
+    socket_path = root / "socket"
+    (root / "loop-a").symlink_to("loop-b")
+    (root / "loop-b").symlink_to("loop-a")
+    # AF_UNIX has a small platform-specific limit. Use a relative path so the
+    # fixture also fits inside the Nix builder's tmp directory.
+    import socket
+    cwd_fd = os.open(".", os.O_RDONLY)
+    with socket.socket(socket.AF_UNIX) as sock:
+        try:
+            os.chdir(root)
+            sock.bind(socket_path.name)
+        finally:
+            os.fchdir(cwd_fd)
+            os.close(cwd_fd)
+        unrelated = validate("flake.nix")
+        assert unrelated.returncode == 0, unrelated
+        for scope, diagnostic in (
+            ("fifo", "Special file cannot be snapshotted: fifo"),
+            ("socket", "Special file cannot be snapshotted: socket"),
+            ("blocked/child", "Non-directory source parent cannot be snapshotted: blocked/child"),
+            ("loop-a", "Symlink loop cannot be validated safely: loop-a"),
+        ):
+            rejected = validate(scope)
+            assert rejected.returncode == 1 and diagnostic in rejected.stderr and "PASS:" not in rejected.stdout, rejected
+    regular = root / "flake.nix"
+    regular.chmod(0o7755)
+    source_mode = regular.stat().st_mode & 0o7777
+    assert source_mode & 0o7000, f"fixture filesystem cleared every special mode bit: {source_mode:o}"
+    stripped = validate("flake.nix", mode="special-bits")
+    assert stripped.returncode == 0, stripped
+    assert stripped.stderr.count("Note: stripped special permission bits from snapshot files.") == 1, stripped
+    assert regular.stat().st_mode & 0o7777 == source_mode
 
 
 HYGIENE_TOOL = r'''import json, pathlib, sys
@@ -346,7 +485,7 @@ def hygiene_cases(parent):
     for name in ("ruff", "shellcheck", "ast-grep"):
         write(tools, name, "#!" + sys.executable + "\n" + HYGIENE_TOOL)
         (tools / name).chmod(0o755)
-    env = clean_env(PATH=str(tools), TMPDIR=str(parent))
+    env = clean_env(PATH=str(tools), TMPDIR=str(parent), DOTFILES_VALIDATION_ROOT=str(root))
     for missing in (False, True):
         if missing:
             (tools / "ruff").rename(tools / "hidden-ruff")
@@ -368,19 +507,25 @@ def hygiene_cases(parent):
 
 
 if __name__ == "__main__":
+    FIXTURES = Path(os.environ.get("BLOOD_VALIDATION_FIXTURES", HERE / "build"))
+    FIXTURES.mkdir(parents=True, exist_ok=True)
     compare(ROOT, ["--full"])
     compare(ROOT, ["--ci"], env=clean_env(VALIDATION_BASE="0"))
     compare(ROOT, ["scripts/validation-blood"])
     unsupported = "nixos" if platform.system() == "Darwin" else "darwin"
     compare(ROOT, ["--platform", unsupported], 2, plan=False)
-    with tempfile.TemporaryDirectory(prefix="planner-", dir=BINARY.parent) as path:
-        planner_cases(Path(path))
-    with tempfile.TemporaryDirectory(prefix="git-path-", dir=BINARY.parent) as path:
+    with tempfile.TemporaryDirectory(prefix="planner-", dir=FIXTURES) as path:
+        root = Path(path) / "repo"
+        root.mkdir()
+        planner_cases(root)
+    with tempfile.TemporaryDirectory(prefix="git-path-", dir=FIXTURES) as path:
         root = Path(path) / "repo"
         root.mkdir()
         git_path_encoding_cases(root)
-    with tempfile.TemporaryDirectory(prefix="execution-", dir=BINARY.parent) as path:
+    with tempfile.TemporaryDirectory(prefix="execution-", dir=FIXTURES) as path:
         execution_cases(Path(path))
-    with tempfile.TemporaryDirectory(prefix="hygiene-", dir=BINARY.parent) as path:
+    with tempfile.TemporaryDirectory(prefix="snapshot-edge-", dir=FIXTURES) as path:
+        snapshot_edge_cases(Path(path))
+    with tempfile.TemporaryDirectory(prefix="hygiene-", dir=FIXTURES) as path:
         hygiene_cases(Path(path))
     print("Validation planner, execution, and hygiene match Python on bounded fixtures (stale cache guard checked separately).")

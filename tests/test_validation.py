@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,29 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import validation as v
+
+
+class ValidationInventoryTests(unittest.TestCase):
+    def test_ordered_blood_check_inventory_matches_python(self):
+        source = (v.ROOT / "scripts/validation-blood/check_policy.blood").read_text()
+        for name, expected in (
+            ("portable_check_rules", v.CHECKS),
+            ("linux_check_rules", v.LINUX_CHECKS),
+            ("platform_path_rules", v.PLATFORM_PATHS),
+            ("vm_check_rules", v.VM_CHECKS),
+        ):
+            with self.subTest(inventory=name):
+                body = source.split(f"fn {name}()", 1)[1].split("\n}", 1)[0]
+                rules = re.findall(r'\.\{\s*name:\s*("[^"\n]+"),\s*paths:\s*\[([^\]]*)\]\s*},', body)
+                self.assertEqual(len(rules), body.count("name:"))
+                parsed = [(json.loads(key), json.loads("[" + values.strip().removesuffix(",") + "]"))
+                          for key, values in rules]
+                self.assertEqual(parsed, list(expected.items()))
+        for name, expected in (("package_build_checks", sorted(v.PACKAGE_BUILD_CHECKS)),
+                               ("darwin_checks", v.DARWIN_CHECKS)):
+            with self.subTest(inventory=name):
+                body = source.split(f"fn {name}()", 1)[1].split("\n}", 1)[0]
+                self.assertEqual([json.loads(value) for value in re.findall(r'"[^"\n]+"', body)], expected)
 
 
 class ValidationTests(unittest.TestCase):
@@ -871,7 +895,10 @@ class ValidationTests(unittest.TestCase):
             v.ROOT / "scripts/validation.py", self.root / "scripts/validation.py"
         )
         self.write("owned space.md", "edit")
-        env = os.environ | {"MISE_PROJECT_ROOT": str(self.root)}
+        env = os.environ | {
+            "MISE_PROJECT_ROOT": str(self.root),
+            "HEY_VALIDATION_RUNNER": "python",
+        }
         result = subprocess.run(
             [
                 "bash",

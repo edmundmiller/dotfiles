@@ -437,6 +437,7 @@ class MiseTasksTests(unittest.TestCase):
         nested = self.root / "nested"
         nested.mkdir()
         self.env["FLAKE_DIR"] = str(ROOT)
+        self.env["HEY_VALIDATION_RUNNER"] = "python"
         direct = self.run_command(
             "python3", "scripts/validation.py", "--plan", "owned space.md"
         )
@@ -1572,6 +1573,7 @@ class CheckLogTests(unittest.TestCase):
             env=os.environ
             | {
                 "MISE_PROJECT_ROOT": str(self.tmp / "project"),
+                "HEY_VALIDATION_RUNNER": "python",
                 "XDG_STATE_HOME": str(self.tmp / "state"),
                 # Fixture runs must not queue behind a real run on this machine.
                 "HEY_MACHINE_LOCK": str(self.tmp / "fixture.lock"),
@@ -1649,6 +1651,7 @@ class MachineLockTests(unittest.TestCase):
         self.env |= {
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "MISE_PROJECT_ROOT": str(self.tmp / "project"),
+            "HEY_VALIDATION_RUNNER": "python",
             "XDG_STATE_HOME": str(self.tmp / "state"),
         }
 

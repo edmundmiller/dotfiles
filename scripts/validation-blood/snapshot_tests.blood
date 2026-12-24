@@ -6,7 +6,7 @@ fn snapshot_fixture_env() -> Vec<str> needs { std.sys.Env } {
 }
 
 test "snapshot captures worktree bytes, ignored tracked files and dangling symlinks without the source index" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, SnapshotMetadata } {
         let src = std.r#test.TempDir.with_prefix("validation-source")?
         defer { src.close_quiet() }
         let dst = std.r#test.TempDir.with_prefix("validation-copy")?
@@ -26,7 +26,7 @@ test "snapshot captures worktree bytes, ignored tracked files and dangling symli
         std.sys.write_text("$root/literal-�.txt", "literal Unicode name")?
         let files = validation_source_files(root, env)?
         let before = source_fingerprint(root, files)?
-        copy_validation_snapshot(root, target, env, files, before)?
+        copy_validation_snapshot(root, target, env, files, files, before)?
         assert std.sys.Fs.read_text("$target/ignored-tracked")? == "working version"
         assert std.sys.Fs.lstat("$target/ignored-tracked")?.modified == mtime
         assert !std.sys.Fs.exists("$target/ignored-untracked")?
@@ -42,7 +42,7 @@ test "snapshot captures worktree bytes, ignored tracked files and dangling symli
 }
 
 test "snapshot rejects an escaping chain and does not silently validate changed bytes" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, SnapshotMetadata } {
         let src = std.r#test.TempDir.with_prefix("validation-source")?
         defer { src.close_quiet() }
         let dst = std.r#test.TempDir.with_prefix("validation-copy")?
@@ -54,14 +54,14 @@ test "snapshot rejects an escaping chain and does not silently validate changed 
         std.sys.Fs.symlink("../outside", "$root/z")?
         let links: Vec<str> = ["a", "z"]
         let first = source_fingerprint(root, links)?
-        let escaped = try { copy_validation_snapshot(root, target, env, links, first)?; "" } catch { ValidationError { detail } => detail.clone(), e => { fail e } }
+        let escaped = try { copy_validation_snapshot(root, target, env, links, links, first)?; "" } catch { ValidationError { detail } => detail.clone(), e => { fail e } }
         assert escaped == "External symlink cannot be validated safely: a"
         let raced = std.r#test.TempDir.with_prefix("validation-raced")?
         defer { raced.close_quiet() }
         std.sys.write_text("$root/source", "planned bytes")?
         let before = source_fingerprint(root, ["source"])?
         std.sys.write_text("$root/source", "changed bytes")?
-        let stale = try { copy_validation_snapshot(root, raced.path(), env, ["source"], before)?; "" } catch { ValidationError { detail } => detail.clone(), e => { fail e } }
+        let stale = try { copy_validation_snapshot(root, raced.path(), env, ["source"], ["source"], before)?; "" } catch { ValidationError { detail } => detail.clone(), e => { fail e } }
         assert stale == "Source changed while copying; rerun hey check."
     }
 }

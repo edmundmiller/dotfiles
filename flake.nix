@@ -483,6 +483,7 @@
           unstable = mkPkgs nixpkgs-unstable [ ] system;
           toolingMise = pkgs.callPackage ./.agents/mise-binary.nix { };
           toolingHey = self.packages.${system}.hey.override { mise = toolingMise; };
+          bloodValidation = import ./scripts/validation-blood { inherit pkgs; };
           displayRuby = pkgs.ruby_4_0;
           displayBundler = pkgs.bundler.override { ruby = displayRuby; };
           displayTrmnlGems = pkgs.bundlerEnv {
@@ -558,6 +559,7 @@
 
           # Authoritative generated hook config for checks and shared Git shims.
           packages.pre-commit-config = config.pre-commit.settings.configFile;
+          packages.validation-blood = bloodValidation.package;
           packages.validation-tools = pkgs.buildEnv {
             name = "validation-tools";
             paths = [
@@ -1050,6 +1052,7 @@
             (lib.optionalAttrs (system == "x86_64-linux") (deploy-rs.lib.${system}.deployChecks self.deploy))
             // {
               hey-native = toolingHey.tests;
+              validation-blood = bloodValidation.tests;
               # Keep the original acceptance baseline independent of the Blood build.
               hey-bend-reference =
                 (pkgs.callPackage ./packages/hey/bend-reference.nix {

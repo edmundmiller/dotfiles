@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-#MISE description="Validate source in a disposable snapshot, using the same runner as CI"
+#MISE description="Validate source in a disposable snapshot"
 #MISE raw_args=true
 #MISE raw=true
 set -euo pipefail
 
-runner=(python3 "${MISE_PROJECT_ROOT}/scripts/validation.py")
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
+case ${HEY_VALIDATION_RUNNER:-blood} in
+  python) runner=(python3 "${MISE_PROJECT_ROOT:-$root}/scripts/validation.py") ;;
+  *) runner=(bash "$root/scripts/validation-blood/launch") ;;
+esac
 # One heavy hey run per machine: checks and rebuilds from every worktree queue.
 locked=(python3 "$(dirname "${BASH_SOURCE[0]}")/.lib/machine-lock" "hey check" -- "${runner[@]}")
 

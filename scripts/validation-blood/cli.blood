@@ -12,38 +12,66 @@ fn validation_flag_names() -> Vec<str> {
     ["--help", "--full", "--all", "--worktree", "--base-ref", "--head-ref", "--package", "--packages-only", "--package-builds", "--ci", "--platform", "--plan", "--hygiene"]
 }
 
+fn validation_negative_number(arg: str) -> bool {
+    let dots = 0u64
+    let trailing_digits = 0u64
+    for i in 1..arg.len() {
+        let byte = arg.byte(i)
+        if byte == 46 { dots += 1; trailing_digits = 0 }
+        else if byte >= 48 && byte <= 57 { trailing_digits += 1 }
+        else { return false }
+    }
+    dots <= 1 && trailing_digits > 0
+}
+
+fn validation_option_token(arg: str) -> bool {
+    arg.starts_with("-") && arg != "-" && (!arg.contains(" ") || validation_flag_names().contains(arg.split("=")[0])) && !validation_negative_number(arg)
+}
+
+fn diagnostic_repr(value: str) -> str {
+    let quote = if value.contains("'") && !value.contains("\"") { "\"" } else { "'" }
+    let text = value.replace("\\", "\\\\").replace(quote, "\\$quote").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    "$quote$text$quote"
+}
+
+fn validation_flag_candidates(spelling: str) -> Vec<str> {
+    let names = validation_flag_names()
+    if names.contains(spelling) { return [spelling.clone()] }
+    [flag.clone() for flag in names if flag.starts_with(spelling)]
+}
+
 enum ParsedValidation { Options(ValidationOptions), Help, Invalid(str) }
 
 fn parse_validation_cli(argv: Vec<str>, ci_base: str) -> ParsedValidation {
     let options = ValidationOptions {}
     let positional = false
     let after_option = false
+    let unknown: Vec<str> = []
     let i = 0u64
     while i < argv.len() {
         let arg = argv[i]
         i += 1
-        if positional || !arg.starts_with("-") || arg == "-" {
-            if after_option { return .Invalid("unrecognized arguments: $arg") }
-            options.paths.push(arg.clone())
+        if positional || !validation_option_token(arg) {
+            if after_option { unknown.push(arg.clone()) }
+            else { options.paths.push(arg.clone()) }
             continue
         }
-        if arg == "--" { positional = true; continue }
+        if arg == "--" { if after_option { unknown.push("--") }; positional = true; continue }
         if !options.paths.is_empty() { after_option = true }
         let parts = arg.split("=")
         let written = parts[0]
         let flag = written.clone()
+        if flag.starts_with("-h") && !flag.starts_with("--") { flag = "-h" }
         let inline = parts.len() > 1
         if written.starts_with("--") && !validation_flag_names().contains(written) {
-            let candidates = [candidate.clone() for candidate in validation_flag_names() if candidate.starts_with(written)]
-            if candidates.len() > 1 {
-                return .Invalid("ambiguous option: $arg could match ${std.text.join(candidates, ", ")}")
-            }
+            let candidates = validation_flag_candidates(written)
+            if candidates.len() > 1 { return .Invalid("ambiguous option: $arg could match ${std.text.join(candidates, ", ")}") }
             if candidates.len() == 1 { flag = candidates[0].clone() }
         }
         match flag {
             "--base-ref" | "--head-ref" | "--package" | "--platform" => {
                 let value = if inline { arg[written.len() + 1..arg.len()].clone() } else {
-                    if i >= argv.len() || (argv[i].starts_with("-") && argv[i] != "-") {
+                    if i >= argv.len() || validation_option_token(argv[i]) {
                         return .Invalid("argument $flag: expected one argument")
                     }
                     let v = argv[i].clone()
@@ -56,7 +84,7 @@ fn parse_validation_cli(argv: Vec<str>, ci_base: str) -> ParsedValidation {
                     "--package" => options.package.push(value),
                     _ => {
                         if value != "darwin" && value != "nixos" && value != "hosts-vm" && value != "services-vm" {
-                            return .Invalid("argument --platform: invalid choice: '$value' (choose from 'darwin', 'nixos', 'hosts-vm', 'services-vm')")
+                            return .Invalid("argument --platform: invalid choice: ${diagnostic_repr(value)} (choose from 'darwin', 'nixos', 'hosts-vm', 'services-vm')")
                         }
                         options.platform = .Some(value)
                     },
@@ -64,9 +92,9 @@ fn parse_validation_cli(argv: Vec<str>, ci_base: str) -> ParsedValidation {
             },
             _ => {
                 if inline {
-                    if !validation_flag_names().contains(flag) { return .Invalid("unrecognized arguments: $arg") }
-                    let spelling = if flag == "--full" || flag == "--all" { "--full/--all" } else if flag == "--help" { "-h/--help" } else { flag.clone() }
-                    return .Invalid("argument $spelling: ignored explicit argument '${arg[written.len() + 1..arg.len()]}'")
+                    if flag != "-h" && !validation_flag_names().contains(flag) { unknown.push(arg.clone()); continue }
+                    let spelling = if flag == "--full" || flag == "--all" { "--full/--all" } else if flag == "--help" || flag == "-h" { "-h/--help" } else { flag.clone() }
+                    return .Invalid("argument $spelling: ignored explicit argument ${diagnostic_repr(arg[written.len() + 1..arg.len()])}")
                 }
                 match flag {
                     "-h" | "--help" => return .Help,
@@ -77,11 +105,12 @@ fn parse_validation_cli(argv: Vec<str>, ci_base: str) -> ParsedValidation {
                     "--ci" => options.ci = true,
                     "--plan" => options.plan = true,
                     "--hygiene" => options.hygiene = true,
-                    _ => return .Invalid("unrecognized arguments: $arg"),
+                    _ => unknown.push(arg.clone()),
                 }
             },
         }
     }
+    if !unknown.is_empty() { return .Invalid("unrecognized arguments: ${std.text.join(unknown, " ")}") }
     if options.hygiene && (options.ci || options.full || options.platform.is_some() || !options.package.is_empty() || options.package_builds || options.packages_only || options.plan) {
         return .Invalid("--hygiene is a local changed-code pilot; use it separately from validation modes")
     }

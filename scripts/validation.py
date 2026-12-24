@@ -41,6 +41,7 @@ CHECKS = {
     "validation-tests": [
         ".agents/mise-binary.nix",
         "scripts/validation.py",
+        "scripts/validation-blood/*",
         "scripts/run_validation_tests.py",
         "scripts/check_jscpd.py",
         "tests/test_jscpd.py",

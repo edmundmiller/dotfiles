@@ -1,58 +1,75 @@
-# Blood validation candidate
+# Blood validation
 
-`../validation.py` remains the production runner and independent
-oracle for `hey check`, CI, and package publication. This package is opt-in and
-is not a required check or a source of production validation receipts.
+`hey check` and `bin/qa-changed` build the native runner from the local
+checkout (including unstaged source and recipe edits). The launcher binds the
+checkout explicitly, does not discover it from the caller's directory, and
+never falls back after a failed build. `scripts/validation.py` remains the
+independent oracle and the required CI gate. CI only shadows portable plans
+on Linux; it does not run or publish results from Blood.
 
-Build and compare with the installed Blood 0.0.19 compiler, from the repository
-root. `verify` is a test-only dependency pinned in `package.lock`.
+One-line local rollback for both commands:
 
 ```sh
-(cd scripts/validation-blood && mkdir -p build && \
-  TMPDIR="$PWD/build" ~/.local/bin/blood test && \
-  ~/.local/bin/blood check && ~/.local/bin/blood lint && \
-  ~/.local/bin/blood build -o build/validation && python3 -B compare.py)
-scripts/validation-blood/build/validation --plan scripts/validation-blood
+export HEY_VALIDATION_RUNNER=python
 ```
 
-Run the binary from inside the source repository. The candidate finds the root
-from the current Git checkout; the Python entrypoint instead locates its own
-source file. Without `--plan`, the candidate actually runs the selected tools
-in a temporary snapshot. `--hygiene` is a source-read-only advisory path and
-never runs blocking validation. Use `compare.py` for a no-publication, local
-execution trial: it runs both programs against the same temporary repository
-histories and fixture toolchain, compares arguments, diagnostics (other than
-elapsed times), and exit codes, and checks the real repository's plan against
-Python. The independent repository suites remain unchanged.
+Build the runner or run its independent parity checks:
 
-## Evidence and remaining limits
+```sh
+nix build --no-link .#validation-blood
+nix build --no-link .#checks.aarch64-darwin.validation-blood
+# On an x86_64-linux builder:
+nix build --no-link .#checks.x86_64-linux.validation-blood
+```
 
-- Selection covers branch changes, staged/unstaged/untracked files, renames,
-  scoped paths, shared inputs, reverse package dependencies, CI fallbacks, and
-  separate platform checks. `verify` checks 17 selection states / 16 edges and
-  detects dropped deferred checks, promoted CI fallback builds, and host docs
-  scheduling a VM. The snapshot/run/final-source gate checks 9 states / 8
-  edges and detects unmatched-copy, premature-publication, and masked-failure
-  mutations. These are bounded decision checks, not proofs of OS effects.
-- The execution fixtures compare batched Nix argv, hook and package cwd,
-  cache record routing, Git hook environment cleanup, failure aggregation,
-  dependency short-circuiting, missing tools, and source/snapshot mutations.
-  One intentional ordering difference: Blood does not report `PASS` or call
-  the optional cache writer until the final source fingerprint matches. Python
-  can report a stale result after both side effects have already happened.
-- Observed on Apple Silicon macOS: native build and tests, differential fixture
-  execution (including Darwin argv), and matching scoped runs of `hey check`
-  and the Blood binary with real hooks. The two direct validators also returned
-  matching plans and passed the real `checks.aarch64-darwin.hex-words` Nix check
-  for `--base-ref 3afc3a840ae57854f8dac447a0350cbc00815a0a tests/test_hex_words.py`,
-  with offline Nix, local builds, and no cache writer. Linux/VM execution, full
-  native package builds, and live CI/cache publication were not validated.
-- Do not switch the entrypoint on this evidence. Blood 0.0.19's process API
-  returns lossy text by default. The candidate captures raw Git path output
-  and decodes it strictly: a literal U+FFFD is supported, while malformed path
-  bytes or arguments are rejected instead of being rewritten. JSON plan comparison
-  is semantic, not byte-for-byte. The parser does not promise every argparse
-  error/repr corner case; malformed JSON diagnostics and rare filesystem errors
-  differ. Snapshots preserve regular-file permissions (without special mode
-  bits) and modification time, but do not claim full `copy2` metadata parity
-  (access times and extended attributes).
+The Nix check runs Blood's native tests, the Python differential suite, and
+existing planner scenarios and launcher fixtures against the packaged binary. For direct invocation
+of the store binary, set `DOTFILES_VALIDATION_ROOT` to an absolute Git root.
+For a local `scripts/validation-blood/build/validation` binary, the build
+location identifies the checkout. `--plan` only reads source and Git state;
+`--hygiene` is advisory. Other modes actually run checks on a snapshot.
+
+## Parity and safety boundaries
+
+- Native argument parsing targets nixpkgs' Python 3.14.6. For example,
+  `--help --pack=2` prints help; Python 3.11 instead rejects the ambiguity.
+  `compare.py` runs these mixed-invalid precedence cases only on Python 3.14;
+  well-formed invocations are compared on either version. JSON comparison is
+  semantic. Exact wording of unusual OS/manifest errors is not guaranteed.
+- A literal U+FFFD survives Git selection and snapshot copying. Non-UTF-8 Git
+  paths or CLI arguments are rejected with a diagnostic before checks run;
+  Python can represent these via surrogate escapes.
+- The snapshot copies ordinary permissions and nanosecond times, Darwin file
+  flags, and Linux xattrs under CPython's ignored-errno rules. Darwin CPython
+  has no `os.listxattr`; Darwin xattrs are not copied. These operations use a
+  C shim, not Python. Safe relative and dangling links are retained, and
+  absolute or escaping links are rejected, as in Python.
+- Selected symlink loops, non-directory parents, and special files fail with
+  a path in the diagnostic; unrelated odd entries are omitted from the
+  snapshot. Special permission bits are stripped with one stderr note. The
+  source index, source bytes, and source mode are not edited.
+- Success and optional cache saving happen only after the final source
+  fingerprint matches. The existing cache writer protocol is retained when
+  `CI_CHECK_CACHE_DIR` is explicitly set. Ordinary Blood planning and snapshot
+  execution do not require Python; selected tools may still require it.
+- The check inventory test compares Python and Blood rules, including order
+  and patterns. Bounded verification checks selection (17 states, 16 edges)
+  and copy/check/final-source decisions (9 states, 8 edges); it detects six
+  planted faults but does not prove OS effects.
+
+## Darwin startup
+
+Measured end to end with `hey check --plan --base-ref HEAD __validation_benchmark_no_change__`
+with offline, local-only Nix. Both runners returned the same empty plan.
+
+| Scenario                                   |          Python |           Blood |
+| ------------------------------------------ | --------------: | --------------: |
+| First invocation, package already built    |          0.48 s |          0.94 s |
+| Warm (15 runs, mean ± standard deviation)  | 0.207 ± 0.028 s | 0.676 ± 0.279 s |
+| First invocation requiring a local rebuild |        No build |         41.65 s |
+
+The cold build used a temporary comment to make the runner source new without
+changing behavior. The warm result includes the Nix lookup; this cutover does
+not improve startup latency. The 100-commit replay compares portable, Darwin,
+hosts-VM and services-VM plans, not live Linux/VM effects. A real scoped
+`checks.aarch64-darwin.hex-words` run passed with the native snapshot on Darwin.

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
+if [[ ${HEY_VALIDATION_RUNNER:-blood} != blood ]]; then
+  printf 'Unknown HEY_VALIDATION_RUNNER: %s (expected blood or python)\n' "$HEY_VALIDATION_RUNNER" >&2
+  exit 2
+fi
+
+# Build only the runner, not its test derivation or any nested hey command.
+# --file reads the working files, including unstaged recipe/source edits.
+if output=$(
+  unset NIX_GITHUB_TOKEN CI_CHECK_CACHE_DIR
+  local_env=$(git rev-parse --local-env-vars) || exit "$?"
+  while IFS= read -r key; do unset "$key"; done <<<"$local_env"
+  nix build --impure --no-link --print-out-paths --no-write-lock-file \
+    --file "$root/scripts/validation-blood/default.nix" package
+); then
+  if [[ ! -x $output/bin/validation-blood ]]; then
+    printf 'Blood validation build did not return an executable; use HEY_VALIDATION_RUNNER=python to roll back.\n' >&2
+    exit 1
+  fi
+else
+  status=$?
+  printf 'Blood validation build failed (exit %s); use HEY_VALIDATION_RUNNER=python to roll back.\n' "$status" >&2
+  exit "$status"
+fi
+
+export DOTFILES_VALIDATION_ROOT=$root
+exec "$output/bin/validation-blood" "$@"
