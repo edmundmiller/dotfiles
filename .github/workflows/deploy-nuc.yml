@@ -22,6 +22,7 @@ on:
           - ha-family-ops-capture
           - ha-family-ops-backup
           - ha-family-ops-handoff
+          - ha-christmas-release
           - ha-diagnostics
           - ha-homekit-retry
           - ha-homebridge-recovery
@@ -306,8 +307,8 @@ jobs:
         run: |
           echo "HA configuration belongs to Family Ops Alchemy; dotfiles HA reload is retired" >&2
           exit 64
-      - name: Validate Family Ops adoption source before host access
-        if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff'
+      - name: Validate Family Ops source before host access
+        if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff' || inputs.operation == 'ha-christmas-release'
         env:
           FAMILY_OPS_SHA: ${{ inputs.family_ops_sha }}
           HA_ADMISSION: ${{ inputs.family_ops_admission }}
@@ -336,8 +337,8 @@ jobs:
           audience: ${{ vars.TS_AUDIENCE }}
           tags: tag:github-nuc-deploy
           ping: ${{ inputs.operation != 'ha-climate-recurrence' && 'nuc.cinnamon-rooster.ts.net' || '' }}
-      - name: Run the approved HA adoption operation
-        if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff'
+      - name: Run the approved Family Ops operation
+        if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff' || inputs.operation == 'ha-christmas-release'
         timeout-minutes: 30
         env:
           FAMILY_OPS_SHA: ${{ inputs.family_ops_sha }}
@@ -349,7 +350,7 @@ jobs:
           [[ "$FAMILY_OPS_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ ${#HA_ADMISSION} -le 4096 && "$HA_ADMISSION" =~ ^[A-Za-z0-9+/=]+$ ]]
-          [[ "$HA_OPERATION" == ha-family-ops-capture || "$HA_OPERATION" == ha-family-ops-backup || "$HA_OPERATION" == ha-family-ops-handoff ]]
+          [[ "$HA_OPERATION" == ha-family-ops-capture || "$HA_OPERATION" == ha-family-ops-backup || "$HA_OPERATION" == ha-family-ops-handoff || "$HA_OPERATION" == ha-christmas-release ]]
           # Keep the existing workflow_ref-bound OIDC route and shared host lock.
           # No credentials leave NUC. Only fingerprints and bounded metadata return.
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "bash -s -- '$FAMILY_OPS_SHA' '$DEPLOY_SHA' '$HA_ADMISSION' '$HA_OPERATION'" <<'NUC' | tee "$RUNNER_TEMP/ha-adoption-capture.json"
@@ -359,12 +360,18 @@ jobs:
             ha-family-ops-capture) program=capture.py ;;
             ha-family-ops-backup) program=backup.py ;;
             ha-family-ops-handoff) program=handoff.py ;;
+            ha-christmas-release) program=christmas-dashboard ;;
             *) exit 64 ;;
           esac
           source_json=$(sudo -n nix-private-github nix flake prefetch --json "github:edmundmiller/family-ops/$1")
           source=$(jq -er .storePath <<< "$source_json")
           [[ "$source" == /nix/store/* && "$source" != *$'\n'* ]]
-          if [[ "$program" == handoff.py ]]; then
+          if [[ "$program" == christmas-dashboard ]]; then
+            # Exact reviewed Family Ops release only. Its guard refuses replay.
+            [[ "$1" == ae5ce3402afd22b272cac66ed13474372b7a9ba4 ]]
+            sudo -n flock --nonblock /run/lock/nixos-deploy.lock \
+              bash "$source/infra/home-assistant/run-handoff.sh" "$source" "$1" "$2" "$3" christmas-dashboard
+          elif [[ "$program" == handoff.py ]]; then
             sudo -n flock --nonblock /run/lock/nixos-deploy.lock \
               bash "$source/infra/home-assistant/run-handoff.sh" "$source" "$1" "$2" "$3"
           else
@@ -1295,6 +1302,18 @@ jobs:
             printf "configurationRevision=%s\n" "$(nixos-version --configuration-revision)" >&2
             sudo -n readlink -f /var/lib/hass/ui-lovelace.yaml >&2
             exec sudo -n uv run --no-project --script -
+          ' < modules/services/hass/christmas-inventory.py
+      - name: Exercise the released Home button once
+        if: inputs.operation == 'ha-christmas-release'
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2016
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net '
+            set -eu
+            test "$(hostname)" = nuc
+            exec sudo -n uv run --no-project --script - --press
           ' < modules/services/hass/christmas-inventory.py
       - name: Inspect climate mapping and categorized retained errors without activation
         if: inputs.operation == 'ha-climate-diagnostics'
