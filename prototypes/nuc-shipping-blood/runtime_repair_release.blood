@@ -1,0 +1,158 @@
+namespace nuc_shipping
+
+priv fn release_readback(http: NucHttp, run: RepairRun, state: std.json.Value, record: str = "", commit: str = "") -> str needs { std.sys.Env, std.sys.Process } fails { NucStopped } {
+    let latest = repair_api_read(http, "$REPAIR_API/actions/runs/${run.id}")?
+    if nuc_id(latest, "id")? != run.id || nuc_text(latest, "head_sha")? != run.head_sha { return stop_nuc("Superseded deployment attempt")? }
+    let main = repair_api_head(http)?
+    let source = repair_api_source(http, main, nuc_text(state, "path")?)?
+    let result = "{\"main\":\"$main\",\"source\":${std.json.encode(source)},\"latest_attempt\":${nuc_id(latest, "run_attempt")?}"
+    if !commit.is_empty() {
+        let parents = nuc_field(repair_api_read(http, "$REPAIR_API/git/commits/$commit")?, "parents")?
+        if !parents.is_array() || parents.len() != 1 { return stop_nuc("Unverified publication parent")? }
+        let parent = nuc_text(parents.at(0) ?? stop_nuc<std.json.Value>("Unverified publication parent")?, "sha")?
+        result.push(",\"commit\":\"$commit\",\"parent\":${std.json.encode(parent)}")
+    }
+    if !record.is_empty() { result.push(",\"record\":${std.json.encode(repair_api_source(http, main, record)?)}") }
+    "$result}"
+}
+
+priv fn release_step(mut state: std.json.Value, event: str, readback: str, extra: str = "") -> ReleaseFixtureReply fails { NucStopped } {
+    let input = std.bytes.of_str("{\"journal\":${state.encode()},\"event\":\"$event\",\"readback\":$readback$extra}")
+    let next = repair_release_fixture(std.json.Cursor.new(input.view_of())) ?? stop_nuc<ReleaseFixtureReply>("Incomplete repair release evidence")?
+    if !next.diagnostic.is_empty() { return stop_nuc(next.diagnostic)? }
+    repair_doc_set(mut state, "{\"phase\":${std.json.encode(next.phase)},\"repair\":${std.json.encode(next.repair)},\"child_run_id\":${next.child_run_id},\"child_started_at\":${std.json.encode(next.child_started_at)}}")?
+    move next
+}
+
+priv fn poll_stage(state: std.json.Value, stage: str, now: u64, extra: str = "") -> HostPollReply fails { NucStopped } {
+    let input = std.bytes.of_str("{\"journal\":${state.encode()},\"stage\":\"$stage\",\"now\":$now$extra}")
+    poll_repair_fixture(std.json.Cursor.new(input.view_of())) ?? stop_nuc("Incomplete host poll evidence")?
+}
+
+priv struct NativeHostProof { event: str, extra: str }
+priv fn poll_native_repair(http: NucHttp, state: std.json.Value) -> NativeHostProof needs { ReceiptIo, std.sys.Env, std.sys.Process, std.sys.Clock } fails { NucStopped } {
+    let wall = ReceiptIo.epoch()
+    let start = std.sys.Clock.now()
+    while true {
+        let begin = poll_stage(state, "begin", wall + (std.sys.Clock.now() - start) / 1000000000)?
+        if begin.action != "read-run" { return stop_nuc(begin.diagnostic)? }
+        let run = repair_api_json(http, begin.endpoint, .None, begin.read_budget) ?? stop_nuc<std.json.Value>("Cannot read host check ${begin.run_id}; recovery still belongs to it")?
+        let result = poll_stage(state, "run", wall + (std.sys.Clock.now() - start) / 1000000000, ",\"run\":${run.encode()}")?
+        if result.action == "wait" { std.sys.Clock.sleep(std.time.seconds(result.wait_seconds.to_i64())); continue }
+        if result.action != "read-jobs" { return stop_nuc(result.diagnostic)? }
+        let log = if ((state.get("service") ?? .Null).as_bool() ?? false) && nuc_text(run, "conclusion")? != "success" { "failure" } else { "" }
+        let jobs = repair_api_jobs(http, run, log, result.read_budget)?
+        let proof = poll_stage(state, "jobs", wall + (std.sys.Clock.now() - start) / 1000000000, ",\"run\":${run.encode()},\"jobs\":${std.json.encode(jobs)}")?
+        if proof.signature == "HA down after rollback" { nuc_workflow_output("GITHUB_ENV", "NUC_FAILURE_SIGNATURE", proof.signature)? }
+        if proof.action != "proof" { return stop_nuc(proof.diagnostic)? }
+        return .{ event: proof.event.clone(), extra: ",\"run\":${run.encode()},\"jobs\":${std.json.encode(jobs)},\"dispatch\":{\"workflow_run_id\":${proof.run_id},\"expected_sha\":\"${proof.sha}\"}" }
+    }
+    stop_nuc("Host poll stopped without evidence")?
+}
+
+priv fn release_write(http: NucHttp, root: str, run: RepairRun, pending: ReleaseFixtureReply, operation: str, title: str) -> std.json.Value needs { ReceiptIo, std.sys.Env, std.sys.Process, std.sys.Fs } fails { NucStopped } {
+    let slot = lock_repair_slot(root, .{ run: run.id, attempt: run.run_attempt, operation: operation.clone(), sha: pending.expected_sha.clone() })?
+    defer { ReceiptIo.unlock(slot.lock) }
+    let prior = repair_slot_read(slot)?
+    if !prior.is_null() {
+        if nuc_text(prior, "phase")? != "confirmed" { return terminal_repair_write(slot)? }
+        return nuc_field(prior, "result")?
+    }
+    repair_slot_save(slot, "{\"phase\":\"unknown\"}")?
+    let result = if title.is_empty() {
+        let body = "{\"ref\":\"main\",\"inputs\":{\"operation\":\"$operation\",\"expected_sha\":\"${pending.expected_sha}\"},\"return_run_details\":true}"
+        let reply = repair_api_json(http, "$REPAIR_API/actions/workflows/deploy-nuc.yml/dispatches", .Some(body.clone()), 30) ?? terminal_repair_write<std.json.Value>(slot)?
+        let id = nuc_id(reply, "workflow_run_id") ?? terminal_repair_write<u64>(slot)?
+        if id == 0 { return terminal_repair_write(slot)? }
+        nuc_json("{\"workflow_run_id\":$id,\"expected_sha\":\"${pending.expected_sha}\",\"accepted_at\":${ReceiptIo.epoch()}}")?
+    } else {
+        let query = "mutation($$input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$$input){commit{oid}}}"
+        let body = "{\"query\":${std.json.encode(query)},\"variables\":{\"input\":{\"branch\":{\"repositoryNameWithOwner\":\"$NUC_REPOSITORY\",\"branchName\":\"main\"},\"expectedHeadOid\":\"${pending.expected_sha}\",\"message\":{\"headline\":${std.json.encode(title)},\"body\":\"NUC-Rollout: publication-only\"},\"fileChanges\":{\"additions\":[{\"path\":${std.json.encode(pending.path)},\"contents\":\"${std.enc.base64_str(std.bytes.of_str(pending.source).view_of(), .Standard)}\"}]}}}}"
+        let reply = repair_api_json(http, "graphql", .Some(body.clone()), 30) ?? terminal_repair_write<std.json.Value>(slot)?
+        let oid = (reply.get("data") ?? .Null).get("createCommitOnBranch") ?? .Null
+        let commit = ((oid.get("commit") ?? .Null).get("oid") ?? .Null).as_str() ?? ""
+        if !(reply.get("errors") ?? .Null).is_null() || !exact_revision(commit) { return terminal_repair_write(slot)? }
+        nuc_json(std.json.encode(commit))?
+    }
+    repair_slot_save(slot, "{\"phase\":\"confirmed\",\"result\":${result.encode()}}")?
+    move result
+}
+
+priv fn save_release_transaction(slot: RepairSlot, state: std.json.Value, pending: std.json.Value, restored: bool) needs { ReceiptIo } fails { NucStopped } {
+    repair_slot_save(slot, "{\"state\":${state.encode()},\"pending\":${pending.encode()},\"restored\":$restored}")?
+}
+
+priv fn native_repair_release(http: NucHttp, root: str, run: RepairRun, run_json: std.json.Value, document: std.json.Value) needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio, ReceiptIo } fails { NucStopped } {
+    let slot = lock_repair_slot(root, .{ run: run.id, attempt: run.run_attempt, operation: "release", sha: run.head_sha.clone() })?
+    defer { ReceiptIo.unlock(slot.lock) }
+    let transaction = repair_slot_read(slot)?
+    let state = std.json.Value.Null
+    let pending = std.json.Value.Null
+    let restored = false
+    if transaction.is_null() {
+        let doc = nuc_json(document.encode())?
+        populate_repair_evidence(http, "release", mut doc, run, run_json)?
+        let plan = repair_command_plan(doc)?
+        if plan.action != "release" { return stop_nuc(plan.diagnostic)? }
+        repair_doc_set(mut doc, "{\"command\":${std.json.encode(plan.admission)}}")?
+        let input = std.bytes.of_str(doc.encode())
+        let result = start_repair_fixture(std.json.Cursor.new(input.view_of())) ?? stop_nuc<ReleaseStart>("Incomplete repair release evidence")?
+        let .Some(journal) = result.journal else { return stop_nuc(result.diagnostic)? }
+        state = nuc_json(std.json.encode(journal))?
+        save_release_transaction(slot, state, pending, restored)?
+    } else {
+        state = nuc_field(transaction, "state")?
+        pending = nuc_field(transaction, "pending")?
+        restored = (transaction.get("restored") ?? .Null).as_bool() ?? false
+    }
+    while nuc_text(state, "phase")? != "Finished" {
+        let phase = nuc_text(state, "phase")?
+        if pending.is_null() && (phase == "BeforeUnknown" || phase == "HostUnknown") {
+            let proof = poll_native_repair(http, state)?
+            let evidence = release_readback(http, run, state)?
+            let _ = release_step(mut state, proof.event, evidence, proof.extra)?
+        } else {
+            if pending.is_null() {
+                let evidence = release_readback(http, run, state)?
+                let effect = release_step(mut state, "Drive", evidence)?
+                pending = nuc_json(std.json.encode(effect))?
+                save_release_transaction(slot, state, pending, restored)?
+            }
+            let effect = parse_nuc_value<ReleaseFixtureReply>(pending)?
+            let latest = repair_api_read(http, "$REPAIR_API/actions/runs/${run.id}")?
+            if nuc_id(latest, "id")? != run.id || nuc_id(latest, "run_attempt")? != run.run_attempt || nuc_text(latest, "head_sha")? != run.head_sha { return stop_nuc("Superseded deployment attempt")? }
+            if effect.write == .BeforeDispatch || effect.write == .HostDispatch {
+                if repair_api_head(http)? != effect.expected_sha { return stop_nuc("Repair no longer the exact source tip")? }
+                let receipt = release_write(http, root, run, effect, effect.operation, "")?
+                let _ = release_step(mut state, "DispatchAccepted", "{\"latest_attempt\":${run.run_attempt}}", ",\"dispatch\":${receipt.encode()},\"accepted_at\":${nuc_id(receipt, "accepted_at")?}")?
+            } else {
+                let service = (state.get("service") ?? .Null).as_bool() ?? false
+                let name = nuc_text(state, "name")?
+                let (operation, event, title) = match effect.write {
+                    .PublishSource => ("publish-source", "CommitReadback", if service { "Try validated service repair $name" } else { "Keep both NUC health checks working under zsh" }),
+                    .RestoreSource => ("restore-source", "RestoreReadback", if service { "Restore source after failed service repair" } else { "Restore NUC probe source after failed verification" }),
+                    .RememberRepair => ("remember-repair", "RecordReadback", "Remember verified service repair $name"),
+                    _ => return stop_nuc("Unknown repair release write")?,
+                }
+                let result = release_write(http, root, run, effect, operation, title)?
+                let commit = result.as_str() ?? stop_nuc<str>("Unverified publication")?
+                let evidence = release_readback(http, run, state, if effect.write == .RememberRepair { effect.path.clone() } else { "" }, commit)?
+                let _ = release_step(mut state, event, evidence)?
+                if effect.write == .RestoreSource || effect.write == .RememberRepair {
+                    repair_doc_set(mut state, "{\"followup_commit\":\"$commit\"}")?
+                }
+                restored = restored || effect.write == .RestoreSource
+            }
+            pending = .Null
+        }
+        save_release_transaction(slot, state, pending, restored)?
+    }
+    let service = (state.get("service") ?? .Null).as_bool() ?? false
+    if restored {
+        if !service { nuc_print("Restored exact previous workflow ${nuc_text(state, "followup_commit")?}")? }
+        return stop_nuc("Unverified generation or health; restored exact previous source")?
+    }
+    let sha = nuc_text(state, "repair")?
+    if service { nuc_print("Verified and named service repair ${nuc_text(state, "name")?} $sha ${nuc_text(state, "followup_commit")?}")? }
+    else { nuc_print("Verified probe repair $sha")? }
+}

@@ -1,0 +1,93 @@
+namespace nuc_shipping
+
+priv struct RepairSlot { key: str, path: str, lock: i32 }
+priv struct RepairSlotKey { run: u64, attempt: u64, operation: str, sha: str }
+
+priv fn repair_journal_root() -> str needs { std.sys.Env, ReceiptIo } fails { NucStopped } {
+    let configured = std.sys.Env.var("NUC_REPAIR_JOURNAL_DIR") ?? ""
+    if configured.is_empty() { return stop_nuc("NUC_REPAIR_JOURNAL_DIR is required for repair writes")? }
+    let path = absolute_receipt_path(configured)?
+    let encoded = std.bytes.of_str(path)
+    if ReceiptIo.private_directory(encoded.view_of()) != 1 { return stop_nuc("NUC repair journal must be an existing private directory owned by the caller")? }
+    move path
+}
+
+priv fn lock_repair_slot(root: str, identity: RepairSlotKey) -> RepairSlot needs { ReceiptIo } fails { NucStopped } {
+    if identity.run == 0 || identity.attempt == 0 || !exact_revision(identity.sha) || !ascii_service_name(identity.operation) {
+        return stop_nuc("Invalid NUC repair journal identity")?
+    }
+    let key = "$NUC_REPOSITORY/${identity.run}/${identity.attempt}/${identity.operation}/${identity.sha}"
+    let stem = "$root/${repair_source_digest(key, 32)}"
+    let lock = receipt_lock("$stem.lock")?
+    .{ key, path: "$stem.json", lock }
+}
+
+priv fn repair_slot_read(slot: RepairSlot) -> std.json.Value needs { std.sys.Fs } fails { NucStopped } {
+    let exists = std.sys.Fs.exists(slot.path) ?? stop_nuc<bool>("Cannot inspect repair journal")?
+    if !exists { return .Null }
+    let state = nuc_json(read_nuc_file(slot.path)?)?
+    if nuc_text(state, "key")? != slot.key { return stop_nuc("NUC repair journal identity mismatch")? }
+    move state
+}
+
+priv fn repair_slot_save(slot: RepairSlot, value: str) needs { ReceiptIo } fails { NucStopped } {
+    let merged = patch_nuc_object(nuc_json(value)?, nuc_json("{\"key\":${std.json.encode(slot.key)}}")?)?
+    sync_nuc_receipt(slot.path, "${merged.encode()}\n")?
+}
+
+priv fn terminal_repair_write<T>(slot: RepairSlot) -> T fails { NucStopped } {
+    stop_nuc("NUC repair write is terminal-unknown; do not replay: ${slot.key}")?
+}
+
+priv fn notice_result(http: NucHttp, body: str, token: str, action: str, retry: u64) -> NucHttpReply needs { std.sys.Process } fails { NucStopped } {
+    let reply = nuc_http_request(http, .{ url: "${http.incident}/nuc", token: token.clone(), body: .Some(body.clone()), seconds: 115, limit: 64001 })?
+    if action == "escalate" && reply.status != 202 { return stop_nuc("Escalation not accepted")? }
+    if reply.status >= 200 && reply.status < 300 { return move reply }
+    if retry_unclaimed_notice(action, retry, reply.status, nuc_http_header(reply, "retry-after"), nuc_http_header(reply, "x-incident-pi-admission")) {
+        return .{ status: 503, body: "", headers: "" }
+    }
+    stop_nuc("Repair notice outcome unknown or refused; do not replay")?
+}
+
+priv fn repair_notice_live(http: NucHttp, root: str, identity: RepairSlotKey, action: str, body: str) -> std.json.Value needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, ReceiptIo } fails { NucStopped } {
+    if action == "replay" {
+        let token = repair_notice_token(http, body)?
+        for retry in 0u64..9 {
+            let reply = notice_result(http, body, token, action, retry)?
+            if reply.status != 503 { return nuc_json(reply.body)? }
+            std.sys.Clock.sleep(std.time.seconds(15))
+        }
+        return stop_nuc("Replay notice not accepted")?
+    }
+    let slot = lock_repair_slot(root, identity)?
+    defer { ReceiptIo.unlock(slot.lock) }
+    let state = repair_slot_read(slot)?
+    let hash = repair_source_digest(body, 32)
+    let retry = 0u64
+    let next = 0u64
+    if !state.is_null() {
+        if nuc_text(state, "digest")? != hash { return terminal_repair_write(slot)? }
+        let phase = nuc_text(state, "phase")?
+        if phase == "confirmed" { return nuc_field(state, "result")? }
+        if phase != "unclaimed" { return terminal_repair_write(slot)? }
+        retry = nuc_id(state, "attempt")?
+        next = nuc_id(state, "next_at")?
+    }
+    let token = repair_notice_token(http, body)?
+    while retry <= 8 {
+        let now = ReceiptIo.epoch()
+        if next > now { std.sys.Clock.sleep(std.time.seconds(std.num.min(15u64, next-now).to_i64())) }
+        repair_slot_save(slot, "{\"phase\":\"unknown\",\"digest\":\"$hash\"}")?
+        let reply = notice_result(http, body, token, action, retry) ?? terminal_repair_write<NucHttpReply>(slot)?
+        if reply.status != 503 {
+            let result = if action == "escalate" { std.json.Value.Null } else { nuc_json(reply.body) ?? terminal_repair_write<std.json.Value>(slot)? }
+            if action != "escalate" && !result.is_object() { return terminal_repair_write(slot)? }
+            repair_slot_save(slot, "{\"phase\":\"confirmed\",\"digest\":\"$hash\",\"result\":${result.encode()}}")?
+            return move result
+        }
+        retry += 1
+        next = ReceiptIo.epoch() + 15
+        repair_slot_save(slot, "{\"phase\":\"unclaimed\",\"digest\":\"$hash\",\"attempt\":$retry,\"next_at\":$next}")?
+    }
+    terminal_repair_write(slot)?
+}

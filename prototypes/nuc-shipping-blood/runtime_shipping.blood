@@ -1,0 +1,126 @@
+namespace nuc_shipping
+
+priv const SHIPPING_USAGE: str = "Usage: nuc-shipping --receipt PATH request --sha SHA --thread THREAD [--deployment-authority REF] [--orb-pilot] [--recover-orb-pilot] [--ha-monitor] [--ha-reload] [--preserve-ha] [--no-deploy]\n       nuc-shipping --receipt PATH reconcile"
+
+priv struct ShippingArguments { path: str, command: str, request: ShippingRequest }
+
+priv fn parse_shipping_arguments(args: Vec<str>) -> Option<ShippingArguments> {
+    if args.len() < 2 { return .None }
+    let first = args[0]
+    let position = if first.starts_with("--receipt=") { 1u64 } else { 2u64 }
+    if args.len() <= position || (position == 2 && (first != "--receipt" || args[1].starts_with("--"))) { return .None }
+    let path = if position == 1 { first[10..].clone() } else { args[1].clone() }
+    let command = args[position].clone()
+    let request = ShippingRequest {}
+    if command == "reconcile" && args.len() == position + 1 { return .Some(.{ path, command, request }) }
+    if command != "request" { return .None }
+    let sha_present = false
+    let thread_present = false
+    let i = position + 1
+    while i < args.len() {
+        let flag = args[i].clone()
+        let split = try { Option.Some(flag.split_once("=")?) } catch { std.NotFound { .. } => .None }
+        let name = if split is .Some(pair) { pair.before.clone() } else { flag.clone() }
+        if name == "--sha" || name == "--thread" || name == "--deployment-authority" {
+            let value = if split is .Some(pair) { pair.after.clone() } else {
+                i += 1
+                if i == args.len() || args[i].starts_with("--") { return .None }
+                args[i].clone()
+            }
+            if name == "--sha" { request.sha = move value; sha_present = true }
+            else if name == "--thread" { request.owner = move value; thread_present = true }
+            else { request.authority = move value }
+        } else {
+            match flag {
+                "--orb-pilot" => request.options.orb = true,
+                "--recover-orb-pilot" => request.options.recover = true,
+                "--ha-monitor" => request.options.monitor = true,
+                "--ha-reload" => request.options.reload = true,
+                "--preserve-ha" => request.options.preserve = true,
+                "--no-deploy" => request.no_deploy = true,
+                _ => return .None,
+            }
+        }
+        i += 1
+    }
+    if !sha_present || !thread_present { return .None }
+    .Some(.{ path, command, request })
+}
+
+priv fn parse_nuc_value<T: std.Json>(value: std.json.Value) -> T fails { NucStopped } {
+    std.json.decode<T>(value.encode()) ?? stop_nuc("Invalid NUC JSON evidence")?
+}
+
+priv fn live_shipping_turn(path: str, mut receipt: std.json.Value, turn: ShippingFixture) -> FixtureReply needs { ReceiptIo } fails { NucStopped } {
+    let input = turn
+    let active = (receipt.get("schemaVersion") ?? .Null).as_u64() == .Some(2) &&
+                 ((receipt.get("status") ?? .Null).as_str() ?? "") == "active"
+    let authority = receipt.get("authority") ?? .Null
+    input.active = active
+    input.full = ((authority.get("mode") ?? .Null).as_str() ?? "") == "full"
+    let original = receipt.get("nucShipping") ?? .Null
+    let prior = if original.is_null() { nuc_json("{}")? } else { nuc_json(original.encode())? }
+    input.prior = parse_nuc_value<ShippingReceiptFields>(prior)?
+    let decision = shipping_fixture_turn(input)
+    if !decision.error.is_empty() { return stop_nuc(decision.error)? }
+    if decision.patch != "{}" {
+        let merged = patch_nuc_object(prior, nuc_json(decision.patch)?)?
+        let patch = nuc_json("{\"nucShipping\":${merged.encode()}}")?
+        receipt = patch_nuc_object(receipt, patch)?
+        sync_nuc_receipt(path, "${std.json.format_pretty(receipt.encode()) ?? receipt.encode()}\n")?
+    }
+    move decision
+}
+
+priv fn shipping_run_pages(http: NucHttp, start: str) -> Vec<DeploymentPage> needs { std.sys.Env, std.sys.Process } fails { NucStopped } {
+    let pages: Vec<DeploymentPage> = []
+    let endpoint = start.clone()
+    let visited: Vec<str> = []
+    let prefix = "${http.github}/repos/$NUC_REPOSITORY/actions/workflows/deploy-nuc.yml/runs?"
+    for _ in 0..100 {
+        if visited.contains(endpoint) { break }
+        visited.push(endpoint.clone())
+        let reply = github_response(http, endpoint, .None, 30)?
+        pages.push(parse_nuc_value<DeploymentPage>(nuc_json(reply.body)?)?)
+        let next = ""
+        for item in nuc_http_header(reply, "link").split(",") {
+            let link = item.trim()
+            if link.contains("rel=\"next\"") && link.starts_with("<") {
+                let end = link.find(">") ?? 0
+                if end == 0 { return stop_nuc("Incomplete deployment run pagination")? }
+                next = link[1..end].clone()
+            }
+        }
+        if next.is_empty() { return move pages }
+        if !next.starts_with(prefix) { break }
+        endpoint = next[http.github.len()+1..].clone()
+    }
+    stop_nuc("Incomplete deployment run pagination")?
+}
+
+priv fn native_shipping(http: NucHttp, request: ShippingArguments, testing_crash: bool) -> str needs { ReceiptIo, std.sys.Env, std.sys.Fs, std.sys.Process } fails { NucStopped } {
+    let path = absolute_receipt_path(request.path)?
+    let lock = receipt_lock("$path.shipping-lock")?
+    defer { ReceiptIo.unlock(lock) }
+    let receipt = nuc_json(read_nuc_file(path)?)?
+    let decision = live_shipping_turn(path, mut receipt, .{ turn: request.command.clone(), request: request.request.clone() })?
+    if decision.action == "preflight" {
+        let user = github_response(http, decision.lookup, .None, 30)?
+        let actor = nuc_text(nuc_json(user.body)?, "login")?
+        decision = live_shipping_turn(path, mut receipt, .{ turn: "identify", actor: actor.clone() })?
+        let head = github_response(http, decision.lookup, .None, 30)?
+        let sha = nuc_text(nuc_field(nuc_json(head.body)?, "object")?, "sha")?
+        decision = live_shipping_turn(path, mut receipt, .{ turn: "claim", actor, main: sha, clock: shipping_utc()?, request: request.request.clone() })?
+        if decision.action != "sync_claim_then_dispatch_fixture" { return stop_nuc("NUC shipping dispatch has no durable claim")? }
+        if testing_crash { ReceiptIo.test_exit(); return stop_nuc("Fixture interruption before send")? }
+        let _ = github_response(http, decision.lookup, .Some(decision.payload.clone()), 30) ?? stop_nuc<NucHttpReply>("Dispatch outcome unknown; do not replay or race recovery")?
+        decision = live_shipping_turn(path, mut receipt, .{ turn: "accepted" })?
+    }
+    if decision.action == "reconcile" { decision = live_shipping_turn(path, mut receipt, .{ turn: "reconcile" })? }
+    if decision.action == "list" {
+        let pages = shipping_run_pages(http, decision.lookup)?
+        decision = live_shipping_turn(path, mut receipt, .{ turn: "listed", pages: move pages })?
+    }
+    if decision.action != "done" { return stop_nuc("NUC shipping stopped before final receipt")? }
+    nuc_field(receipt, "nucShipping")?.encode()
+}

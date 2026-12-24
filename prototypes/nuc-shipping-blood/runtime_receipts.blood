@@ -1,0 +1,85 @@
+namespace nuc_shipping
+
+extern service ReceiptIo {
+    fn realpath(path: [u8], mut out: [u8]) -> i32 = "nuc_realpath"
+    fn private_directory(path: [u8]) -> i32 = "nuc_private_directory"
+    fn lock(path: [u8]) -> i32 = "nuc_lock_file"
+    fn unlock(fd: i32) = "nuc_unlock_file"
+    fn replace(path: [u8], content: [u8]) -> i32 = "nuc_sync_replace"
+    fn append(path: [u8], content: [u8]) -> i32 = "nuc_append_workflow"
+    fn test_exit() = "nuc_test_exit"
+    fn epoch() -> u64 = "nuc_epoch_seconds"
+    fn utc(mut out: [u8]) -> i32 = "nuc_utc_time"
+}
+
+priv struct NucStopped { message: str }
+
+priv fn stop_nuc<T>(message: str) -> T fails { NucStopped } { fail NucStopped { message: message.clone() } }
+
+priv fn absolute_receipt_path(input: str) -> str needs { ReceiptIo, std.sys.Env } fails { NucStopped } {
+    let path = if input.starts_with("~/") { "${std.sys.Env.var("HOME") ?? ""}${input[1..]}" } else { input.clone() }
+    let encoded = std.bytes.of_str(path)
+    let output: Vec<u8> = Vec.filled(4096, 0)
+    let length = ReceiptIo.realpath(encoded.view_of(), mut output.view_of_mut())
+    if length <= 0 { return stop_nuc("Cannot resolve NUC receipt or journal path")? }
+    std.bytes.to_str(output.view_of()[0..length.to_u64()]) ?? stop_nuc("Invalid NUC receipt path")?
+}
+
+priv fn receipt_lock(path: str) -> i32 needs { ReceiptIo } fails { NucStopped } {
+    let encoded = std.bytes.of_str(path)
+    let fd = ReceiptIo.lock(encoded.view_of())
+    if fd < 0 { return stop_nuc("Cannot acquire NUC receipt lock")? }
+    fd
+}
+
+priv fn sync_nuc_receipt(path: str, content: str) needs { ReceiptIo } fails { NucStopped } {
+    let name = std.bytes.of_str(path)
+    let bytes = std.bytes.of_str(content)
+    if ReceiptIo.replace(name.view_of(), bytes.view_of()) != 0 { stop_nuc<()>("Cannot durably replace NUC receipt")? }
+}
+
+priv fn nuc_workflow_output(env: str, key: str, value: str) needs { ReceiptIo, std.sys.Env } fails { NucStopped } {
+    if value.contains("\r") || value.contains("\n") || value.contains("\0") { stop_nuc<()>("Invalid NUC workflow output")? }
+    if std.sys.Env.var(env) is .Some(path) && !path.is_empty() {
+        let name = std.bytes.of_str(path)
+        let content = std.bytes.of_str("$key=$value\n")
+        if ReceiptIo.append(name.view_of(), content.view_of()) != 0 { stop_nuc<()>("Cannot append NUC workflow output")? }
+    }
+}
+
+priv fn shipping_utc() -> str needs { ReceiptIo } fails { NucStopped } {
+    let bytes: Vec<u8> = Vec.filled(32, 0)
+    if ReceiptIo.utc(mut bytes.view_of_mut()) != 20 { return stop_nuc("Cannot read NUC dispatch clock")? }
+    std.bytes.to_str(bytes.view_of()[0..20]) ?? stop_nuc("Invalid NUC dispatch clock")?
+}
+
+priv fn read_nuc_file(path: str) -> str needs { std.sys.Fs } fails { NucStopped } {
+    std.sys.Fs.read_text(path) ?? stop_nuc("Cannot read NUC receipt or workflow evidence")?
+}
+
+priv fn nuc_json(text: str) -> std.json.Value fails { NucStopped } {
+    std.json.Value.parse(text) ?? stop_nuc("Invalid NUC JSON evidence")?
+}
+
+priv fn nuc_field(value: std.json.Value, field: str) -> std.json.Value fails { NucStopped } {
+    value.get(field) ?? stop_nuc("Missing NUC JSON evidence: $field")?
+}
+
+priv fn nuc_text(value: std.json.Value, field: str) -> str fails { NucStopped } {
+    nuc_field(value, field)?.as_str() ?? stop_nuc("Invalid NUC string evidence: $field")?
+}
+
+priv fn nuc_id(value: std.json.Value, field: str) -> u64 fails { NucStopped } {
+    nuc_field(value, field)?.as_u64() ?? stop_nuc("Invalid NUC numeric evidence: $field")?
+}
+
+priv fn patch_nuc_object(original: std.json.Value, patch: std.json.Value) -> std.json.Value fails { NucStopped } {
+    let .Object { keys, values } = original else { return stop_nuc("Invalid NUC receipt object")? }
+    let .Object { keys: additions, values: updates } = patch else { return stop_nuc("Invalid NUC receipt patch")? }
+    let out = std.json.object()
+    for i in 0..keys.len() {
+        if !(patch.get_view(keys[i]) is .Some(_)) { std.json.ObjectBuilder.push(mut out, keys[i], nuc_json(values[i].encode())?) }
+    }
+    for i in 0..additions.len() { std.json.ObjectBuilder.push(mut out, additions[i], nuc_json(updates[i].encode())?) }
+    std.json.ObjectBuilder.finish(move out)
+}

@@ -2,4 +2,5 @@ Package {
     name: "nuc-shipping"
     entry: "nuc_shipping.main"
     test_deps: [Dep { name: "verify", source: .Blood }]
+    ffi: Ffi { symbols: ["nuc_*"], common: Link { c_sources: ["receipt_posix.c"] } }
 }

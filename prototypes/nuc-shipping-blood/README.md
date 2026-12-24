@@ -1,4 +1,25 @@
-# NUC shipping and repair — Blood fixture candidate
+# NUC shipping and repair — unswitched Blood runtime
+
+**Cutover status:** no workflow or host changes. The native package handles
+shipping (`shipping --receipt PATH request|reconcile`) and repair (`repair
+propose|release|escalate|replay`). The original Python scripts are independent
+oracles and rollback. The Python adapter checkpoint is migration-test material,
+not an Actions entrypoint.
+
+Build locally with `nix build --offline --impure --no-link --print-out-paths
+--file prototypes/nuc-shipping-blood/default.nix`. The package pins curl, its CA
+bundle, and the shell used only to replay fixed probe literals. HTTP credentials
+are passed through curl's stdin, not its command line. The production entry
+refuses test endpoint overrides; source builds permit only loopback endpoints.
+The `loopbackTest` package argument enables the same pinned curl and CA for
+local certificate tests. Do not use that package in Actions.
+
+Repair writers require `NUC_REPAIR_JOURNAL_DIR` to name an existing caller-owned
+private directory. Reuse that directory across process re-entry. An interrupted
+send is terminal-unknown and reports its key; a confirmed send can resume from
+readback, not resend. Replay needs no journal and cannot publish or dispatch.
+`replay-workflow.diff` proposes only the manual replay change; it is not applied.
+The unchanged replay line is `run: python3 scripts/nuc_repair.py replay`.
 
 This is a side-by-side candidate, **not** a deployment entrypoint. The existing
 Python CLIs and Actions workflows remain unchanged. The Blood executable reads
@@ -93,13 +114,16 @@ and incomplete evidence cases.
 
 ## Parity limits
 
-- The fixture CLI is not a drop-in production replacement: it cannot take a
-  live receipt path or write GitHub Actions environment or output files.
-  Authenticated GitHub and OIDC/Incident Pi calls, workflow integration, and
-  real host polling are not qualified. There is no historical network fetch;
-  replay models fixed synthetic results from caller-supplied evidence. Public
-  invocations use fresh temp roots; restart tests use the same disposable journal
-  in separate processes.
+- Native HTTP tests use synthetic GitHub, OIDC, and Incident Pi endpoints and
+  throwaway receipts. They cover restart after lost responses, signed log redirects
+  without bearer forwarding, certificate rejection, proposal and escalation output,
+  and CAS publication with child readback. Real services, the Actions runner, and
+  real host polling are not qualified. The fixture-only Python CLI remains separate
+  from the native candidate.
+- A local journal does not fence writes on a fresh Actions runner. Before writer
+  cutover, choose a shared conditional claim store, server-owned idempotency keys,
+  or a persistent trusted runner with protected storage. No cross-runner approach
+  is selected here.
 - Service admission compares Nix parse output only after binding the proposal
   to the failed deployment and reconstructing the allowlisted edit. It returns
   the owner's bytes, not the parser's representation or the proposed text.

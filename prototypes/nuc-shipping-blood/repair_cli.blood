@@ -64,7 +64,9 @@ priv fn plan_repair_command(input: RepairFixture, raw: std.json.Cursor) -> Repai
 @derive(Copy, std.Json)
 priv struct ProbeReplayCase { attempted: u64, exit_code: u64 }
 @derive(std.Json)
-priv struct ProbeReplayReply { action: str, diagnostic: str = "", cases: Vec<ProbeReplayCase> = [] }
+priv struct ProbeReplayReply {
+    action: str, diagnostic: str = "", cases: Vec<ProbeReplayCase> = [], known_bad: str = "", known_good: str = "",
+}
 
 // Model the allowlisted fragment on constant synthetic endpoint results, with no shell.
 priv fn replay_probe_control_flow(readonly_status: bool, gatus: u64, monitor: u64) -> ProbeReplayCase {
@@ -82,6 +84,7 @@ priv fn replay_fixture_probe(input: RepairFixture, raw: std.json.Cursor) -> Prob
         parent: input.source.clone(), current: admit.source.clone() }) {
         return .{ action: "refuse", diagnostic: "Restore failed" }
     }
-    .{ action: "replayed", cases: [replay_probe_control_flow(true, 0, 0), replay_probe_control_flow(false, 0, 0),
+    .{ action: "replayed", known_bad: PROBE_GOOD.replace("probe_rc", "status"), known_good: PROBE_GOOD,
+        cases: [replay_probe_control_flow(true, 0, 0), replay_probe_control_flow(false, 0, 0),
         replay_probe_control_flow(false, 22, 0), replay_probe_control_flow(false, 0, 22)] }
 }

@@ -1,0 +1,152 @@
+namespace nuc_shipping
+
+priv fn repair_command_plan(document: std.json.Value) -> RepairCommandPlan needs { std.sys.Process } fails { NucStopped } {
+    let bytes = std.bytes.of_str(document.encode())
+    let raw = std.json.Cursor.new(bytes.view_of())
+    plan_repair_command(parse_nuc_value<RepairFixture>(document)?, raw) ?? stop_nuc("Incomplete repair command evidence")?
+}
+
+priv const PINNED_BASH: str = "/bin/bash"
+
+priv fn native_replay_probe(admitted: std.json.Value) needs { std.sys.Process, std.sys.Stdio } fails { NucStopped } {
+    let bytes = std.bytes.of_str(admitted.encode())
+    let reply = replay_fixture_probe(parse_nuc_value<RepairFixture>(admitted)?, std.json.Cursor.new(bytes.view_of())) ?? stop_nuc<ProbeReplayReply>("Incomplete historical probe evidence")?
+    if reply.action != "replayed" { stop_nuc<()>(reply.diagnostic)? }
+    let setup = "readonly status=0; n=0; fail=$$1; curl() { n=$$((n+1)); echo \"$$n\"; if (( n == fail )); then return 22; fi; }\n"
+    let bad_script = "$setup${reply.known_bad}"
+    let good_script = "$setup${reply.known_good}"
+    for i in 0..4 {
+        let command = std.sys.command(PINNED_BASH)
+        let fault = match i { 2 => "1", 3 => "2", _ => "0" }
+        command.args = ["-ec", if i == 0 { bad_script.clone() } else { good_script.clone() }, "probe", fault]
+        command.env = .Some(["PATH=/nonexistent"])
+        command.timeout_ns = 5000000000
+        command.stderr = .Null
+        let result = std.sys.Process.run_status(command) ?? stop_nuc<std.sys.Output>("Cannot run fixed probe replay")?
+        if !(result.status is .Code { code } && code.to_u64() == reply.cases[i].exit_code) ||
+            result.stdout != (if i == 0 { "" } else { "1\n2\n" }) { stop_nuc<()>("Unexpected probe behavior")? }
+    }
+    nuc_print("Historical failure reproduced; live proposal verified both probes and each failure; source restored in memory")?
+}
+
+priv fn repair_doc_set(mut document: std.json.Value, patch: str) fails { NucStopped } {
+    document = patch_nuc_object(document, nuc_json(patch)?)?
+}
+
+priv fn service_source_evidence(http: NucHttp, mut document: std.json.Value, run: RepairRun, run_json: std.json.Value, jobs: RepairJobs) needs { std.sys.Process, std.sys.Env, std.sys.Clock } fails { NucStopped } {
+    let observed = match repair_failure_observation(run.path, jobs) {
+        .Ok(value) => value.clone(), .Err(reason) => stop_nuc<str>(reason)?,
+    }
+    if observed == "ci-gate-failure" { stop_nuc<()>("CI gate failed before host access; service repair is not applicable")? }
+    let logged = repair_api_jobs(http, run_json, "failure", 30)?
+    let observation = match repair_failure_observation(run.path, logged) {
+        .Ok(value) => value.clone(), .Err(reason) => stop_nuc<str>(reason)?,
+    }
+    let commit = repair_api_read(http, "$REPAIR_API/commits/${run.head_sha}")?
+    let paths = nuc_field(commit, "files")?
+    if !paths.is_array() || paths.len() >= 300 { stop_nuc<()>("Incomplete source selection evidence")? }
+    let selected = match observation {
+        "protected-gatus-change" => NUC_HOST_SOURCE, "absent-serial-device" => NUC_VOICE_SOURCE, _ => "",
+    }
+    let files: Vec<ServiceFixtureFile> = []
+    if !selected.is_empty() {
+        let source = repair_api_source(http, run.head_sha, selected)?
+        repair_doc_set(mut document, "{\"known_source\":${std.json.encode(source)}}")?
+    }
+    for i in 0..paths.len() {
+        let file = paths.at(i) ?? stop_nuc<std.json.Value>("Incomplete source selection evidence")?
+        let path = nuc_text(file, "filename")?
+        let status = nuc_text(file, "status")?
+        if status == "removed" || !(path == NUC_HOST_SOURCE || path == NUC_VOICE_SOURCE || public_service_path(path)) { continue }
+        let source = repair_api_source(http, run.head_sha, path)?
+        files.push(.{ path, status, source })
+    }
+    repair_doc_set(mut document, "{\"files\":${std.json.encode(files)},\"jobs\":${std.json.encode(logged)}}")?
+}
+
+priv fn populate_repair_evidence(http: NucHttp, command: str, mut document: std.json.Value, run: RepairRun, run_json: std.json.Value) needs { std.sys.Process, std.sys.Env, std.sys.Clock, ReceiptIo } fails { NucStopped } {
+    if !exact_revision(run.head_sha) { stop_nuc<()>("Disabled or stale deployment")? }
+    let main = if command == "replay" { run.head_sha.clone() } else { repair_api_head(http)? }
+    let jobs = repair_api_jobs(http, run_json, "", 30)?
+    let failed: Vec<str> = []
+    for job in jobs.jobs { for step in job.steps { if step.conclusion == "failure" { failed.push(step.name.clone()) } } }
+    if command == "propose" {
+        if failed == [HEALTH_STEP] {
+            let signature = try { health_failure_signature(repair_api_jobs(http, run_json, "health", 30)?) } catch {
+                NucStopped { .. } => "HA post-activation checks",
+            }
+            nuc_workflow_output("GITHUB_ENV", "NUC_FAILURE_SIGNATURE", signature)?
+        } else if failed.len() == 1 {
+            let signature = known_repair_signature(failed[0])
+            if !signature.is_empty() { nuc_workflow_output("GITHUB_ENV", "NUC_FAILURE_SIGNATURE", signature)? }
+            if signature.starts_with("HA ") { stop_nuc<()>("HA operation failed; automatic Nix service repair is not applicable")? }
+        }
+        if repair_failure_observation(run.path, jobs) is .Ok(observation) && observation == "ci-gate-failure" {
+            stop_nuc<()>("CI gate failed before host access; service repair is not applicable")?
+        }
+    }
+    let source = repair_api_source(http, run.head_sha, DEPLOY_WORKFLOW)?
+    repair_doc_set(mut document, "{\"main\":\"$main\",\"failed\":${std.json.encode(failed)},\"source\":${std.json.encode(source)}}")?
+    let sandbox = command == "release" && nuc_text(nuc_field(document, "proposal")?, "fix")? == "sandbox"
+    if sandbox || (command == "propose" && !(failed == [HEALTH_STEP] && source.contains("            status=0\n"))) {
+        service_source_evidence(http, mut document, run, run_json, jobs)?
+    }
+}
+
+priv fn native_repair(http: NucHttp, command: str) needs { ReceiptIo, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { NucStopped } {
+    let root = if command == "replay" { "" } else { repair_journal_root()? }
+    let event = if command == "replay" { std.json.Value.Null } else {
+        let path = std.sys.Env.var("GITHUB_EVENT_PATH") ?? ""
+        nuc_field(nuc_json(read_nuc_file(path)?)?, "workflow_run")?
+    }
+    let document = nuc_json("{\"command\":\"$command\",\"event\":${event.encode()}}")?
+    if command == "escalate" {
+        let signature = std.sys.Env.var("NUC_FAILURE_SIGNATURE") ?? ""
+        repair_doc_set(mut document, "{\"signature\":${std.json.encode(signature)}}")?
+        let plan = repair_command_plan(document)?
+        if plan.action != "escalate" { stop_nuc<()>(plan.diagnostic)? }
+        let payload = "{\"action\":\"escalate\",\"run\":${plan.run_id},\"attempt\":${plan.attempt},\"base\":\"${plan.sha}\""
+        if !signature.is_empty() { payload.push(",\"signature\":${std.json.encode(signature)}") }
+        payload.push("}")
+        let _ = repair_notice_live(http, root, .{ run: plan.run_id, attempt: plan.attempt, operation: "notice-escalate", sha: plan.sha.clone() }, "escalate", payload)?
+        return
+    }
+    let endpoint = if command == "replay" { "$REPAIR_API/actions/runs/50195390989/attempts/1" }
+        else { "$REPAIR_API/actions/runs/${nuc_id(event, "id")?}" }
+    let run_json = repair_api_read(http, endpoint)?
+    let run = parse_nuc_value<RepairRun>(run_json)?
+    repair_doc_set(mut document, "{\"run\":${run_json.encode()}}")?
+    if command != "replay" && run.run_attempt != nuc_id(event, "run_attempt")? {
+        if run.conclusion == "success" {
+            let passed = repair_jobs_passed(repair_api_jobs(http, run_json, "", 30)?)
+            repair_doc_set(mut document, "{\"passed\":${std.json.encode(passed)}}")?
+        }
+        let plan = repair_command_plan(document)?
+        if plan.action != "dismiss" { stop_nuc<()>(plan.diagnostic)? }
+        nuc_print(plan.diagnostic)?
+        return
+    }
+    let proposal_path = "${std.sys.Env.var("RUNNER_TEMP") ?? ""}/proposal.json"
+    if command == "release" {
+        let proposal = nuc_json(read_nuc_file(proposal_path)?)?
+        repair_doc_set(mut document, "{\"proposal\":${proposal.encode()}}")?
+        native_repair_release(http, root, run, run_json, document)?
+        return
+    }
+    populate_repair_evidence(http, command, mut document, run, run_json)?
+    let plan = repair_command_plan(document)?
+    if plan.action == "refuse" { stop_nuc<()>(plan.diagnostic)? }
+    let payload = "{\"action\":${std.json.encode(plan.action)},\"run\":${plan.run_id},\"attempt\":${plan.attempt},\"base\":\"${plan.sha}\""
+    if plan.action == "sandbox" {
+        payload.push(",\"scope\":${std.json.encode(ServiceScope { path: plan.path.clone(), source: plan.source.clone(), observation: plan.observation.clone() })}")
+    }
+    payload.push("}")
+    let proposal = repair_notice_live(http, root, .{ run: plan.run_id, attempt: plan.attempt, operation: "notice-${plan.action}", sha: plan.sha.clone() }, plan.action, payload)?
+    repair_doc_set(mut document, "{\"command\":${std.json.encode(plan.admission)},\"proposal\":${proposal.encode()}}")?
+    if command == "replay" { native_replay_probe(document)?; return }
+    let admitted = repair_fixture_turn(document.encode()) ?? stop_nuc<RepairFixtureReply>("Incomplete proposal evidence")?
+    if admitted.action != "admit" { stop_nuc<()>(admitted.diagnostic)? }
+    if proposal_path == "/proposal.json" { stop_nuc<()>("RUNNER_TEMP is required to write the proposal")? }
+    sync_nuc_receipt(proposal_path, "${proposal.encode()}\n")?
+    nuc_workflow_output("GITHUB_OUTPUT", "fix", nuc_text(proposal, "fix")?)?
+}

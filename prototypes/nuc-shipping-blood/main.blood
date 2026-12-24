@@ -1,6 +1,9 @@
 namespace nuc_shipping
 
-// Stdio and a fixed offline parse-only subprocess are the only external effects.
+// The Nix build flips this constant. Source builds are confined to fake loopback HTTP.
+priv const NUC_LOOPBACK_BUILD: bool = true
+
+// Read a disposable fixture, not production input or credentials.
 priv fn fixture_input() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     let bytes = std.bytes.Bytes.new()
     while std.sys.Stdio.read_in(mut bytes)? > 0 {}
@@ -12,6 +15,14 @@ pub fn main() -> u8 {
         try {
             let args = std.os.args()
             let mode = args.get_cloned(0) ?? ""
+            if mode == "shipping" {
+                let shipping_args: Vec<str> = []
+                for i in 1..args.len() { shipping_args.push(args[i].clone()) }
+                provide { ReceiptIo } { return run_native_shipping(shipping_args, NUC_LOOPBACK_BUILD) }
+            }
+            if mode == "repair" {
+                provide { ReceiptIo } { return run_native_repair(args, NUC_LOOPBACK_BUILD) }
+            }
             let modes: Vec<str> = ["shipping-fixture", "repair-fixture", "release-fixture", "poll-fixture", "repair-command", "replay-probe-fixture"]
             if args.len() != 1 || !modes.contains(mode) {
                 std.sys.Stdio.eprintln("Usage: nuc-shipping-fixture shipping-fixture|repair-fixture|release-fixture|poll-fixture|repair-command|replay-probe-fixture < disposable.json")

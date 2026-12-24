@@ -1,0 +1,122 @@
+namespace nuc_shipping
+
+priv const REPAIR_API: str = "repos/edmundmiller/dotfiles"
+
+priv fn repair_api_json(http: NucHttp, path: str, body: Option<str>, budget: u64) -> std.json.Value needs { std.sys.Process, std.sys.Env } fails { NucStopped } {
+    nuc_json(github_response(http, path, body, budget)?.body)?
+}
+
+priv fn repair_api_read(http: NucHttp, path: str) -> std.json.Value needs { std.sys.Process, std.sys.Env } fails { NucStopped } {
+    repair_api_json(http, path, .None, 30)?
+}
+
+priv fn repair_api_head(http: NucHttp) -> str needs { std.sys.Process, std.sys.Env } fails { NucStopped } {
+    let sha = nuc_text(nuc_field(repair_api_read(http, "$REPAIR_API/git/ref/heads/main")?, "object")?, "sha")?
+    if !exact_revision(sha) { return stop_nuc("Invalid repair head evidence")? }
+    move sha
+}
+
+priv fn repair_api_source(http: NucHttp, sha: str, path: str) -> str needs { std.sys.Process, std.sys.Env } fails { NucStopped } {
+    let records = ".github/incident-pi-repairs/"
+    if !exact_revision(sha) || !(path == DEPLOY_WORKFLOW || path == NUC_HOST_SOURCE || path == NUC_VOICE_SOURCE ||
+        public_service_path(path) || (path.starts_with(records) && path.ends_with(".json") &&
+        ascii_service_name(path[records.len()..path.len()-5]))) { return stop_nuc("Invalid repair source path or revision")? }
+    let result = repair_api_read(http, "$REPAIR_API/contents/$path?ref=$sha")?
+    let encoded = nuc_text(result, "content")?.replace("\n", "").replace("\r", "")
+    let bytes = std.bytes.of_str(encoded)
+    let decoded = std.enc.base64_decode_vec(bytes.view_of(), .Standard) ?? stop_nuc("Invalid repair source encoding")?
+    std.bytes.to_str(decoded.view_of()) ?? stop_nuc("Invalid repair source encoding")?
+}
+
+priv fn repair_api_log(http: NucHttp, id: u64, seconds: u64) -> str needs { std.sys.Process, std.sys.Env, std.sys.Clock } fails { NucStopped } {
+    let start = std.sys.Clock.now()
+    let url = "${http.github}/$REPAIR_API/actions/jobs/$id/logs"
+    let reply = nuc_http_request(http, .{ url, token: github_bearer()?, seconds, limit: 4000000 }) ?? stop_nuc<NucHttpReply>("Cannot fetch job $id log; details suppressed")?
+    if reply.status == 200 { return reply.body.clone() }
+    if reply.status == 302 {
+        let signed = nuc_http_header(reply, "location")
+        let host = (signed.split("/")).get_cloned(2) ?? ""
+        let allowed = if http.testing { signed.starts_with("${http.github}/") } else {
+            signed.starts_with("https://") && !host.contains("@") && !host.contains(":") && !host.contains("\\") && !signed.contains("#") &&
+                (host.ends_with(".actions.githubusercontent.com") || host.ends_with(".blob.core.windows.net"))
+        }
+        let elapsed = (std.sys.Clock.now() - start + 999999999) / 1000000000
+        if allowed && elapsed < seconds {
+            let redirected = nuc_http_request(http, .{ url: signed.clone(), seconds: seconds - elapsed, limit: 4000000 }) ?? stop_nuc<NucHttpReply>("Cannot fetch job $id log; details suppressed")?
+            if redirected.status == 200 { return redirected.body.clone() }
+        }
+    }
+    stop_nuc("Cannot fetch job $id log; details suppressed")?
+}
+
+priv fn repair_api_jobs(http: NucHttp, run: std.json.Value, logs: str, budget: u64) -> RepairJobs needs { std.sys.Process, std.sys.Env, std.sys.Clock } fails { NucStopped } {
+    let id = nuc_id(run, "id")?
+    let attempt = nuc_id(run, "run_attempt")?
+    let start = std.sys.Clock.now()
+    let response = repair_api_json(http, "$REPAIR_API/actions/runs/$id/attempts/$attempt/jobs?per_page=100", .None, budget)?
+    let bundle = parse_nuc_value<RepairJobs>(response)?
+    if bundle.total_count != bundle.jobs.len() { return stop_nuc("Incomplete run evidence")? }
+    if !logs.is_empty() {
+        let raw = nuc_field(response, "jobs")?
+        for i in 0..bundle.jobs.len() {
+            let job = bundle.jobs[i]
+            let selected = if logs == "health" { repair_job_step(job, HEALTH_STEP, "failure") }
+                else { job.conclusion == "failure" || repair_job_step(job, ACTIVATION_STEP, "started") }
+            if selected {
+                let remaining = (std.sys.Clock.now() - start) / 1000000000
+                if remaining >= budget { return stop_nuc("NUC job evidence timed out")? }
+                let evidence = raw.at(i) ?? stop_nuc<std.json.Value>("Incomplete NUC job evidence")?
+                bundle.jobs[i].log = repair_api_log(http, nuc_id(evidence, "id")?, budget - remaining)?
+            }
+        }
+    }
+    move bundle
+}
+
+priv fn repair_job_step(job: RepairJob, name: str, conclusion: str) -> bool {
+    for step in job.steps {
+        if step.name == name && (step.conclusion == conclusion || (conclusion == "started" && step.conclusion != "skipped")) { return true }
+    }
+    false
+}
+
+priv fn health_failure_signature(jobs: RepairJobs) -> str {
+    let fallback = "HA post-activation checks"
+    let count = 0u64
+    let selected = ""
+    for job in jobs.jobs {
+        if repair_job_step(job, HEALTH_STEP, "failure") { count += 1; selected = job.log.clone() }
+    }
+    if count != 1 { return fallback }
+    let names: Vec<str> = []
+    let codes: Vec<str> = []
+    for line in selected.split("\n") {
+        let text = if line.ends_with("\r") { line[0..line.len()-1].clone() } else { line.clone() }
+        let fields = text.split(" ")
+        if fields.len() != 4 || !fields[0].ends_with("Z") || fields[2] != "HTTP" || fields[3].len() != 3 { continue }
+        if fields[1] != "gatus:8084" && fields[1] != "ha-monitor:8124" { continue }
+        let digits = true
+        for c in fields[3].chars() { if c < '0' || c > '9' { digits = false } }
+        if digits { names.push(fields[1].clone()); codes.push(fields[3].clone()) }
+    }
+    if names != ["gatus:8084", "ha-monitor:8124"] { return fallback }
+    if codes[0] == "200" && (codes[1] == "000" || codes[1] >= "400") {
+        return if codes[1] == "503" { "HA monitor HTTP 503" } else { "HA monitor health check" }
+    }
+    if codes[1] == "200" && (codes[0] == "000" || codes[0] >= "400") { return "Gatus health check" }
+    fallback
+}
+
+priv fn repair_notice_token(http: NucHttp, body: str) -> str needs { std.sys.Env, std.sys.Process } fails { NucStopped } {
+    let original = std.sys.Env.var("ACTIONS_ID_TOKEN_REQUEST_URL") ?? ""
+    let token = std.sys.Env.var("ACTIONS_ID_TOKEN_REQUEST_TOKEN") ?? ""
+    let authority = (original.split("/")).get_cloned(2) ?? ""
+    if authority.is_empty() || authority.contains("@") || authority.contains("\\") || token.is_empty() || original.contains("#") { return stop_nuc("Actions OIDC token unavailable")? }
+    let delim = if original.contains("?") { "&" } else { "?" }
+    let reply = nuc_http_request(http, .{ url: "$original${delim}audience=incident-pi%3A${repair_source_digest(body, 32)}",
+        token, seconds: 15, limit: 64001 }) ?? stop_nuc<NucHttpReply>("Actions OIDC token unavailable")?
+    if reply.status != 200 { return stop_nuc("Actions OIDC token unavailable")? }
+    let value = nuc_text(nuc_json(reply.body)?, "value") ?? stop_nuc<str>("Actions OIDC token unavailable")?
+    if value.is_empty() { return stop_nuc("Actions OIDC token unavailable")? }
+    move value
+}

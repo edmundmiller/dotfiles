@@ -1,0 +1,40 @@
+namespace nuc_shipping
+
+priv fn nuc_print(line: str) needs { std.sys.Stdio } fails { NucStopped } {
+    let data = std.bytes.of_str("$line\n")
+    std.sys.Stdio.write_out(data.view_of()) ?? stop_nuc<()>("Cannot write NUC CLI output")?
+}
+
+priv fn run_native_shipping(args: Vec<str>, testing: bool) -> u8 needs { ReceiptIo, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if args.contains("--help") || args.contains("-h") { return nuc_help(SHIPPING_USAGE) }
+    let .Some(request) = parse_shipping_arguments(args) else { std.sys.Stdio.eprintln(SHIPPING_USAGE); return 2 }
+    try {
+        let http = nuc_http_transport(testing)?
+        let crash = testing && std.sys.Env.var("NUC_TEST_INTERRUPT_CLAIM") == .Some("1")
+        nuc_print(native_shipping(http, request, crash)?)?
+        0
+    } catch {
+        NucStopped { message } => { std.sys.Stdio.eprintln("NUC shipping stopped: $message"); 1 },
+    }
+}
+
+priv fn nuc_help(usage: str) -> u8 needs { std.sys.Stdio } {
+    try { nuc_print(usage)?; 0 } catch { NucStopped { .. } => 1 }
+}
+
+priv const REPAIR_USAGE: str = "Usage: nuc-repair propose|release|escalate|replay"
+
+priv fn run_native_repair(args: Vec<str>, testing: bool) -> u8 needs { ReceiptIo, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    let command = args.get_cloned(1) ?? ""
+    if command == "--help" || command == "-h" { return nuc_help(REPAIR_USAGE) }
+    if args.len() != 2 || (command != "propose" && command != "release" && command != "escalate" && command != "replay") {
+        std.sys.Stdio.eprintln(REPAIR_USAGE)
+        return 2
+    }
+    try {
+        native_repair(nuc_http_transport(testing)?, command)?
+        0
+    } catch {
+        NucStopped { message } => { std.sys.Stdio.eprintln("NUC repair stopped: $message"); 1 },
+    }
+}

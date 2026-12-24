@@ -1,0 +1,19 @@
+diff --git a/.github/workflows/nuc-repair.yml b/.github/workflows/nuc-repair.yml
+--- a/.github/workflows/nuc-repair.yml
++++ b/.github/workflows/nuc-repair.yml
+@@ -30,10 +30,13 @@ jobs:
+         with:
+           persist-credentials: false
+       - uses: DeterminateSystems/nix-installer-action@2cb76beab460be7e44442c7ebdcbc30b638416df
+-        if: github.event_name == 'workflow_run'
++      - name: Build the Blood replay candidate from public inputs
++        if: github.event_name == 'workflow_dispatch'
++        shell: bash
++        run: nix build --impure --out-link "$RUNNER_TEMP/nuc-replay" --file prototypes/nuc-shipping-blood/default.nix
+       - name: Replay the isolated probe failure and restore its source
+         if: github.event_name == 'workflow_dispatch'
+-        run: python3 scripts/nuc_repair.py replay
++        run: '"$RUNNER_TEMP/nuc-replay/bin/nuc-runtime" repair replay'
+       - name: Attempt one scoped source repair before escalation
+         if: github.event_name == 'workflow_run'
+         id: proposal

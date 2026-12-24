@@ -38,7 +38,7 @@ def blood_fixture_turn(mode, document):
     result = subprocess.run(
         [FIXTURE_BINARY, mode], input=json.dumps(document), text=True,
         # Service admission can make three parse-only calls, each with a 10 s cap.
-        capture_output=True, timeout=35, check=False,
+        capture_output=True, timeout=35, check=False, env={"PATH": os.environ.get("PATH", os.defpath)},
     )
     if result.returncode:
         raise ValueError(result.stderr.strip() or "NUC fixture decision process failed")
@@ -52,6 +52,9 @@ class RecordedTransport:
         self.root = root
         self.responses = responses
         self.now = 0
+
+    def claim_time(self):
+        return self.responses["clock"]
 
     def call(self, method, endpoint, payload=None):
         key = ("dispatch" if method == "POST" else "actor" if endpoint == "user" else
@@ -87,11 +90,15 @@ class RecordedTransport:
 
 def run_shipping_fixture(root, command, request, transport):
     """Serialize one delivery; apply each Blood patch before its next effect."""
-    path = root / "receipt.json"
+    return run_shipping_receipt(root / "receipt.json", command, request, transport)
+
+
+def run_shipping_receipt(path, command, request, transport):
+    """Drive Blood against an existing receipt and an injected transport."""
     try:
         if command not in {"request", "reconcile"}:
             raise ValueError("Unknown NUC shipping fixture command")
-        with (root / "receipt.json.shipping-lock").open("a") as lock:
+        with path.with_suffix(path.suffix + ".shipping-lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             receipt = json.loads(path.read_text())
 
@@ -116,7 +123,7 @@ def run_shipping_fixture(root, command, request, transport):
                 actor = transport.call("GET", response["lookup"])
                 response = turn("identify", actor=actor)
                 main = transport.call("GET", response["lookup"])
-                response = turn("claim", actor=actor, main=main, clock=transport.responses["clock"])
+                response = turn("claim", actor=actor, main=main, clock=transport.claim_time())
                 if response["action"] != "sync_claim_then_dispatch_fixture":
                     raise ValueError("NUC fixture claim did not authorize a dispatch")
                 # The only writer follows the fresh durable claim, and has no retry path.

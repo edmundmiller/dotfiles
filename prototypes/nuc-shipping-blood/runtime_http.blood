@@ -1,0 +1,124 @@
+namespace nuc_shipping
+
+// Substituted by the replay package with Nix store paths. The unprovisioned
+// source build uses system curl only for local fixtures.
+priv const PINNED_CURL: str = "/__nuc_curl_unprovisioned"
+priv const PINNED_CA: str = "/__nuc_ca_unprovisioned"
+priv struct NucHttp { testing: bool, github: str, incident: str }
+priv struct NucHttpRequest { url: str, token: str = "", body: Option<str> = .None, seconds: u64 = 30, limit: u64 = 8000000 }
+priv struct NucHttpReply { status: u64, headers: str, body: str }
+
+priv fn loopback_http_origin(url: str) -> bool {
+    let prefix = if url.starts_with("http://127.0.0.1:") { "http://127.0.0.1:" }
+                 else if url.starts_with("https://127.0.0.1:") { "https://127.0.0.1:" }
+                 else { return false }
+    let port = url[prefix.len()..]
+    if port.is_empty() { return false }
+    for c in port.chars() { if c < '0' || c > '9' { return false } }
+    let number = std.text.parse_u64(port) ?? 0
+    number > 0 && number <= 65535
+}
+
+priv fn nuc_http_transport(testing: bool) -> NucHttp needs { std.sys.Env } fails { NucStopped } {
+    let github_override = std.sys.Env.var("NUC_TEST_GITHUB_API")
+    let incident_override = std.sys.Env.var("NUC_TEST_INCIDENT_API")
+    if !testing {
+        if github_override is .Some(_) || incident_override is .Some(_) { return stop_nuc("Test HTTP override is unavailable in the production entrypoint")? }
+        return .{ testing: false, github: "https://api.github.com", incident: "https://family-ops-issues-dispatcher.edmund-a-miller.workers.dev" }
+    }
+    let github = github_override ?? ""
+    let incident = incident_override ?? ""
+    if !loopback_http_origin(github) || (!incident.is_empty() && !loopback_http_origin(incident)) {
+        return stop_nuc("Test HTTP transport requires loopback origins")?
+    }
+    .{ testing: true, github: move github, incident: move incident }
+}
+
+priv fn curl_config_value(value: str) -> str fails { NucStopped } {
+    if value.contains("\r") || value.contains("\n") || value.contains("\0") { return stop_nuc("Invalid curl configuration value")? }
+    let escaped = value.replace("\\", "\\\\").replace("\"", "\\\"")
+    "\"$escaped\""
+}
+
+priv fn nuc_curl_output(request: NucHttpRequest, testing: bool) -> str needs { std.sys.Process } fails { NucStopped } {
+    let pinned = PINNED_CURL.starts_with("/nix/store/")
+    let command = std.sys.command(if testing && !pinned { "/usr/bin/curl" } else { PINNED_CURL })
+    let protocol = if testing && request.url.starts_with("http://") { "=http" } else { "=https" }
+    command.args = ["-q", "--config", "-", "--silent", "--include", "--globoff", "--user-agent", "dotfiles-nuc-blood/1.0", "--noproxy", "*", "--proto", protocol,
+                    "--max-time", "${request.seconds}", "--max-filesize", "${request.limit}", "--write-out", "\n%{http_code}"]
+    if !testing || pinned { command.args.push("--cacert"); command.args.push(PINNED_CA.clone()) }
+    command.env = .Some([])
+    command.stderr = .Null
+    command.timeout_ns = (request.seconds + 2) * 1000000000
+    let config = "url = ${curl_config_value(request.url)?}\nheader = \"Accept: application/vnd.github+json\"\n"
+    if !request.token.is_empty() { config.push("header = ${curl_config_value("Authorization: Bearer ${request.token}")?}\n") }
+    if request.body is .Some(data) {
+        config.push("header = \"Content-Type: application/json\"\nheader = \"Expect:\"\ndata-binary = ${curl_config_value(data)?}\n")
+    }
+    let input = std.bytes.of_str(config)
+    std.sys.Process.ignore_sigpipe()
+    let child = try { std.sys.spawn_stdin(command)? } catch {
+        std.sys.IoError { .. } => return stop_nuc("HTTP transport unavailable")?,
+    }
+    let bytes = std.bytes.Bytes.new()
+    try {
+        std.sys.PipeChild.write_all(mut child, input.view_of())?
+        std.sys.PipeChild.close_stdin(mut child)
+        while std.sys.PipeChild.read_some(mut child, mut bytes)? > 0 {
+            if bytes.len() > request.limit + 131072 {
+                std.sys.PipeChild.abort(move child)
+                return stop_nuc("HTTP response exceeds evidence limit")?
+            }
+        }
+    } catch {
+        std.sys.IoError { .. } => { std.sys.PipeChild.abort(move child); return stop_nuc("HTTP response unavailable")? },
+        _ => ?,
+    }
+    let status = std.sys.PipeChild.close_exit(move child) ?? stop_nuc("HTTP response unavailable")?
+    match status {
+        .Code { code: 0 } => {},
+        .Code { code: 5 | 6 | 7 | 35 | 60 } => return stop_nuc("HTTP connection or certificate verification failed before send")?,
+        _ => return stop_nuc("HTTP response unavailable")?,
+    }
+    bytes.to_str() ?? stop_nuc("Invalid HTTP response encoding")?
+}
+
+priv fn nuc_http_request(http: NucHttp, request: NucHttpRequest) -> NucHttpReply needs { std.sys.Process } fails { NucStopped } {
+    if http.testing {
+        if !request.url.starts_with("${http.github}/") && (http.incident.is_empty() || !request.url.starts_with("${http.incident}/")) {
+            return stop_nuc("Test HTTP target is not a configured loopback origin")?
+        }
+    } else if !request.url.starts_with("https://") { return stop_nuc("NUC HTTP requires HTTPS")? }
+    let raw = nuc_curl_output(request, http.testing)?
+    if raw.len() < 4 || raw.byte(raw.len() - 4) != 10 { return stop_nuc("Missing HTTP status")? }
+    let status = std.text.parse_u64(raw[raw.len()-3..]) ?? 0
+    if status < 200 || status > 599 { return stop_nuc("Missing final HTTP status")? }
+    let content = raw[0..raw.len()-4].clone()
+    let block = content.split_once("\r\n\r\n") ?? stop_nuc("Incomplete HTTP headers")?
+    if !block.before.starts_with("HTTP/") || block.after.len() > request.limit { return stop_nuc("Invalid HTTP evidence")? }
+    .{ status, headers: block.before.clone(), body: block.after.clone() }
+}
+
+priv fn nuc_http_header(reply: NucHttpReply, key: str) -> str {
+    for line in reply.headers.split("\r\n") {
+        let header = line.split_once(":") ?? .{ before: "", after: "" }
+        if header.before.lower() == key { return header.after.trim().clone() }
+    }
+    ""
+}
+
+priv fn github_bearer() -> str needs { std.sys.Env } fails { NucStopped } {
+    let primary = std.sys.Env.var("GH_TOKEN") ?? ""
+    let token = if primary.is_empty() { std.sys.Env.var("GITHUB_TOKEN") ?? "" } else { primary.clone() }
+    if token.is_empty() { return stop_nuc("GitHub authorization unavailable")? }
+    move token
+}
+
+priv fn github_response(http: NucHttp, endpoint: str, body: Option<str>, seconds: u64) -> NucHttpReply needs { std.sys.Process, std.sys.Env } fails { NucStopped } {
+    let reply = nuc_http_request(http, .{ url: "${http.github}/$endpoint", token: github_bearer()?, body: if body is .Some(text) { .Some(text.clone()) } else { .None }, seconds })?
+    // GitHub reads, GraphQL and dispatch-with-details return 200; the
+    // shipping dispatch without requested details returns 204.
+    let expected = if endpoint.ends_with("/dispatches") && body is .Some(payload) && !payload.contains("\"return_run_details\":true") { 204 } else { 200 }
+    if reply.status != expected { return stop_nuc("GitHub HTTP ${reply.status}; expected $expected")? }
+    move reply
+}
