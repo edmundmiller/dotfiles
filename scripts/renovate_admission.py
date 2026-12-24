@@ -45,7 +45,7 @@ def isolated_env():
     }}
 
 
-def tools():
+def tools(base):
     expression = '''let
       f = builtins.getFlake (toString ./.);
       system = builtins.currentSystem;
@@ -53,9 +53,16 @@ def tools():
     in p.buildEnv { name = "renovate-types-tools";
       paths = [ p.bun p.deadnix p.nixfmt f.inputs.bun2nix.packages.${system}.bun2nix ]; }
     '''
-    return Path(run("nix", "--accept-flake-config", "build", "--impure",
-                    "--no-link", "--no-write-lock-file", "--print-out-paths",
-                    "--expr", expression, env=isolated_env())) / "bin"
+    with tempfile.TemporaryDirectory(prefix="renovate-base-") as temp:
+        checkout = Path(temp) / "base"
+        ci.git("-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet",
+               "--detach", "--", str(checkout), base)
+        try:
+            return Path(run("nix", "--accept-flake-config", "build", "--impure",
+                            "--no-link", "--no-write-lock-file", "--print-out-paths",
+                            "--expr", expression, cwd=checkout, env=isolated_env())) / "bin"
+        finally:
+            ci.git("-c", "core.hooksPath=/dev/null", "worktree", "remove", "--", str(checkout))
 
 
 def lock_data(text, bun):
@@ -127,6 +134,25 @@ def validate_lock(before, after, version, dependency):
 
 def read_at(ref, name):
     return ci.git("show", f"{ref}:{PACKAGE / name}")
+
+
+def validate_candidate_objects(base, sha):
+    if ci.git("rev-parse", f"{sha}^@") != base:
+        raise ValueError("Invalid types candidate ancestry or provenance")
+    paths = set(ci.git("diff-tree", "--no-commit-id", "--no-ext-diff", "--no-textconv",
+                       "--no-renames", "--name-only", "-r", "-z", base, sha, "--").split("\0")) - {""}
+    if not paths or not paths <= {str(PACKAGE / name) for name in FILES}:
+        raise ValueError("Candidate changes files outside the callstack dependency lane")
+    for name in FILES:
+        path = PACKAGE / name
+        mode = ci.git("ls-tree", sha, "--", str(path)).split(" ", 1)[0]
+        if mode == "100755":
+            raise ValueError("Executable dependency files are not allowed")
+        if mode != "100644":
+            raise ValueError("Candidate dependencies must be regular files")
+    for path in ("flake.nix", "flake.lock"):
+        if ci.git("ls-tree", base, "--", path) != ci.git("ls-tree", sha, "--", path):
+            raise ValueError("Candidate changes the trusted flake")
 
 
 def validate_tree(base, bun, dependency):
@@ -270,7 +296,7 @@ def select(version=None):
 def prepare(selection, output):
     if ci.git("status", "--porcelain") or ci.git("rev-parse", "HEAD") != selection["base"]:
         raise ValueError("Preparation requires the exact clean selected base")
-    binary = tools()
+    binary = tools(selection["base"])
     manifest = PACKAGE / "package.json"
     before = json.loads(manifest.read_text())
     dependency = selection["dependency"]
@@ -309,9 +335,9 @@ def stage(bundle):
         manual_release(record["version"])
     elif proposal(record["pr"], dependency) != (record["source"], record["version"]):
         raise ValueError("Proposal moved, is held or differs from the artifact")
+    binary = tools(record["base"])
     for name in FILES:
         (PACKAGE / name).write_bytes((bundle / name).read_bytes())
-    binary = tools()
     if validate_tree(record["base"], binary / "bun", dependency) != record["version"]:
         raise ValueError("Generated version does not match the proposal")
     generated_matches(binary)
@@ -383,8 +409,10 @@ def land(event):
                    and check["conclusion"] == "success"
                    for page in pages for check in page["check_runs"]):
             raise ValueError("Missing Actions-provider-bound candidate check")
+    validate_candidate_objects(base, sha)
+    binary = tools(base)
     ci.git("checkout", "--detach", sha)
-    if validate_tree(base, tools() / "bun", dependency) != record["version"]:
+    if validate_tree(base, binary / "bun", dependency) != record["version"]:
         raise ValueError("Candidate version differs from publisher record")
     return ci.publish("land", base, sha)
 
@@ -421,7 +449,7 @@ def main():
         elif args.command == "land":
             result = land(json.loads(args.event.read_text()))
         else:
-            generated_matches(tools())
+            generated_matches(tools(ci.git("rev-parse", "HEAD")))
         if result is not None:
             print(json.dumps(result, sort_keys=True))
         return 0

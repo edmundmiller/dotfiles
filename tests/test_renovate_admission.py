@@ -440,6 +440,30 @@ print(json.dumps(result))
             self.assertNotEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
 
+    def test_land_holds_out_of_lane_candidate_before_tools_or_checkout(self):
+        staged = self.candidate()
+        self.git("checkout", "--detach", staged)
+        self.write("flake.nix", "{}\n")
+        self.git("add", "flake.nix")
+        self.git("commit", "--quiet", "-m", "fixture changed flake")
+        tree = self.git("rev-parse", "HEAD^{tree}")
+        message = self.git("show", "-s", "--format=%B", staged)
+        sha = self.git("commit-tree", tree, "-p", self.base, "-m", message)
+        branch = f"candidate/{self.base}/{sha}"
+        self.git("push", "origin", f"{sha}:refs/heads/{branch}")
+        self.git("checkout", "--detach", self.base)
+        marker = self.temp / "tool-started"
+        self.tool("nix", f"#!{sys.executable}\nfrom pathlib import Path\n"
+                         f"Path({str(marker)!r}).touch()\nprint({str(self.temp)!r})\n")
+        self.state["run"].update(head_sha=sha, head_branch=branch)
+        self.state["record"]["sha"] = sha
+        result = self.landing()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Candidate changes files outside", result.stderr)
+        self.assertFalse(marker.exists(), "tool ran before object validation")
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+        self.assertEqual(self.remote_main(), self.base)
+
     def test_failed_stale_wrong_provider_or_forged_provenance_never_lands(self):
         self.candidate()
         original = copy.deepcopy(self.state)
