@@ -117,6 +117,11 @@
       flake = false;
     };
 
+    blood-anything-repo = {
+      url = "github:vincentkoc/blood-anything";
+      flake = false;
+    };
+
     browser-control-repo = {
       url = "github:anomalyco/browser-control";
       flake = false;
@@ -724,6 +729,12 @@
                   filter.maxDepth = 1;
                 };
 
+                blood-anything = {
+                  path = inputs.blood-anything-repo.outPath;
+                  subdir = "skills";
+                  filter.maxDepth = 1;
+                };
+
                 browser-control = {
                   path = inputs.browser-control-repo.outPath;
                   subdir = "skills";
@@ -1011,6 +1022,9 @@
 
                 zele.from = "zele";
                 zele.path = "zele";
+
+                blood-anything.from = "blood-anything";
+                blood-anything.path = "blood-anything";
 
                 browser-control.from = "browser-control";
                 browser-control.path = "browser-control";

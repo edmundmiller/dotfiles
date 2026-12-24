@@ -68,6 +68,22 @@
         "type": "github"
       }
     },
+    "blood-anything-repo": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798077484,
+        "narHash": "sha256-BG3PuWDgDjpUwtIJkuc/9K4P00v7/vB0jUwQ66+LafI=",
+        "owner": "vincentkoc",
+        "repo": "blood-anything",
+        "rev": "ff04d96af0a811701183107c599e0773676e8949",
+        "type": "github"
+      },
+      "original": {
+        "owner": "vincentkoc",
+        "repo": "blood-anything",
+        "type": "github"
+      }
+    },
     "blueprint": {
       "inputs": {
         "nixpkgs": [
@@ -519,6 +535,7 @@
         "agent-skills": "agent-skills",
         "agent-tail-repo": "agent-tail-repo",
         "anti-slop-repo": "anti-slop-repo",
+        "blood-anything-repo": "blood-anything-repo",
         "browser-control-repo": "browser-control-repo",
         "common-skills": "common-skills",
         "diffity-repo": "diffity-repo",
