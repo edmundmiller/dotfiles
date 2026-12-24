@@ -1,0 +1,74 @@
+namespace nuc_shipping
+
+@derive(Copy, Eq, Hash)
+priv struct ReleaseTrace {
+    phase: RepairPhase = .Admitted, writes: u64 = 0, evidence: u64 = 0, unsafe_write: bool = false,
+}
+@derive(Copy)
+priv enum ReleaseMutation { None, RetryUnknownPublish, RestoreBeforeRecovery, RememberBeforeSuccess }
+
+impl verify.Model<ReleaseTrace, RepairEvent> for ReleaseMutation {
+    fn init(_m: Self, mut out: Vec<ReleaseTrace>) { out.push(.{}) }
+    fn actions(_m: Self, _s: ReleaseTrace, mut out: Vec<RepairEvent>) {
+        out.push(.Drive); out.push(.BeforeProof); out.push(.CommitReadback); out.push(.HostProof)
+        out.push(.RecoveryProof); out.push(.RestoreReadback); out.push(.RecordReadback)
+    }
+    fn step(m: Self, trace: ReleaseTrace, event: RepairEvent) -> Option<ReleaseTrace> {
+        let advance = advance_repair_release(trace.phase, event, true)
+        if m is .RetryUnknownPublish && trace.phase == .PublishUnknown && event == .Drive { advance.write = .PublishSource }
+        if m is .RestoreBeforeRecovery && trace.phase == .HostUnknown && event == .Drive { advance.write = .RestoreSource }
+        if m is .RememberBeforeSuccess && trace.phase == .HostUnknown && event == .Drive { advance.write = .RememberRepair }
+        let next = trace
+        if trace.phase != advance.phase {
+            next.evidence |= match event { .CommitReadback => 1, .HostProof => 2, .RecoveryProof => 4, _ => 0 }
+        }
+        let masks: (u64, u64) = match advance.write {
+            .NoWrite => (0u64, 0u64), .BeforeDispatch => (1, 0), .PublishSource => (2, 0),
+            .HostDispatch => (4, 1), .RestoreSource => (8, 5), .RememberRepair => (16, 3),
+        }
+        let (bit, prerequisites) = masks
+        if trace.writes & bit != 0 || trace.evidence & prerequisites != prerequisites { next.unsafe_write = true }
+        next.writes |= bit
+        next.phase = advance.phase
+        .Some(next)
+    }
+    fn check(_m: Self, trace: ReleaseTrace, mut broken: Vec<verify.FailureId>) {
+        if trace.unsafe_write {
+            broken.push(verify.FailureId.invariant("release", .Custom("ungated write")))
+        }
+    }
+}
+
+impl verify.Named<RepairEvent> for ReleaseMutation {
+    fn action_name(_m: Self, event: RepairEvent) -> str {
+        match event {
+            .Drive => "drive", .DispatchAccepted => "dispatch receipt", .BeforeProof => "precheck evidence", .CommitReadback => "commit readback",
+            .HostProof => "healthy host", .RecoveryProof => "recovered host", .RestoreReadback => "restore readback",
+            .RecordReadback => "record readback",
+        }
+    }
+}
+
+priv fn explore_release(mutation: ReleaseMutation) -> verify.Proof<RepairEvent> {
+    verify.spec<ReleaseMutation, ReleaseTrace, RepairEvent>(mutation).try_explore(.{
+        name: "repair release write order", max_depth: .Some(12), max_states: .Some(32),
+    }).verdict
+}
+
+test "repair journal cannot replay publication, restore before recovery or name an unverified repair" {
+    assert explore_release(.None) is .Proved { stats: .Graph { states, edges, .. } } && states == 10 && edges == 70
+    let mutants: Vec<ReleaseMutation> = [.RetryUnknownPublish, .RestoreBeforeRecovery, .RememberBeforeSuccess]
+    for mutant in mutants {
+        verify.breaks("repair mutation", explore_release(mutant), .{ op: .Some("release"), kind: .Some(.Custom("ungated write")) }).assert_caught()
+    }
+}
+
+test "probe publication must follow a verified preflight and host verification is terminal" {
+    let claim = advance_repair_release(.Admitted, .Drive, false)
+    assert claim.phase == .BeforeUnknown && claim.write == .BeforeDispatch
+    assert advance_repair_release(claim.phase, .Drive, false).write == .NoWrite
+    assert advance_repair_release(claim.phase, .HostProof, false).phase == .BeforeUnknown
+    let passed = advance_repair_release(claim.phase, .BeforeProof, false)
+    assert advance_repair_release(passed.phase, .Drive, false).write == .PublishSource
+    assert advance_repair_release(.HostUnknown, .HostProof, false).phase == .Finished
+}

@@ -1,0 +1,115 @@
+namespace nuc_shipping
+
+priv const HEALTH_STEP: str = "Verify HA-runtime email receiver after activation"
+priv const NOTION_STEP: str = "Verify HA-runtime Notion receiver after activation"
+priv const GENERATION_STEP: str = "Confirm unchanged NUC generation for probe repair"
+priv const ACTIVATION_STEP: str = "Fetch, build, activate and verify on the NUC"
+priv const RECORD_STEP: str = "Record deployed revision"
+priv const PROBE_GOOD: str = "            probe_rc=0\n            curl -fsS --max-time 5 -o /dev/null -w \"gatus:8084 HTTP %{http_code}\\n\" http://127.0.0.1:8084/health || probe_rc=$$?\n            curl -fsS --max-time 5 -o /dev/null -w \"ha-monitor:8124 HTTP %{http_code}\\n\" http://127.0.0.1:8124/health || probe_rc=$$?\n            exit \"$$probe_rc\"\n"
+
+@derive(std.Json)
+priv struct RepairRepository { full_name: str }
+@derive(std.Json)
+priv struct RepairRun {
+    id: u64, run_attempt: u64, head_sha: str, head_repository: RepairRepository,
+    head_branch: str, path: str, event: str, display_title: str, status: str, conclusion: str,
+}
+@derive(std.Json)
+priv struct ProbeProposal { fix: str, run: u64, attempt: u64, base: str }
+
+priv fn exact_probe_regression(source: str) -> bool {
+    let bad = PROBE_GOOD.replace("probe_rc", "status")
+    source.contains(bad) && !source.contains(PROBE_GOOD) && source.replace(bad, "").len() + bad.len() == source.len()
+}
+
+priv fn trusted_exact_deploy(run: RepairRun, revision: str) -> bool {
+    exact_revision(revision) && run.head_sha == revision && run.head_repository.full_name == NUC_REPOSITORY &&
+        run.head_branch == "main" && run.path == DEPLOY_WORKFLOW && run.event == "workflow_dispatch" &&
+        run.display_title == "Deploy NUC $revision" && run.status == "completed"
+}
+
+priv fn admit_probe_repair(mode: str, main: str, run: RepairRun, failed: Vec<str>, proposal: ProbeProposal, source: str) -> Result<str, str> {
+    if mode != "probe-only" || !exact_revision(main) { return .Err("Disabled or stale deployment") }
+    if !trusted_exact_deploy(run, main) || run.conclusion != "failure" || failed != [HEALTH_STEP] {
+        return .Err("Not an isolated health probe failure")
+    }
+    if proposal.fix != "zsh-probe-rc" || proposal.run != run.id || proposal.attempt != run.run_attempt || proposal.base != main {
+        return .Err("Proposal does not match the failed attempt")
+    }
+    if !exact_probe_regression(source) { return .Err("No unique known regression") }
+    .Ok(source.replace(PROBE_GOOD.replace("probe_rc", "status"), PROBE_GOOD))
+}
+
+priv struct ProbeRestoreEvidence { mode: str, main: str, repair: str, parent: str, current: str }
+
+priv fn probe_restore_allowed(evidence: ProbeRestoreEvidence) -> bool {
+    evidence.mode == "probe-only" && evidence.main == evidence.repair && exact_revision(evidence.repair) &&
+        exact_probe_regression(evidence.parent) && evidence.current == evidence.parent.replace(PROBE_GOOD.replace("probe_rc", "status"), PROBE_GOOD)
+}
+
+priv fn verified_repair_rerun(event: RepairRun, run: RepairRun, passed: Vec<str>) -> bool {
+    run.run_attempt > event.run_attempt && run.id == event.id && run.display_title == event.display_title &&
+        trusted_exact_deploy(run, event.head_sha) && run.conclusion == "success" && passed.contains(ACTIVATION_STEP) &&
+        passed.contains(HEALTH_STEP) && passed.contains(NOTION_STEP) && passed.contains(RECORD_STEP)
+}
+
+priv fn known_repair_signature(step: str) -> str {
+    match step {
+        "Inspect running HA without activation" => "HA inspection",
+        "Capture HA adoption baseline without changing configuration or state" => "HA baseline",
+        "Verify HA adoption prerequisites without changing live configuration or state" | "Run the approved HA adoption operation" => "HA adoption",
+        "Refresh and verify the declarative HA dashboard without restarting HA" => "HA dashboard",
+        "Require main to still match the authorized revision after CI" | "Require successful main CI for this exact commit" | "Wait for exact-main CI in GitHub" => "CI gate",
+        value if value == ACTIVATION_STEP => "activation",
+        _ => "",
+    }
+}
+
+@derive(Copy, Eq)
+priv enum HostOperation { BeforeProbe, AfterProbe, Service }
+@derive(Copy, Eq, Hash)
+priv enum HostRecovery { Pending, RecoveredFailure, Verified }
+
+priv struct HostCheck {
+    exact_identity: bool = false, complete: bool = false, success: bool = false,
+    complete_jobs: bool = false, passed: Vec<str> = [],
+    // Every job that might have activated must supply its own rollback evidence.
+    activation_accounted_for: bool = false, started_jobs: u64 = 0, verified_rollbacks: u64 = 0,
+}
+
+priv fn judge_host_recovery(operation: HostOperation, check: HostCheck) -> HostRecovery {
+    if !check.exact_identity || !check.complete || !check.complete_jobs { return .Pending }
+    if operation == .Service && !check.activation_accounted_for { return .Pending }
+    if !check.success {
+        if operation == .Service && check.started_jobs != check.verified_rollbacks { return .Pending }
+        return .RecoveredFailure
+    }
+    let passed = match operation {
+        .BeforeProbe => check.passed.contains(GENERATION_STEP),
+        .AfterProbe => check.passed.contains(GENERATION_STEP) && check.passed.contains(HEALTH_STEP),
+        .Service => check.passed.contains(ACTIVATION_STEP),
+    }
+    // A service job that reported success without activation cannot earn credit;
+    // if it started, never restore source without evidence it rolled back.
+    if passed { .Verified }
+    else if operation == .Service && check.started_jobs != check.verified_rollbacks { .Pending }
+    else { .RecoveredFailure }
+}
+
+@derive(Copy, Eq, Hash)
+priv enum RepairDisposition { Hold, Restore, Verify, Remember }
+
+priv fn decide_repair_followup(operation: HostOperation, recovery: HostRecovery, exact_source_tip: bool) -> RepairDisposition {
+    if !exact_source_tip { return .Hold }
+    match recovery {
+        .Pending => .Hold,
+        .RecoveredFailure => if operation == .BeforeProbe { .Hold } else { .Restore },
+        .Verified => match operation { .BeforeProbe => .Hold, .AfterProbe => .Verify, .Service => .Remember },
+    }
+}
+
+// A timeout or unknown response is not an unclaimed refusal.
+priv fn retry_unclaimed_notice(action: str, retry: u64, http: u64, after: str, admission: str) -> bool {
+    retry < 8 && http == 503 && after == "15" && admission == "unclaimed" &&
+        (action == "probe" || action == "sandbox" || action == "unknown" || action == "replay")
+}

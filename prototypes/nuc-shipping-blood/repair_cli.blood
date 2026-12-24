@@ -1,0 +1,87 @@
+namespace nuc_shipping
+
+priv const HISTORICAL_PROBE_RUN: u64 = 50195390989
+@derive(std.Json)
+priv struct RepairCommandPlan {
+    action: str, diagnostic: str = "", admission: str = "", signature: str = "",
+    run_id: u64 = 0, attempt: u64 = 0, sha: str = "", path: str = "", source: str = "", observation: str = "",
+}
+
+priv fn plan_repair_command(input: RepairFixture, raw: std.json.Cursor) -> RepairCommandPlan needs { std.sys.Process } fails { std.json.Bad } {
+    if input.command == "escalate" {
+        let event = raw.field("event")?.decode<RepairRun>()?
+        if !trusted_service_failure(event, event.head_sha) || event.id == 0 || event.run_attempt == 0 {
+            return .{ action: "refuse", diagnostic: "Not a current, trusted deployment failure" }
+        }
+        return .{ action: "escalate", run_id: event.id, attempt: event.run_attempt, sha: event.head_sha.clone(),
+            signature: raw.str_or("signature", "")? }
+    }
+    let run = raw.field("run")?.decode<RepairRun>()?
+    if run.id == 0 || run.run_attempt == 0 || !exact_revision(run.head_sha) {
+        return .{ action: "refuse", diagnostic: "Not a current, trusted deployment failure" }
+    }
+    if input.command == "replay" {
+        if run.id != HISTORICAL_PROBE_RUN || run.run_attempt != 1 || !trusted_exact_deploy(run, run.head_sha) ||
+            run.conclusion != "failure" || input.failed != [HEALTH_STEP] || !exact_probe_regression(input.source) {
+            return .{ action: "refuse", diagnostic: "Not the historical isolated health probe failure" }
+        }
+        return .{ action: "replay", admission: "admit-probe", run_id: run.id, attempt: run.run_attempt, sha: run.head_sha.clone() }
+    }
+    let event = raw.field("event")?.decode<RepairRun>()?
+    if run.run_attempt != event.run_attempt {
+        if verified_repair_rerun(event, run, input.passed) {
+            return .{ action: "dismiss", diagnostic: "Failure superseded by verified deployment rerun ${run.id} ${run.run_attempt}" }
+        }
+        return .{ action: "refuse", diagnostic: "Superseded attempt" }
+    }
+    if input.mode != "probe-only" || run.id != event.id || run.head_sha != event.head_sha || !trusted_service_failure(run, input.main) {
+        return .{ action: "refuse", diagnostic: "Not a current, trusted deployment failure" }
+    }
+    if input.command == "release" {
+        let proposal = raw.field("proposal")?
+        let fix = proposal.field("fix")?.as_str()?
+        if fix != "sandbox" && fix != "zsh-probe-rc" { return .{ action: "refuse", diagnostic: "Proposal does not match the failed attempt" } }
+        return .{ action: "release", admission: if fix == "sandbox" { "admit-service" } else { "admit-probe" } }
+    }
+    if input.command != "propose" { return .{ action: "refuse", diagnostic: "Unknown NUC repair fixture command" } }
+    let signature = if input.failed.len() == 1 { known_repair_signature(input.failed[0]) } else { "" }
+    if signature.starts_with("HA ") {
+        return .{ action: "refuse", signature: move signature, diagnostic: "HA operation failed; automatic Nix service repair is not applicable" }
+    }
+    if input.source.contains(PROBE_GOOD.replace("probe_rc", "status")) && input.failed == [HEALTH_STEP] {
+        if !trusted_exact_deploy(run, input.main) || run.conclusion != "failure" || !exact_probe_regression(input.source) {
+            return .{ action: "refuse", diagnostic: "Not an isolated health probe failure" }
+        }
+        return .{ action: "probe", admission: "admit-probe", run_id: run.id, attempt: run.run_attempt, sha: run.head_sha.clone(), signature: move signature }
+    }
+    let scope = select_service_fixture(input, raw)?
+    if scope.action != "scope" { return .{ action: "refuse", diagnostic: scope.diagnostic.clone(), signature: move signature } }
+    if !(parse_fixture_service_source("{}") is .Some(_)) { return .{ action: "refuse", diagnostic: SERVICE_PARSE_FAILURE } }
+    .{ action: "sandbox", admission: "admit-service", run_id: run.id, attempt: run.run_attempt, sha: run.head_sha.clone(),
+        path: scope.path.clone(), source: scope.source.clone(), observation: scope.observation.clone(), signature: move signature }
+}
+
+@derive(Copy, std.Json)
+priv struct ProbeReplayCase { attempted: u64, exit_code: u64 }
+@derive(std.Json)
+priv struct ProbeReplayReply { action: str, diagnostic: str = "", cases: Vec<ProbeReplayCase> = [] }
+
+// Model the allowlisted fragment on constant synthetic endpoint results, with no shell.
+priv fn replay_probe_control_flow(readonly_status: bool, gatus: u64, monitor: u64) -> ProbeReplayCase {
+    if readonly_status { return .{ attempted: 0, exit_code: 1 } }
+    .{ attempted: 2, exit_code: if monitor == 0 { gatus } else { monitor } }
+}
+
+priv fn replay_fixture_probe(input: RepairFixture, raw: std.json.Cursor) -> ProbeReplayReply fails { std.json.Bad } {
+    let run = raw.field("run")?.decode<RepairRun>()?
+    if run.id != HISTORICAL_PROBE_RUN || run.run_attempt != 1 { return .{ action: "refuse", diagnostic: "Not the historical isolated health probe failure" } }
+    let proposal = raw.field("proposal")?
+    let admit = admit_fixture_probe(input, mut proposal, run)?
+    if admit.action != "admit" { return .{ action: "refuse", diagnostic: admit.diagnostic.clone() } }
+    if !probe_restore_allowed(.{ mode: input.mode.clone(), main: input.main.clone(), repair: input.main.clone(),
+        parent: input.source.clone(), current: admit.source.clone() }) {
+        return .{ action: "refuse", diagnostic: "Restore failed" }
+    }
+    .{ action: "replayed", cases: [replay_probe_control_flow(true, 0, 0), replay_probe_control_flow(false, 0, 0),
+        replay_probe_control_flow(false, 22, 0), replay_probe_control_flow(false, 0, 22)] }
+}

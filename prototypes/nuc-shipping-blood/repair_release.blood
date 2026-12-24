@@ -1,0 +1,173 @@
+namespace nuc_shipping
+
+// A journal entry is durable before its effect. Unknown writes can only advance
+// on positive readback; they never authorize another attempt at that operation.
+@derive(Copy, Eq, Hash, std.Json)
+priv enum RepairPhase {
+    Admitted, BeforeUnknown, BeforeVerified, PublishUnknown, Published,
+    HostUnknown, HostVerified, HostRecovered, RestoreUnknown, RememberUnknown, Finished,
+}
+
+@derive(Copy, Eq, Hash, std.Json)
+priv enum RepairEvent { Drive, DispatchAccepted, BeforeProof, CommitReadback, HostProof, RecoveryProof, RestoreReadback, RecordReadback }
+
+@derive(Copy, Eq, Hash, std.Json)
+priv enum RepairWrite { NoWrite, BeforeDispatch, PublishSource, HostDispatch, RestoreSource, RememberRepair }
+
+@derive(Copy)
+priv struct RepairAdvance { phase: RepairPhase, write: RepairWrite = .NoWrite }
+
+priv fn advance_repair_release(phase: RepairPhase, event: RepairEvent, service: bool) -> RepairAdvance {
+    match (phase, event) {
+        (.Admitted, .Drive) => if service { .{ phase: .PublishUnknown, write: .PublishSource } }
+            else { .{ phase: .BeforeUnknown, write: .BeforeDispatch } },
+        (.BeforeUnknown, .BeforeProof) => .{ phase: .BeforeVerified },
+        (.BeforeVerified, .Drive) => .{ phase: .PublishUnknown, write: .PublishSource },
+        (.PublishUnknown, .CommitReadback) => .{ phase: .Published },
+        (.Published, .Drive) => .{ phase: .HostUnknown, write: .HostDispatch },
+        (.HostUnknown, .HostProof) => .{ phase: if service { .HostVerified } else { .Finished } },
+        (.HostUnknown, .RecoveryProof) => .{ phase: .HostRecovered },
+        (.HostRecovered, .Drive) => .{ phase: .RestoreUnknown, write: .RestoreSource },
+        (.HostVerified, .Drive) => .{ phase: .RememberUnknown, write: .RememberRepair },
+        (.RestoreUnknown, .RestoreReadback) | (.RememberUnknown, .RecordReadback) => .{ phase: .Finished },
+        _ => .{ phase },
+    }
+}
+
+@derive(std.Json)
+priv struct ReleaseJournal {
+    phase: RepairPhase, service: bool = false, base: str, repair: str = "",
+    original: str, fixed: str, path: str, name: str = "", failed_run: u64, failed_attempt: u64, child_run_id: u64 = 0,
+    child_started_at: Option<u64> = .None,
+}
+
+@derive(std.Json)
+priv struct ReleaseStart { journal: Option<ReleaseJournal> = .None, diagnostic: str = "" }
+
+priv fn start_repair_fixture(raw: std.json.Cursor) -> ReleaseStart needs { std.sys.Process } fails { std.json.Bad } {
+    let input = raw.decode<RepairFixture>()?
+    if input.mode != "probe-only" || (input.command != "admit-service" && input.command != "admit-probe") {
+        return .{ diagnostic: "Disabled or stale deployment" }
+    }
+    let run = raw.field("run")?.decode<RepairRun>()?
+    let service = input.command == "admit-service"
+    let admitted = if service { admit_service_turn(input, raw)? }
+        else {
+            let proposal = raw.field("proposal")?
+            admit_fixture_probe(input, mut proposal, run)?
+        }
+    if admitted.action != "admit" { return .{ diagnostic: admitted.diagnostic.clone() } }
+    let original = if service { service_fixture_original(raw, select_service_fixture(input, raw)?)? } else { input.source.clone() }
+    .{ journal: .Some(ReleaseJournal {
+        phase: .Admitted, service, base: run.head_sha.clone(), original, fixed: admitted.source.clone(),
+        path: if service { admitted.path.clone() } else { DEPLOY_WORKFLOW }, name: admitted.name.clone(),
+        failed_run: run.id, failed_attempt: run.run_attempt,
+    }) }
+}
+
+@derive(std.Json)
+priv struct ReleaseReadback {
+    // The fixture caller supplies independently read tip, exact file and attempt.
+    main: str = "", source: str = "", latest_attempt: u64 = 0,
+    // Reported commit and parent are verified through an independent read, not mutation success alone.
+    commit: str = "", parent: str = "", record: str = "",
+}
+
+@derive(std.Json)
+priv struct ReleaseFixtureReply {
+    phase: RepairPhase, write: RepairWrite = .NoWrite, expected_sha: str = "", repair: str = "", diagnostic: str = "",
+    path: str = "", source: str = "", operation: str = "", child_run_id: u64 = 0,
+    child_started_at: Option<u64> = .None,
+}
+
+priv fn repair_release_fixture(raw: std.json.Cursor) -> ReleaseFixtureReply fails { std.json.Bad } {
+    let journal = raw.field("journal")?.decode<ReleaseJournal>()?
+    let request = raw.field("event")?.decode<RepairEvent>()?
+    let readback = raw.field("readback")?.decode<ReleaseReadback>()?
+    let hold = ReleaseFixtureReply {
+        phase: journal.phase, repair: journal.repair.clone(), child_run_id: journal.child_run_id,
+        diagnostic: "Repair evidence incomplete or changed; do not replay an ambiguous write",
+    }
+    if !exact_revision(journal.base) || journal.original == journal.fixed || journal.fixed.is_empty() ||
+        (!journal.repair.is_empty() && (!exact_revision(journal.repair) || journal.repair == journal.base)) ||
+        journal.failed_attempt == 0 || journal.failed_attempt != readback.latest_attempt { return hold }
+    if !journal.service && !probe_restore_allowed(.{ mode: "probe-only", main: journal.base.clone(), repair: journal.base.clone(),
+        parent: journal.original.clone(), current: journal.fixed.clone() }) { return hold }
+    if journal.service && (!ascii_service_name(journal.name) || !(public_service_path(journal.path) || journal.path == NUC_HOST_SOURCE || journal.path == NUC_VOICE_SOURCE)) { return hold }
+    let revision = journal.repair.clone()
+    let expected = ""
+    match request {
+        .DispatchAccepted => {
+            if (journal.phase != .BeforeUnknown && journal.phase != .HostUnknown) || journal.child_run_id != 0 { return hold }
+            let dispatched = raw.field("dispatch")?.decode<HostReceipt>()?
+            let target = if journal.phase == .BeforeUnknown { journal.base.clone() } else { revision.clone() }
+            if !exact_revision(target) || dispatched.expected_sha != target || dispatched.workflow_run_id == 0 { return hold }
+            return .{ phase: journal.phase, repair: revision.clone(), child_run_id: dispatched.workflow_run_id,
+                child_started_at: raw.opt_u64("accepted_at")? }
+        },
+        .Drive => {
+            if journal.phase == .Admitted || journal.phase == .BeforeVerified {
+                if readback.main != journal.base || readback.source != journal.original { return hold }
+                expected = journal.base.clone()
+            } else {
+                if !exact_revision(revision) || readback.main != revision || readback.source != journal.fixed { return hold }
+                expected = revision.clone()
+            }
+        },
+        .CommitReadback => {
+            if !exact_revision(readback.commit) || readback.commit == journal.base || readback.main != readback.commit ||
+                readback.parent != journal.base || readback.source != journal.fixed ||
+                (!revision.is_empty() && revision != readback.commit) { return hold }
+            if journal.phase == .PublishUnknown { revision = readback.commit.clone() }
+        },
+        .BeforeProof | .HostProof | .RecoveryProof => {
+            let dispatch = raw.field("dispatch")?.decode<HostReceipt>()?
+            let run = raw.field("run")?.decode<RepairRun>()?
+            let jobs = raw.field("jobs")?.decode<RepairJobs>()?
+            let target = if request == .BeforeProof { journal.base.clone() } else { revision.clone() }
+            let operation: HostOperation = if request == .BeforeProof { .BeforeProbe } else if journal.service { .Service } else { .AfterProbe }
+            let source = if request == .BeforeProof { journal.original.clone() } else { journal.fixed.clone() }
+            if dispatch.workflow_run_id != journal.child_run_id || dispatch.expected_sha != target || readback.main != target || readback.source != source { return hold }
+            let (check, signature) = collect_host_check(dispatch, run, jobs)
+            if !signature.is_empty() {
+                return .{ phase: journal.phase, repair: revision.clone(), diagnostic: "HA down after rollback; do not restore source or replay activation" }
+            }
+            let required: HostRecovery = if request == .RecoveryProof { .RecoveredFailure } else { .Verified }
+            if judge_host_recovery(operation, check) != required { return hold }
+        },
+        .RestoreReadback | .RecordReadback => {
+            if !exact_revision(revision) || !exact_revision(readback.commit) || readback.commit == revision ||
+                readback.parent != revision || readback.main != readback.commit { return hold }
+            let source = if request == .RestoreReadback { journal.original.clone() } else { journal.fixed.clone() }
+            if readback.source != source { return hold }
+            if request == .RecordReadback && readback.record != named_repair_source(journal, revision) { return hold }
+        },
+    }
+    let next = advance_repair_release(journal.phase, request, journal.service)
+    if journal.phase == next.phase { return hold }
+    let path = match next.write {
+        .RememberRepair => ".github/incident-pi-repairs/${journal.name}.json",
+        .PublishSource | .RestoreSource => journal.path.clone(),
+        _ => "",
+    }
+    let source = match next.write {
+        .PublishSource => journal.fixed.clone(), .RestoreSource => journal.original.clone(),
+        .RememberRepair => named_repair_source(journal, revision), _ => "",
+    }
+    let operation = match next.write {
+        .BeforeDispatch => "repair-before",
+        .HostDispatch => if journal.service { "repair-service" } else { "repair-after" },
+        _ => "",
+    }
+    .{ phase: next.phase, write: next.write, expected_sha: move expected, repair: move revision, path, source, operation }
+}
+
+@derive(std.Json)
+priv struct NamedRepairSource { name: str, path: str, source: str, repair: str, before: str, after: str, failedRun: u64 }
+
+priv fn named_repair_source(journal: ReleaseJournal, revision: str) -> str {
+    std.json.encode(NamedRepairSource {
+        name: journal.name.clone(), path: journal.path.clone(), source: journal.base.clone(), repair: revision.clone(),
+        before: repair_source_digest(journal.original, 32), after: repair_source_digest(journal.fixed, 32), failedRun: journal.failed_run,
+    })
+}

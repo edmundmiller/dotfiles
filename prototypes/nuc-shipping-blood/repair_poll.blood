@@ -1,0 +1,97 @@
+namespace nuc_shipping
+
+priv const HOST_READ_BUDGET: u64 = 30
+priv const HOST_POLL_INTERVAL: u64 = 10
+
+@derive(Copy)
+priv struct HostPollWindow { start: u64, limit: u64 }
+
+priv fn host_poll_remaining(window: HostPollWindow, now: u64) -> u64 {
+    if now < window.start || now - window.start >= window.limit { return 0 }
+    window.limit - (now - window.start)
+}
+
+@derive(std.Json)
+priv struct HostPollInput { stage: str, now: u64, reconcile: bool = false, read_failed: bool = false }
+@derive(std.Json)
+priv struct HostPollReply {
+    action: str = "hold", diagnostic: str = "", signature: str = "", run_id: u64 = 0, sha: str = "",
+    endpoint: str = "", read_budget: u64 = 0, wait_seconds: u64 = 0, event: str = "",
+}
+
+priv fn decode_polled_run(raw: std.json.Cursor) -> RepairRun fails { std.json.Bad } {
+    RepairRun {
+        id: raw.field("id")?.as_u64()?, run_attempt: raw.field("run_attempt")?.as_u64()?,
+        head_sha: raw.field("head_sha")?.as_str()?, head_repository: raw.field("head_repository")?.decode<RepairRepository>()?,
+        head_branch: raw.field("head_branch")?.as_str()?, path: raw.field("path")?.as_str()?, event: raw.field("event")?.as_str()?,
+        display_title: raw.field("display_title")?.as_str()?, status: raw.field("status")?.as_str()?,
+        conclusion: raw.str_or("conclusion", "")?,
+    }
+}
+
+priv fn poll_repair_fixture(raw: std.json.Cursor) -> HostPollReply fails { std.json.Bad } {
+    let request = raw.decode<HostPollInput>()?
+    let journal = raw.field("journal")?.decode<ReleaseJournal>()?
+    let run_id = journal.child_run_id
+    let .Some(start) = journal.child_started_at else {
+        return .{ diagnostic: "Dispatch outcome unknown; do not replay or race recovery" }
+    }
+    let operation: HostOperation = match journal.phase {
+        .BeforeUnknown => .BeforeProbe,
+        .HostUnknown => if journal.service { .Service } else { .AfterProbe },
+        _ => return .{ diagnostic: "No pending host check to poll" },
+    }
+    let target = if operation == .BeforeProbe { journal.base.clone() } else { journal.repair.clone() }
+    if run_id == 0 || !exact_revision(target) { return .{ diagnostic: "Dispatch outcome unknown; do not replay or race recovery" } }
+    if request.now < start { return .{ diagnostic: "Host poll clock moved backwards; do not race recovery" } }
+    let limit = if operation == .Service { 1440u64 } else { 660u64 }
+    let remaining = host_poll_remaining(.{ start, limit }, request.now)
+    let unfinished = "Host check $run_id is unfinished; do not replay or race recovery"
+    if !request.reconcile && remaining == 0 { return .{ diagnostic: unfinished.clone() } }
+    let budget = if request.reconcile || remaining > HOST_READ_BUDGET { HOST_READ_BUDGET } else { remaining }
+    let run_endpoint = "repos/$NUC_REPOSITORY/actions/runs/$run_id"
+    if request.stage == "begin" {
+        return .{ action: "read-run", run_id, sha: target.clone(), endpoint: run_endpoint.clone(), read_budget: budget }
+    }
+    if request.read_failed {
+        return .{ diagnostic: if request.stage == "run" { "Cannot read host check $run_id; recovery still belongs to it" }
+            else { "Cannot verify host check $run_id; do not race recovery" } }
+    }
+    let run = decode_polled_run(raw.field("run")?)?
+    let receipt = HostReceipt { workflow_run_id: run_id, expected_sha: target.clone() }
+    if !trusted_host_check(receipt, run) { return .{ diagnostic: "Host check identity mismatch; do not race recovery" } }
+    if run.status != "completed" {
+        if run.status != "queued" && run.status != "in_progress" && run.status != "waiting" &&
+            run.status != "requested" && run.status != "pending" {
+            return .{ diagnostic: "Host check status unknown; do not race recovery" }
+        }
+        if request.reconcile { return .{ diagnostic: move unfinished } }
+        return .{ action: "wait", wait_seconds: if remaining < HOST_POLL_INTERVAL { remaining } else { HOST_POLL_INTERVAL } }
+    }
+    if run.run_attempt == 0 || !known_host_conclusion(run.conclusion) { return .{ diagnostic: "Incomplete run evidence" } }
+    if request.stage == "run" {
+        return .{ action: "read-jobs", run_id, sha: target.clone(),
+            endpoint: "$run_endpoint/attempts/${run.run_attempt}/jobs?per_page=100", read_budget: budget }
+    }
+    if request.stage != "jobs" { return .{ diagnostic: "Unknown NUC host poll stage" } }
+    let jobs = raw.field("jobs")?.decode<RepairJobs>()?
+    let (check, signature) = collect_host_check(receipt, run, jobs)
+    if !signature.is_empty() || judge_host_recovery(operation, check) == .Pending {
+        return .{ diagnostic: "Host recovery unconfirmed; do not restore source or replay activation", signature: move signature }
+    }
+    if judge_host_recovery(operation, check) == .Verified {
+        return .{ action: "proof", event: if operation == .BeforeProbe { "BeforeProof" } else { "HostProof" }, run_id, sha: move target }
+    }
+    if operation == .BeforeProbe { return .{ diagnostic: "Unverified generation or health" } }
+    .{ action: "proof", event: "RecoveryProof", run_id, sha: move target, diagnostic: "Unverified generation or health" }
+}
+
+test "host clock has zero budget at deadline or after a backward jump" {
+    let probe = HostPollWindow { start: 100, limit: 660 }
+    assert host_poll_remaining(probe, 99) == 0
+    assert host_poll_remaining(probe, 100) == 660
+    assert host_poll_remaining(probe, 759) == 1
+    assert host_poll_remaining(probe, 760) == 0
+    assert host_poll_remaining(.{ start: 100, limit: 1440 }, 1539) == 1
+    assert host_poll_remaining(.{ start: 100, limit: 1440 }, 1540) == 0
+}

@@ -1,0 +1,27 @@
+namespace nuc_shipping
+
+priv const SERVICE_PARSE_FAILURE: str = "Source could not be parsed; expression and evaluator output suppressed"
+
+// Parse disposable stdin only. Do not evaluate, build, fetch, or expose parser output.
+priv fn parse_fixture_service_source(source: str) -> Option<str> needs { std.sys.Process } {
+    try {
+        let command = std.sys.command("nix-instantiate")
+        command.args = ["--store", "dummy://", "--parse", "-"]
+        command.env = .Some(["HOME=/nonexistent", "NIX_CONF_DIR=/nonexistent", "NIX_USER_CONF_FILES=/dev/null", "NIX_PATH="])
+        command.stderr = .Null
+        command.timeout_ns = 10000000000
+        std.sys.Process.ignore_sigpipe()
+        let child = std.sys.spawn_stdin(command)?
+        let bytes = std.bytes.of_str(source)
+        try { std.sys.PipeChild.write_all(mut child, bytes.view_of())? } catch {
+            std.sys.IoError { .. } => { std.sys.PipeChild.abort(move child); return .None },
+        }
+        let result = std.sys.PipeChild.close(move child)?
+        if !(result.status is .Code { code: 0 }) || result.stdout.trim().is_empty() || result.stdout.len() > 2000000 {
+            return .None
+        }
+        .Some(result.stdout.trim().clone())
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}

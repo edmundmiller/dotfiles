@@ -1,0 +1,43 @@
+namespace nuc_shipping
+
+// Stdio and a fixed offline parse-only subprocess are the only external effects.
+priv fn fixture_input() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let bytes = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut bytes)? > 0 {}
+    bytes.to_str()?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let args = std.os.args()
+            let mode = args.get_cloned(0) ?? ""
+            let modes: Vec<str> = ["shipping-fixture", "repair-fixture", "release-fixture", "poll-fixture", "repair-command", "replay-probe-fixture"]
+            if args.len() != 1 || !modes.contains(mode) {
+                std.sys.Stdio.eprintln("Usage: nuc-shipping-fixture shipping-fixture|repair-fixture|release-fixture|poll-fixture|repair-command|replay-probe-fixture < disposable.json")
+                return 2
+            }
+            let raw = fixture_input()?
+            let response = if mode == "shipping-fixture" {
+                std.json.encode(shipping_fixture_turn(std.json.decode<ShippingFixture>(raw)?))
+            } else if mode == "repair-fixture" {
+                std.json.encode(repair_fixture_turn(raw)?)
+            } else {
+                let bytes = std.bytes.of_str(raw)
+                let cursor = std.json.Cursor.new(bytes.view_of())
+                if mode == "poll-fixture" { std.json.encode(poll_repair_fixture(cursor)?) }
+                else if mode == "repair-command" { std.json.encode(plan_repair_command(cursor.decode<RepairFixture>()?, cursor)?) }
+                else if mode == "replay-probe-fixture" { std.json.encode(replay_fixture_probe(cursor.decode<RepairFixture>()?, cursor)?) }
+                else if cursor.get_field("journal")? is .Some(_) { std.json.encode(repair_release_fixture(cursor)?) }
+                else { std.json.encode(start_repair_fixture(cursor)?) }
+            }
+            let output = std.bytes.of_str("$response\n")
+            std.sys.Stdio.write_out(output.view_of())?
+            0
+        } catch {
+            std.json.Bad { .. } => { std.sys.Stdio.eprintln("Invalid NUC fixture JSON or evidence"); 1 },
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("Invalid NUC fixture UTF-8"); 1 },
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("NUC fixture input/output failed"); 1 },
+        }
+    }
+}

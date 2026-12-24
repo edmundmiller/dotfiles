@@ -1,0 +1,192 @@
+namespace nuc_shipping
+
+priv const SERVICE_HEADER: str = "{ config, pkgs, serial, python, application, ... }: {\n"
+priv const NUC_HOST_SOURCE: str = "hosts/nuc/default.nix"
+priv const NUC_VOICE_SOURCE: str = "hosts/nuc/note4c-voice.nix"
+priv const GENERIC_FAILURE: str = "build-or-activation-failure"
+
+@derive(std.Json)
+priv struct ServiceScope { path: str, source: str, observation: str }
+priv struct ServiceBlock { start: u64, end: u64, text: str, pad: str }
+priv struct ServiceEdit { source: str, name: str }
+
+priv fn ascii_service_name(name: str) -> bool {
+    if name.is_empty() { return false }
+    for c in name.chars() {
+        if !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '_' && c != '-' { return false }
+    }
+    true
+}
+
+priv fn public_service_path(path: str) -> bool {
+    let root = "modules/services/"
+    if !path.starts_with(root) || !path.ends_with(".nix") { return false }
+    let stem = path[root.len()..path.len()-4].clone()
+    let segments = stem.split("/")
+    for part in segments { if !ascii_service_name(part) { return false } }
+    let lower = path.lower()
+    for denied in ["hass", "home-assistant", "credential", "secret", "storage", "migration", "auth"] {
+        if lower.contains(denied) { return false }
+    }
+    true
+}
+
+// A small, intentionally stricter textual fixture sandbox, not a Nix parser.
+priv fn select_service_block(source: str, attribute: str) -> Option<ServiceBlock> {
+    let header = "$attribute = {"
+    let found = false
+    let closed = false
+    let offset = 0u64
+    let start = 0u64
+    let end = 0u64
+    let pad = ""
+    for line in source.split("\n") {
+        let trimmed = line.trim_start()
+        let indent = line.len() - trimmed.len()
+        if indent > 0 && trimmed == header {
+            if found { return .None }
+            pad = line[0..indent].clone()
+            for c in pad.chars() { if c != ' ' { return .None } }
+            found = true
+            start = offset
+        } else if found && !closed && line == "$pad};" {
+            end = offset + line.len()
+            closed = true
+        }
+        offset += line.len() + 1
+    }
+    if !closed { return .None }
+    .Some(.{ start, end, text: source[start..end].clone(), pad: move pad })
+}
+
+priv fn edit_startup_timeout(source: str) -> Result<ServiceEdit, str> {
+    let attribute = ""
+    let prefix = "systemd.services."
+    for row in source.split("\n") {
+        let line = row.trim_start()
+        if line.starts_with(prefix) && line.ends_with(" = {") {
+            let unit = line[prefix.len()..line.len()-4]
+            if !attribute.is_empty() || !ascii_service_name(unit) { return .Err("No unique always-on service for timeout repair") }
+            attribute = "$prefix$unit"
+        }
+    }
+    if attribute.is_empty() { return .Err("No unique always-on service for timeout repair") }
+    let .Some(block) = select_service_block(source, attribute) else { return .Err("No unique owner-selected service block") }
+    let refusal = "No bounded simple-service startup timeout repair"
+    let old = ""
+    let seconds = 0u64
+    for line in block.text.split("\n") {
+        let trimmed = line.trim_start()
+        if trimmed.starts_with("TimeoutStartSec = ") && trimmed.ends_with(";") {
+            if !old.is_empty() { return .Err(refusal.clone()) }
+            let number = trimmed[18..trimmed.len()-1]
+            seconds = std.text.parse_u64(number) ?? 0
+            old = line.clone()
+        }
+        if line.contains("Type") && trimmed != "Type = \"simple\";" && trimmed != "Type = \"exec\";" { return .Err(refusal.clone()) }
+    }
+    if seconds == 0 || seconds >= 120 || !block.text.contains("wantedBy = [ \"multi-user.target\" ];") { return .Err(move refusal) }
+    let next = seconds * 2
+    if next < 30 { next = 30 }
+    if next > 120 { next = 120 }
+    let pad = old[0..old.len()-old.trim_start().len()]
+    let fixed = block.text.replace("\n$old\n", "\n${pad}TimeoutStartSec = $next;\n")
+    .Ok(.{ name: "extend-service-start-timeout", source: "${source[0..block.start]}$fixed${source[block.end..]}" })
+}
+
+priv fn make_service_scope(input: ServiceScope) -> Result<ServiceScope, str> {
+    let observation = input.observation.clone()
+    let excerpt = ""
+    if input.path == NUC_HOST_SOURCE {
+        if observation != "protected-gatus-change" { return .Err("No protected-dashboard failure evidence") }
+        let .Some(block) = select_service_block(input.source, "appleHealthSync") else { return .Err("No unique owner-selected service block") }
+        if block.text.contains("registry") { return .Err("Dashboard staging already present or not isolated") }
+        excerpt = "$SERVICE_HEADER${block.text}\n}"
+    } else if input.path == NUC_VOICE_SOURCE {
+        if observation != "absent-serial-device" { return .Err("No missing-device failure evidence") }
+        let .Some(block) = select_service_block(input.source, "systemd.services.note4c-voice") else { return .Err("No unique owner-selected service block") }
+        if block.text.contains("ExecCondition") || input.source.contains("systemd.paths.note4c-voice") {
+            return .Err("Device gating already present or not isolated")
+        }
+        excerpt = "$SERVICE_HEADER${block.text}\n}"
+    } else {
+        if !public_service_path(input.path) { return .Err("Source outside the approved sandbox boundary") }
+        if observation == "service-start-timeout" {
+            if edit_startup_timeout(input.source) is .Err(message) { return .Err(message.clone()) }
+        } else { observation = GENERIC_FAILURE }
+        excerpt = input.source.clone()
+    }
+    if excerpt.len() > 40000 || excerpt.contains("http://") || excerpt.contains("https://") || excerpt.contains("op://") ||
+        (excerpt.contains("BEGIN ") && excerpt.contains("PRIVATE KEY")) {
+        return .Err("Source outside the approved sandbox boundary")
+    }
+    .Ok(.{ path: input.path.clone(), observation: move observation, source: move excerpt })
+}
+
+priv fn expected_service_edit(original: str, scope: ServiceScope) -> Result<(ServiceEdit, str), str> {
+    if scope.path == NUC_HOST_SOURCE || scope.path == NUC_VOICE_SOURCE {
+        let host = scope.path == NUC_HOST_SOURCE
+        let attr = if host { "appleHealthSync" } else { "systemd.services.note4c-voice" }
+        let .Some(block) = select_service_block(original, attr) else { return .Err("No unique owner-selected service block") }
+        let fixed = ""
+        let name = ""
+        if host {
+            let header = "${block.pad}appleHealthSync = {\n"
+            fixed = "$header${block.pad}  registry.gatus = null;\n${block.text[header.len()..]}"
+            name = "defer-dashboard-entry"
+        } else {
+            let boot = "${block.pad}  wantedBy = [ \"multi-user.target\" ];\n"
+            let config = "    serviceConfig = {\n"
+            let omitted = block.text.replace(boot, "")
+            if omitted.len() + boot.len() != block.text.len() || omitted.replace(config, "").len() + config.len() != omitted.len() {
+                return .Err("Unexpected service structure")
+            }
+            fixed = omitted.replace(config, "${config}      ExecCondition = \"$${pkgs.coreutils}/bin/test -e $${serial}\";\n")
+            fixed.push("\n\n  systemd.paths.note4c-voice = {\n    wantedBy = [ \"multi-user.target\" ];\n    pathConfig.PathExists = serial;\n  };")
+            name = "wait-for-serial-device"
+        }
+        let result = "${original[0..block.start]}$fixed${original[block.end..]}"
+        return .Ok((ServiceEdit { name: move name, source: move result }, "$SERVICE_HEADER$fixed\n}"))
+    }
+    if scope.observation != "service-start-timeout" { return .Err("Sandbox attempted; no independent release policy for this edit") }
+    match edit_startup_timeout(original) {
+        .Err(message) => .Err(message.clone()),
+        .Ok(edit) => .Ok((ServiceEdit { name: edit.name.clone(), source: edit.source.clone() }, edit.source.clone())),
+    }
+}
+
+priv fn admit_service_fixture(original: str, scope: ServiceScope, proposal: ServiceScope) -> Result<ServiceEdit, str> needs { std.sys.Process } {
+    if scope.path != proposal.path || scope.observation != proposal.observation || proposal.source.len() > 48000 {
+        return .Err("Changed or stale sandbox scope")
+    }
+    let checked = make_service_scope(.{ path: scope.path.clone(), observation: scope.observation.clone(), source: original.clone() })
+    if !(checked is .Ok(value) && value.source == scope.source && value.observation == scope.observation) {
+        return .Err("Changed or stale sandbox scope")
+    }
+    match expected_service_edit(original, scope) {
+        .Err(message) => .Err(message.clone()),
+        .Ok((edit, excerpt)) => {
+            let .Some(candidate) = parse_fixture_service_source(proposal.source) else { return .Err(SERVICE_PARSE_FAILURE) }
+            let .Some(expected) = parse_fixture_service_source(excerpt) else { return .Err(SERVICE_PARSE_FAILURE) }
+            if candidate != expected { return .Err("Candidate changes more than the admitted service repair") }
+            if !(parse_fixture_service_source(edit.source) is .Some(_)) { return .Err(SERVICE_PARSE_FAILURE) }
+            .Ok(.{ name: "${edit.name}-${repair_source_digest(edit.source, 6)}", source: edit.source.clone() })
+        },
+    }
+}
+
+priv fn repair_source_digest(source: str, bytes_of_digest: u64) -> str {
+    let bytes = std.bytes.of_str(source)
+    let digest = std.crypto.sha256(bytes.view_of())
+    let hex = "0123456789abcdef"
+    let encoded = ""
+    let count = if bytes_of_digest < 32 { bytes_of_digest } else { 32 }
+    for i in 0..count {
+        let byte = digest[i]
+        let high = (byte >> 4).to_u64()
+        let low = (byte & 15).to_u64()
+        encoded.push(hex[high..high+1])
+        encoded.push(hex[low..low+1])
+    }
+    move encoded
+}

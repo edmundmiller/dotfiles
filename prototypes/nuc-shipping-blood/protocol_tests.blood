@@ -1,0 +1,110 @@
+namespace nuc_shipping
+
+@derive(Copy, Eq, Hash)
+priv struct DispatchTrace {
+    gate: DispatchGate = .Idle, began: bool = false, synced: bool = false,
+    restarted: bool = false, sends: u64 = 0, unsafe_send: bool = false,
+}
+@derive(Copy)
+priv enum DispatchMutation { None, SendBeforeSync, ReopenAfterRestart }
+
+impl verify.Model<DispatchTrace, DispatchEvent> for DispatchMutation {
+    fn init(_m: Self, mut out: Vec<DispatchTrace>) { out.push(.{}) }
+    fn actions(_m: Self, _s: DispatchTrace, mut out: Vec<DispatchEvent>) {
+        out.push(.Begin); out.push(.ClaimSynced); out.push(.Send); out.push(.Restart)
+    }
+    fn step(m: Self, trace: DispatchTrace, event: DispatchEvent) -> Option<DispatchTrace> {
+        let next = trace
+        let gate = advance_dispatch_gate(trace.gate, event)
+        match m {
+            .None => {},
+            .SendBeforeSync => if event == .Send && trace.gate == .Claiming { gate = .Spent },
+            .ReopenAfterRestart => if event == .Restart { gate = .Idle },
+        }
+        if event == .Send && trace.gate != .Spent && gate == .Spent {
+            next.sends += 1
+            next.unsafe_send = !trace.synced || trace.restarted || trace.sends != 0
+        }
+        if event == .Begin { next.began = true }
+        if event == .ClaimSynced && trace.began { next.synced = true }
+        if event == .Restart { next.restarted = true }
+        next.gate = gate
+        .Some(next)
+    }
+    fn check(_m: Self, trace: DispatchTrace, mut broken: Vec<verify.FailureId>) {
+        if trace.unsafe_send {
+            broken.push(verify.FailureId.invariant("send", .Custom("unsafe dispatch")))
+        }
+    }
+}
+
+impl verify.Named<DispatchEvent> for DispatchMutation {
+    fn action_name(_m: Self, event: DispatchEvent) -> str {
+        match event { .Begin => "begin", .ClaimSynced => "synced", .Send => "send", .Restart => "restart" }
+    }
+}
+
+priv fn explore_dispatch(mutation: DispatchMutation) -> verify.Proof<DispatchEvent> {
+    verify.spec<DispatchMutation, DispatchTrace, DispatchEvent>(mutation).try_explore(.{ name: "dispatch durability", max_states: .Some(32), max_depth: .Some(12) }).verdict
+}
+
+test "one durable claim authorizes one dispatch, never another after restart" {
+    assert explore_dispatch(.None) is .Proved { stats: .Graph { states, edges, .. } } && states == 8 && edges == 32
+    let mutations: Vec<DispatchMutation> = [.SendBeforeSync, .ReopenAfterRestart]
+    for mutation in mutations {
+        verify.breaks("unsafe dispatch", explore_dispatch(mutation), .{ op: .Some("send"), kind: .Some(.Custom("unsafe dispatch")) }).assert_caught()
+    }
+}
+
+@derive(Copy, Eq, Hash)
+priv struct RepairTrace { mask: u64, disposition: RepairDisposition }
+@derive(Copy)
+priv enum RepairMutation { None, AssumeRollback, IgnoreMovedTip, RememberWithoutActivation }
+
+impl verify.Model<RepairTrace, u64> for RepairMutation {
+    fn init(_m: Self, mut out: Vec<RepairTrace>) { out.push(.{ mask: 0, disposition: .Hold }) }
+    fn actions(_m: Self, _s: RepairTrace, mut out: Vec<u64>) {
+        for mask in 0u64..128 { out.push(mask) }
+    }
+    fn step(m: Self, _s: RepairTrace, mask: u64) -> Option<RepairTrace> {
+        let activation = mask & 32 != 0
+        let rollback = mask & 64 != 0
+        let tip = mask & 16 != 0
+        let evidence = HostCheck {
+            exact_identity: mask & 1 != 0, complete: mask & 2 != 0,
+            complete_jobs: mask & 4 != 0, success: mask & 8 != 0,
+            passed: if activation || m is .RememberWithoutActivation { [ACTIVATION_STEP] } else { [] },
+            activation_accounted_for: true, started_jobs: 1,
+            verified_rollbacks: if rollback || m is .AssumeRollback { 1 } else { 0 },
+        }
+        let recovery = judge_host_recovery(.Service, evidence)
+        let disposition = decide_repair_followup(.Service, recovery, tip || m is .IgnoreMovedTip)
+        .Some(.{ mask, disposition })
+    }
+    fn check(_m: Self, state: RepairTrace, mut broken: Vec<verify.FailureId>) {
+        let mask = state.mask
+        if (state.disposition != .Hold && mask & 23 != 23) ||
+            (state.disposition == .Restore && mask & 64 == 0) ||
+            (state.disposition == .Remember && mask & 40 != 40) {
+            broken.push(verify.FailureId.invariant("followup", .Custom("unearned write")))
+        }
+    }
+}
+
+impl verify.Named<u64> for RepairMutation {
+    fn action_name(_m: Self, _mask: u64) -> str { "evaluate host and tip" }
+}
+
+priv fn explore_repair(mutation: RepairMutation) -> verify.Proof<u64> {
+    verify.spec<RepairMutation, RepairTrace, u64>(mutation).try_explore(.{ name: "repair followup", max_states: .Some(256), max_depth: .Some(2) }).verdict
+}
+
+test "repair followup needs complete evidence, exact tip and positive recovery" {
+    assert explore_repair(.None) is .Proved { stats: .Graph { states, .. } } && states == 128
+    let mutations: Vec<RepairMutation> = [.AssumeRollback, .IgnoreMovedTip, .RememberWithoutActivation]
+    for mutation in mutations {
+        verify.breaks("unguarded repair", explore_repair(mutation), .{ op: .Some("followup"), kind: .Some(.Custom("unearned write")) }).assert_caught()
+    }
+    assert decide_repair_followup(.Service, .Verified, true) == .Remember
+    assert decide_repair_followup(.AfterProbe, .RecoveredFailure, true) == .Restore
+}

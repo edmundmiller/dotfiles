@@ -1,0 +1,130 @@
+namespace nuc_shipping
+
+@derive(std.Json)
+priv struct ShippingReceiptFields {
+    state: str = "", sha: str = "", ownerThread: str = "", actor: str = "",
+    dispatchStartedAt: str = "", deploymentRunId: u64 = 0,
+    orbPilot: bool = false, recoverOrbPilot: bool = false, haMonitor: bool = false,
+    haReload: bool = false, preserveHa: bool = false,
+}
+
+@derive(std.Json)
+priv struct ShippingFixture {
+    turn: str, active: bool = false, full: bool = false,
+    request: ShippingRequest = .{ sha: "", owner: "" }, prior: ShippingReceiptFields = .{},
+    actor: str = "", main: str = "", clock: str = "", pages: Vec<DeploymentPage> = [],
+}
+
+@derive(std.Json)
+priv struct ShippingStagePatch {
+    repository: str, branch: str, workflow: str, sha: str, ownerThread: str,
+    deploymentAuthority: str, orbPilot: bool, recoverOrbPilot: bool, haMonitor: bool,
+    haReload: bool, preserveHa: bool, state: str, nextAction: str,
+}
+
+@derive(std.Json)
+priv struct ShippingClaimPatch { state: str, actor: str, dispatchStartedAt: str, nextAction: str }
+@derive(std.Json)
+priv struct ShippingRunPatch { state: str, deploymentRunId: u64, deploymentRunUrl: str, nextAction: str }
+@derive(std.Json)
+priv struct ShippingHintPatch { nextAction: str }
+@derive(std.Json)
+priv struct ShippingStatePatch { state: str }
+
+@derive(std.Json)
+priv struct FixtureReply {
+    action: str, error: str = "", patch: str = "{}", payload: str = "{}", lookup: str = "",
+}
+
+priv fn shipping_fixture_turn(turn: ShippingFixture) -> FixtureReply {
+    let fields = turn.prior
+    let phase: DispatchPhase = match fields.state {
+        "" => .Absent, "request_pending" => .RequestPending, "dispatch_unknown" => .DispatchUnknown,
+        "dispatched" => .Dispatched, "skipped" => .Skipped,
+        _ => return .{ action: "refuse", error: "NUC shipping has an invalid dispatch state" },
+    }
+    if !turn.active { return .{ action: "refuse", error: "NUC shipping requires an active schema-v2 agent-run receipt" } }
+    let prior = ShippingRecord {
+        phase, sha: fields.sha.clone(), owner: fields.ownerThread.clone(), actor: fields.actor.clone(),
+        started_at: fields.dispatchStartedAt.clone(), run_id: fields.deploymentRunId,
+        options: .{ orb: fields.orbPilot, recover: fields.recoverOrbPilot, monitor: fields.haMonitor, reload: fields.haReload, preserve: fields.preserveHa },
+    }
+    match turn.turn {
+        "request" => match decide_shipping_request(turn.active, turn.full, turn.request, prior) {
+            .Err(message) => .{ action: "refuse", error: message.clone() },
+            .Ok(.Keep) => .{ action: "done" },
+            .Ok(.Reconcile) => .{ action: "reconcile" },
+            .Ok(decision) => {
+                let (state, hint, action) = if decision is .Skip {
+                    ("skipped", "Deployment skipped by explicit no-deploy; no request submitted.", "done")
+                } else {
+                    ("request_pending", "Submit the authorized request after confirming GitHub access and exact main.", "preflight")
+                }
+                if prior.phase != .Absent {
+                    // Resuming a pending receipt must not replace the original authority or metadata.
+                    if decision is .Skip { return .{ action, patch: "{\"state\":\"skipped\",\"nextAction\":${std.json.encode(hint)}}" } }
+                    return .{ action, lookup: "user" }
+                }
+                let patch = ShippingStagePatch {
+                    repository: NUC_REPOSITORY, branch: "main", workflow: "deploy-nuc.yml", sha: turn.request.sha.clone(),
+                    ownerThread: turn.request.owner.clone(), deploymentAuthority: turn.request.authority.clone(),
+                    orbPilot: turn.request.options.orb, recoverOrbPilot: turn.request.options.recover, haMonitor: turn.request.options.monitor,
+                    haReload: turn.request.options.reload, preserveHa: turn.request.options.preserve, state, nextAction: hint,
+                }
+                let lookup = if action == "preflight" { "user" } else { "" }
+                .{ action, patch: std.json.encode(patch), lookup }
+            },
+        },
+        "identify" => {
+            if phase != .RequestPending || turn.actor.is_empty() || (!prior.actor.is_empty() && prior.actor != turn.actor) {
+                return .{ action: "refuse", error: "NUC shipping blocked: authenticated GitHub actor changed" }
+            }
+            .{ action: "read-main", lookup: "repos/$NUC_REPOSITORY/git/ref/heads/main" }
+        },
+        "claim" => {
+            let error = shipping_claim_error(prior, turn.actor, turn.main)
+            if !error.is_empty() { return .{ action: "refuse", error: move error } }
+            if !turn.full || turn.clock.is_empty() || turn.request.authority.trim().is_empty() || prior.sha != turn.request.sha || prior.owner != turn.request.owner {
+                return .{ action: "refuse", error: "NUC shipping claim lacks exact authority or clock evidence" }
+            }
+            if !(decide_shipping_request(turn.active, turn.full, turn.request, prior) is .Ok(.Stage)) {
+                return .{ action: "refuse", error: "NUC shipping claim differs from the pending request" }
+            }
+            let inputs = "\"expected_sha\":${std.json.encode(prior.sha)}"
+            if prior.options.orb { inputs.push(",\"orb_pilot\":\"true\"") }
+            if prior.options.recover { inputs.push(",\"recover_orb_pilot\":\"true\"") }
+            if prior.options.monitor { inputs.push(",\"ha_monitor\":\"true\"") }
+            inputs.push(if prior.options.preserve { ",\"preserve_ha\":\"true\"" } else { ",\"preserve_ha\":\"false\"" })
+            .{ action: "sync_claim_then_dispatch_fixture", patch: std.json.encode(ShippingClaimPatch {
+                state: "dispatch_unknown", actor: turn.actor.clone(), dispatchStartedAt: turn.clock.clone(),
+                nextAction: "Reconcile dispatch before any retry; acceptance is not deployment success.",
+            }), payload: "{\"ref\":\"main\",\"inputs\":{$inputs}}", lookup: "repos/$NUC_REPOSITORY/actions/workflows/deploy-nuc.yml/dispatches" }
+        },
+        "accepted" => {
+            if phase != .DispatchUnknown { return .{ action: "refuse", error: "NUC shipping acceptance has no durable claim" } }
+            .{ action: "reconcile", patch: std.json.encode(ShippingStatePatch { state: "dispatched" }) }
+        },
+        "reconcile" | "listed" => {
+            if phase != .DispatchUnknown && phase != .Dispatched {
+                return .{ action: "refuse", error: "NUC shipping has no dispatch to reconcile" }
+            }
+            if prior.run_id > 0 { return .{ action: "done" } }
+            if prior.started_at.is_empty() || prior.actor.is_empty() || !exact_revision(prior.sha) {
+                return .{ action: "refuse", error: "NUC shipping dispatch claim lacks reconciliation evidence" }
+            }
+            if turn.turn == "reconcile" {
+                return .{ action: "list", lookup: "repos/$NUC_REPOSITORY/actions/workflows/deploy-nuc.yml/runs?event=workflow_dispatch&created=%3E%3D${prior.started_at}&per_page=100" }
+            }
+            if unique_deployment_run(prior, turn.pages) is .Some(run) {
+                .{ action: "done", patch: std.json.encode(ShippingRunPatch {
+                    state: "dispatched", deploymentRunId: run.id, deploymentRunUrl: run.html_url.clone(), nextAction: INSPECT_DEPLOYMENT,
+                }) }
+            } else {
+                .{ action: "done", patch: std.json.encode(ShippingHintPatch {
+                    nextAction: "Dispatch is not uniquely visible. Reconcile on a later event or operator request; never redispatch.",
+                }) }
+            }
+        },
+        _ => .{ action: "refuse", error: "Unknown NUC shipping fixture turn" },
+    }
+}

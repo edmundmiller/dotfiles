@@ -1,0 +1,115 @@
+namespace nuc_shipping
+
+@derive(std.Json)
+priv struct RepairStep { name: str, conclusion: str = "" }
+@derive(std.Json)
+priv struct RepairJob { name: str, conclusion: str, steps: Vec<RepairStep> = [], log: str = "" }
+@derive(std.Json)
+priv struct RepairJobs { total_count: u64, jobs: Vec<RepairJob> }
+
+@derive(std.Json)
+priv struct HostReceipt { workflow_run_id: u64, expected_sha: str }
+
+priv fn repair_failure_observation(path: str, evidence: RepairJobs) -> Result<str, str> {
+    if evidence.jobs.len() != evidence.total_count { return .Err("Incomplete run evidence") }
+    let failed = 0u64
+    let gate = false
+    let deploy_skipped = false
+    let log = ""
+    for job in evidence.jobs {
+        if job.name == "wait-for-ci" && uncertain_failure(job.conclusion) { gate = true }
+        if job.name == "deploy" && job.conclusion == "skipped" { deploy_skipped = true }
+        if job.conclusion == "failure" {
+            failed += 1
+            if job.log.len() <= 4000000 { log = job.log.clone() }
+        }
+    }
+    if path == DEPLOY_WORKFLOW && evidence.total_count == 2 && gate && deploy_skipped { return .Ok("ci-gate-failure") }
+    if failed == 1 {
+        if log.contains("protected unit gatus.service would change; refusing activation") { return .Ok("protected-gatus-change") }
+        if log.contains("note4c-voice.service") {
+            for line in log.split("\n") {
+                if line.contains("/dev/amp-note4c-port/serial") && (line.contains("No such file") || line.contains("ENOENT") || line.contains("not found")) {
+                    return .Ok("absent-serial-device")
+                }
+            }
+        }
+        let lower = log.lower()
+        if lower.contains(".service: start operation timed out") || lower.contains(".service: start job timed out") || lower.contains(".service: start timed out") {
+            return .Ok("service-start-timeout")
+        }
+    }
+    .Ok("build-or-activation-failure")
+}
+
+priv fn uncertain_failure(conclusion: str) -> bool {
+    conclusion == "failure" || conclusion == "timed_out" || conclusion == "startup_failure"
+}
+
+priv fn repair_jobs_passed(evidence: RepairJobs) -> Vec<str> {
+    let passed: Vec<str> = []
+    for job in evidence.jobs {
+        for step in job.steps { if step.conclusion == "success" { passed.push(step.name.clone()) } }
+    }
+    move passed
+}
+
+priv fn rollback_marker(log: str, marker: str) -> bool {
+    if log.len() > 4000000 { return false }
+    for row in log.split("\n") {
+        let line = row.trim_end()
+        if line == marker { return true }
+        let fields = line.split(" ")
+        if fields.len() == 2 && fields[0].ends_with("Z") && fields[1] == marker { return true }
+    }
+    false
+}
+
+priv fn trusted_host_check(receipt: HostReceipt, run: RepairRun) -> bool {
+    receipt.workflow_run_id != 0 && receipt.workflow_run_id == run.id && exact_revision(receipt.expected_sha) &&
+        receipt.expected_sha == run.head_sha && run.head_repository.full_name == NUC_REPOSITORY && run.head_branch == "main" &&
+        run.path == DEPLOY_WORKFLOW && run.event == "workflow_dispatch" && run.display_title == "Check NUC probe ${receipt.expected_sha}"
+}
+
+priv fn known_host_conclusion(conclusion: str) -> bool {
+    match conclusion {
+        "success" | "failure" | "timed_out" | "startup_failure" | "cancelled" | "action_required" | "stale" | "skipped" | "neutral" => true,
+        _ => false,
+    }
+}
+
+// Derive recovery from readback of the child we actually dispatched, not a title match.
+priv fn collect_host_check(receipt: HostReceipt, run: RepairRun, jobs: RepairJobs) -> (HostCheck, str) {
+    let started = 0u64
+    let rolled_back = 0u64
+    let ha_down = false
+    let activation_observed = false
+    for job in jobs.jobs {
+        let active = false
+        for step in job.steps {
+            if step.name == ACTIVATION_STEP {
+                activation_observed = true
+                if step.conclusion != "skipped" { active = true }
+            }
+        }
+        if active {
+            started += 1
+            if rollback_marker(job.log, "repair_rollback=ha_down") { ha_down = true }
+            else if rollback_marker(job.log, "repair_rollback=verified_previous_closure") { rolled_back += 1 }
+        }
+    }
+    let check = HostCheck {
+        exact_identity: trusted_host_check(receipt, run),
+        complete: run.status == "completed" && run.run_attempt > 0 && known_host_conclusion(run.conclusion), success: run.conclusion == "success",
+        complete_jobs: jobs.total_count == jobs.jobs.len(), passed: repair_jobs_passed(jobs),
+        activation_accounted_for: activation_observed, started_jobs: started, verified_rollbacks: rolled_back,
+    }
+    let signature = if check.exact_identity && check.complete && check.complete_jobs && ha_down { "HA down after rollback" } else { "" }
+    (check, signature)
+}
+
+priv fn trusted_service_failure(run: RepairRun, main: str) -> bool {
+    exact_revision(main) && run.head_sha == main && run.head_repository.full_name == NUC_REPOSITORY && run.head_branch == "main" &&
+        (run.path == DEPLOY_WORKFLOW || run.path == ".github/workflows/nuc-rollout.yml") &&
+        run.status == "completed" && uncertain_failure(run.conclusion)
+}

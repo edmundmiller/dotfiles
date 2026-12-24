@@ -1,0 +1,121 @@
+namespace nuc_shipping
+
+priv const NUC_REPOSITORY: str = "edmundmiller/dotfiles"
+priv const DEPLOY_WORKFLOW: str = ".github/workflows/deploy-nuc.yml"
+priv const INSPECT_DEPLOYMENT: str = "Inspect this deployment run on its completion event; verify logs before closeout."
+
+priv fn exact_revision(sha: str) -> bool {
+    if sha.len() != 40 { return false }
+    for c in sha.chars() {
+        if !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f') { return false }
+    }
+    true
+}
+
+// Unknown means that a write may already have reached its destination.
+@derive(Copy, Eq, Hash)
+priv enum DispatchPhase { Absent, RequestPending, DispatchUnknown, Dispatched, Skipped }
+
+@derive(Copy)
+priv enum ShippingDecision { Stage, Skip, Reconcile, Keep }
+
+@derive(Copy, std.Json)
+priv struct ShippingOptions {
+    orb: bool = false, recover: bool = false, monitor: bool = false,
+    reload: bool = false, preserve: bool = false,
+}
+
+@derive(std.Json)
+priv struct ShippingRequest {
+    sha: str = "", owner: str = "", authority: str = "", no_deploy: bool = false,
+    options: ShippingOptions = .{},
+}
+
+priv struct ShippingRecord {
+    phase: DispatchPhase, sha: str = "", owner: str = "", actor: str = "",
+    started_at: str = "", run_id: u64 = 0, options: ShippingOptions = .{},
+}
+
+priv fn decide_shipping_request(active: bool, full: bool, request: ShippingRequest, prior: ShippingRecord) -> Result<ShippingDecision, str> {
+    if !active { return .Err("NUC shipping requires an active schema-v2 agent-run receipt") }
+    if !exact_revision(request.sha) { return .Err("NUC shipping requires an exact 40-character lowercase SHA") }
+    if request.options.reload { return .Err("HA configuration belongs to Family Ops Alchemy; dotfiles HA reload is retired") }
+    if request.options.recover && !request.options.orb { return .Err("Pilot recovery requires --orb-pilot capacity and backend checks") }
+    if prior.phase != .Absent {
+        if prior.sha != request.sha || prior.owner != request.owner { return .Err("NUC shipping already recorded for another revision or owner") }
+        if prior.options.orb != request.options.orb { return .Err("NUC shipping already recorded with different pilot checks") }
+        if prior.options.recover != request.options.recover { return .Err("NUC shipping already recorded with different pilot recovery") }
+        if prior.options.monitor != request.options.monitor { return .Err("NUC shipping already recorded with different HA monitor setup") }
+        if prior.options.reload != request.options.reload || prior.options.preserve != request.options.preserve {
+            return .Err("NUC shipping already recorded with different HA continuity requirements")
+        }
+        if prior.phase == .DispatchUnknown || prior.phase == .Dispatched {
+            if request.no_deploy { return .Err("NUC shipping already submitted: cancel the identified GitHub run to revoke it") }
+            return .Ok(.Reconcile)
+        }
+        if prior.phase == .Skipped {
+            if !request.no_deploy { return .Err("NUC shipping was explicitly skipped; new deployment authority needs a new receipt") }
+            return .Ok(.Keep)
+        }
+    }
+    if request.no_deploy { return .Ok(.Skip) }
+    if !full || request.authority.trim().is_empty() {
+        return .Err("NUC shipping requires full closeout authority and explicit deployment authorization")
+    }
+    .Ok(.Stage)
+}
+
+priv fn shipping_claim_error(prior: ShippingRecord, actor: str, main: str) -> str {
+    if prior.phase != .RequestPending { return "NUC shipping dispatch is not pending" }
+    if actor.is_empty() || (!prior.actor.is_empty() && prior.actor != actor) {
+        return "NUC shipping blocked: authenticated GitHub actor changed"
+    }
+    if !exact_revision(prior.sha) || main != prior.sha {
+        return "NUC shipping blocked: main moved; unrelated changes need new authorization"
+    }
+    ""
+}
+
+@derive(std.Json)
+priv struct DispatchActor { login: str }
+@derive(std.Json)
+priv struct DeploymentRun {
+    id: u64, html_url: str, display_title: str, actor: DispatchActor,
+    event: str, created_at: str,
+}
+@derive(std.Json)
+priv struct DeploymentPage { workflow_runs: Vec<DeploymentRun> }
+
+// Ref drift is allowed in discovery: the title binds expected_sha, not head_sha.
+priv fn unique_deployment_run(prior: ShippingRecord, pages: Vec<DeploymentPage>) -> Option<DeploymentRun> {
+    let title = "Deploy NUC ${prior.sha}"
+    let found: Option<DeploymentRun> = .None
+    for page in pages {
+        for run in page.workflow_runs {
+            if run.display_title == title && run.actor.login == prior.actor && run.event == "workflow_dispatch" && run.created_at >= prior.started_at {
+                if found is .Some(_) { return .None }
+                if run.id == 0 || run.html_url.is_empty() { return .None }
+                found = .Some(DeploymentRun {
+                    id: run.id, html_url: run.html_url.clone(), display_title: run.display_title.clone(),
+                    actor: DispatchActor { login: run.actor.login.clone() }, event: run.event.clone(), created_at: run.created_at.clone(),
+                })
+            }
+        }
+    }
+    move found
+}
+
+// The only path that can emit a dispatch consumes a fresh, durable claim.
+@derive(Copy, Eq, Hash)
+priv enum DispatchGate { Idle, Claiming, Ready, Spent }
+@derive(Copy, Eq, Hash)
+priv enum DispatchEvent { Begin, ClaimSynced, Send, Restart }
+
+priv fn advance_dispatch_gate(gate: DispatchGate, event: DispatchEvent) -> DispatchGate {
+    match event {
+        .Begin => if gate == .Idle { .Claiming } else { gate },
+        .ClaimSynced => if gate == .Claiming { .Ready } else { gate },
+        .Send => if gate == .Ready { .Spent } else { gate },
+        .Restart => .Spent,
+    }
+}

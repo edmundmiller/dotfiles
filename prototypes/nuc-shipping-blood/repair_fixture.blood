@@ -1,0 +1,118 @@
+namespace nuc_shipping
+
+@derive(std.Json)
+priv struct RepairFixture {
+    command: str, mode: str = "probe-only", main: str = "", source: str = "",
+    current: str = "", repair: str = "", failed: Vec<str> = [], passed: Vec<str> = [],
+    operation: str = "", failed_attempt: u64 = 0, latest_attempt: u64 = 0,
+    action: str = "", retry: u64 = 0, http: u64 = 0, after: str = "", admission: str = "",
+}
+
+@derive(std.Json)
+priv struct RepairFixtureReply {
+    action: str, diagnostic: str = "", source: str = "", signature: str = "",
+    path: str = "", observation: str = "", name: str = "",
+}
+
+priv fn admit_fixture_probe(input: RepairFixture, mut proposal_json: std.json.Cursor, run: RepairRun) -> RepairFixtureReply fails { std.json.Bad } {
+    let proposal = proposal_json.decode<ProbeProposal>()?
+    let fields = 0u64
+    while proposal_json.next_field()? is .Some(_) { fields += 1 }
+    if fields != 4 { return .{ action: "refuse", diagnostic: "Proposal does not match the failed attempt" } }
+    match admit_probe_repair(input.mode, input.main, run, input.failed, proposal, input.source) {
+        .Err(message) => .{ action: "refuse", diagnostic: message.clone() },
+        .Ok(fixed) => .{ action: "admit", source: fixed.clone() },
+    }
+}
+
+priv fn repair_fixture_turn(raw: str) -> RepairFixtureReply needs { std.sys.Process } fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(raw)
+    let root = std.json.Cursor.new(bytes.view_of())
+    let input = root.decode<RepairFixture>()?
+    match input.command {
+        "admit-probe" => {
+            let proposal = root.field("proposal")?
+            admit_fixture_probe(input, mut proposal, root.field("run")?.decode<RepairRun>()?)?
+        },
+        "restore-probe" => {
+            let evidence = ProbeRestoreEvidence { mode: input.mode.clone(), main: input.main.clone(),
+                repair: input.repair.clone(), parent: input.source.clone(), current: input.current.clone() }
+            if probe_restore_allowed(evidence) {
+                .{ action: "restore", source: input.source.clone() }
+            } else { .{ action: "refuse", diagnostic: "Refusing to restore over a different change" } }
+        },
+        "rerun" => {
+            let event = root.field("event")?.decode<RepairRun>()?
+            let run = root.field("run")?.decode<RepairRun>()?
+            if verified_repair_rerun(event, run, input.passed) {
+                .{ action: "dismiss", diagnostic: "Failure superseded by verified deployment rerun ${run.id} ${run.run_attempt}" }
+            } else { .{ action: "refuse", diagnostic: "Superseded attempt" } }
+        },
+        "classify-step" => {
+            if input.failed.len() != 1 { return .{ action: "continue" } }
+            let signature = known_repair_signature(input.failed[0])
+            if signature.starts_with("HA ") {
+                return .{ action: "refuse", signature: signature.clone(), diagnostic: "HA operation failed; automatic Nix service repair is not applicable" }
+            }
+            .{ action: "continue", signature: move signature }
+        },
+        "observe-failure" => {
+            let run = root.field("run")?.decode<RepairRun>()?
+            if !trusted_service_failure(run, input.main) { return .{ action: "refuse", diagnostic: "Not a current, trusted deployment failure" } }
+            let jobs = root.field("jobs")?.decode<RepairJobs>()?
+            match repair_failure_observation(run.path, jobs) {
+                .Err(message) => .{ action: "refuse", diagnostic: message.clone() },
+                .Ok(observation) => {
+                    if observation == "ci-gate-failure" { return .{ action: "refuse", signature: observation.clone(), diagnostic: "CI gate failed before host access; service repair is not applicable" } }
+                    .{ action: "observe", signature: observation.clone() }
+                },
+            }
+        },
+        "service-scope" => select_service_fixture(input, root)?,
+        "admit-service" => admit_service_turn(input, root)?,
+        "host-followup" => {
+            let operation: HostOperation = match input.operation {
+                "repair-before" => .BeforeProbe, "repair-after" => .AfterProbe, "repair-service" => .Service,
+                _ => return .{ action: "refuse", diagnostic: "Unknown host check operation" },
+            }
+            let receipt = root.field("dispatch")?.decode<HostReceipt>()?
+            let run = root.field("run")?.decode<RepairRun>()?
+            let jobs = root.field("jobs")?.decode<RepairJobs>()?
+            let (check, signature) = collect_host_check(receipt, run, jobs)
+            let recovery = judge_host_recovery(operation, check)
+            if input.failed_attempt == 0 || input.failed_attempt != input.latest_attempt { return .{ action: "hold", diagnostic: "Superseded deployment attempt" } }
+            if recovery == .Pending || !signature.is_empty() {
+                return .{ action: "hold", diagnostic: "Host recovery unconfirmed; do not restore source or replay activation", signature: move signature }
+            }
+            let exact_source_tip = receipt.expected_sha == input.main && input.source == input.current && !input.source.is_empty()
+            if operation == .BeforeProbe && recovery == .Verified && exact_source_tip {
+                return .{ action: "probe-publication-eligible" }
+            }
+            match decide_repair_followup(operation, recovery, exact_source_tip) {
+                .Hold => .{ action: "hold", diagnostic: if exact_source_tip { "Unverified generation or health" } else { "Refusing to restore over a different source change" } },
+                .Restore => .{ action: "restore-eligible", diagnostic: "Unverified generation or health" },
+                .Verify => .{ action: "verified" },
+                .Remember => .{ action: "remember-eligible" },
+            }
+        },
+        "notice-result" => {
+            if input.action == "escalate" {
+                return if input.http == 202 { .{ action: "accepted" } } else { .{ action: "stop", diagnostic: "Escalation not accepted" } }
+            }
+            if input.action != "probe" && input.action != "sandbox" && input.action != "replay" && input.action != "unknown" {
+                return .{ action: "stop", diagnostic: "Unknown repair notice action" }
+            }
+            if input.http >= 200 && input.http < 300 { return .{ action: "accepted" } }
+            if retry_unclaimed_notice(input.action, input.retry, input.http, input.after, input.admission) {
+                return .{ action: "wait-15-seconds" }
+            }
+            .{ action: "stop", diagnostic: "Repair notice outcome unknown or refused; do not replay" }
+        },
+        "notice" => {
+            if retry_unclaimed_notice(input.action, input.retry, input.http, input.after, input.admission) {
+                .{ action: "wait-15-seconds" }
+            } else { .{ action: "stop" } }
+        },
+        _ => .{ action: "refuse", diagnostic: "Unknown NUC repair fixture command" },
+    }
+}

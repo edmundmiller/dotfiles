@@ -1,0 +1,79 @@
+namespace nuc_shipping
+
+@derive(std.Json)
+priv struct ServiceFixtureFile { path: str, status: str, source: str }
+
+priv fn select_service_fixture(input: RepairFixture, raw: std.json.Cursor) -> RepairFixtureReply fails { std.json.Bad } {
+    let run = raw.field("run")?.decode<RepairRun>()?
+    if !trusted_service_failure(run, input.main) { return .{ action: "refuse", diagnostic: "Not a current, trusted deployment failure" } }
+    let jobs = raw.field("jobs")?.decode<RepairJobs>()?
+    let classified = repair_failure_observation(run.path, jobs)
+    if classified is .Err(message) { return .{ action: "refuse", diagnostic: message.clone() } }
+    let .Ok(observation) = move classified else { return .{ action: "refuse", diagnostic: "Incomplete run evidence" } }
+    if observation == "ci-gate-failure" { return .{ action: "refuse", diagnostic: "CI gate failed before host access; service repair is not applicable" } }
+    let files = raw.field("files")?.decode<Vec<ServiceFixtureFile>>()?
+    if files.len() >= 300 { return .{ action: "refuse", diagnostic: "Incomplete source selection evidence" } }
+    let selected = match observation {
+        "protected-gatus-change" => NUC_HOST_SOURCE,
+        "absent-serial-device" => NUC_VOICE_SOURCE,
+        _ => "",
+    }
+    // A known failure is allowed to target its known file even across a multi-commit rollout.
+    if !selected.is_empty() {
+        if raw.get_field("known_source")? is .Some(value) {
+            let source = value.as_str()?
+            if make_service_scope(.{ path: selected.clone(), source: move source, observation: observation.clone() }) is .Ok(scope) {
+                return .{ action: "scope", path: scope.path.clone(), source: scope.source.clone(), observation: scope.observation.clone() }
+            }
+        }
+    }
+    for file in files {
+        if file.status == "removed" { continue }
+        let requested = ServiceScope { path: file.path.clone(), source: file.source.clone(), observation: observation.clone() }
+        if make_service_scope(requested) is .Ok(scope) {
+            return .{ action: "scope", path: scope.path.clone(), source: scope.source.clone(), observation: scope.observation.clone() }
+        }
+    }
+    .{ action: "refuse", diagnostic: "No approved source sandbox for this failure" }
+}
+
+@derive(std.Json)
+priv struct ServiceProposal { fix: str, run: u64, attempt: u64, base: str, candidate: ServiceScope }
+
+priv fn admit_service_turn(input: RepairFixture, raw: std.json.Cursor) -> RepairFixtureReply needs { std.sys.Process } fails { std.json.Bad } {
+    let run = raw.field("run")?.decode<RepairRun>()?
+    let selected = select_service_fixture(input, raw)?
+    if selected.action != "scope" { return selected }
+    let cursor = raw.field("proposal")?
+    let proposal = cursor.decode<ServiceProposal>()?
+    let fields = 0u64
+    while cursor.next_field()? is .Some(_) { fields += 1 }
+    if fields != 5 || proposal.fix != "sandbox" || proposal.run != run.id || proposal.attempt != run.run_attempt || proposal.base != run.head_sha {
+        return .{ action: "refuse", diagnostic: "Candidate is not bound to this failed deployment" }
+    }
+    let candidate = raw.field("proposal")?.field("candidate")?
+    let candidate_fields = 0u64
+    while candidate.next_field()? is .Some(_) { candidate_fields += 1 }
+    if candidate_fields != 3 { return .{ action: "refuse", diagnostic: "Changed or stale sandbox scope" } }
+    let source = service_fixture_original(raw, selected)?
+    let request = ServiceScope { path: selected.path.clone(), source: selected.source.clone(), observation: selected.observation.clone() }
+    match admit_service_fixture(source, request, proposal.candidate) {
+        .Err(message) => .{ action: "refuse", diagnostic: message.clone() },
+        .Ok(edit) => .{ action: "admit", path: selected.path.clone(), name: edit.name.clone(), source: edit.source.clone() },
+    }
+}
+
+priv fn service_fixture_original(raw: std.json.Cursor, selected: RepairFixtureReply) -> str fails { std.json.Bad } {
+    let source = ""
+    if raw.get_field("known_source")? is .Some(known) && (selected.path == NUC_HOST_SOURCE || selected.path == NUC_VOICE_SOURCE) {
+        source = known.as_str()?
+        if !(make_service_scope(.{ path: selected.path.clone(), observation: selected.observation.clone(), source: source.clone() }) is .Ok(value) &&
+            value.source == selected.source) { source = "" }
+    }
+    if source.is_empty() {
+        for file in raw.field("files")?.decode<Vec<ServiceFixtureFile>>()? {
+            if file.path == selected.path && file.status != "removed" { source = file.source.clone(); break }
+        }
+    }
+    move source
+}
