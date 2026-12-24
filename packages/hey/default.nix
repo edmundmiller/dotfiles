@@ -52,6 +52,8 @@ candidate
         export HEY_TEST_DRIVERS="$TMPDIR/drivers"
         substituteInPlace "$HEY_TEST_BLOOD_SOURCE/package.blood" \
           --replace-fail 'source: .Blood' 'source: .Path { path: "pkg/verify" }'
+        substituteInPlace "$HEY_TEST_BLOOD_SOURCE"/{freshness_runtime.blood,task_host.c} \
+          --replace-fail /usr/bin/env ${lib.getExe' pkgs.coreutils "env"}
         bash "$HEY_TEST_DISPATCH_BUILD" "$TMPDIR/controllers" /unused/mise all
         python3 -B -m unittest discover -v -s packages/hey
         bash "$HEY_TEST_DISPATCH_BUILD" "$TMPDIR/advisory" ${lib.getExe' pkgs.coreutils "true"}

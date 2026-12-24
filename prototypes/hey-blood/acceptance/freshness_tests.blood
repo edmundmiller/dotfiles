@@ -133,7 +133,7 @@ test "Python-style fractional cache timestamps are read without fetching" {
         let root = history(home)?
         let _ = git(home, root, ["fetch", "origin"])?
         let _ = git(home, "$home/remote", ["commit", "--allow-empty", "-qm", "upstream three"])?
-        let date = repo_command(home, home, "/bin/date", ["+%s"])
+        let date = repo_command(home, home, "date", ["+%s"])
         let now = std.num.parse_u64(std.sys.Process.run_status(date)?.stdout.trim()) ?? 0
         assert now > 0
         let future = now + 60
@@ -153,7 +153,7 @@ test "cache JSON uses top-level Python semantics for nested malformed and late f
             let root = history(home)?
             let _ = git(home, root, ["fetch", "origin"])?
             let _ = git(home, "$home/remote", ["commit", "--allow-empty", "-qm", "upstream three"])?
-            let date = repo_command(home, home, "/bin/date", ["+%s"])
+            let date = repo_command(home, home, "date", ["+%s"])
             let now = std.num.parse_u64(std.sys.Process.run_status(date)?.stdout.trim()) ?? 0
             assert now > 0
             let future = now + 60
@@ -188,7 +188,7 @@ test "fd zero remains a valid locked cache descriptor when stdin is closed" {
         let c_probe = repo_command(home, home, "$here/bin/cache-fd-zero", ["$root/.git/hey-freshness"])
         assert std.sys.Process.run_status(c_probe)?.status is .Code { code: 0 }
         let _ = git(home, root, ["fetch", "origin"])?
-        let date = repo_command(home, home, "/bin/date", ["+%s"])
+        let date = repo_command(home, home, "date", ["+%s"])
         let now = std.num.parse_u64(std.sys.Process.run_status(date)?.stdout.trim()) ?? 0
         let future = now + 60
         std.sys.write_text("$root/.git/hey-freshness", "{\"attempt\":$future.750,\"fresh\":true}")?
@@ -214,7 +214,7 @@ test "busy cache reports unavailable and refreshes after the holder releases" {
         let ready_seen = false
         for _ in 0..50 {
             if std.sys.Fs.exists(ready)? { ready_seen = true; break }
-            let pause = repo_command(home, home, "/bin/sleep", ["0.02"])
+            let pause = repo_command(home, home, "sleep", ["0.02"])
             let _ = std.sys.Process.run_status(pause)?
         }
         assert ready_seen
@@ -222,7 +222,7 @@ test "busy cache reports unavailable and refreshes after the holder releases" {
         let warning = advisory(home, root)?
         assert warning.contains("2 commit(s) behind cached origin/main; refresh unavailable")
         let _ = git(home, "$home/remote", ["commit", "--allow-empty", "-qm", "upstream three"])?
-        let stop = repo_command(home, home, "kill", ["-TERM", pid.clone()])
+        let stop = repo_command(home, home, "/bin/sh", ["-c", "kill -TERM \"$$1\"", "stop", pid.clone()])
         assert std.sys.Process.run_status(stop)?.status is .Code { code: 0 }
         let refreshed = advisory(home, root)?
         assert refreshed.contains("3 commit(s) behind origin/main")
@@ -401,7 +401,7 @@ test "outer timeout kills the started launcher sleeper process group" {
         defer { tmp.close_quiet() }
         let home = tmp.path()
         let root = history(home)?
-        let date = repo_command(home, home, "/bin/date", ["+%s"])
+        let date = repo_command(home, home, "date", ["+%s"])
         let now = std.num.parse_u64(std.sys.Process.run_status(date)?.stdout.trim()) ?? 0
         let future = now + 60
         std.sys.write_text("$root/.git/hey-freshness", "{\"attempt\":$future.750,\"fresh\":true}")?

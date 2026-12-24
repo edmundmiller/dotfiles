@@ -154,6 +154,9 @@ pkgs.stdenvNoCC.mkDerivation {
   dontBuild = true;
   installPhase = ''
     substituteInPlace package.blood --replace-fail 'source: .Blood' 'source: .Path { path: "pkg/verify" }'
+    # Both advisory launchers need an absolute env even in the Linux sandbox.
+    substituteInPlace freshness_runtime.blood task_host.c \
+      --replace-fail /usr/bin/env ${lib.getExe' pkgs.coreutils "env"}
     export HEY_VERIFY_SOURCE=${verify}
     export HOME="$TMPDIR/home"
     mkdir -p "$HOME" "$out/bin"
