@@ -3,6 +3,7 @@
 import json
 import os
 import platform
+import pty
 import shutil
 import subprocess
 import sys
@@ -24,6 +25,7 @@ class BenchTests(unittest.TestCase):
         (self.root / "scripts").mkdir()
         self.runner = self.root / "scripts/bench.py"
         shutil.copy2(ROOT / "scripts/bench.py", self.runner)
+        shutil.copy2(ROOT / "scripts/rex_status.py", self.runner.parent)
         subprocess.run(["git", "init", "--quiet", str(self.root)], check=True)
         subprocess.run(
             [
@@ -77,6 +79,37 @@ class BenchTests(unittest.TestCase):
             text=True,
             check=False,
         )
+
+    def test_rex_tab_runs_once_and_reports_samples_off_stdout(self):
+        self.configure()
+        rex = self.root / "rex"
+        rex.write_text(
+            f"#!{sys.executable}\nimport os, sys\n"
+            "assert sys.argv[1:9] == ['window', 'new', 'bench', '--focus=false', "
+            "'--keep-open', '--cwd', os.getcwd(), '--']\n"
+            "assert '--rex' not in sys.argv[9:]\n"
+            "os.execv(sys.argv[9], sys.argv[9:])\n"
+        )
+        rex.chmod(0o755)
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        result = subprocess.run(
+            [sys.executable, self.runner, "run", "--rex", "--config", self.config,
+             "--runs", "1", "--warmups", "0", "--output", "with spaces.json"],
+            cwd=self.root, stdout=subprocess.PIPE, stderr=slave, timeout=10,
+            env=os.environ | {"REX_SESSION": "test", "PATH": f"{self.root}:{os.environ['PATH']}"},
+        )
+        os.set_blocking(master, False)
+        status = os.read(master, 4096)
+        self.assertEqual(result.returncode, 0, status)
+        self.assertTrue((self.root / "with spaces.json").exists())
+        self.assertEqual(result.stdout.count(b"example:"), 1)
+        self.assertNotIn(b"7501", result.stdout)
+        self.assertIn(b"\033]7501;state=working:app=bench:", status)
+        self.assertIn(b":progress=50\033\\", status)
+        self.assertIn(b"state=done:app=bench:", status)
+        self.assertTrue(status.endswith(b":progress=100\033\\"))
 
     def test_save_raw_samples_and_check_both_sides_of_regression_limit(self):
         self.configure()

@@ -9,6 +9,8 @@ import sys
 import tempfile
 import time
 
+from rex_status import run_cli
+
 
 def run_module(module):
     started = time.monotonic()
@@ -31,14 +33,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jobs", type=int, choices=range(1, 5), default=min(4, cores))
     parser.add_argument("modules", nargs="+")
-    args = parser.parse_args()
+    return run_cli(parser, "validation-tests", run)
+
+
+def run(args, progress):
     started = time.monotonic()
     failed = 0
     with ThreadPoolExecutor(max_workers=args.jobs) as executor:
         pending = [executor.submit(run_module, module) for module in args.modules]
-        for future in as_completed(pending):
+        for completed, future in enumerate(as_completed(pending), 1):
             module, code, output, seconds = future.result()
             failed += code != 0
+            progress(completed, len(pending), f"{completed}/{len(pending)} modules, {failed} failed")
             print(f"=== {module}: {'FAIL' if code else 'PASS'} ({seconds:.3f}s) ===")
             print(output, end="", flush=True)
     print(f"{len(args.modules)} modules, {failed} failed, {args.jobs} workers, "

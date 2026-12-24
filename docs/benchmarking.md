@@ -26,6 +26,12 @@ hey bench run rex-open rex-new --runs 30
 hey bench run nix-shell
 ```
 
+Use `hey bench run --rex` or `python3 scripts/run_validation_tests.py --rex tests/test_bench.py`
+to follow progress in an unfocused Rex tab. The tab stays open with the result.
+The shell reports whether Rex opened the tab, so omit `--rex` when gating other
+commands on success. Outside Rex both commands run inline. For another Python
+script, reuse [the argparse snippet](../scripts/rex_status.py).
+
 ## Cases and budgets
 
 | Case              | Budget                                                                 | Measurement boundary                                                                                  |

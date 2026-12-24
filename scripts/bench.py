@@ -19,6 +19,8 @@ from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 
+from rex_status import run_cli
+
 ROOT = Path(__file__).resolve().parents[1]
 # Named stdout metrics: latency in milliseconds, peak memory in MiB.
 UNITS = ("ms", "mib")
@@ -177,7 +179,10 @@ def main():
         default=20,
         help="allowed median increase in percent, default 20",
     )
-    args = parser.parse_args()
+    return run_cli(parser, "bench", lambda args, progress: run(parser, args, progress))
+
+
+def run(parser, args, progress):
     if (args.runs is not None and args.runs < 1) or (
         args.warmups is not None and args.warmups < 0
     ):
@@ -251,10 +256,11 @@ def main():
         "cases": {},
     }
     failed = False
-    for name in selected:
+    for index, name in enumerate(selected):
         case = cases[name]
         runs = args.runs if args.runs is not None else case.get("runs", 10)
         warmups = args.warmups if args.warmups is not None else case.get("warmups", 2)
+        samples_per_case = 1 + warmups + runs
         metric_budgets = case_metrics(case)
         result = {"command": case["command"], "runs": runs, "warmups": warmups}
         if "fixture" in case:
@@ -263,7 +269,13 @@ def main():
         if case.get("exclusive"):
             result["exclusive"] = True
 
-        def observe():
+        def observe(completed):
+            # Each case gets an equal slice, even with different sample counts.
+            progress(
+                index * samples_per_case + completed,
+                len(selected) * samples_per_case,
+                f"{name}: sample {completed + 1}/{samples_per_case}",
+            )
             # Recheck before every sample: another session may start mid-run.
             if case.get("exclusive"):
                 require_quiet_host(name)
@@ -275,10 +287,10 @@ def main():
             )
 
         try:
-            result["first_ms"], first_metrics = observe()
-            for _ in range(warmups):
-                observe()
-            observations = [observe() for _ in range(runs)]
+            result["first_ms"], first_metrics = observe(0)
+            for i in range(warmups):
+                observe(1 + i)
+            observations = [observe(1 + warmups + i) for i in range(runs)]
             for unit in UNITS:
                 result[f"first_metrics_{unit}"] = {
                     metric: value
