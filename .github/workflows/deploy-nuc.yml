@@ -28,6 +28,7 @@ on:
           - ha-climate-diagnostics
           - ha-climate-recurrence
           - ha-plant-diagnostics
+          - ha-christmas-inventory
           - ha-monitor-diagnostics
           - gatus-email-acceptance
           - gatus-email-client-acceptance
@@ -1282,6 +1283,19 @@ jobs:
             printf "configurationRevision=%s\n" "$(nixos-version --configuration-revision)" >&2
             exec sudo -n uv run --no-project --script -
           ' < modules/services/hass/plant-entity-diagnostics.py
+      - name: Inspect Christmas switches and Home dashboard without activation
+        if: inputs.operation == 'ha-christmas-inventory'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2016
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net '
+            set -eu
+            test "$(hostname)" = nuc
+            printf "configurationRevision=%s\n" "$(nixos-version --configuration-revision)" >&2
+            sudo -n readlink -f /var/lib/hass/ui-lovelace.yaml >&2
+            exec sudo -n uv run --no-project --script -
+          ' < modules/services/hass/christmas-inventory.py
       - name: Inspect climate mapping and categorized retained errors without activation
         if: inputs.operation == 'ha-climate-diagnostics'
         shell: bash
