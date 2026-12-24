@@ -75,7 +75,7 @@ test "production prebuilt controller holds the lease through sudo and releases a
         ]
         // Inject a byte that cannot be represented in a Blood environment string.
         // The rm probe records whether the owner was published before cleanup.
-        std.sys.write_text("$home/rm", "#!/bin/sh\nif [ \"$$MODE\" = invalid-env ] && [ -s \"$$LEASE/owner.nuon\" ]; then echo release >>trace; fi\nexec /bin/rm \"$$@\"\n")?
+        std.sys.write_text("$home/rm", "#!/bin/sh\nif [ \"$$MODE\" = invalid-env ] && [ -s \"$$LEASE/owner.nuon\" ]; then echo release >>trace; fi\nexec \"$here/bin/rm\" \"$$@\"\n")?
         let chmod = std.sys.command("chmod")
         chmod.args = ["755", "$home/rm"]
         assert std.sys.Process.run_status(chmod)?.status is .Code { code: 0 }

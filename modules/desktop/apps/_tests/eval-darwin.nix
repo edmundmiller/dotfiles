@@ -107,6 +107,7 @@ let
           )
           [
             "bend"
+            "blood"
             "callstack-diff"
             "coding-agent"
             "darkline"
