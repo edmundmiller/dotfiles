@@ -1,0 +1,17 @@
+namespace renovate_admission
+
+test "artifact binding rejects a byte swap even when both locks parse identically" {
+    let staged = decode_admission("{\"utf8_bytes\":\"{\\\"lockfileVersion\\\":1}\\n\"}")?
+    let swapped = decode_admission("{\"utf8_bytes\":\"{ \\\"lockfileVersion\\\": 1 }\\r\\n\"}")?
+    bind_staged_file(staged, staged, "bun.lock")?
+    let result = try { bind_staged_file(staged, swapped, "bun.lock")?; "allowed" }
+        catch { Held { reason, .. } => reason }
+    assert result == "Staged bytes do not match the generation artifact"
+}
+
+test "present raw bytes override conflicting logical fields instead of hiding malformed data" {
+    let evidence = decode_admission("{\"utf8_bytes\":\"{\",\"content\":{\"lockfileVersion\":1}}")?
+    let result = try { observed_file_content(evidence, "bun.lock")?; "allowed" }
+        catch { Held { reason, .. } => reason }
+    assert result == "Malformed admission JSON"
+}

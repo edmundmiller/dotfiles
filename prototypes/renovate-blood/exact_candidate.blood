@@ -1,0 +1,209 @@
+namespace renovate_admission
+
+priv const REQUIRED_CHECKS: [str; 2] = ["Flake Check (Linux)", "Check Formatting"]
+
+priv fn includes_word(words: [str], target: str) -> bool {
+    for word in words { if word == target { return true } }
+    false
+}
+
+priv struct CandidateId { base: str, sha: str }
+
+priv fn candidate_branch(candidate: CandidateId) -> str fails { Held } {
+    if !exact_sha(candidate.base) || !exact_sha(candidate.sha) || candidate.base == candidate.sha {
+        hold<()>("Candidate requires distinct exact base and candidate SHAs")?
+    }
+    "candidate/${candidate.base}/${candidate.sha}"
+}
+
+priv fn workflow_branch(value: str) -> Option<CandidateId> {
+    let parts = value.split("/")
+    if parts.len() != 3 || parts[0] != "candidate" || !exact_sha(parts[1]) || !exact_sha(parts[2]) { return .None }
+    .Some(CandidateId { base: parts[1].clone(), sha: parts[2].clone() })
+}
+
+@derive(Copy)
+priv struct PublisherAttempt { run: u64, attempt: u64 }
+
+priv fn publisher_attempt(message: str) -> Option<PublisherAttempt> fails { Held } {
+    let found: Option<PublisherAttempt> = .None
+    let prefix = "Renovate-Types-Run: "
+    // Python's anchored trailer permits only LF, not trailing whitespace.
+    for line in message.split("\n") {
+        if !line.starts_with(prefix) { continue }
+        let trailer = line[prefix.len()..line.len()].clone()
+        let ids = trailer.split("/")
+        if ids.len() != 2 || !decimal_digits(ids[0]) || !decimal_digits(ids[1])
+            || ids[0].starts_with("0") || ids[1].starts_with("0") { continue }
+        if found.is_some() { hold<()>("Invalid types candidate ancestry or provenance")? }
+        let run = std.num.parse_u64(ids[0]) ?? 0
+        let attempt = std.num.parse_u64(ids[1]) ?? 0
+        if run == 0 || attempt == 0 { hold<()>("Invalid types candidate ancestry or provenance")? }
+        found = .Some(PublisherAttempt { run, attempt })
+    }
+    found
+}
+
+priv fn passing_candidate(fixture: std.json.Value, candidate: CandidateId, runs: std.json.Value,
+                         observed_again: std.json.Value) -> str fails { Held } {
+    require_array(runs)?
+    if runs.len() == 0 { hold<()>("Candidate CI has not started; resume on its completion event")? }
+    let run = element(runs, 0)?
+    if text(run, "head_sha")? != candidate.sha || text(run, "head_branch")? != candidate_branch(candidate)?
+        || text(run, "event")? != "push" || text(run, "path")? != CI_WORKFLOW
+        || text(run, "status")? != "completed"
+        || !(field(run, "conclusion")? is .Str { value: "success" }) {
+        hold<()>("Latest exact-candidate CI is not successful")?
+    }
+    let attempt = (run.get("run_attempt") ?? std.json.Value.Null).as_u64() ?? 0
+    if attempt == 0 { hold<()>("Missing CI attempt identity")? }
+    let id = positive_id(run, "id")?
+    let pages = github(fixture, "actions/runs/$id/attempts/$attempt/jobs?per_page=100")?
+    require_array(pages)?
+    let passing = Set.new<str>()
+    for i in 0..pages.len() {
+        let jobs = field(element(pages, i)?, "jobs")?
+        require_array(jobs)?
+        for j in 0..jobs.len() {
+            let job = element(jobs, j)?
+            let name = text(job, "name")?
+            if !includes_word(REQUIRED_CHECKS, name) { continue }
+            if !(field(job, "conclusion")? is .Str { value: "success" }) || !passing.insert(name) {
+                hold<()>("Required candidate checks are missing or unsuccessful")?
+            }
+        }
+    }
+    if passing.len() != REQUIRED_CHECKS.len { hold<()>("Required candidate checks are missing or unsuccessful")? }
+    if !same_json(runs, observed_again) { hold<()>("CI changed during inspection; inspect the latest attempt again")? }
+    text(run, "html_url")?
+}
+
+priv fn inspect_ci(fixture: std.json.Value, candidate: CandidateId, phase: str) -> str fails { Held } {
+    let branch = candidate_branch(candidate)?.replace("/", "%2F")
+    let endpoint = "actions/workflows/ci.yml/runs?branch=$branch&event=push&head_sha=${candidate.sha}&per_page=1"
+    let observations = snapshot(fixture, "ci_observations", phase)?
+    let initial = field(snapshot(observations, "first", endpoint)?, "workflow_runs")?
+    let latest = field(snapshot(observations, "again", endpoint)?, "workflow_runs")?
+    passing_candidate(fixture, candidate, initial, latest)?
+}
+
+priv fn actions_provider_checks(fixture: std.json.Value, sha: str) fails { Held } {
+    let pages = github(fixture, "commits/$sha/check-runs?per_page=100")?
+    require_array(pages)?
+    let found = Set.new<str>()
+    for i in 0..pages.len() {
+        let checks = field(element(pages, i)?, "check_runs")?
+        require_array(checks)?
+        for j in 0..checks.len() {
+            let check = element(checks, j)?
+            let name = text(check, "name")?
+            if includes_word(REQUIRED_CHECKS, name) && field(field(check, "app")?, "id")?.as_u64() == .Some(15368)
+                && field(check, "conclusion")? is .Str { value: "success" } {
+                found.insert(name)
+            }
+        }
+    }
+    if found.len() != REQUIRED_CHECKS.len { hold<()>("Missing Actions-provider-bound candidate check")? }
+}
+
+priv fn require_origin(fixture: std.json.Value) fails { Held } {
+    let urls = field(fixture, "origin_urls")?
+    let allowed: [str; 4] = ["https://github.com/$REPOSITORY", "https://github.com/$REPOSITORY.git",
+        "git@github.com:$REPOSITORY.git", "ssh://git@github.com/$REPOSITORY.git"]
+    if !urls.is_array() || urls.len() != 1 || !includes_word(allowed, string(element(urls, 0)?)?)
+        || boolean(fixture, "origin_has_push_url")? {
+        hold<()>("origin must name this GitHub repository without a separate push URL")?
+    }
+}
+
+@derive(std.Json)
+priv struct PublicationPlan { sha: str, base: str, branch: str, ci: Option<str>, wouldPublish: str }
+
+priv fn publication_plan(fixture: std.json.Value, candidate: CandidateId, land: bool) -> std.json.Value fails { Held } {
+    let branch = candidate_branch(candidate)?
+    require_origin(fixture)?
+    // Keep pre-checkout and post-checkout observations separate: a successful
+    // fixture checkout never erases dirty or wrong-HEAD evidence implicitly.
+    let checkout = if land { field(fixture, "candidate_checkout")? } else { fixture.clone() }
+    if !clean_head(checkout, candidate.sha)? { hold<()>("Commit task changes first; HEAD must be the exact clean candidate")? }
+    if !boolean(field(fixture, "ancestry")?, "${candidate.base}/${candidate.sha}")? { hold<()>("Candidate base is not an ancestor")? }
+    if sha_lookup(fixture, "publish_refs", MAIN_REF)? != candidate.base {
+        hold<()>("Main moved; reconcile, validate, and submit a new candidate")?
+    }
+    let target = "refs/heads/$branch"
+    let url: Option<str> = .None
+    if land {
+        if sha_lookup(fixture, "publish_refs", target)? != candidate.sha {
+            hold<()>("Candidate ref no longer identifies the requested SHA")?
+        }
+        url = .Some(inspect_ci(fixture, candidate, "publish")?)
+        if sha_lookup(fixture, "final_refs", MAIN_REF)? != candidate.base {
+            hold<()>("Main moved during CI inspection; submit a new candidate")?
+        }
+        target = MAIN_REF
+    }
+    let plan = PublicationPlan { sha: candidate.sha.clone(), base: candidate.base.clone(), branch, ci: url, wouldPublish: target }
+    decode_admission(std.json.encode(plan))?
+}
+
+priv fn submit_admission(fixture: std.json.Value) -> std.json.Value fails { Held } {
+    let record = field(fixture, "record")?
+    if !boolean(field(github(fixture, "")?, "permissions")?, "push")? {
+        hold<()>("Candidate credential lacks repository push access")?
+    }
+    publication_plan(fixture, CandidateId { base: text(record, "base")?, sha: text(record, "sha")? }, false)?
+}
+
+priv fn land_admission(fixture: std.json.Value) -> std.json.Value fails { Held } {
+    let current = snapshot(fixture, "event", "workflow_run")?
+    let .Some(candidate) = workflow_branch(text(current, "head_branch")?) else { return no_selection() }
+    if text(current, "path")? != CI_WORKFLOW { return no_selection() }
+    let base = candidate.base.clone()
+    let sha = candidate.sha.clone()
+    if text(current, "head_sha")? != sha { hold<()>("Event does not identify the candidate")? }
+    let message = snapshot(fixture, "commit_messages", sha)?
+    let .Some(publisher) = publisher_attempt(string(message)?)? else { return no_selection() }
+    if text(field(fixture, "parents")?, sha)? != base { hold<()>("Invalid types candidate ancestry or provenance")? }
+    let origin = github(fixture, "actions/runs/${publisher.run}")?
+    let origin_event = text(origin, "event")?
+    if text(origin, "path")? != WORKFLOW || (origin_event != "workflow_run" && origin_event != "workflow_dispatch")
+        || text(origin, "head_sha")? != base || text(origin, "head_branch")? != "main"
+        || field(origin, "run_attempt")?.as_u64() != .Some(publisher.attempt)
+        || text(origin, "status")? != "completed" || !(field(origin, "conclusion")? is .Str { value: "success" }) {
+        hold<()>("Candidate publisher is not the successful trusted workflow attempt")?
+    }
+    let artifact = snapshot(fixture, "publisher_artifacts", "${publisher.run}/${publisher.attempt}")?
+    if !artifact.is_object() || artifact.len() != 1 || !has_field(artifact, "record.json") {
+        hold<()>("Invalid candidate provenance artifact")?
+    }
+    let file = field(artifact, "record.json")?
+    if boolean(file, "symlink")? || !boolean(file, "regular")? { hold<()>("Invalid candidate provenance artifact")? }
+    let record = observed_file_content(file, "record.json")?
+    if text(record, "base")? != base || text(record, "sha")? != sha
+        || field(record, "run")?.as_u64() != .Some(publisher.run)
+        || field(record, "attempt")?.as_u64() != .Some(publisher.attempt) {
+        hold<()>("Publisher record does not bind this candidate and current proposal")?
+    }
+    let lane = if has_field(record, "dependency") { parse_lane(text(record, "dependency")?)? } else { Lane.BunTypes }
+    let pr = field(record, "pr")?
+    let version = text(record, "version")?
+    if pr.is_null() {
+        if lane != .BunTypes || origin_event != "workflow_dispatch" || text(record, "source")? != base {
+            hold<()>("Manual candidate requires the trusted main dispatch")?
+        }
+        manual_release(fixture, version)?
+    } else {
+        if origin_event != "workflow_run" { hold<()>("Scheduled candidate requires its current unheld proposal")? }
+        let (source, current_version) = proposal(fixture, positive_id(record, "pr")?, lane, base)?
+        if text(record, "source")? != source || version != current_version {
+            hold<()>("Scheduled candidate requires its current unheld proposal")?
+        }
+    }
+    if sha_lookup(fixture, "remote_refs", MAIN_REF)? != base { hold<()>("Main moved; regenerate on the next Renovate run")? }
+    let _url = inspect_ci(fixture, candidate, "preflight")?
+    actions_provider_checks(fixture, sha)?
+    if tree_version(fixture, snapshot(fixture, "trees", sha)?, base, lane)? != version {
+        hold<()>("Candidate version differs from publisher record")?
+    }
+    publication_plan(fixture, candidate, true)?
+}

@@ -1,0 +1,54 @@
+namespace renovate_admission
+
+priv const USAGE: str = "usage: renovate-admission replay <select|prepare|stage|submit|land|check-generated> FIXTURE.json\n       renovate-admission observe-fixture-land  # private test fixture directory only"
+
+priv fn replay_admission(command: str, fixture: std.json.Value) -> Option<std.json.Value> fails { Held } {
+    if text(fixture, "format")? != "renovate-admission-fixture-v1" {
+        hold<()>("Unsupported admission fixture format")?
+    }
+    match command {
+        "select" => .Some(select_admission(fixture)?),
+        "prepare" => .Some(prepare_admission(fixture)?),
+        "stage" => .Some(stage_admission(fixture)?),
+        "submit" => .Some(submit_admission(fixture)?),
+        "land" => .Some(land_admission(fixture)?),
+        "check-generated" => {
+            generated_matches(field(fixture, "tree")?, field(fixture, "generated_nix")?)?
+            .None
+        },
+        _ => hold("Unknown admission replay command")?,
+    }
+}
+
+priv fn read_fixture(path: str) -> std.json.Value needs { std.sys.Fs } fails { Held } {
+    let raw = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => hold<str>("Cannot read admission fixture as UTF-8")?,
+    }
+    decode_admission(raw)?
+}
+
+priv fn print_replay(value: str) -> u8 needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out(std.bytes.of_str("$value\n"))?; 0u8 }
+    catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("Renovate admission held: Cannot write replay output"); 1u8 } }
+}
+
+/// Replay remains pure; only the separate fixture observation command provides Git.
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
+        let args = std.os.args()
+        if args.len() == 1 && args[0] == "observe-fixture-land" {
+            return provide { std.sys.SystemProcess } { run_git_fixture_observer() }
+        }
+        if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") { return print_replay(USAGE) }
+        if args.len() != 3 || args[0] != "replay" {
+            std.sys.Stdio.eprintln(USAGE)
+            return 2u8
+        }
+        try {
+            let result = replay_admission(args[1], read_fixture(args[2])?)?
+            if result is .Some(value) { print_replay(value.encode()) } else { 0u8 }
+        } catch {
+            Held { reason, .. } => { std.sys.Stdio.eprintln("Renovate admission held: $reason"); 1u8 },
+        }
+    }
+}

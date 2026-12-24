@@ -1,0 +1,103 @@
+namespace renovate_admission
+
+priv const BASE: str = "1111111111111111111111111111111111111111"
+priv const SHA: str = "2222222222222222222222222222222222222222"
+
+@derive(Copy, Eq, Hash)
+priv enum Observation { WrongSha, FailedRun, MissingJob, DuplicateJob, Rerun, Decide }
+
+@derive(Copy, Eq, Hash)
+priv struct Inspection { faults: u64 = 0, done: bool = false, approved: bool = false }
+
+@derive(Copy)
+priv struct ExactCiModel {}
+
+priv fn fault_bit(a: Observation) -> u64 {
+    match a { .WrongSha => 1, .FailedRun => 2, .MissingJob => 4, .DuplicateJob => 8, .Rerun => 16, .Decide => 0 }
+}
+
+impl verify.Model<Inspection, Observation> for ExactCiModel {
+    fn init(_m: Self, mut out: Vec<Inspection>) { out.push(.{}) }
+    fn actions(_m: Self, s: Inspection, mut out: Vec<Observation>) {
+        if s.done { return }
+        for a in [Observation.WrongSha, .FailedRun, .MissingJob, .DuplicateJob, .Rerun] {
+            if (s.faults & fault_bit(a)) == 0 { out.push(a) }
+        }
+        out.push(.Decide)
+    }
+    fn step(_m: Self, s: Inspection, a: Observation) -> Option<Inspection> {
+        if s.done { return .None }
+        if a == .Decide { return .Some(.{ faults: s.faults, done: true, approved: s.faults == 0 }) }
+        let bit = fault_bit(a)
+        if (s.faults & bit) != 0 { return .None }
+        .Some(.{ faults: s.faults | bit })
+    }
+    fn check(_m: Self, s: Inspection, mut broken: Vec<verify.FailureId>) {
+        if s.approved && (!s.done || s.faults != 0) {
+            broken.push(verify.FailureId.invariant("exact CI", .Custom("authorized conflicting evidence")))
+        }
+    }
+}
+
+impl verify.Named<Observation> for ExactCiModel {
+    fn action_name(_m: Self, a: Observation) -> str {
+        match a { .WrongSha => "different SHA", .FailedRun => "failed run", .MissingJob => "missing job",
+            .DuplicateJob => "duplicate job", .Rerun => "rerun", .Decide => "decide" }
+    }
+}
+
+priv fn inspect_case(faults: u64, ignore_rerun: bool, ignore_missing: bool) -> str fails { Held } {
+    let sha = if (faults & 1) == 0 { SHA } else { BASE }
+    let conclusion = if (faults & 2) == 0 { "success" } else { "failure" }
+    let runs = "[{\"id\":17,\"run_attempt\":2,\"head_branch\":\"candidate/$BASE/$SHA\",\"head_sha\":\"$sha\",\"path\":\".github/workflows/ci.yml\",\"event\":\"push\",\"status\":\"completed\",\"conclusion\":\"$conclusion\",\"html_url\":\"https://example.invalid/ci\"}]"
+    let job = "{\"name\":\"Flake Check (Linux)\",\"conclusion\":\"success\"}"
+    let format = if (faults & 4) == 0 || ignore_missing { ",{\"name\":\"Check Formatting\",\"conclusion\":\"success\"}" } else { "" }
+    let duplicate = if (faults & 8) == 0 { "" } else { ",$job" }
+    let fixture = decode_admission("{\"github\":{\"actions/runs/17/attempts/2/jobs?per_page=100\":[{\"jobs\":[$job$format$duplicate]}]}}")?
+    let later = if (faults & 16) == 0 || ignore_rerun { runs.clone() } else { runs.replace("\"run_attempt\":2", "\"run_attempt\":3") }
+    passing_candidate(fixture, CandidateId { base: BASE, sha: SHA }, decode_admission(runs)?, decode_admission(later)?)?
+}
+
+@derive(Copy)
+priv struct CiReplay { state: Inspection = .{}, ignore_rerun: bool = false, ignore_missing: bool = false }
+
+impl verify.Sut<Inspection, Observation> for CiReplay {
+    fn reset(mut sut: Self) { sut.state = .{} }
+    fn apply(mut sut: Self, a: Observation) fails { verify.Refused } {
+        let bit = fault_bit(a)
+        if sut.state.done || (bit & sut.state.faults) != 0 { fail verify.Refused {} }
+        if a == .Decide {
+            let result = try inspect_case(sut.state.faults, sut.ignore_rerun, sut.ignore_missing)
+            sut.state.approved = result.is_ok()
+            sut.state.done = true
+        } else { sut.state.faults = sut.state.faults | bit }
+    }
+    fn observe(sut: Self) -> Inspection { sut.state }
+}
+
+test "bounded exact CI inspection conforms across every combination of five faults" {
+    let spec = verify.spec<ExactCiModel, Inspection, Observation>(ExactCiModel {})
+    let report = spec.try_explore(.{ max_states: .Some(65), max_depth: .Some(7) })
+    assert report.verdict is .Proved { stats: .Graph { states, edges, .. } } && states == 64 && edges == 112
+    let sut = CiReplay {}
+    assert spec.try_conform(report.space, mut sut, .{}) is .Proved { .. }
+}
+
+test "bounded exact CI rejects bypasses of the attempt reread and required job" {
+    let spec = verify.spec<ExactCiModel, Inspection, Observation>(ExactCiModel {})
+    let report = spec.try_explore(.{ max_states: .Some(65), max_depth: .Some(7) })
+    assert report.verdict is .Proved { .. }
+    let stale = CiReplay { ignore_rerun: true }
+    let missing = CiReplay { ignore_missing: true }
+    verify.breaks("skip reread", spec.try_conform(report.space, mut stale, .{}), .{ op: .Some("decide"), kind: .Some(.ConformDrift) }).assert_caught()
+    verify.breaks("skip required job", spec.try_conform(report.space, mut missing, .{}), .{ op: .Some("decide"), kind: .Some(.ConformDrift) }).assert_caught()
+}
+
+test "registry ages include every companion and allow exactly three days" {
+    let case = "{\"now\":\"2024-01-04T01:00:00+01:00\",\"registry\":{\"@types%2Fbun\":{\"time\":{\"1.4.4\":\"2024-01-01T00:00:00Z\"}},\"bun-types\":{\"time\":{\"1.4.4\":\"2024-01-01T00:00:00Z\"}}}}"
+    release_age(decode_admission(case)?, .BunTypes, "1.4.4")?
+    let late = case.replace("bun-types\":{\"time\":{\"1.4.4\":\"2024-01-01T00:00:00Z", "bun-types\":{\"time\":{\"1.4.4\":\"2024-01-01T00:00:00.000001Z")
+    let verdict = try { release_age(decode_admission(late)?, .BunTypes, "1.4.4")?; "allowed" }
+        catch { Held { reason, .. } => reason }
+    assert verdict == "bun-types has not passed the three-day stability window"
+}

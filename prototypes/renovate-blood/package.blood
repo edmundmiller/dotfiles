@@ -1,0 +1,5 @@
+Package {
+    name: "renovate-admission"
+    entry: "renovate_admission.main"
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

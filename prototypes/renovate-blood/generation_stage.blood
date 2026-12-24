@@ -1,0 +1,141 @@
+namespace renovate_admission
+
+priv fn validate_tree(tree: std.json.Value, before: std.json.Value, lock_before: std.json.Value, lane: Lane) -> str fails { Held } {
+    let changes = field(tree, "changes")?
+    require_array(changes)?
+    if changes.len() == 0 { hold<()>("Candidate changes files outside the callstack dependency lane")? }
+    for i in 0..changes.len() {
+        if !allowed_path(string(element(changes, i)?)?) { hold<()>("Candidate changes files outside the callstack dependency lane")? }
+    }
+    let files = field(tree, "files")?
+    for name in FILES {
+        let file = field(files, name)?
+        if !boolean(file, "regular")? || boolean(file, "symlink")? {
+            hold<()>("Candidate dependencies must be regular files")?
+        }
+        if text(file, "index_mode")? != "100644" || boolean(file, "executable")? {
+            hold<()>("Executable dependency files are not allowed")?
+        }
+    }
+    let version = manifest_version(before, tree_content(tree, "package.json")?, lane)?
+    validate_lock(lock_before, tree_content(tree, "bun.lock")?, version, lane)?
+    version
+}
+
+priv fn observed_file_content(file: std.json.Value, name: str) -> std.json.Value fails { Held } {
+    if has_field(file, "utf8_bytes") {
+        let raw = text(file, "utf8_bytes")?
+        if name == "bun.nix" { return json_string(raw) }
+        return decode_admission(raw)?
+    }
+    field(file, "content")?
+}
+
+priv fn tree_content(tree: std.json.Value, name: str) -> std.json.Value fails { Held } {
+    observed_file_content(snapshot(tree, "files", name)?, name)?
+}
+
+priv fn generated_matches(tree: std.json.Value, generated: std.json.Value) fails { Held } {
+    if string(generated)? != string(tree_content(tree, "bun.nix")?)? {
+        hold<()>("bun.nix does not reproduce from the pinned generator")?
+    }
+}
+
+priv fn tree_version(fixture: std.json.Value, tree: std.json.Value, base: str, lane: Lane) -> str fails { Held } {
+    let lock = if has_field(fixture, "lock_bytes") {
+        decode_admission(string(snapshot(fixture, "lock_bytes", base)?)?)?
+    } else { snapshot(fixture, "locks", base)? }
+    validate_tree(tree, manifest_at(fixture, base)?, lock, lane)?
+}
+
+priv fn read_selection(record: std.json.Value) -> Selection fails { Held } {
+    if !record.is_object() || record.len() != 6 || !((record.get("selected") ?? std.json.Value.Null) is .Bool { value: true }) {
+        hold<()>("Invalid proposal record")?
+    }
+    let pr: Option<u64> = if field(record, "pr")?.is_null() { .None } else { .Some(positive_id(record, "pr")?) }
+    Selection { base: sha_field(record, "base")?, source: sha_field(record, "source")?, pr,
+                version: text(record, "version")?, dependency: text(record, "dependency")? }
+}
+
+priv fn clean_head(fixture: std.json.Value, sha: str) -> bool fails { Held } {
+    text(fixture, "status")?.is_empty() && sha_field(fixture, "head")? == sha
+}
+
+priv fn prepare_admission(fixture: std.json.Value) -> std.json.Value fails { Held } {
+    let raw = field(fixture, "selection")?
+    let record = read_selection(raw)?
+    if !clean_head(fixture, record.base)? { hold<()>("Preparation requires the exact clean selected base")? }
+    let lane = parse_lane(record.dependency)?
+    let tree = field(fixture, "tree")?
+    let manifest = updated_manifest(manifest_at(fixture, record.base)?, lane, record.version)?
+    let version = tree_version(fixture, tree, record.base, lane)?
+    if version != record.version || !same_json(manifest, tree_content(tree, "package.json")?) {
+        hold<()>("Generated version does not match the proposal")?
+    }
+    let output = std.json.object()
+    for name in ["package.json", "bun.lock"] {
+        std.json.ObjectBuilder.push(mut output, name, tree_content(tree, name)?)
+    }
+    std.json.ObjectBuilder.push(mut output, "bun.nix", json_string(text(fixture, "generated_nix")?))
+    std.json.ObjectBuilder.push(mut output, "selection.json", raw)
+    std.json.ObjectBuilder.finish(move output)
+}
+
+priv fn bind_staged_file(staged: std.json.Value, artifact: std.json.Value, name: str) fails { Held } {
+    if has_field(staged, "utf8_bytes") || has_field(artifact, "utf8_bytes") {
+        if text(staged, "utf8_bytes")? != text(artifact, "utf8_bytes")? {
+            hold<()>("Staged bytes do not match the generation artifact")?
+        }
+    } else if !same_json(observed_file_content(staged, name)?, observed_file_content(artifact, name)?) {
+        hold<()>("Staged tree does not match the generation artifact")?
+    }
+}
+
+priv fn stage_admission(fixture: std.json.Value) -> std.json.Value fails { Held } {
+    let bundle = field(fixture, "bundle")?
+    if !bundle.is_object() || bundle.len() != 4 || !has_field(bundle, "selection.json") {
+        hold<()>("Unexpected generation artifact contents")?
+    }
+    for name in FILES {
+        if !has_field(bundle, name) { hold<()>("Unexpected generation artifact contents")? }
+    }
+    for name in ["selection.json", "package.json", "bun.lock", "bun.nix"] {
+        let file = field(bundle, name)?
+        if !boolean(file, "regular")? || boolean(file, "symlink")? {
+            hold<()>("Generation artifact must contain only regular files")?
+        }
+    }
+    let raw = observed_file_content(field(bundle, "selection.json")?, "selection.json")?
+    let record = read_selection(raw)?
+    let lane = parse_lane(record.dependency)?
+    if !clean_head(fixture, record.base)? || sha_lookup(fixture, "remote_refs", MAIN_REF)? != record.base {
+        hold<()>("Main or proposal moved, or proposal is held")?
+    }
+    if record.pr is .Some(number) {
+        let (source, version) = proposal(fixture, number, lane, record.base)?
+        if source != record.source || version != record.version {
+            hold<()>("Proposal moved, is held or differs from the artifact")?
+        }
+    } else {
+        let dispatch = field(fixture, "dispatch")?
+        if lane != .BunTypes || text(dispatch, "event")? != "workflow_dispatch"
+            || text(dispatch, "ref")? != MAIN_REF || text(dispatch, "version")? != record.version || record.source != record.base {
+            hold<()>("Manual selection must bind the trusted main dispatch and version")?
+        }
+        manual_release(fixture, record.version)?
+    }
+    let tree = field(fixture, "tree")?
+    for name in FILES {
+        bind_staged_file(snapshot(tree, "files", name)?, field(bundle, name)?, name)?
+    }
+    if tree_version(fixture, tree, record.base, lane)? != record.version {
+        hold<()>("Generated version does not match the proposal")?
+    }
+    generated_matches(tree, field(fixture, "generated_nix")?)?
+    let run = positive_id(fixture, "run")?
+    let attempt = positive_id(fixture, "attempt")?
+    let sha = sha_field(fixture, "staged_sha")?
+    let output = set_field(raw, "run", std.json.Value.from_u64(run))?
+    output = set_field(output, "attempt", std.json.Value.from_u64(attempt))?
+    set_field(output, "sha", json_string(sha))?
+}

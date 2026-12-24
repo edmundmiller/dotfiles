@@ -1,0 +1,198 @@
+namespace renovate_admission
+
+priv const REPOSITORY: str = "edmundmiller/dotfiles"
+priv const WORKFLOW: str = ".github/workflows/renovate-admission.yml"
+priv const MAIN_REF: str = "refs/heads/main"
+priv const CI_WORKFLOW: str = ".github/workflows/ci.yml"
+
+priv fn decimal_digits(value: str) -> bool {
+    if value.is_empty() { return false }
+    for c in value.chars() { if c < '0' || c > '9' { return false } }
+    true
+}
+
+priv fn exact_sha(value: str) -> bool {
+    if value.len() != 40 { return false }
+    for c in value.chars() {
+        if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) { return false }
+    }
+    true
+}
+
+priv fn sha_field(value: std.json.Value, key: str) -> str fails { Held } {
+    let sha = text(value, key)?
+    if !exact_sha(sha) { hold<()>("Invalid exact SHA '$key'")? }
+    sha
+}
+
+priv fn sha_lookup(value: std.json.Value, group: str, key: str) -> str fails { Held } {
+    sha_field(field(value, group)?, key)?
+}
+
+priv fn snapshot(fixture: std.json.Value, group: str, key: str) -> std.json.Value fails { Held } {
+    field(field(fixture, group)?, key)?
+}
+
+priv fn manifest_at(fixture: std.json.Value, sha: str) -> std.json.Value fails { Held } {
+    if has_field(fixture, "manifest_bytes") {
+        return decode_admission(string(snapshot(fixture, "manifest_bytes", sha)?)?)?
+    }
+    snapshot(fixture, "manifests", sha)?
+}
+
+priv fn github(fixture: std.json.Value, endpoint: str) -> std.json.Value fails { Held } {
+    snapshot(fixture, "github", endpoint)?
+}
+
+priv fn no_selection() -> std.json.Value {
+    let response = std.json.object()
+    std.json.ObjectBuilder.push(mut response, "selected", .Bool { value: false })
+    std.json.ObjectBuilder.finish(move response)
+}
+
+@derive(std.Json)
+priv struct Selection {
+    selected: bool = true,
+    base: str,
+    source: str,
+    pr: Option<u64>,
+    version: str,
+    dependency: str,
+}
+
+priv fn open_proposals(fixture: std.json.Value, lane: Lane) -> std.json.Value fails { Held } {
+    let proposals = github(fixture, "pulls?state=open&head=edmundmiller:renovate/${lane_slug(lane)}&per_page=100")?
+    require_array(proposals)?
+    proposals
+}
+
+priv fn timestamp(value: str) -> std.time.Timestamp fails { Held } {
+    try { std.time.parse_rfc3339(value)? } catch { std.Malformed { .. } => hold("Invalid admission timestamp")? }
+}
+
+priv fn release_age(fixture: std.json.Value, lane: Lane, version: str) fails { Held } {
+    let now = timestamp(text(fixture, "now")?)?
+    let names: Vec<str> = [lane_dependency(lane)]
+    match lane {
+        .BunTypes => names.push("bun-types"),
+        .Tsgolint => { for name in PLATFORMS { names.push(name.clone()) } },
+    }
+    for name in names {
+        let registry = snapshot(fixture, "registry", name.replace("/", "%2F"))?
+        let released = timestamp(text(field(registry, "time")?, version)?)?
+        // Guard the subtraction so extreme timestamps cannot wrap.
+        if now.ns < std.i64.MIN + 259200000000000i64 || released.ns > now.ns - 259200000000000i64 {
+            policy_hold<()>("$name has not passed the three-day stability window")?
+        }
+    }
+}
+
+priv fn manual_release(fixture: std.json.Value, version: str) fails { Held } {
+    if open_proposals(fixture, .BunTypes)?.len() != 0 {
+        hold<()>("Manual admission must not bypass an existing types proposal or hold")?
+    }
+    release_age(fixture, .BunTypes, version)?
+}
+
+priv fn dedicated_labels(labels: std.json.Value, lane: Lane) -> bool fails { Held } {
+    require_array(labels)?
+    let actual = Set.new<str>()
+    let pilot = lane_label(lane)
+    for i in 0..labels.len() { actual.insert(text(element(labels, i)?, "name")?) }
+    actual.len() == 3 && actual.contains("dependencies") && actual.contains("javascript") && actual.contains(pilot)
+}
+
+priv fn proposal(fixture: std.json.Value, number: u64, lane: Lane, head: str) -> (str, str) fails { Held } {
+    let pr = github(fixture, "pulls/$number")?
+    let name = lane_dependency(lane)
+    let introduced = text(field(fixture, "introduced")?, name)?.trim().lines()
+    let eligible_after = introduced.get_cloned(if introduced.is_empty() { 0 } else { introduced.len() - 1 }) ?? ""
+    let auto_merge = pr.get("auto_merge") ?? std.json.Value.Null
+    let head_info = field(pr, "head")?
+    if eligible_after.is_empty() || timestamp(text(pr, "created_at")?)? <= timestamp(eligible_after)?
+        || text(pr, "state")? != "open" || boolean(pr, "draft")?
+        || (!auto_merge.is_null() && !(auto_merge is .Bool { value: false }))
+        || text(field(pr, "base")?, "ref")? != "main"
+        || text(head_info, "ref")? != "renovate/${lane_slug(lane)}"
+        || text(field(head_info, "repo")?, "full_name")? != REPOSITORY
+        || !dedicated_labels(field(pr, "labels")?, lane)? {
+        policy_hold<()>("Only new, unheld, dedicated $name proposals are eligible")?
+    }
+    let pages = github(fixture, "pulls/$number/files?per_page=100")?
+    require_array(pages)?
+    let manifest_present = false
+    for i in 0..pages.len() {
+        let page = element(pages, i)?
+        require_array(page)?
+        for j in 0..page.len() {
+            let path = text(element(page, j)?, "filename")?
+            if !allowed_path(path) { policy_hold<()>("Proposal contains files outside the callstack dependency lane")? }
+            if path == "$PACKAGE/package.json" { manifest_present = true }
+        }
+    }
+    if !manifest_present { policy_hold<()>("Proposal contains files outside the callstack dependency lane")? }
+    let source = sha_field(head_info, "sha")?
+    let statuses = field(github(fixture, "commits/$source/status")?, "statuses")?
+    require_array(statuses)?
+    for i in 0..statuses.len() {
+        let status = element(statuses, i)?
+        if text(status, "context")? == "renovate/artifacts" && text(status, "state")? != "success" {
+            policy_hold<()>("Renovate artifact failure is held")?
+        }
+    }
+    let ancestor = sha_lookup(fixture, "merge_bases", "$head/$source")?
+    let version = manifest_version(manifest_at(fixture, ancestor)?, manifest_at(fixture, source)?, lane)?
+    let _updated = updated_manifest(manifest_at(fixture, head)?, lane, version)?
+    release_age(fixture, lane, version)?
+    (source, version)
+}
+
+priv fn select_proposal(fixture: std.json.Value, lane: Lane, base: str, before: std.json.Value) -> Option<Selection> fails { Held } {
+    let prs = open_proposals(fixture, lane)?
+    let name = lane_dependency(lane)
+    if prs.len() == 0 { return .None }
+    if prs.len() != 1 { policy_hold<()>("Ambiguous $name proposal")? }
+    let listed = element(prs, 0)?
+    let number = positive_id(listed, "number")?
+    let listed_sha = sha_field(field(listed, "head")?, "sha")?
+    let after = manifest_at(fixture, listed_sha)?
+    if text(field(before, "devDependencies")?, name)? == text(field(after, "devDependencies")?, name)? { return .None }
+    let (source, version) = proposal(fixture, number, lane, base)?
+    .Some(Selection { base: base.clone(), source, pr: .Some(number), version, dependency: name })
+}
+
+priv fn select_admission(fixture: std.json.Value) -> std.json.Value fails { Held } {
+    let base = sha_field(fixture, "head")?
+    let before = manifest_at(fixture, base)?
+    let manual = fixture.get("version") ?? std.json.Value.Null
+    let selection = if manual.is_null() {
+        let picked: Option<Selection> = .None
+        let held: Vec<str> = []
+        for lane in [Lane.BunTypes, Lane.Tsgolint] {
+            picked = try { select_proposal(fixture, lane, base, before)? } catch {
+                Held { reason, retry_lane } => {
+                    if !retry_lane { fail Held { reason, retry_lane } }
+                    held.push(reason)
+                    .None
+                },
+            }
+            if picked.is_some() { break }
+        }
+        let .Some(result) = move picked else {
+            if held.len() > 0 { return hold(std.text.join(held, "; "))? }
+            return no_selection()
+        }
+        result
+    } else {
+        let version = string(manual)?
+        let _updated = updated_manifest(before, .BunTypes, version)?
+        manual_release(fixture, version)?
+        Selection { base: base.clone(), source: base.clone(), pr: .None, version, dependency: lane_dependency(Lane.BunTypes) }
+    }
+    if sha_lookup(fixture, "remote_refs", MAIN_REF)? != base { hold<()>("Main moved; wait for the next Renovate run")? }
+    let outstanding = github(fixture, "git/matching-refs/heads/candidate/$base/")?
+    require_array(outstanding)?
+    if outstanding.len() > 0 { hold<()>("An outstanding candidate already owns this base")? }
+    let encoded = std.json.encode(selection)
+    decode_admission(encoded)?
+}

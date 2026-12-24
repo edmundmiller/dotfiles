@@ -1,0 +1,153 @@
+namespace renovate_admission
+
+// Fixture observation only. The ordinary replay branch has no process provider.
+priv const FIXTURE_CONFIG: str = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/edmundmiller/dotfiles.git\n"
+
+priv fn fixture_mode(path: str) -> u16 needs { std.sys.Fs } fails { Held } {
+    try { std.sys.Fs.lstat(path)?.mode } catch { std.sys.IoError { .. } => hold<u16>("Cannot inspect fixture path '$path'")? }
+}
+
+priv fn fixture_directory(path: str) needs { std.sys.Fs } fails { Held } {
+    if (fixture_mode(path)? & 61440u16) != 16384u16 { hold<()>("Expected a private fixture directory '$path'")? }
+}
+
+priv fn fixture_text(path: str) -> str needs { std.sys.Fs } fails { Held } {
+    if (fixture_mode(path)? & 61440u16) != 32768u16 { hold<()>("Expected a regular fixture file '$path'")? }
+    try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => hold<str>("Cannot read fixture bytes '$path'")?,
+    }
+}
+
+priv fn fixture_layout() needs { std.sys.Fs } fails { Held } {
+    // Only the harness-owned, quiescent fixture layout, never a user checkout,
+    // gitfile, common dir/worktree, config include or external object store.
+    if (fixture_mode(".")? & 63u16) != 0 { hold<()>("Git fixture root must be private")? }
+    for path in ["repo", "repo/.git", "repo/.git/objects", "repo/.git/objects/info", "repo/.git/refs"] {
+        fixture_directory(path)?
+    }
+    if fixture_text("fixture-marker")? != "renovate-private-git-fixture-v1\n" || fixture_text("repo/.git/config")? != FIXTURE_CONFIG {
+        hold<()>("Refusing Git outside the private fixture layout")?
+    }
+    let entries = try { std.sys.Fs.list("repo/.git")? } catch { std.sys.IoError { .. } => hold<Vec<std.sys.DirEntry>>("Cannot inspect fixture Git directory")? }
+    for entry in entries {
+        if entry.kind is .Symlink { hold<()>("Unexpected fixture Git symlink")? }
+        if !includes_word(["HEAD", "ORIG_HEAD", "config", "description", "index", "logs", "objects", "refs", "COMMIT_EDITMSG", "info"], entry.name) {
+            hold<()>("Unexpected fixture Git metadata")?
+        }
+    }
+    let info = try { std.sys.Fs.list("repo/.git/objects/info")? } catch { std.sys.IoError { .. } => hold<Vec<std.sys.DirEntry>>("Cannot inspect fixture object store")? }
+    if info.len() != 0 { hold<()>("Fixture object store must not use alternates")? }
+}
+
+priv fn observe_git(words: Vec<str>) -> str needs { std.sys.Process } fails { Held } {
+    let cmd = std.sys.command("/usr/bin/git")
+    cmd.args = ["--no-pager", "--no-replace-objects", "--git-dir=repo/.git", "--work-tree=repo",
+                "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.preloadIndex=false"]
+    for word in words { cmd.args.push(word.clone()) }
+    cmd.env = .Some(["PATH=/usr/bin:/bin", "LC_ALL=C", "HOME=/var/empty", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
+        "GIT_OPTIONAL_LOCKS=0", "GIT_ALLOW_PROTOCOL=", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0"])
+    cmd.timeout_ns = 5000000000
+    let failure = "Cannot read Git fixture with '${words[0]}'"
+    let outputs = try { std.sys.run_capture_batch([cmd], 1)? } catch {
+        std.sys.IoError { .. } => hold<Vec<std.sys.BytesOutput>>(failure)?,
+    }
+    if outputs.len() != 1 || !(outputs[0].status is .Code { code: 0 }) { hold<()>(failure)? }
+    try { std.text.from_utf8(outputs[0].stdout)? } catch {
+        std.Malformed { .. } => hold<str>("Git fixture output is not UTF-8")?,
+    }
+}
+
+priv fn git_fixture_commit(ref: str) -> str needs { std.sys.Process } fails { Held } {
+    let sha = observe_git(["rev-parse", "--verify", "--end-of-options", "$ref^{commit}"])?.trim()
+    if !exact_sha(sha) { hold<()>("Expected an exact fixture commit SHA")? }
+    sha
+}
+
+priv fn fixture_json_field(key: str, value: std.json.Value) -> std.json.Value {
+    let object = std.json.object()
+    std.json.ObjectBuilder.push(mut object, key, value)
+    std.json.ObjectBuilder.finish(move object)
+}
+
+priv fn fixture_tree(base: str, sha: str) -> std.json.Value needs { std.sys.Process } fails { Held } {
+    let paths = observe_git(["diff-tree", "--no-commit-id", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-r", "-z", base.clone(), sha.clone(), "--"])?
+    let changes: Vec<str> = []
+    for path in paths.split("\0") { if !path.is_empty() { changes.push(path.clone()) } }
+    let files = std.json.object()
+    for name in FILES {
+        let path = "$PACKAGE/$name"
+        let row = observe_git(["ls-tree", sha.clone(), "--", path.clone()])?
+        let mode = row.split(" ").get_cloned(0) ?? ""
+        let regular = mode == "100644" || mode == "100755"
+        let file = decode_admission("{\"regular\":${std.json.encode(regular)},\"symlink\":${std.json.encode(mode == "120000")},\"index_mode\":${std.json.encode(mode)},\"executable\":${std.json.encode(mode == "100755")}}")?
+        let observed = if regular {
+            set_field(file, "utf8_bytes", json_string(observe_git(["cat-file", "blob", "$sha:$path"])?))?
+        } else { file }
+        std.json.ObjectBuilder.push(mut files, name, observed)
+    }
+    set_field(fixture_json_field("files", std.json.ObjectBuilder.finish(move files)), "changes", decode_admission(std.json.encode(changes))?)?
+}
+
+priv fn observed_landing(evidence: std.json.Value) -> std.json.Value needs { std.sys.Process, std.sys.Fs } fails { Held } {
+    let event = snapshot(evidence, "event", "workflow_run")?
+    let .Some(candidate) = workflow_branch(text(event, "head_branch")?) else { return no_selection() }
+    if text(event, "path")? != CI_WORKFLOW { return no_selection() }
+    let base = git_fixture_commit(candidate.base)?
+    let sha = git_fixture_commit("HEAD")?
+    if sha != candidate.sha || text(event, "head_sha")? != sha { hold<()>("Event does not identify the candidate")? }
+    let target = "refs/heads/${candidate_branch(candidate)?}"
+    let main = git_fixture_commit(MAIN_REF)?
+    let local_ref = git_fixture_commit(target)?
+    let commit = observe_git(["cat-file", "commit", sha.clone()])?
+    let boundary = commit.find("\n\n") ?? 0
+    if boundary == 0 { hold<()>("Malformed fixture commit")? }
+    let parents: Vec<str> = []
+    let header = commit[0..boundary].clone()
+    for line in header.lines() {
+        if line.starts_with("parent ") { parents.push(line[7..line.len()].clone()) }
+    }
+    let message = commit[boundary + 2..commit.len()].clone()
+    let .Some(publisher) = publisher_attempt(message)? else { return no_selection() }
+    if parents.len() != 1 || parents[0] != base { hold<()>("Invalid types candidate ancestry or provenance")? }
+    let status = observe_git(["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all"])?.trim()
+    let record = fixture_json_field("utf8_bytes", json_string(fixture_text("record.json")?))
+    let record_file = set_field(set_field(record, "regular", .Bool { value: true })?, "symlink", .Bool { value: false })?
+    // Allowlist only fake network/time inputs. Never copy an asserted tree,
+    // ancestry, checkout, publisher record, or remote ref from JSON.
+    let observed = fixture_json_field("event", field(evidence, "event")?)
+    for name in ["github", "registry", "now", "ci_observations"] { observed = set_field(observed, name, field(evidence, name)?)? }
+    let urls = decode_admission("[\"https://github.com/edmundmiller/dotfiles.git\"]")?
+    observed = set_field(observed, "origin_urls", urls)?
+    observed = set_field(observed, "origin_has_push_url", .Bool { value: false })?
+    observed = set_field(observed, "candidate_checkout", set_field(fixture_json_field("head", json_string(sha)), "status", json_string(status))?)?
+    let main_refs = fixture_json_field(MAIN_REF, json_string(main))
+    observed = set_field(observed, "remote_refs", main_refs)?
+    observed = set_field(observed, "publish_refs", set_field(main_refs, target, json_string(local_ref))?)?
+    observed = set_field(observed, "final_refs", main_refs)?
+    observed = set_field(observed, "parents", fixture_json_field(sha, json_string(std.text.join(parents, "\n"))))?
+    observed = set_field(observed, "ancestry", fixture_json_field("$base/$sha", .Bool { value: parents.len() == 1 && parents[0] == base }))?
+    observed = set_field(observed, "commit_messages", fixture_json_field(sha, json_string(message)))?
+    observed = set_field(observed, "publisher_artifacts", fixture_json_field("${publisher.run}/${publisher.attempt}", fixture_json_field("record.json", record_file)))?
+    observed = set_field(observed, "manifest_bytes", fixture_json_field(base, json_string(observe_git(["cat-file", "blob", "$base:$PACKAGE/package.json"])?)))?
+    observed = set_field(observed, "lock_bytes", fixture_json_field(base, json_string(observe_git(["cat-file", "blob", "$base:$PACKAGE/bun.lock"])?)))?
+    observed = set_field(observed, "trees", fixture_json_field(sha, fixture_tree(base, sha)?))?
+    let result = land_admission(observed)?
+    if has_field(result, "wouldPublish") {
+        if git_fixture_commit(MAIN_REF)? != main { hold<()>("Main moved during CI inspection; submit a new candidate")? }
+        if git_fixture_commit("HEAD")? != sha || git_fixture_commit(target)? != local_ref {
+            hold<()>("Candidate moved during fixture inspection")?
+        }
+    }
+    result
+}
+
+/// Evaluate a private Git fixture without acting on its verdict.
+pub fn run_git_fixture_observer() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+    try {
+        fixture_layout()?
+        let result = observed_landing(decode_admission(fixture_text("network.json")?)?)?
+        print_replay(result.encode())
+    } catch {
+        Held { reason, .. } => { std.sys.Stdio.eprintln("Renovate admission held: $reason"); 1u8 },
+    }
+}

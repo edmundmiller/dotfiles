@@ -1,0 +1,138 @@
+namespace renovate_admission
+
+priv const PACKAGE: str = "packages/callstack-diff"
+priv const FILES: [str; 3] = ["package.json", "bun.lock", "bun.nix"]
+priv const PLATFORMS: [str; 6] = [
+    "@oxlint-tsgolint/darwin-arm64", "@oxlint-tsgolint/darwin-x64",
+    "@oxlint-tsgolint/linux-arm64", "@oxlint-tsgolint/linux-x64",
+    "@oxlint-tsgolint/win32-arm64", "@oxlint-tsgolint/win32-x64",
+]
+
+@derive(Copy, Eq)
+priv enum Lane { BunTypes, Tsgolint }
+
+priv fn lane_dependency(lane: Lane) -> str {
+    match lane { .BunTypes => "@types/bun", .Tsgolint => "oxlint-tsgolint" }
+}
+
+priv fn lane_slug(lane: Lane) -> str {
+    match lane { .BunTypes => "callstack-types-patches", .Tsgolint => "callstack-tsgolint-patches" }
+}
+
+priv fn lane_label(lane: Lane) -> str {
+    match lane { .BunTypes => "renovate-types-pilot", .Tsgolint => "renovate-lint-pilot" }
+}
+
+priv fn parse_lane(name: str) -> Lane fails { Held } {
+    match name {
+        "@types/bun" => .BunTypes,
+        "oxlint-tsgolint" => .Tsgolint,
+        _ => hold("Dependency is not allowlisted for admission")?,
+    }
+}
+
+priv fn allowed_path(path: str) -> bool {
+    for name in FILES { if path == "$PACKAGE/$name" { return true } }
+    false
+}
+
+priv fn stable_version(version: str) -> Vec<str> fails { Held } {
+    let parts = version.split(".")
+    if parts.len() != 3 { policy_hold<()>("Versions must be exact stable versions")? }
+    for part in parts {
+        if part.is_empty() || (part.len() > 1 && part.starts_with("0")) {
+            policy_hold<()>("Versions must be exact stable versions")?
+        }
+        for c in part.chars() {
+            if c < '0' || c > '9' { policy_hold<()>("Versions must be exact stable versions")? }
+        }
+    }
+    parts
+}
+
+// Compare decimal components without integer overflow or dropping precision.
+priv fn increases_version(old: Vec<str>, new: Vec<str>) -> bool {
+    for i in 0..3u64 {
+        let a = old[i]
+        let b = new[i]
+        if b.len() != a.len() { return b.len() > a.len() }
+        for j in 0..a.len() {
+            if b.byte(j) != a.byte(j) { return b.byte(j) > a.byte(j) }
+        }
+    }
+    false
+}
+
+priv fn updated_manifest(before: std.json.Value, lane: Lane, version: str) -> std.json.Value fails { Held } {
+    let name = lane_dependency(lane)
+    let old = stable_version(text(field(before, "devDependencies")?, name)?)?
+    let new = stable_version(version)?
+    if old[0] != new[0] || (lane == .Tsgolint && old[1] != new[1]) || !increases_version(old, new) {
+        policy_hold<()>("Not an allowed $name update")?
+    }
+    set_fields(before, ["devDependencies", name.clone()], json_string(version))?
+}
+
+priv fn manifest_version(before: std.json.Value, after: std.json.Value, lane: Lane) -> str fails { Held } {
+    let name = lane_dependency(lane)
+    let version = text(field(after, "devDependencies")?, name)?
+    if !same_json(updated_manifest(before, lane, version)?, after) { policy_hold<()>("Not an allowed $name update")? }
+    version
+}
+
+priv fn valid_integrity(integrity: str) -> bool {
+    if integrity.len() != 95 || !integrity.starts_with("sha512-") || !integrity.ends_with("==") { return false }
+    for i in 7..93u64 {
+        let c = integrity.byte(i)
+        if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/') { return false }
+    }
+    true
+}
+
+priv fn replace_lock_entry(expected: std.json.Value, packages: std.json.Value, name: str, metadata: std.json.Value, version: str) -> std.json.Value fails { Held } {
+    let entry = field(packages, name)?
+    if !entry.is_array() || entry.len() != 4 || string(element(entry, 0)?)? != "$name@$version"
+        || string(element(entry, 1)?)? != "" || !same_json(element(entry, 2)?, metadata)
+        || !valid_integrity(string(element(entry, 3)?)?) {
+        hold<()>("Unexpected dependency metadata or registry for $name")?
+    }
+    set_fields(expected, ["packages", name.clone()], entry)?
+}
+
+priv fn validate_lock(before: std.json.Value, after: std.json.Value, version: str, lane: Lane) fails { Held } {
+    let name = lane_dependency(lane)
+    let expected = set_fields(before, ["workspaces", "", "devDependencies", name.clone()], json_string(version))?
+    let before_packages = field(before, "packages")?
+    let after_packages = field(after, "packages")?
+    let metadata = element(field(before_packages, name)?, 2)?
+    match lane {
+        .BunTypes => {
+            let types_metadata = set_fields(metadata, ["dependencies", "bun-types"], json_string(version))?
+            expected = replace_lock_entry(expected, after_packages, name, types_metadata, version)?
+            let bun_metadata = element(field(before_packages, "bun-types")?, 2)?
+            if has_field(before_packages, "undici-types") {
+                let extended = set_fields(bun_metadata, ["dependencies", "undici-types"], json_string("*"))?
+                if same_json(element(field(after_packages, "bun-types")?, 2)?, extended) { bun_metadata = extended }
+            }
+            expected = replace_lock_entry(expected, after_packages, "bun-types", bun_metadata, version)?
+        },
+        .Tsgolint => {
+            let optional = field(metadata, "optionalDependencies")?
+            if !optional.is_object() || optional.len() != PLATFORMS.len {
+                hold<()>("Unexpected platform packages for oxlint-tsgolint")?
+            }
+            let replacements = std.json.object()
+            for platform in PLATFORMS {
+                if !has_field(optional, platform) { hold<()>("Unexpected platform packages for oxlint-tsgolint")? }
+                std.json.ObjectBuilder.push(mut replacements, platform, json_string(version))
+            }
+            let updated = set_field(metadata, "optionalDependencies", std.json.ObjectBuilder.finish(move replacements))?
+            expected = replace_lock_entry(expected, after_packages, name, updated, version)?
+            for platform in PLATFORMS {
+                let platform_metadata = element(field(before_packages, platform)?, 2)?
+                expected = replace_lock_entry(expected, after_packages, platform, platform_metadata, version)?
+            }
+        },
+    }
+    if !same_json(expected, after) { hold<()>("Unrelated lock drift is held for $name")? }
+}

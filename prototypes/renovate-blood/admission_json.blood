@@ -1,0 +1,104 @@
+namespace renovate_admission
+
+priv struct Held { reason: str, retry_lane: bool = false }
+
+priv fn hold<T>(reason: str) -> T fails { Held } { fail Held { reason: reason.clone() } }
+
+priv fn policy_hold<T>(reason: str) -> T fails { Held } { fail Held { reason: reason.clone(), retry_lane: true } }
+
+priv fn field(value: std.json.Value, key: str) -> std.json.Value fails { Held } {
+    try { value.get(key)? } catch { NotFound { .. } => hold<std.json.Value>("Missing admission field '$key'")? }
+}
+
+priv fn element(value: std.json.Value, index: u64) -> std.json.Value fails { Held } {
+    try { value.at(index)? } catch { NotFound { .. } => hold<std.json.Value>("Missing admission array entry $index")? }
+}
+
+priv fn string(value: std.json.Value) -> str fails { Held } {
+    let .Some(text) = value.as_str() else { return hold("Expected admission string")? }
+    text
+}
+
+priv fn text(value: std.json.Value, key: str) -> str fails { Held } { string(field(value, key)?)? }
+
+priv fn boolean(value: std.json.Value, key: str) -> bool fails { Held } {
+    let .Some(result) = field(value, key)?.as_bool() else { return hold("Expected admission boolean '$key'")? }
+    result
+}
+
+priv fn positive_id(value: std.json.Value, key: str) -> u64 fails { Held } {
+    let n = field(value, key)?.as_u64() ?? 0
+    if n == 0 { hold<()>("Invalid admission identity '$key'")? }
+    n
+}
+
+priv fn require_array(value: std.json.Value) fails { Held } {
+    if !value.is_array() { hold<()>("Expected admission array")? }
+}
+
+priv fn require_object(value: std.json.Value) fails { Held } {
+    if !value.is_object() { hold<()>("Expected admission object")? }
+}
+
+priv fn has_field(value: std.json.Value, key: str) -> bool { value.get_view(key).is_some() }
+
+// Order is irrelevant for objects, but significant for Bun package tuples.
+priv fn same_json(left: std.json.Value, right: std.json.Value) -> bool {
+    if left.kind() != right.kind() || left.len() != right.len() { return false }
+    match left {
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                let .Some(other) = right.get_view(keys[i]) else { return false }
+                if !same_json(values[i], other) { return false }
+            }
+            true
+        },
+        .List { items } => {
+            for i in 0..items.len() {
+                let .Some(other) = right.at_view(i) else { return false }
+                if !same_json(items[i], other) { return false }
+            }
+            true
+        },
+        _ => left.encode() == right.encode(),
+    }
+}
+
+priv fn json_string(s: str) -> std.json.Value { .Str { value: s.clone() } }
+
+priv fn set_field(value: std.json.Value, key: str, replacement: std.json.Value) -> std.json.Value fails { Held } {
+    let .Object { keys, values } = value else { return hold("Expected admission object")? }
+    let updated = std.json.object()
+    for i in 0..keys.len() {
+        if keys[i] == key { std.json.ObjectBuilder.push(mut updated, key, replacement) }
+        else { std.json.ObjectBuilder.push(mut updated, keys[i], values[i]) }
+    }
+    if !has_field(value, key) { std.json.ObjectBuilder.push(mut updated, key, replacement) }
+    std.json.ObjectBuilder.finish(move updated)
+}
+
+priv fn set_fields(value: std.json.Value, path: [str], replacement: std.json.Value) -> std.json.Value fails { Held } {
+    if path.len == 1 { return set_field(value, path[0], replacement)? }
+    let nested = set_fields(field(value, path[0])?, path[1..path.len], replacement)?
+    set_field(value, path[0], nested)?
+}
+
+priv fn reject_duplicates(value: std.json.Value) fails { Held } {
+    match value {
+        .Object { keys, values } => {
+            let seen = Set.new<str>()
+            for i in 0..keys.len() {
+                if !seen.insert(keys[i].clone()) { hold<()>("Duplicate admission field '${keys[i]}'")? }
+                reject_duplicates(values[i])?
+            }
+        },
+        .List { items } => { for i in 0..items.len() { reject_duplicates(items[i])? } },
+        _ => (),
+    }
+}
+
+priv fn decode_admission(raw: str) -> std.json.Value fails { Held } {
+    let value = try { std.json.Value.parse(raw)? } catch { std.json.Bad { .. } => hold<std.json.Value>("Malformed admission JSON")? }
+    reject_duplicates(value)?
+    value
+}

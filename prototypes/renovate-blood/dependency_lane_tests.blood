@@ -1,0 +1,47 @@
+namespace renovate_admission
+
+priv const OLD_MANIFEST: str = "{\"private\":true,\"devDependencies\":{\"@types/bun\":\"1.3.13\",\"oxlint-tsgolint\":\"7.0.2001\"},\"scripts\":{\"test\":\"trusted\"}}"
+priv const NEW_MANIFEST: str = "{\"scripts\":{\"test\":\"trusted\"},\"devDependencies\":{\"oxlint-tsgolint\":\"7.0.2001\",\"@types/bun\":\"1.4.4\"},\"private\":true}"
+
+priv fn manifest_verdict(before: std.json.Value, after: std.json.Value, lane: Lane) -> str {
+    try { manifest_version(before, after, lane)? } catch { Held { reason, .. } => reason }
+}
+
+test "types minor proposal accepts object reorder but rejects unrelated script changes" {
+    let before = decode_admission(OLD_MANIFEST)?
+    assert manifest_verdict(before, decode_admission(NEW_MANIFEST)?, .BunTypes) == "1.4.4"
+    assert manifest_verdict(before, decode_admission(NEW_MANIFEST.replace("trusted", "changed"))?, .BunTypes) == "Not an allowed @types/bun update"
+}
+
+test "lint admits only increasing stable patches in its original minor" {
+    let before = decode_admission(OLD_MANIFEST)?
+    for invalid in ["7.0.2001", "7.0.2000", "7.1.2002", "8.0.2002"] {
+        assert manifest_verdict(before, decode_admission(OLD_MANIFEST.replace("7.0.2001", invalid))?, .Tsgolint) == "Not an allowed oxlint-tsgolint update"
+    }
+    for invalid in ["07.0.2002", "7.0.2002-rc.1", "^7.0.2002", "7.0.2002\n"] {
+        let proposed = set_fields(before, ["devDependencies", "oxlint-tsgolint"], json_string(invalid))?
+        assert manifest_verdict(before, proposed, .Tsgolint) == "Versions must be exact stable versions"
+    }
+    assert manifest_verdict(before, decode_admission(OLD_MANIFEST.replace("7.0.2001", "7.0.2002"))?, .Tsgolint) == "7.0.2002"
+}
+
+priv fn lock_verdict(before: std.json.Value, after: std.json.Value) -> str {
+    try { validate_lock(before, after, "1.4.4", .BunTypes)?; "accepted" } catch { Held { reason, .. } => reason }
+}
+
+test "Bun types lock permits the pinned undici edge but no new resolution or registry" {
+    let digest = "sha512-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=="
+    let trusted = "{\"workspaces\":{\"\":{\"devDependencies\":{\"@types/bun\":\"1.3.13\"}}},\"packages\":{\"@types/bun\":[\"@types/bun@1.3.13\",\"\",{\"dependencies\":{\"bun-types\":\"1.3.13\"}},\"$digest\"],\"bun-types\":[\"bun-types@1.3.13\",\"\",{\"dependencies\":{\"@types/node\":\"*\"}},\"$digest\"],\"undici-types\":[\"undici-types@8.3.0\",\"\",{},\"$digest\"]}}"
+    let proposed = trusted.replace("1.3.13", "1.4.4").replace("\"@types/node\":\"*\"", "\"@types/node\":\"*\",\"undici-types\":\"*\"")
+    let before = decode_admission(trusted)?
+    assert lock_verdict(before, decode_admission(proposed)?) == "accepted"
+    assert lock_verdict(before, decode_admission(proposed.replace("undici-types@8.3.0", "undici-types@8.3.1"))?) == "Unrelated lock drift is held for @types/bun"
+    assert lock_verdict(before, decode_admission(proposed.replace("\"bun-types@1.4.4\",\"\"", "\"bun-types@1.4.4\",\"https://example.invalid/tgz\""))?) == "Unexpected dependency metadata or registry for bun-types"
+    assert lock_verdict(before, decode_admission(proposed.replace("sha512-a", "sha512-!"))?) == "Unexpected dependency metadata or registry for @types/bun"
+}
+
+test "duplicate keys are not evidence" {
+    let result = try { decode_admission("{\"head\":\"first\",\"head\":\"second\"}")?; "accepted" }
+        catch { Held { reason, .. } => reason }
+    assert result == "Duplicate admission field 'head'"
+}
