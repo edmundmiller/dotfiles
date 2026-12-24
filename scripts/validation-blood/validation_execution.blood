@@ -1,0 +1,223 @@
+namespace validation
+
+struct ValidationRun {
+    root: str,
+    env: Vec<str>,
+    failures: Vec<str> = [],
+    cache_outputs: Vec<str> = [],
+}
+
+struct CheckStep {
+    label: str,
+    argv: Vec<str>,
+    cwd: str = "",
+    env: Option<Vec<str>> = .None,
+    capture: bool = false,
+}
+
+fn shell_join_validation(argv: Vec<str>) -> str {
+    let words: Vec<str> = []
+    let safe = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-"
+    for arg in argv {
+        let quote = arg.is_empty()
+        for i in 0..arg.len() {
+            let found = for j in 0..safe.len() { if safe.byte(j) == arg.byte(i) { break true } } else { false }
+            if !found { quote = true; break }
+        }
+        words.push(if quote { "'${arg.replace("'", "'\"'\"'")}'" } else { arg.clone() })
+    }
+    std.text.join(words, " ")
+}
+
+fn run_validation_step(mut run: ValidationRun, step: CheckStep) -> Option<str> needs { std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let argv = step.argv
+    let display = if argv.len() >= 40 { "${shell_join_validation(argv.slice(0, 8))} … (file list: hey check --plan)" } else { shell_join_validation(argv) }
+    print_validation("==> ${step.label}: $display")?
+    let command = validation_command(argv[0], argv.slice(1, argv.len()), if step.cwd.is_empty() { run.root.clone() } else { step.cwd.clone() }, step.env ?? run.env.clone())
+    command.stderr = .Inherit
+    if !step.capture { command.stdout = .Inherit }
+    let started = std.time.Timer.start()
+    let result = std.sys.Process.run_status(command) catch {
+        std.sys.IoError { kind: .NotFound, .. } => {
+            std.sys.Stdio.eprintln("FAIL ${step.label}: missing ${argv[0]}; enter the repository dev shell.")
+            run.failures.push(step.label.clone())
+            return .None
+        },
+        e => { fail e },
+    }
+    let code = command_status(result)
+    print_validation("<== ${step.label}: exit $code, ${validation_elapsed(started.elapsed_ms())}")?
+    if code != 0 {
+        run.failures.push(step.label.clone())
+        std.sys.Stdio.eprintln("FAIL ${step.label} (exit $code)")
+        return .None
+    }
+    .Some(result.stdout.trim())
+}
+
+fn validation_elapsed(ms: u64) -> str {
+    let fraction = std.text.show(1000 + ms % 1000)
+    "${ms / 1000}.${fraction[1..4]}s"
+}
+
+fn override_validation_env(env: Vec<str>, key: str, value: str) -> Vec<str> {
+    let entries = [entry.clone() for entry in env if !entry.starts_with("$key=")]
+    entries.push("$key=$value")
+    move entries
+}
+
+fn env_validation_value(env: Vec<str>, key: str) -> str {
+    let prefix = "$key="
+    for entry in env {
+        if entry.starts_with(prefix) { return entry[prefix.len()..entry.len()].clone() }
+    }
+    ""
+}
+
+fn validation_nix_env(env: Vec<str>, explicit_token: str) -> Vec<str> needs { std.sys.Process } fails { std.sys.IoError } {
+    let token = explicit_token.clone()
+    if token.is_empty() {
+        let cmd = validation_command("gh", ["auth", "token"], "", env)
+        let response: Option<std.sys.Output> = try { .Some(std.sys.Process.run_status(cmd)?) } catch { std.sys.IoError { kind: .NotFound, .. } => .None, e => { fail e } }
+        if response is .Some(result) && command_status(result) == 0 { token = result.stdout.trim() }
+    }
+    if token.is_empty() { return env.clone() }
+    override_validation_env(env, "NIX_CONFIG", "${env_validation_value(env, "NIX_CONFIG")}\naccess-tokens = github.com=$token")
+}
+
+fn nix_validation_build() -> Vec<str> {
+    ["nix", "--accept-flake-config", "build", "--no-link", "--no-write-lock-file", "--print-build-logs"]
+}
+
+fn snapshot_is_file(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.kind == .File } catch {
+        std.sys.IoError { kind: .NotFound, .. } => false,
+        std.sys.IoError { kind: .NotDir, .. } => false,
+        e => { fail e },
+    }
+}
+
+fn run_validation_hooks(mut run: ValidationRun, plan: ValidationPlan, nix_env: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    let layout: Vec<str> = ["bash", "bin/check-agent-context-layout"]
+    let hooks: Vec<str> = []
+    for name in plan.files {
+        let path = "${run.root}/$name"
+        let file = snapshot_is_file(path)?
+        let symlink = validation_lstat(path)? is .Some(st) && st.kind == .Symlink
+        if file || symlink { layout.push(name.clone()) }
+        if file { hooks.push(name.clone()) }
+    }
+    if layout.len() > 2 { let _ = run_validation_step(mut run, .{ label: "agent context paths", argv: layout })? }
+    let build = nix_validation_build()
+    build.push("--print-out-paths")
+    build.push(".#pre-commit-config")
+    let config = run_validation_step(mut run, .{ label: "hook configuration", argv: build, env: .Some(nix_env.clone()), capture: true })? ?? ""
+    if !config.is_empty() && !hooks.is_empty() {
+        let lines = config.lines()
+        let args: Vec<str> = ["prek", "--config", lines[lines.len() - 1].clone(), "run", "--stage", "pre-commit", "--files"]
+        for file in hooks { args.push(file.clone()) }
+        args.push("--no-progress")
+        let _ = run_validation_step(mut run, .{ label: "format and lint", argv: args })?
+    }
+}
+
+fn run_validation_nix(mut run: ValidationRun, plan: ValidationPlan, nix_env: Vec<str>, cache: str) needs { std.sys.Stdio, std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    if plan.checks.is_empty() && plan.platform.is_none() { return }
+    let system = run_validation_step(mut run, .{ label: "Nix system", argv: ["nix", "--accept-flake-config", "eval", "--raw", "--impure", "--expr", "builtins.currentSystem"], capture: true })? ?? ""
+    if !system.is_empty() && !plan.checks.is_empty() {
+        let build = nix_validation_build()
+        build.push("--keep-going")
+        if !cache.is_empty() { build.push("--print-out-paths") }
+        for name in plan.checks { build.push(".#checks.$system.$name") }
+        let outputs = run_validation_step(mut run, .{ label: "Nix checks", argv: build, env: .Some(nix_env.clone()), capture: !cache.is_empty() })? ?? ""
+        if !cache.is_empty() {
+            for path in outputs.lines() {
+                let parts = path.split("/")
+                let leaf = parts.pop() ?? ""
+                if leaf.len() < 33 || !leaf.is_char_boundary(33) { continue }
+                let name = leaf[33..leaf.len()]
+                if plan.checks.contains(name) { run.cache_outputs.push("$name=$path") }
+            }
+        }
+    }
+    if plan.platform == .Some("darwin") {
+        let hosts: Vec<str> = ["MacTraitor-Pro", "Seqeratop"]
+        for host in hosts {
+            let _ = run_validation_step(mut run, .{ label: host.clone(), argv: ["nix", "--accept-flake-config", "eval", "--raw", "--no-write-lock-file", ".#darwinConfigurations.$host.system.drvPath"], env: .Some(nix_env.clone()) })?
+        }
+        if !system.is_empty() {
+            for name in darwin_checks() {
+                let args = nix_validation_build()
+                args.push(".#checks.$system.$name")
+                let _ = run_validation_step(mut run, .{ label: name.clone(), argv: args, env: .Some(nix_env.clone()) })?
+            }
+        }
+    } else if plan.platform == .Some("nixos") {
+        let _ = run_validation_step(mut run, .{ label: "full NixOS flake (including deployment and VM checks)", argv: ["nix", "--accept-flake-config", "flake", "check", "--no-write-lock-file", "--print-build-logs"], env: .Some(nix_env.clone()) })?
+    }
+}
+
+fn run_flue_validation(mut run: ValidationRun) needs { std.sys.Stdio, std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    let adapter = "${run.root}/packages/flue-evlog"
+    let workspace = "${run.root}/.flue"
+    if run_validation_step(mut run, .{ label: "Flue adapter dependencies", argv: ["npm", "ci", "--ignore-scripts"], cwd: adapter.clone() })?.is_some() &&
+        run_validation_step(mut run, .{ label: "Flue adapter", argv: ["npm", "run", "check"], cwd: adapter })?.is_some() &&
+        run_validation_step(mut run, .{ label: "Flue dependencies", argv: ["npm", "ci", "--ignore-scripts"], cwd: workspace.clone() })?.is_some() {
+        let _ = run_validation_step(mut run, .{ label: "Flue observability", argv: ["npm", "run", "check"], cwd: workspace })?
+    }
+}
+
+@derive(std.Json)
+struct WorkspaceScripts { scripts: Map<str, str> = Map.new() }
+
+fn run_workspace_validation(mut run: ValidationRun, plan: ValidationPlan) needs { std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, ValidationError, std.Malformed, std.json.Bad } {
+    let workspace = "${run.root}/packages/pi-packages"
+    let env = override_validation_env(run.env, "GIT_CONFIG_COUNT", "1")
+    let env = override_validation_env(env, "GIT_CONFIG_KEY_0", "commit.gpgsign")
+    let env = override_validation_env(env, "GIT_CONFIG_VALUE_0", "false")
+    let lint: Vec<str> = ["bash", "bin/lint-ts-architecture"]
+    for file in validation_source_files(run.root, run.env)? {
+        if !(file.ends_with(".ts") || file.ends_with(".tsx")) { continue }
+        for package in plan.packages {
+            if file.starts_with("packages/pi-packages/$package/") { lint.push(file.clone()); break }
+        }
+    }
+    if lint.len() > 2 { let _ = run_validation_step(mut run, .{ label: "TypeScript architecture", argv: lint })? }
+    if run_validation_step(mut run, .{ label: "package dependencies", argv: ["bun", "install", "--frozen-lockfile"], cwd: workspace.clone() })?.is_none() { return }
+    let scripts: Vec<str> = ["typecheck", "test"]
+    for package in plan.packages {
+        let manifest = std.json.decode<WorkspaceScripts>(std.sys.Fs.read_text(workspace_manifest(run.root, package))?)?
+        for script in scripts {
+            if manifest.scripts.contains(script) {
+                let _ = run_validation_step(mut run, .{ label: "$package $script", argv: ["bun", "run", "--silent", script.clone()], cwd: "$workspace/$package", env: .Some(env.clone()) })?
+            }
+        }
+    }
+    if plan.integration {
+        let _ = run_validation_step(mut run, .{ label: "package integration", argv: ["bun", "run", "--silent", "test:integration"], cwd: workspace, env: .Some(env) })?
+    }
+}
+
+fn run_validation_checks(mut run: ValidationRun, plan: ValidationPlan, token: str, cache: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock } fails { std.sys.IoError, ValidationError, std.Malformed, std.json.Bad } {
+    let nix_env = if plan.hooks || !plan.checks.is_empty() || plan.platform.is_some() { validation_nix_env(run.env, token)? } else { run.env.clone() }
+    if plan.hooks { run_validation_hooks(mut run, plan, nix_env)? }
+    run_validation_nix(mut run, plan, nix_env, cache)?
+    if plan.flue { run_flue_validation(mut run)? }
+    if !plan.packages.is_empty() || plan.integration { run_workspace_validation(mut run, plan)? }
+    let changes = git_output(run.root, run.env, ["diff", "--name-only", "HEAD"])?.stdout
+    if !changes.is_empty() {
+        std.sys.Stdio.eprintln("Validation changed snapshot files (your checkout is untouched):\n$changes")
+        std.sys.Stdio.eprintln("Apply intentional formatting with nix fmt, then rerun hey check.")
+        run.failures.push("source mutation")
+    }
+    if !run.failures.is_empty() { std.sys.Stdio.eprintln("FAILED: ${std.text.join(run.failures, ", ")}") }
+}
+
+fn save_validation_cache(run: ValidationRun, cache: str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let argv: Vec<str> = ["-m", "scripts.ci_check_cache", "save", cache.clone()]
+    for record in run.cache_outputs { argv.push(record.clone()) }
+    let cmd = validation_command("python3", argv, run.root, run.env)
+    cmd.stdout = .Inherit
+    cmd.stderr = .Inherit
+    let _ = std.sys.Process.run_status(cmd)?
+}

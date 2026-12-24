@@ -1,0 +1,138 @@
+namespace validation
+
+fn validation_lstat(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { .Some(std.sys.Fs.lstat(path)?) } catch {
+        std.sys.IoError { kind: .NotFound, .. } => .None,
+        e => { fail e },
+    }
+}
+
+// Never traverse a directory symlink, even if the index names a stale child.
+fn checked_source_path(root: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, ValidationError } {
+    let parts = name.split("/")
+    let path = root.clone()
+    for i in 0..parts.len() {
+        let part = parts[i]
+        if part == "" || part == "." || part == ".." || part == ".git" {
+            reject_validation("Invalid Git source path: $name")?
+        }
+        path.push("/$part")
+        if i + 1 < parts.len() && validation_lstat(path)? is .Some(st) && st.kind != .Dir {
+            reject_validation("Non-directory source parent cannot be snapshotted: $name")?
+        }
+    }
+    move path
+}
+
+fn source_content_hash(path: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoError, ValidationError } {
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
+    defer { std.sys.Fs.close_quiet(move fd) }
+    if std.sys.Fs.stat_fd(fd)?.kind != .File { reject_validation("Source changed while reading: $path")? }
+    let content = std.crypto.Sha256.new()
+    let bytes = std.bytes.Bytes.with_capacity(65536)
+    while std.sys.Fs.read_some_max(fd, mut bytes, 65536)? != 0 {
+        content.update(bytes)
+        bytes.clear()
+    }
+    content.finish()
+}
+
+// Each record is framed by a path and type; file contents have fixed-size
+// hashes so the boundary between a file's bytes and the next path is explicit.
+fn source_fingerprint(root: str, files: Vec<str>) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoError, ValidationError } {
+    let digest = std.crypto.Sha256.new()
+    for name in files {
+        let path = checked_source_path(root, name)?
+        let marker = std.bytes.Bytes.new()
+        marker.push_str(name)
+        marker.push_byte(0)
+        if validation_lstat(path)? is .Some(st) {
+            match st.kind {
+                .File => {
+                    marker.push_str("file")
+                    marker.push_u16_le(st.mode)
+                    marker.push_bytes(source_content_hash(path)?)
+                },
+                .Symlink => {
+                    marker.push_str("link")
+                    marker.push_str(std.sys.Fs.read_link(path)?)
+                    marker.push_byte(0)
+                },
+                _ => marker.push_str("missing"),
+            }
+        } else { marker.push_str("missing") }
+        digest.update(marker)
+    }
+    digest.finish()
+}
+
+// Walk the copied link graph, including dangling links and '..' after a
+// symlink. No resolution step is allowed to probe the source or host tree.
+fn validate_snapshot_link(target: str, name: str) needs { std.sys.Fs } fails { std.sys.IoError, ValidationError } {
+    let parts = name.split("/")
+    parts.reverse()
+    let resolved: Vec<str> = []
+    let followed = 0u64
+    while !parts.is_empty() {
+        let part = parts.pop() ?? ""
+        match part {
+            "" | "." => {},
+            ".." => {
+                if resolved.is_empty() { reject_validation("External symlink cannot be validated safely: $name")? }
+                let _ = resolved.pop() ?? ""
+            },
+            _ => {
+                resolved.push(part.clone())
+                let path = "$target/${std.text.join(resolved, "/")}"
+                if validation_lstat(path)? is .Some(st) && st.kind == .Symlink {
+                    let link = std.sys.Fs.read_link(path)?
+                    if link.starts_with("/") { reject_validation("External symlink cannot be validated safely: $name")? }
+                    followed += 1
+                    if followed > 40 { reject_validation("Symlink loop cannot be validated safely: $name")? }
+                    let _ = resolved.pop() ?? ""
+                    let names = link.split("/")
+                    for i in 0..names.len() { parts.push(names[names.len() - 1 - i].clone()) }
+                }
+            },
+        }
+    }
+}
+
+fn copy_validation_snapshot(root: str, target: str, env: Vec<str>, files: Vec<str>, expected: [u8; 32]) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, ValidationError } {
+    let links: Vec<str> = []
+    for name in files {
+        let src = checked_source_path(root, name)?
+        let .Some(st) = validation_lstat(src)? else { continue }
+        let dst = checked_source_path(target, name)?
+        let parent = std.path.parent(dst) ?? { reject_validation("Snapshot path has no parent: $name")?; return }
+        std.sys.Fs.make_dir_all(parent)?
+        match st.kind {
+            .Symlink => {
+                let link = std.sys.Fs.read_link(src)?
+                if link.starts_with("/") { reject_validation("External symlink cannot be validated safely: $name")? }
+                std.sys.Fs.symlink(link, dst)?
+                links.push(name.clone())
+            },
+            .File => {
+                let _ = std.sys.Fs.copy_file_with(src, dst, .{ overwrite: .FailIfExists })?
+                std.sys.Fs.set_times(dst, .Omit, .At { value: st.modified })?
+            },
+            .Dir => reject_validation("Submodule/directory cannot be snapshotted: $name")?,
+            .Other => reject_validation("Special file cannot be snapshotted: $name")?,
+        }
+    }
+    for name in links { validate_snapshot_link(target, name)? }
+    if source_fingerprint(target, files)? != expected {
+        reject_validation("Source changed while copying; rerun hey check.")?
+    }
+    let _ = git_output(target, env, ["init", "--quiet"])?
+    let _ = git_output(target, env, ["config", "core.hooksPath", "/dev/null"])?
+    let _ = git_output(target, env, ["config", "commit.gpgsign", "false"])?
+    let _ = git_output(target, env, ["add", "--all", "--force"])?
+    let _ = git_output(target, env, ["-c", "user.name=Validation fixture", "-c", "user.email=validation@example.invalid",
+        "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "Validation snapshot"])?
+}
+
+fn snapshot_source_unchanged(root: str, env: Vec<str>, expected: [u8; 32]) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, ValidationError } {
+    source_fingerprint(root, validation_source_files(root, env)?)? == expected
+}

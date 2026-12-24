@@ -1,0 +1,154 @@
+namespace validation
+
+struct ValidationOptions {
+    full: bool = false,
+    base: Option<str> = .None,
+    head: str = "HEAD",
+    package: Vec<str> = [],
+    packages_only: bool = false,
+    package_builds: bool = false,
+    ci: bool = false,
+    platform: Option<str> = .None,
+    plan: bool = false,
+    hygiene: bool = false,
+    paths: Vec<str> = [],
+}
+
+@derive(std.Json)
+struct ValidationPlan {
+    files: Vec<str>,
+    hooks: bool = false,
+    checks: Vec<str> = [],
+    deferred_checks: Vec<str> = [],
+    packages: Vec<str> = [],
+    integration: bool = false,
+    flue: bool = false,
+    platform: Option<str> = .None,
+}
+
+// The check inventory uses only Python fnmatchcase's '*' wildcard (including
+// across slash and newline). Match anchored ends, then the interior in order.
+fn validation_glob(path: str, pattern: str) -> bool {
+    let parts = pattern.split("*")
+    if parts.len() == 1 { return path == pattern }
+    let first = parts[0]
+    let last = parts[parts.len() - 1]
+    if path.len() < first.len() + last.len() || !path.starts_with(first) || !path.ends_with(last) { return false }
+    let middle = path[first.len()..path.len() - last.len()]
+    let offset = 0u64
+    for i in 1..parts.len() - 1 {
+        if parts[i].is_empty() { continue }
+        let index = middle.find_from(parts[i], offset) catch { std.NotFound { .. } => { return false } }
+        offset = index + parts[i].len()
+    }
+    true
+}
+
+fn matches_validation_paths(files: Vec<str>, globs: Vec<str>) -> bool {
+    for file in files {
+        for glob in globs { if validation_glob(file, glob) { return true } }
+    }
+    false
+}
+
+fn workspace_manifest(root: str, name: str) -> str { "$root/packages/pi-packages/$name/package.json" }
+
+@derive(std.Json)
+struct WorkspaceManifest {
+    name: Option<str> = .None,
+    dependencies: Map<str, str> = Map.new(),
+    devDependencies: Map<str, str> = Map.new(),
+    peerDependencies: Map<str, str> = Map.new(),
+    optionalDependencies: Map<str, str> = Map.new(),
+}
+
+fn uses_workspace_name(data: WorkspaceManifest, name: str) -> bool {
+    data.dependencies.contains(name) || data.devDependencies.contains(name) ||
+        data.peerDependencies.contains(name) || data.optionalDependencies.contains(name)
+}
+
+struct PackagePlan { names: Vec<str> = [], integration: bool = false }
+
+fn select_workspace_packages(root: str, files: Vec<str>, options: ValidationOptions) -> PackagePlan needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, ValidationError } {
+    if !(options.full || !options.package.is_empty() || matches_validation_paths(files, ["packages/pi-packages/*", "bin/qa-changed"])) { return .{} }
+    let workspace = "$root/packages/pi-packages"
+    let entries = std.sys.Fs.list(workspace) catch {
+        std.sys.IoError { kind: .NotFound, .. } => [],
+        e => { fail e },
+    }
+    let available = Map.new<str, WorkspaceManifest>()
+    for entry in entries {
+        if !entry.name.starts_with("pi-") { continue }
+        let file = workspace_manifest(root, entry.name)
+        if !std.sys.Fs.exists(file)? { continue }
+        let manifest = std.json.decode<WorkspaceManifest>(std.sys.Fs.read_text(file)?)?
+        available.insert(entry.name.clone(), manifest)
+    }
+    let unknown = sorted_paths([name.clone() for name in options.package if !available.contains(name)])
+    if !unknown.is_empty() { reject_validation("Unknown packages: ${std.text.join(unknown, ", ")}")? }
+    let shared = options.full || matches_validation_paths(files, ["packages/pi-packages/package.json",
+        "packages/pi-packages/bun.lock", "packages/pi-packages/tsconfig*", "packages/pi-packages/tests/*", "bin/qa-changed"])
+    let changed = Set.new<str>()
+    for path in files {
+        if !path.starts_with("packages/pi-packages/") { continue }
+        let parts = path.split("/")
+        if parts.len() <= 3 { continue }
+        let name = parts[2]
+        if available.contains(name) { let _ = changed.insert(name.clone()) }
+        else if path == "packages/pi-packages/$name/package.json" { shared = true }
+    }
+    let pending = options.package.clone()
+    for key in available.keys_view() { if shared || changed.contains(key) { pending.push(key.clone()) } }
+    let selected = sorted_paths(pending)
+    let scanned = 0u64
+    while scanned < selected.len() {
+        let manifest = available.get_view(selected[scanned]) ?? { reject_validation("Missing selected workspace manifest")?; return .{} }
+        let name = manifest.name ?? { reject_validation("Workspace manifest is missing name: ${selected[scanned]}")?; return .{} }
+        for key in available.keys_view() {
+            if selected.contains(key) { continue }
+            if available.get_view(key) is .Some(other) && uses_workspace_name(other, name) { selected.push(key.clone()) }
+        }
+        scanned += 1
+    }
+    selected.sort()
+    .{ integration: shared || !selected.is_empty(), names: move selected }
+}
+
+fn common_check_paths() -> Vec<str> { ["flake.nix", "flake.lock", "lib/*", "overlays/*"] }
+
+fn validation_schedule(files: Vec<str>, packages: PackagePlan, options: ValidationOptions, linux_x64: bool) -> ValidationPlan {
+    if options.platform is .Some(target) {
+        let platform_files = [path.clone() for path in files if target != "hosts-vm" || !path.ends_with(".md") && !path.ends_with(".MD") && !path.ends_with(".Md") && !path.ends_with(".mD")]
+        let patterns = common_check_paths()
+        patterns.push("scripts/validation.py")
+        patterns.push(".github/workflows/ci.yml")
+        for rule in platform_path_rules() {
+            if rule.name == target { for path in rule.paths { patterns.push(path.clone()) } }
+        }
+        if options.ci && !options.full && !matches_validation_paths(platform_files, patterns) {
+            return .{ files: files.clone() }
+        }
+        for suite in vm_check_rules() {
+            if suite.name == target { return .{ files: files.clone(), checks: suite.paths.clone(), platform: .Some(target.clone()) } }
+        }
+        return .{ files: files.clone(), platform: .Some(target.clone()) }
+    }
+    let checks: Vec<str> = []
+    let deferred: Vec<str> = []
+    if !options.packages_only {
+        let rules = portable_check_rules()
+        if linux_x64 { for rule in linux_check_rules() { rules.push(.{ name: rule.name.clone(), paths: rule.paths.clone() }) } }
+        let all = options.full || matches_validation_paths(files, common_check_paths())
+        let builds = package_build_checks()
+        for rule in rules {
+            if !all && !matches_validation_paths(files, rule.paths) { continue }
+            if !options.package_builds && builds.contains(rule.name) { deferred.push(rule.name.clone()) }
+            else { checks.push(rule.name.clone()) }
+        }
+    }
+    .{
+        files: files.clone(), hooks: !options.packages_only && !files.is_empty(), checks: move checks, deferred_checks: move deferred,
+        packages: packages.names.clone(), integration: packages.integration,
+        flue: !options.packages_only && (options.full || matches_validation_paths(files, [".flue/*", "packages/flue-evlog/*", ".github/workflows/renovate-patch-repair.yml", "scripts/validation.py"])),
+    }
+}

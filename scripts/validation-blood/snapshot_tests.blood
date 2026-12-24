@@ -1,0 +1,67 @@
+namespace validation
+
+fn snapshot_fixture_env() -> Vec<str> needs { std.sys.Env } {
+    let path = std.sys.Env.var("PATH") ?? "/usr/bin:/bin"
+    ["PATH=$path", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"]
+}
+
+test "snapshot captures worktree bytes, ignored tracked files and dangling symlinks without the source index" {
+    provide { std.sys.Host } {
+        let src = std.r#test.TempDir.with_prefix("validation-source")?
+        defer { src.close_quiet() }
+        let dst = std.r#test.TempDir.with_prefix("validation-copy")?
+        defer { dst.close_quiet() }
+        let root = src.path()
+        let target = dst.path()
+        let env = snapshot_fixture_env()
+        let _ = git_output(root, env, ["init", "--quiet"])?
+        std.sys.write_text("$root/.gitignore", "ignored*\n")?
+        std.sys.write_text("$root/ignored-tracked", "index version")?
+        let _ = git_output(root, env, ["add", "--force", "ignored-tracked"])?
+        std.sys.write_text("$root/ignored-tracked", "working version")?
+        let mtime = std.time.Timestamp { ns: 1_700_000_000_000_000_000 }
+        std.sys.Fs.set_times("$root/ignored-tracked", .Omit, .At { value: mtime })?
+        std.sys.write_text("$root/ignored-untracked", "private ignored state")?
+        std.sys.Fs.symlink("missing", "$root/dangling")?
+        std.sys.write_text("$root/literal-�.txt", "literal Unicode name")?
+        let files = validation_source_files(root, env)?
+        let before = source_fingerprint(root, files)?
+        copy_validation_snapshot(root, target, env, files, before)?
+        assert std.sys.Fs.read_text("$target/ignored-tracked")? == "working version"
+        assert std.sys.Fs.lstat("$target/ignored-tracked")?.modified == mtime
+        assert !std.sys.Fs.exists("$target/ignored-untracked")?
+        assert std.sys.Fs.read_link("$target/dangling")? == "missing"
+        assert std.sys.Fs.read_text("$target/literal-�.txt")? == "literal Unicode name"
+        assert git_output(root, env, ["show", ":ignored-tracked"])?.stdout == "index version"
+        assert git_output(target, env, ["show", "HEAD:ignored-tracked"])?.stdout == "working version"
+        assert snapshot_source_unchanged(root, env, before)?
+        std.sys.write_text("$root/ignored-tracked", "new from editor")?
+        assert !snapshot_source_unchanged(root, env, before)?
+        assert std.sys.Fs.read_text("$target/ignored-tracked")? == "working version"
+    }
+}
+
+test "snapshot rejects an escaping chain and does not silently validate changed bytes" {
+    provide { std.sys.Host } {
+        let src = std.r#test.TempDir.with_prefix("validation-source")?
+        defer { src.close_quiet() }
+        let dst = std.r#test.TempDir.with_prefix("validation-copy")?
+        defer { dst.close_quiet() }
+        let root = src.path()
+        let target = dst.path()
+        let env = snapshot_fixture_env()
+        std.sys.Fs.symlink("z", "$root/a")?
+        std.sys.Fs.symlink("../outside", "$root/z")?
+        let links: Vec<str> = ["a", "z"]
+        let first = source_fingerprint(root, links)?
+        let escaped = try { copy_validation_snapshot(root, target, env, links, first)?; "" } catch { ValidationError { detail } => detail.clone(), e => { fail e } }
+        assert escaped == "External symlink cannot be validated safely: a"
+        let raced = std.r#test.TempDir.with_prefix("validation-raced")?
+        defer { raced.close_quiet() }
+        std.sys.write_text("$root/source", "planned bytes")?
+        let before = source_fingerprint(root, ["source"])?
+        std.sys.write_text("$root/source", "changed bytes")?
+        let stale = try { copy_validation_snapshot(root, raced.path(), env, ["source"], before)?; "" } catch { ValidationError { detail } => detail.clone(), e => { fail e } }
+        assert stale == "Source changed while copying; rerun hey check."
+    }
+}

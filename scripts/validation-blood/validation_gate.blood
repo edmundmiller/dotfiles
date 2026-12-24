@@ -1,0 +1,29 @@
+namespace validation
+
+@derive(Copy, Eq)
+enum ValidationGate { Copying, Checking, RecheckSource, RecheckFailed, Passed, Failed, ChangedWhileCopying, Stale }
+
+@derive(Copy, Eq)
+enum ValidationObservation { CopyMatched, CopyChanged, ChecksPassed, ChecksFailed, SourceMatched, SourceChanged }
+
+// Only a matching copy may run checks, and only passing checks on a still
+// current copy may publish cache outputs or report success.
+fn advance_validation_gate(gate: ValidationGate, observed: ValidationObservation) -> Option<ValidationGate> {
+    match (gate, observed) {
+        (.Copying, .CopyMatched) => .Some(.Checking),
+        (.Copying, .CopyChanged) => .Some(.ChangedWhileCopying),
+        (.Checking, .ChecksPassed) => .Some(.RecheckSource),
+        (.Checking, .ChecksFailed) => .Some(.RecheckFailed),
+        (.RecheckSource, .SourceMatched) => .Some(.Passed),
+        (.RecheckSource, .SourceChanged) | (.RecheckFailed, .SourceChanged) => .Some(.Stale),
+        (.RecheckFailed, .SourceMatched) => .Some(.Failed),
+        _ => .None,
+    }
+}
+
+fn require_validation_gate(gate: ValidationGate, observed: ValidationObservation) -> ValidationGate fails { ValidationError } {
+    advance_validation_gate(gate, observed) ?? {
+        reject_validation("Invalid validation gate transition")?
+        .Failed
+    }
+}

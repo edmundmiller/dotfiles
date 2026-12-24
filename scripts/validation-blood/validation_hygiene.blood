@@ -1,0 +1,189 @@
+namespace validation
+
+@derive(Copy, Eq)
+enum HygieneTool { Ruff, Shellcheck, AstGrep }
+
+fn hygiene_program(tool: HygieneTool) -> str {
+    match tool { .Ruff => "ruff", .Shellcheck => "shellcheck", .AstGrep => "ast-grep" }
+}
+
+fn hygiene_arguments(tool: HygieneTool) -> Vec<str> {
+    match tool {
+        .Ruff => ["check", "--no-cache", "--isolated", "--output-format=json", "--select=F821,F822,F823,E9,B006,B023", "--"],
+        .Shellcheck => ["--norc", "--format=json", "--"],
+        .AstGrep => ["scan", "--config", "ast-grep/advisory.yml", "--json=compact", "--threads=1", "--"],
+    }
+}
+
+fn ascii_word(c: u8) -> bool {
+    (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+// Python's original byte regex uses ASCII word boundaries. A version suffix
+// can end at any digit, including before a final punctuation period.
+fn shebang_word(line: [u8], word: str, versioned: bool) -> bool {
+    if line.len < 2 || line[0] != 35 || line[1] != 33 { return false }
+    for i in 2..line.len {
+        if line[i] == 10 { return false }
+        if ascii_word(line[i - 1]) || line.len - i < word.len() { continue }
+        let matched = for j in 0..word.len() { if word.byte(j) != line[i + j] { break false } } else { true }
+        if !matched { continue }
+        let end = i + word.len()
+        while end < line.len {
+            let c = line[end]
+            let digit = c >= 48 && c <= 57
+            if ascii_word(line[end - 1]) != ascii_word(c) { return true }
+            if !versioned || (!digit && c != 46) { break }
+            end += 1
+        }
+        if end == line.len && ascii_word(line[end - 1]) { return true }
+    }
+    false
+}
+
+fn hygiene_tool(name: str, body: [u8]) -> Option<HygieneTool> {
+    if (name.starts_with("modules/") && name.ends_with(".nix")) || (name.starts_with("config/nvim/") && name.ends_with(".lua")) { return .Some(.AstGrep) }
+    if !(name.starts_with("bin/") || name.starts_with("scripts/") || name.starts_with(".agents/")) { return .None }
+    if name.ends_with(".py") || shebang_word(body, "python", true) { return .Some(.Ruff) }
+    if shebang_word(body, "sh", false) || shebang_word(body, "bash", false) { return .Some(.Shellcheck) }
+    .None
+}
+
+@derive(Copy)
+struct ChangedLines { first: u64, last: u64 }
+
+fn count_source_lines(body: [u8]) -> u64 {
+    let count = 0u64
+    for i in 0..body.len {
+        if body[i] == 10 || (body[i] == 13 && (i + 1 == body.len || body[i + 1] != 10)) { count += 1 }
+    }
+    if body.len > 0 && body[body.len - 1] != 10 && body[body.len - 1] != 13 { count += 1 }
+    count
+}
+
+fn hygiene_hunks(diff: str) -> Vec<ChangedLines> {
+    let changed: Vec<ChangedLines> = []
+    for line in diff.lines() {
+        if !line.starts_with("@@ -") { continue }
+        let words = line.split(" ")
+        if words.len() < 4 || words[3] != "@@" || !words[2].starts_with("+") { continue }
+        let raw = words[2].clone()
+        let body = raw[1..raw.len()].clone()
+        let range = body.split(",")
+        let first = std.num.parse_u64(range[0]) catch { std.Malformed { .. } => { continue }, std.Overflow { .. } => { continue } }
+        let length = std.num.parse_u64(range.get_cloned(1) ?? "1") catch { std.Malformed { .. } => { continue }, std.Overflow { .. } => { continue } }
+        if length != 0 { changed.push(.{ first, last: first + length - 1 }) }
+    }
+    move changed
+}
+
+fn hygiene_changed_lines(root: str, env: Vec<str>, base: str, name: str, body: [u8]) -> Vec<ChangedLines> needs { std.sys.Process } fails { std.sys.IoError, ValidationError } {
+    if command_status(git_output(root, env, ["cat-file", "-e", "$base:$name"], false)?) != 0 {
+        return [.{ first: 1, last: count_source_lines(body) + 1 }]
+    }
+    let diff = git_output(root, env, ["diff", "--no-ext-diff", "--unified=0", base.clone(), "--", name.clone()])?
+    hygiene_hunks(diff.stdout)
+}
+
+struct HygieneDiagnostic { name: str, code: str, message: str, first: u64, last: u64, syntax: bool }
+
+fn hygiene_relative_path(path: str, root: str) -> str fails { ValidationError } {
+    if !path.starts_with("/") { return std.path.normalize(path) }
+    if !path.starts_with("$root/") { reject_validation("Diagnostic is outside repository: $path")? }
+    path[root.len() + 1..path.len()].clone()
+}
+
+fn read_hygiene_item(tool: HygieneTool, item: std.json.Cursor, root: str) -> Option<HygieneDiagnostic> fails { std.json.Bad, ValidationError } {
+    let message = item.field("message")?.as_str()?
+    match tool {
+        .Ruff => {
+            let code = item.field("code")?.as_str()?
+            .Some(.{ name: hygiene_relative_path(item.field("filename")?.as_str()?, root)?, syntax: code == "invalid-syntax", code,
+                first: item.field("location")?.field("row")?.as_u64()?, last: item.field("end_location")?.field("row")?.as_u64()?, message })
+        },
+        .Shellcheck => {
+            let code = item.field("code")?.as_u64()?
+            let syntax = item.field("level")?.as_str()? == "error" && code >= 1000 && code < 2000
+            if !syntax && code != 2086 && code != 2046 && code != 2155 { return .None }
+            .Some(.{ name: item.field("file")?.as_str()?, code: "SC$code", first: item.field("line")?.as_u64()?,
+                last: item.field("endLine")?.as_u64()?, syntax, message })
+        },
+        .AstGrep => {
+            let range = item.field("range")?
+            .Some(.{ name: hygiene_relative_path(item.field("file")?.as_str()?, root)?, code: item.field("ruleId")?.as_str()?,
+                first: range.field("start")?.field("line")?.as_u64()? + 1, last: range.field("end")?.field("line")?.as_u64()? + 1,
+                syntax: false, message })
+        },
+    }
+}
+
+fn changed_hygiene_diagnostic(item: HygieneDiagnostic, changed: Map<str, Vec<ChangedLines>>) -> bool {
+    if item.syntax { return true }
+    if changed.get_view(item.name) is .Some(lines) {
+        for range in lines.view_of() { if item.first <= range.last && item.last >= range.first { return true } }
+    }
+    false
+}
+
+fn report_hygiene_diagnostics(tool: HygieneTool, stdout: str, root: str, changed: Map<str, Vec<ChangedLines>>) -> u64 needs { std.sys.Stdio } fails { std.json.Bad, ValidationError, std.sys.IoError } {
+    let cursor = std.json.Cursor.new(stdout)
+    let reported = 0u64
+    while cursor.next_elem()? is .Some(item) {
+        if read_hygiene_item(tool, item, root)? is .Some(diagnostic) && changed_hygiene_diagnostic(diagnostic, changed) {
+            print_validation("ADVISORY ${diagnostic.name}:${diagnostic.first}: ${diagnostic.code} ${diagnostic.message}")?
+            reported += 1
+        }
+    }
+    reported
+}
+
+fn run_hygiene_tool(tool: HygieneTool, paths: Vec<str>, root: str, env: Vec<str>, changed: Map<str, Vec<ChangedLines>>) needs { std.sys.Stdio, std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    if paths.is_empty() { return }
+    let program = hygiene_program(tool)
+    let args = hygiene_arguments(tool)
+    for path in paths { args.push(path.clone()) }
+    let started = std.time.Timer.start()
+    let result = std.sys.Process.run_status(validation_command(program, args, root, env)) catch {
+        std.sys.IoError { kind: .NotFound, .. } => {
+            print_validation("ADVISORY $program: not installed; skipped (no automatic install).")?
+            return
+        },
+        e => { fail e },
+    }
+    let code = command_status(result)
+    if code != 0 && code != 1 {
+        print_validation("ADVISORY $program: could not lint: ${result.stderr.trim()}")?
+        return
+    }
+    let reported = report_hygiene_diagnostics(tool, result.stdout, root, changed) catch {
+        std.json.Bad { .. } => { print_validation("ADVISORY $program: could not read diagnostics: invalid JSON diagnostic")?; return },
+        ValidationError { detail } => { print_validation("ADVISORY $program: could not read diagnostics: $detail")?; return },
+        e => { fail e },
+    }
+    print_validation("$program: ${paths.len()} files, $reported advisory diagnostics, ${validation_elapsed(started.elapsed_ms())}")?
+}
+
+fn run_validation_hygiene(root: str, env: Vec<str>, options: ValidationOptions) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock } fails { std.sys.IoError, ValidationError } {
+    let files = selected_validation_files(root, env, options)?
+    let base = validation_merge_base(root, env, options.base, options.head)?
+    let changed = Map.new<str, Vec<ChangedLines>>()
+    let ruff: Vec<str> = []
+    let shellcheck: Vec<str> = []
+    let ast: Vec<str> = []
+    for name in files {
+        if name.contains("/skills/") { continue }
+        let path = "$root/$name"
+        let .Some(st) = validation_lstat(path)? else { continue }
+        if st.kind != .File { continue }
+        if !(name.starts_with("modules/") || name.starts_with("config/nvim/") || name.starts_with("bin/") || name.starts_with("scripts/") || name.starts_with(".agents/")) { continue }
+        let bytes = std.sys.Fs.read(path)?
+        let .Some(tool) = hygiene_tool(name, bytes) else { continue }
+        match tool { .Ruff => ruff.push(name.clone()), .Shellcheck => shellcheck.push(name.clone()), .AstGrep => ast.push(name.clone()) }
+        changed.insert(name.clone(), hygiene_changed_lines(root, env, base, name, bytes)?)
+    }
+    run_hygiene_tool(.Ruff, ruff, root, env, changed)?
+    run_hygiene_tool(.Shellcheck, shellcheck, root, env, changed)?
+    run_hygiene_tool(.AstGrep, ast, root, env, changed)?
+    print_validation("Hygiene pilot only; no validation ran. Diagnostics do not fail this command.")?
+    0
+}

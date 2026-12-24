@@ -1,0 +1,365 @@
+namespace validation
+
+// Independent port of the ordered check inventory in scripts/validation.py.
+struct CheckRule { name: str, paths: Vec<str> }
+
+fn portable_check_rules() -> Vec<CheckRule> {
+    [
+        .{ name: "orb-setup-tests", paths: [
+            ".agents/setup",
+            ".agents/resume",
+            ".agents/gatus-pilot",
+            ".agents/nix-env.sh",
+            ".agents/orb-tools.nix",
+            ".agents/mise-binary.nix",
+            "tests/test_orb_setup.py",
+            "packages/hey/*",
+            "prototypes/hey-blood/*",
+            "packages/bend/*",
+            "bin/hey",
+            "bin/agent-run",
+            "scripts/validation.py",
+        ] },
+        .{ name: "validation-tests", paths: [
+            ".agents/mise-binary.nix",
+            "scripts/validation.py",
+            "scripts/run_validation_tests.py",
+            "scripts/check_jscpd.py",
+            "tests/test_jscpd.py",
+            "scripts/bench.py",
+            "scripts/bench-jj-prompt.zsh",
+            "scripts/bench_rex.py",
+            "benchmarks/*",
+            "tests/test_bench.py",
+            "scripts/nuc_shipping.py",
+            "tests/test_nuc_shipping.py",
+            "scripts/nuc_repair.py",
+            "scripts/nuc_service_repair.py",
+            "tests/test_nuc_repair.py",
+            "scripts/report_nuc_failure.py",
+            "tests/test_nuc_failure_reporting.py",
+            "config/amp-orbs/*",
+            "scripts/amp-orb-pilot.sh",
+            "tests/test_amp_orb_dispatch.py",
+            "hosts/meshify/omarchy/setup-amp-orbs",
+            "scripts/candidate_ci.py",
+            "tests/test_candidate_ci.py",
+            "scripts/ci_check_cache.py",
+            "tests/test_ci_check_cache.py",
+            "scripts/renovate_admission.py",
+            "tests/test_renovate_admission.py",
+            "scripts/beads_filter.py",
+            "tests/test_beads_filter.py",
+            "bin/amp-runner-sync",
+            "config/amp/*",
+            "tests/test_amp_runner_sync.py",
+            "bin/hey",
+            "bin/hey-task*",
+            "packages/hey/*",
+            "prototypes/hey-blood/*",
+            "packages/bend/*",
+            "mise.toml",
+            "bin/hey.d/*",
+            "modules/agents/pi/lib/_runtime-wrapper.nix",
+            "tests/test_mise_tasks.py",
+            "bin/qa-changed",
+            "tests/test_validation.py",
+            ".github/workflows/*",
+            ".codex/hooks.json",
+        ] },
+        .{ name: "callstack-diff", paths: [
+            "packages/callstack-diff/*",
+            "scripts/renovate_admission.py",
+            ".github/workflows/renovate-admission.yml",
+        ] },
+        .{ name: "nuc-rollout-tests", paths: [
+            "bin/nuc-rollout",
+            "packages/nuc-rollout/*",
+        ] },
+        .{ name: "hey-native", paths: [
+            "bin/hey",
+            "bin/hey-task*",
+            "bin/prune-nuc-deploy-snapshots",
+            "bin/write-nuc-deploy-revision",
+            "packages/hey/*",
+            "prototypes/hey-blood/*",
+            "packages/bend/*",
+            ".agents/mise-binary.nix",
+        ] },
+        .{ name: "zele-readonly-wrapper-tests", paths: [
+            "packages/zele/readonly-wrapper*",
+        ] },
+        .{ name: "hey-mise-tests", paths: [
+            "bin/hey",
+            "bin/hey-task*",
+            "bin/hey.d/*",
+            "packages/hey/*",
+            "prototypes/hey-blood/*",
+            "packages/bend/*",
+            ".agents/mise-binary.nix",
+            "mise.toml",
+            "scripts/validation.py",
+            "tests/test_mise_tasks.py",
+            "modules/agents/pi/lib/_runtime-wrapper.nix",
+        ] },
+        .{ name: "hass-health-tests", paths: [
+            "modules/services/hass/*",
+        ] },
+        .{ name: "gatus-alerting-tests", paths: [
+            "modules/services/gatus/*",
+            "overlays/gatus/*",
+        ] },
+        .{ name: "gatus-native-tests", paths: [
+            "modules/services/gatus/*",
+            "overlays/gatus/*",
+        ] },
+        .{ name: "zunit-tests", paths: [
+            "config/*/tests/*",
+            "config/zsh/*",
+            "packages/zunit.nix",
+        ] },
+        .{ name: "hex-words", paths: [
+            "config/hex/*",
+            "modules/desktop/apps/hex.nix",
+            "hosts/shared/secrets/hex-*.age",
+            "hosts/shared/secrets/secrets.nix",
+            "hosts/meshify/omarchy/local/bin/hex-sync-words",
+            "hosts/meshify/omarchy/config/systemd/user/hex.service.d/*",
+            "tests/test_hex_words.py",
+        ] },
+        .{ name: "streamdeck-neo", paths: [
+            "config/streamdeck/*",
+            "modules/desktop/apps/streamdeck-neo.nix",
+            "tests/test_streamdeck_neo.py",
+        ] },
+        .{ name: "patched-module-tests", paths: [
+            "lib/patches.nix",
+            "modules/_tests/patched-module/*",
+        ] },
+        .{ name: "package-harness-blood-tests", paths: [
+            "packages/package-harness/*",
+            "prototypes/hey-blood/default.nix",
+        ] },
+        .{ name: "package-harness-tests", paths: [
+            "packages/package-harness/*",
+            "packages/*/default.nix",
+            "packages/*/patches/*",
+        ] },
+        .{ name: "package-policy-tests", paths: [
+            "renovate.json",
+            "scripts/renovate_update_nix_hashes.py",
+            "packages/*",
+            "bin/check-package-layout",
+            "bin/check-patch-locality",
+            "bin/check-renovate-patch-paths",
+            "bin/import-renovate-patch-repair",
+            ".flue/*",
+            ".github/workflows/renovate-patch-repair.yml",
+            "tests/test_package_policy.py",
+            "tests/test_oxlint_jev.py",
+        ] },
+        .{ name: "oxlint-jev", paths: [
+            "packages/oxlint-plugin-jev/*",
+            "tests/test_oxlint_jev.py",
+        ] },
+        .{ name: "hunk-config-compatibility", paths: [
+            "config/hunk/*",
+            "modules/shell/git/*",
+            "overlays/hunk/*",
+        ] },
+        .{ name: "agent-run-tests", paths: [
+            "packages/hey/oracle/agent-run",
+            "prototypes/hey-blood/agent-run/*",
+            "prototypes/hey-blood/build-agent-run",
+            "prototypes/hey-blood/verify-agent-run.py",
+            "prototypes/hey-blood/default.nix",
+            "bin/agent-*",
+            "bin/hey.d/agent/*",
+            "tests/test_agent_run.py",
+            "tests/test_validate_skills.py",
+            "scripts/validate_skills.py",
+        ] },
+        .{ name: "done-delivery-tests", paths: [
+            "skills/catalog/done/*",
+            "skills/flake.nix",
+            "packages/bend/*",
+            "scripts/check_done_bundle.py",
+            "bin/hey.d/skills/amp-stage-done",
+            "tests/done_bend.py",
+            "tests/test_done_closeout.py",
+            "tests/test_done_delivery.py",
+            "tests/test_done_skill.py",
+        ] },
+        .{ name: "agent-docs-contract", paths: [
+            "docs/README.md",
+        ] },
+        .{ name: "tldraw-api-tests", paths: [
+            "config/tldraw/*",
+            "modules/desktop/apps/tldraw.nix",
+            "skills/catalog/tldraw-offline/*",
+            "tests/test_tldraw_api.py",
+        ] },
+        .{ name: "agent-mcp-tests", paths: [
+            "config/agents/mcp.nix",
+            "config/agents/reconcile_mcp.py",
+            "modules/agents/mcp/*",
+            "tests/test_agent_mcp.py",
+            "hosts/*/default.nix",
+        ] },
+        .{ name: "agent-instruction-tests", paths: [
+            "AGENTS.md",
+            "bin/check-agent-context-layout",
+            "bin/hey.d/agent/context",
+            "tests/test_agent_context_layout.py",
+            "config/agents/AGENTS.md",
+            "skills/catalog/unslop/*",
+            "skills/flake.nix",
+            "skills/flake.lock",
+            "bin/bootstrap",
+            "config/agents/core.md",
+            "config/codex/config.toml",
+            "config/opencode/opencode.jsonc",
+            "modules/agents/claude/*",
+            "modules/agents/codex/*",
+            "modules/agents/opencode/*",
+            "modules/agents/pi/*",
+            "modules/agents/retired-moshi/*",
+            "tests/test_retired_moshi.py",
+            "hosts/nuc/secrets/moshi-hook-secrets-json.age",
+            "hosts/nuc/secrets/secrets.nix",
+            "overlays/pi/*",
+            "tests/agent-instruction-config.nix",
+            "tests/test_agent_instruction_wiring.py",
+            "tests/test_agent_response_contract.py",
+            "tests/test_pi_update.py",
+            "tests/test_codex_model_config.py",
+        ] },
+        .{ name: "arch-review-tests", paths: [
+            "modules/agents/arch-review/*",
+            "tests/test_arch_review.py",
+        ] },
+        .{ name: "agent-skills-marker-migration-tests", paths: [
+            "skills/scripts/adopt-legacy-agent-skills.py",
+            "tests/test_agent_skills_marker_migration.py",
+        ] },
+        .{ name: "ast-grep-tests", paths: [
+            "ast-grep/*",
+            "sgconfig.yml",
+        ] },
+        .{ name: "displayctl-tests", paths: [
+            "packages/displayctl/*",
+        ] },
+        .{ name: "displayctl-tnote-integration", paths: [
+            "packages/displayctl/*",
+        ] },
+        .{ name: "trmnl-agent-message-structure", paths: [
+            "config/trmnl/agent-message/*",
+        ] },
+        .{ name: "nix-private-github", paths: [
+            "bin/nix-private-github",
+            "bin/tests/nix-private*",
+        ] },
+        .{ name: "pi-herdr-settings-tests", paths: [
+            "modules/agents/pi/*",
+            "modules/shell/herdr/*",
+            "config/pi/settings.jsonc",
+        ] },
+        .{ name: "herdr-native-tests", paths: [
+            "modules/shell/herdr/*",
+            "config/herdr/*",
+            "bin/herdr-studios",
+            "tests/test_herdr_native*.py",
+            "tests/test_herdr_studios_native.py",
+        ] },
+        .{ name: "screentime-backup-cli-tests", paths: [
+            "packages/screentime-backup/*",
+        ] },
+        .{ name: "discrawl-backup-cli-tests", paths: [
+            "packages/discrawl-backup/*",
+        ] },
+        .{ name: "nuc-deployment-provenance", paths: [
+            "hosts/nuc/_tests/deployment-provenance.nix",
+            "bin/hey.d/nuc/*",
+            "bin/write-nuc-deploy-revision",
+            "packages/hey/nuc-*.bend",
+            "packages/hey/snapshot-*.bend",
+        ] },
+    ]
+}
+
+fn linux_check_rules() -> Vec<CheckRule> {
+    [
+        .{ name: "ha-runtime-ownership", paths: [
+            "modules/services/hass/*",
+            "hosts/nuc/*",
+            "scripts/validation.py",
+        ] },
+    ]
+}
+
+fn platform_path_rules() -> Vec<CheckRule> {
+    [
+        .{ name: "darwin", paths: [
+            "hosts/mactraitorpro/*",
+            "hosts/seqeratop/*",
+            "modules/*",
+            "packages/*",
+            "config/*",
+        ] },
+        .{ name: "services-vm", paths: [
+            "modules/services/*",
+        ] },
+        .{ name: "hosts-vm", paths: [
+            "hosts/*",
+            "modules/*",
+            "default.nix",
+            "packages/*.nix",
+            "config/*.nix",
+            "scripts/*.nix",
+        ] },
+        .{ name: "nixos", paths: [
+            "hosts/nuc/*",
+            "modules/*",
+            "packages/*",
+            "config/*",
+        ] },
+    ]
+}
+
+fn vm_check_rules() -> Vec<CheckRule> {
+    [
+        .{ name: "hosts-vm", paths: [
+            "vm-nuc-lan-routing",
+            "vm-nuc-agent-restart-guard",
+            "unas-late-bulk",
+        ] },
+        .{ name: "services-vm", paths: [
+            "vm-services-gatus-vm-test",
+        ] },
+    ]
+}
+
+fn package_build_checks() -> Vec<str> {
+    [
+        "callstack-diff",
+        "displayctl-tnote-integration",
+        "gatus-native-tests",
+        "hunk-config-compatibility",
+    ]
+}
+
+fn darwin_checks() -> Vec<str> {
+    [
+        "rex-package-wiring",
+        "mactraitor-fail-closed-activation",
+        "apple-container-pilot-assertions",
+        "audio-priority-bar-regressions",
+        "screentime-backup-darwin-assertions",
+        "discrawl-backup-darwin-assertions",
+        "arch-review-darwin-assertions",
+        "darwin-tailscaled-owner-assertions",
+        "tinybar-darwin-assertions",
+        "dji-mic-mini-receiver-mute-regressions",
+        "dji-mic-mini-platform-boundaries",
+    ]
+}

@@ -1,0 +1,106 @@
+namespace validation
+
+fn main() {
+    provide { std.sys.Host } {
+        let code = try { validation_main()? } catch {
+            ValidationError { detail } => { std.sys.Stdio.eprintln("Validation failed: $detail"); 1u8 },
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("Validation failed: ${io_description(kind)}: '$path'"); 1u8 },
+            std.json.Bad { .. } => { std.sys.Stdio.eprintln("Validation failed: invalid JSON manifest"); 1u8 },
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("Validation failed: invalid UTF-8"); 1u8 },
+        }
+        std.sys.Process.exit(code)
+    }
+}
+
+fn io_description(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "[Errno 2] No such file or directory",
+        .Denied => "[Errno 13] Permission denied",
+        .IsDir => "[Errno 21] Is a directory",
+        .NotDir => "[Errno 20] Not a directory",
+        _ => "I/O error",
+    }
+}
+
+fn print_validation(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$text\n")?
+}
+
+fn validation_argv() -> Vec<str> needs { std.sys.Env } fails { ValidationError } {
+    let args: Vec<str> = []
+    for word in std.os.args_bytes() {
+        let value = word.to_str() catch {
+            std.Malformed { .. } => { reject_validation("Validation argument contains unsupported non-UTF-8 bytes.")?; "" },
+        }
+        args.push(value)
+    }
+    move args
+}
+
+fn validation_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, ValidationError, std.json.Bad, std.Malformed } {
+    let parsed = parse_validation_cli(validation_argv()?, std.sys.Env.var("VALIDATION_BASE") ?? "")
+    let options = match move parsed {
+        .Options(value) => move value,
+        .Help => { print_validation(validation_help())?; return 0 },
+        .Invalid(detail) => { cli_diagnostic(detail); return 2 },
+    }
+    let env = validation_environment()?
+    let directory = git_path_output("", env, ["rev-parse", "--show-toplevel"])?
+    let root = if directory.ends_with("\n") { directory[0..directory.len() - 1].clone() } else { directory.clone() }
+    let sys = std.sys.Process.run_status(validation_command("uname", ["-s"], root, env))?.stdout.trim()
+    let arch = std.sys.Process.run_status(validation_command("uname", ["-m"], root, env))?.stdout.trim()
+    let linux = sys == "Linux" && arch == "x86_64"
+    if !options.plan && options.platform is .Some(target) {
+        if target == "darwin" && !(sys == "Darwin" && (arch == "arm64" || arch == "aarch64")) {
+            cli_diagnostic("--platform darwin requires an aarch64 Darwin builder; nothing ran")
+            return 2
+        }
+        if target != "darwin" && !linux {
+            cli_diagnostic("--platform $target requires an x86_64 Linux builder; nothing ran")
+            return 2
+        }
+    }
+    if options.hygiene { return run_validation_hygiene(root, env, options)? }
+    let sources = if options.plan { [] } else { validation_source_files(root, env)? }
+    let before = if options.plan { [0u8; 32] } else { source_fingerprint(root, sources)? }
+    let files = selected_validation_files(root, env, options)?
+    let packages = select_workspace_packages(root, files, options)?
+    let plan = validation_schedule(files, packages, options, linux)
+    if !options.plan { return execute_validation_plan(root, env, sources, before, plan)? }
+    let json = std.json.encode(plan)
+    // The explicit platform schema omits deferred_checks, including a CI skip.
+    let output = if options.platform.is_some() { json.replace("\"deferred_checks\":[],", "") } else { json.clone() }
+    print_validation(std.json.format_pretty(output)?)?
+    0
+}
+
+fn execute_validation_plan(root: str, env: Vec<str>, sources: Vec<str>, before: [u8; 32], plan: ValidationPlan) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, ValidationError, std.json.Bad, std.Malformed } {
+    print_validation("Validation: ${plan.files.len()} files, ${plan.checks.len()} Nix checks, ${plan.packages.len()} packages")?
+    if !plan.deferred_checks.is_empty() {
+        print_validation("Package builds deferred (use --package-builds or --full): ${std.text.join(plan.deferred_checks, ", ")}")?
+    }
+    if !plan.hooks && plan.checks.is_empty() && plan.packages.is_empty() && !plan.integration && plan.platform.is_none() {
+        if !snapshot_source_unchanged(root, env, before)? { reject_validation("Source changed while planning; rerun hey check.")? }
+        print_validation("PASS: no changed work in scope.")?
+        return 0
+    }
+    let target = std.r#test.TempDir.with_prefix("dotfiles-check")?
+    defer { target.close_quiet() }
+    copy_validation_snapshot(root, target.path(), env, sources, before)?
+    let copied = if snapshot_source_unchanged(root, env, before)? { ValidationObservation.CopyMatched } else { ValidationObservation.CopyChanged }
+    let gate = require_validation_gate(.Copying, copied)?
+    if gate != .Checking { reject_validation("Source changed while copying; rerun hey check.")? }
+    let run = ValidationRun { root: target.path(), env: env.clone() }
+    let cache = env_validation_value(env, "CI_CHECK_CACHE_DIR")
+    let token = (std.sys.Env.var("NIX_GITHUB_TOKEN") ?? "").trim()
+    run_validation_checks(mut run, plan, token, cache)?
+    let step = if run.failures.is_empty() { ValidationObservation.ChecksPassed } else { ValidationObservation.ChecksFailed }
+    let checked = require_validation_gate(gate, step)?
+    let stable = if snapshot_source_unchanged(root, env, before)? { ValidationObservation.SourceMatched } else { ValidationObservation.SourceChanged }
+    let final = require_validation_gate(checked, stable)?
+    if final == .Stale { reject_validation("Source changed during validation; results are stale. Rerun hey check.")? }
+    if final != .Passed { return 1 }
+    if !cache.is_empty() { save_validation_cache(run, cache)? }
+    print_validation("PASS: selected validation completed; working tree untouched.")?
+    0
+}

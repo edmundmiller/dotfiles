@@ -1,0 +1,1 @@
+Package { name: "validation", entry: "validation.main", test_deps: [Dep { name: "verify", source: .Blood }] }

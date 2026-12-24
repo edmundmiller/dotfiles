@@ -1,0 +1,34 @@
+namespace validation
+
+test "flake and overlay changes keep native builds deferred unless opted in" {
+    let files: Vec<str> = ["overlays/nested/tool.nix"]
+    let lean = validation_schedule(files, .{}, .{}, false)
+    assert lean.hooks && lean.checks.contains("validation-tests")
+    assert !lean.checks.contains("callstack-diff") && lean.deferred_checks.contains("callstack-diff")
+    let expanded = validation_schedule(files, .{}, .{ package_builds: true }, true)
+    assert expanded.checks.contains("callstack-diff") && expanded.checks.contains("ha-runtime-ownership")
+    assert expanded.deferred_checks.is_empty()
+}
+
+test "CI missing baseline expands files without authorizing package builds" {
+    let .Options(missing) = parse_validation_cli(["--ci", "--plan"], "0000") else { assert false; return }
+    let .Options(explicit) = parse_validation_cli(["--ci", "--full", "--plan"], "0000") else { assert false; return }
+    assert missing.full && !missing.package_builds
+    assert explicit.full && explicit.package_builds
+}
+
+test "host VM CI drops markdown alone but includes configuration beside it" {
+    let vm = ValidationOptions { platform: .Some("hosts-vm"), ci: true }
+    let skipped = validation_schedule(["hosts/nuc/README.Md"], .{}, vm, true)
+    assert skipped.platform.is_none() && skipped.checks.is_empty() && !skipped.hooks
+    let run = validation_schedule(["hosts/nuc/README.Md", "hosts/nuc/host.nix"], .{}, vm, true)
+    assert run.platform == .Some("hosts-vm") && !run.hooks && !run.flue
+    assert run.checks == ["vm-nuc-lan-routing", "vm-nuc-agent-restart-guard", "unas-late-bulk"]
+}
+
+test "scope matches components, not neighboring names" {
+    assert in_validation_scope("hosts/a/file", ["hosts/a"])
+    assert !in_validation_scope("hosts/ab/file", ["hosts/a"])
+    assert validation_glob("packages/x/nested/patches/a.patch", "packages/*/patches/*")
+    assert !validation_glob("packages/x/patches", "packages/*/patches/*")
+}

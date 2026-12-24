@@ -1,0 +1,99 @@
+namespace validation
+
+@derive(Copy, Eq, Hash)
+priv struct CheckHistory {
+    copied: u8 = 0,
+    checks: u8 = 0,
+    recheck: u8 = 0,
+}
+
+@derive(Copy)
+priv enum GateMutation { None, AcceptWrongCopy, PublishBeforeRecheck, PublishFailedCheck }
+
+@derive(Copy)
+priv struct GateSpec { mutation: GateMutation }
+
+priv fn observe_gate(mutation: GateMutation, gate: ValidationGate, event: ValidationObservation) -> Option<ValidationGate> {
+    if mutation is .AcceptWrongCopy && gate == .Copying && event == .CopyChanged { return .Some(.Checking) }
+    if mutation is .PublishBeforeRecheck && gate == .Checking && event == .ChecksPassed { return .Some(.Passed) }
+    if mutation is .PublishFailedCheck && gate == .RecheckFailed && event == .SourceMatched { return .Some(.Passed) }
+    advance_validation_gate(gate, event)
+}
+
+// The model tracks independent evidence, not the controller's states. One
+// attempt; each boundary offers both good and bad evidence, even after checks fail.
+impl verify.Model<CheckHistory, u8> for GateSpec {
+    fn init(_m: Self, mut out: Vec<CheckHistory>) { out.push(.{}) }
+    fn actions(_m: Self, s: CheckHistory, mut out: Vec<u8>) {
+        if s.copied == 0 { out.push(1); out.push(2) }
+        else if s.copied == 1 && s.checks == 0 { out.push(3); out.push(4) }
+        else if s.copied == 1 && s.recheck == 0 { out.push(5); out.push(6) }
+    }
+    fn step(m: Self, s: CheckHistory, event: u8) -> Option<CheckHistory> {
+        let allowed: Vec<u8> = []
+        m.actions(s, mut allowed)
+        if !allowed.contains(event) { return .None }
+        let next = s
+        if event <= 2 { next.copied = event }
+        else if event <= 4 { next.checks = event - 2 }
+        else { next.recheck = event - 4 }
+        .Some(next)
+    }
+    fn check(m: Self, s: CheckHistory, mut broken: Vec<verify.FailureId>) {
+        let actual: Option<ValidationGate> = .Some(.Copying)
+        if s.copied != 0 {
+            actual = observe_gate(m.mutation, .Copying, if s.copied == 1 { .CopyMatched } else { .CopyChanged })
+        }
+        if s.checks != 0 && actual is .Some(gate) {
+            actual = observe_gate(m.mutation, gate, if s.checks == 1 { .ChecksPassed } else { .ChecksFailed })
+        }
+        if s.recheck != 0 && actual is .Some(gate) {
+            actual = observe_gate(m.mutation, gate, if s.recheck == 1 { .SourceMatched } else { .SourceChanged })
+        }
+        let .Some(gate) = actual else {
+            broken.push(verify.FailureId.invariant("validation gate", .Custom("lost observation")))
+            return
+        }
+        if (gate == .Checking) != (s.copied == 1 && s.checks == 0) {
+            broken.push(verify.FailureId.invariant("validation gate", .Custom("unmatched copy")))
+        }
+        if (gate == .Passed) != (s.copied == 1 && s.checks == 1 && s.recheck == 1) {
+            broken.push(verify.FailureId.invariant("validation gate", .Custom("premature success")))
+        }
+        if (gate == .Stale) != (s.recheck == 2) || (gate == .Failed) != (s.checks == 2 && s.recheck == 1) {
+            broken.push(verify.FailureId.invariant("validation gate", .Custom("wrong terminal result")))
+        }
+        let events: Vec<ValidationObservation> = [.CopyMatched, .CopyChanged, .ChecksPassed, .ChecksFailed, .SourceMatched, .SourceChanged]
+        let allowed: Vec<u8> = []
+        m.actions(s, mut allowed)
+        for i in 0..events.len() {
+            if observe_gate(m.mutation, gate, events[i]).is_some() != allowed.contains((i + 1).to_u8()) {
+                broken.push(verify.FailureId.invariant("validation gate", .Custom("out-of-order evidence")))
+            }
+        }
+    }
+}
+
+impl verify.Named<u8> for GateSpec {
+    fn action_name(_m: Self, event: u8) -> str {
+        match event {
+            1 => "matching snapshot", 2 => "changed snapshot", 3 => "checks pass",
+            4 => "checks fail", 5 => "source still matches", 6 => "source is stale", _ => "unknown",
+        }
+    }
+}
+
+priv fn explore_validation_gate(mutation: GateMutation) -> verify.Proof<u8> {
+    verify.spec<GateSpec, CheckHistory, u8>(GateSpec { mutation }).try_explore(.{ name: "validation gate" }).verdict
+}
+
+test "bounded validation gate matches every evidence history and refuses out-of-order observations" {
+    let proof = explore_validation_gate(.None)
+    assert proof is .Proved { stats: .Graph { states, edges, .. } } && states == 9 && edges == 8
+}
+
+test "bounded validator rejects mismatched copy, premature publication, and masked failure mutations" {
+    verify.breaks("wrong snapshot", explore_validation_gate(.AcceptWrongCopy), .{ op: .Some("validation gate"), kind: .Some(.Custom("unmatched copy")) }).assert_caught()
+    verify.breaks("premature publication", explore_validation_gate(.PublishBeforeRecheck), .{ op: .Some("validation gate"), kind: .Some(.Custom("premature success")) }).assert_caught()
+    verify.breaks("publish failed check", explore_validation_gate(.PublishFailedCheck), .{ op: .Some("validation gate"), kind: .Some(.Custom("premature success")) }).assert_caught()
+}

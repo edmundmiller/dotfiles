@@ -1,0 +1,99 @@
+namespace validation
+
+fn validation_help() -> str { "usage: validation.py [-h] [--full] [--base-ref BASE_REF] [--package PACKAGE]\n                     [--package-builds] [--ci]\n                     [--platform {darwin,nixos,hosts-vm,services-vm}] [--plan]\n                     [--hygiene]\n                     [paths ...]\n\nShared, source-read-only validation for hey, CI, and package publication.\n\npositional arguments:\n  paths                 Repository-relative changed-file scopes (task-owned\n                        paths)\n\noptions:\n  -h, --help            show this help message and exit\n  --full, --all         All portable checks and packages, including unchanged\n                        files\n  --base-ref BASE_REF   Diff merge-base against this ref (default:\n                        origin/main, else HEAD)\n  --package PACKAGE     Explicit package QA (repeatable)\n  --package-builds      Include affected native application builds and\n                        packaged integration tests\n  --ci                  Use VALIDATION_BASE; absent/zero base runs full; skip\n                        unaffected platform suites\n  --platform {darwin,nixos,hosts-vm,services-vm}\n                        Explicit host evaluation or VM suite, separate from\n                        portable checks\n  --plan                Print the selection as JSON without running tools or\n                        creating a snapshot\n  --hygiene             Local advisory lint pilot only; does not run\n                        validation" }
+
+fn validation_usage() -> str { "usage: validation.py [-h] [--full] [--base-ref BASE_REF] [--package PACKAGE]\n                     [--package-builds] [--ci]\n                     [--platform {darwin,nixos,hosts-vm,services-vm}] [--plan]\n                     [--hygiene]\n                     [paths ...]" }
+
+fn cli_diagnostic(detail: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("${validation_usage()}\nvalidation.py: error: $detail")
+}
+
+fn validation_flag_names() -> Vec<str> {
+    ["--help", "--full", "--all", "--worktree", "--base-ref", "--head-ref", "--package", "--packages-only", "--package-builds", "--ci", "--platform", "--plan", "--hygiene"]
+}
+
+enum ParsedValidation { Options(ValidationOptions), Help, Invalid(str) }
+
+fn parse_validation_cli(argv: Vec<str>, ci_base: str) -> ParsedValidation {
+    let options = ValidationOptions {}
+    let positional = false
+    let after_option = false
+    let i = 0u64
+    while i < argv.len() {
+        let arg = argv[i]
+        i += 1
+        if positional || !arg.starts_with("-") || arg == "-" {
+            if after_option { return .Invalid("unrecognized arguments: $arg") }
+            options.paths.push(arg.clone())
+            continue
+        }
+        if arg == "--" { positional = true; continue }
+        if !options.paths.is_empty() { after_option = true }
+        let parts = arg.split("=")
+        let written = parts[0]
+        let flag = written.clone()
+        let inline = parts.len() > 1
+        if written.starts_with("--") && !validation_flag_names().contains(written) {
+            let candidates = [candidate.clone() for candidate in validation_flag_names() if candidate.starts_with(written)]
+            if candidates.len() > 1 {
+                return .Invalid("ambiguous option: $arg could match ${std.text.join(candidates, ", ")}")
+            }
+            if candidates.len() == 1 { flag = candidates[0].clone() }
+        }
+        match flag {
+            "--base-ref" | "--head-ref" | "--package" | "--platform" => {
+                let value = if inline { arg[written.len() + 1..arg.len()].clone() } else {
+                    if i >= argv.len() || (argv[i].starts_with("-") && argv[i] != "-") {
+                        return .Invalid("argument $flag: expected one argument")
+                    }
+                    let v = argv[i].clone()
+                    i += 1
+                    move v
+                }
+                match flag {
+                    "--base-ref" => options.base = .Some(value),
+                    "--head-ref" => options.head = value,
+                    "--package" => options.package.push(value),
+                    _ => {
+                        if value != "darwin" && value != "nixos" && value != "hosts-vm" && value != "services-vm" {
+                            return .Invalid("argument --platform: invalid choice: '$value' (choose from 'darwin', 'nixos', 'hosts-vm', 'services-vm')")
+                        }
+                        options.platform = .Some(value)
+                    },
+                }
+            },
+            _ => {
+                if inline {
+                    if !validation_flag_names().contains(flag) { return .Invalid("unrecognized arguments: $arg") }
+                    let spelling = if flag == "--full" || flag == "--all" { "--full/--all" } else if flag == "--help" { "-h/--help" } else { flag.clone() }
+                    return .Invalid("argument $spelling: ignored explicit argument '${arg[written.len() + 1..arg.len()]}'")
+                }
+                match flag {
+                    "-h" | "--help" => return .Help,
+                    "--full" | "--all" => options.full = true,
+                    "--worktree" => {},
+                    "--packages-only" => options.packages_only = true,
+                    "--package-builds" => options.package_builds = true,
+                    "--ci" => options.ci = true,
+                    "--plan" => options.plan = true,
+                    "--hygiene" => options.hygiene = true,
+                    _ => return .Invalid("unrecognized arguments: $arg"),
+                }
+            },
+        }
+    }
+    if options.hygiene && (options.ci || options.full || options.platform.is_some() || !options.package.is_empty() || options.package_builds || options.packages_only || options.plan) {
+        return .Invalid("--hygiene is a local changed-code pilot; use it separately from validation modes")
+    }
+    options.package_builds = options.package_builds || options.full
+    if options.ci {
+        let explicit = options.base ?? ""
+        let base = if explicit.is_empty() { ci_base.clone() } else { explicit.clone() }
+        if !base.replace("0", "").is_empty() { options.base = .Some(base) }
+        else { options.full = true }
+    }
+    if options.full && !options.paths.is_empty() {
+        return .Invalid("--full cannot be scoped; use hey check [paths...] for changed work")
+    }
+    .Options(options)
+}

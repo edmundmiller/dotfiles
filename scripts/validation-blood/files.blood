@@ -1,0 +1,115 @@
+namespace validation
+
+struct ValidationError { detail: str }
+
+fn reject_validation(detail: str) fails { ValidationError } {
+    fail ValidationError { detail: detail.clone() }
+}
+
+fn command_status(result: std.sys.Output) -> i32 {
+    match result.status {
+        .Code { code } => code.to_i32(),
+        .Signal { number } => -number.to_i32(),
+        .Unknown => 1,
+    }
+}
+
+fn validation_command(program: str, args: Vec<str>, cwd: str, env: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.cwd = cwd.clone()
+    cmd.env = .Some(env.clone())
+    move cmd
+}
+
+fn git_output(root: str, env: Vec<str>, args: Vec<str>, checked: bool = true) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError, ValidationError } {
+    let result = std.sys.Process.run_status(validation_command("git", args, root, env))?
+    if checked { require_git_success(result, args)? }
+    move result
+}
+
+fn require_git_success(result: std.sys.Output, args: Vec<str>) fails { ValidationError } {
+    if command_status(result) != 0 {
+        reject_validation(if result.stderr.is_empty() { "Git command failed: ${std.text.join(args, " ")}" } else { result.stderr.clone() })?
+    }
+}
+
+fn validation_environment() -> Vec<str> needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError, ValidationError } {
+    let inherited = std.sys.Env.vars()
+    let env = ["$k=$v" for (k, v) in inherited if k != "NIX_GITHUB_TOKEN"]
+    let local = git_output("", env, ["rev-parse", "--local-env-vars"])?.stdout.lines()
+    let clean = ["$k=$v" for (k, v) in inherited if !local.contains(k) && k != "NIX_GITHUB_TOKEN" && k != "PYTHONDONTWRITEBYTECODE"]
+    clean.push("PYTHONDONTWRITEBYTECODE=1")
+    move clean
+}
+
+fn sorted_paths(paths: Vec<str>) -> Vec<str> {
+    let unique = Set.new<str>()
+    let ordered: Vec<str> = []
+    for name in paths {
+        if unique.insert(name.clone()) { ordered.push(name.clone()) }
+    }
+    ordered.sort()
+    move ordered
+}
+
+// Process.run_status returns lossy text. Redirect path output to a private
+// file so a literal U+FFFD and malformed bytes stay distinguishable.
+fn git_path_output(root: str, env: Vec<str>, args: Vec<str>) -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, ValidationError } {
+    let capture = std.r#test.TempDir.with_prefix("validation-git-paths")?
+    defer { capture.close_quiet() }
+    let output = "${capture.path()}/paths"
+    let cmd = validation_command("git", args, root, env)
+    cmd.stdout = .File { path: output.clone() }
+    let result = std.sys.Process.run_status(cmd)?
+    require_git_success(result, args)?
+    let bytes = std.sys.Fs.read(output)?
+    std.text.from_utf8(bytes) catch {
+        std.Malformed { .. } => { reject_validation("Git path output contains unsupported non-UTF-8 bytes.")?; "" },
+    }
+}
+
+fn git_paths(root: str, env: Vec<str>, args: Vec<str>) -> Vec<str> needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, ValidationError } {
+    let output = git_path_output(root, env, args)?
+    [name.clone() for name in output.split("\0") if !name.is_empty()]
+}
+
+fn validation_source_files(root: str, env: Vec<str>) -> Vec<str> needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, ValidationError } {
+    sorted_paths(git_paths(root, env, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?)
+}
+
+fn validation_merge_base(root: str, env: Vec<str>, base: Option<str>, head: str) -> str needs { std.sys.Process } fails { std.sys.IoError, ValidationError } {
+    let ref = if base is .Some(value) { value.clone() } else {
+        if command_status(git_output(root, env, ["rev-parse", "--verify", "origin/main"], false)?) == 0 { "origin/main" } else { "HEAD" }
+    }
+    git_output(root, env, ["merge-base", ref, head.clone()])?.stdout.trim()
+}
+
+fn selected_validation_files(root: str, env: Vec<str>, options: ValidationOptions) -> Vec<str> needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, ValidationError } {
+    let files = if options.full { validation_source_files(root, env)? } else {
+        let base = validation_merge_base(root, env, options.base, options.head)?
+        let committed = git_paths(root, env, ["diff", "--name-only", "--no-renames", "-z", base, options.head.clone()])?
+        let dirty = git_paths(root, env, ["diff", "--name-only", "--no-renames", "-z", "HEAD"])?
+        let untracked = git_paths(root, env, ["ls-files", "--others", "--exclude-standard", "-z"])?
+        for path in dirty { committed.push(path.clone()) }
+        for path in untracked { committed.push(path.clone()) }
+        sorted_paths(committed)
+    }
+    let scopes: Vec<str> = []
+    for raw in options.paths {
+        let scope = std.path.normalize(raw)
+        if scope.starts_with("/") || scope.split("/").contains("..") {
+            reject_validation("Scopes must be repository-relative paths without '..'.")?
+        }
+        scopes.push(scope)
+    }
+    if scopes.is_empty() { return move files }
+    [file.clone() for file in files if in_validation_scope(file, scopes)]
+}
+
+fn in_validation_scope(path: str, scopes: Vec<str>) -> bool {
+    for scope in scopes {
+        if scope == "." || path == scope || path.starts_with("$scope/") { return true }
+    }
+    false
+}

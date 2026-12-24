@@ -1,0 +1,62 @@
+namespace validation
+
+@derive(Copy)
+priv enum SelectionMutation { None, DropDeferred, PromoteFallback, RunHostDocs }
+
+@derive(Copy)
+priv struct SelectionSpec { mutation: SelectionMutation }
+
+impl verify.Model<u8, u8> for SelectionSpec {
+    fn init(_m: Self, mut out: Vec<u8>) { out.push(16) }
+    fn actions(_m: Self, state: u8, mut out: Vec<u8>) {
+        if state == 16 { for i in 0u8..16u8 { out.push(i) } }
+    }
+    fn step(_m: Self, state: u8, action: u8) -> Option<u8> {
+        if state == 16 && action < 16 { .Some(action) } else { .None }
+    }
+    fn check(m: Self, state: u8, mut broken: Vec<verify.FailureId>) {
+        if state == 16 { return }
+        let modes: Vec<Vec<str>> = [["--plan"], ["--plan", "--ci"], ["--plan", "--package-builds"], ["--plan", "--ci", "--base-ref=main", "--platform=hosts-vm"]]
+        let paths: Vec<str> = ["hosts/nuc/README.MD", "hosts/nuc/config.nix", "packages/callstack-diff/patches/tool.patch", "flake.lock"]
+        let mode = (state / 4).to_u64()
+        let file = (state % 4).to_u64()
+        let .Options(options) = parse_validation_cli(modes[mode], "0") else {
+            broken.push(verify.FailureId.invariant("check selection", .Custom("invalid invocation")))
+            return
+        }
+        let result = validation_schedule([paths[file].clone()], .{}, options, false)
+        let builds = result.checks.contains("callstack-diff")
+        let deferred = result.deferred_checks.contains("callstack-diff")
+        let vm = result.checks.contains("vm-nuc-lan-routing")
+        if m.mutation is .DropDeferred && mode == 0 { deferred = false }
+        if m.mutation is .PromoteFallback && mode == 1 { builds = true }
+        if m.mutation is .RunHostDocs && mode == 3 && file == 0 { vm = true }
+        // Rows are ordinary, absent-base CI, opted-in builds, and host VM CI.
+        // Bits are deferred native work (1), scheduled native work (2), VM (4).
+        let expected: Vec<u8> = [0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 2, 2, 0, 4, 0, 4]
+        let actual = (if deferred { 1u8 } else { 0u8 }) + (if builds { 2u8 } else { 0u8 }) + (if vm { 4u8 } else { 0u8 })
+        if actual != expected[state.to_u64()] {
+            broken.push(verify.FailureId.invariant("check selection", .Custom("wrong work scheduled")))
+        }
+    }
+}
+
+impl verify.Named<u8> for SelectionSpec {
+    fn action_name(_m: Self, action: u8) -> str { "mode ${action / 4}, changed path ${action % 4}" }
+}
+
+priv fn explore_check_selection(mutation: SelectionMutation) -> verify.Proof<u8> {
+    verify.spec<SelectionSpec, u8, u8>(SelectionSpec { mutation }).try_explore(.{ name: "check selection" }).verdict
+}
+
+test "bounded check selection distinguishes native opt-in, CI fallback, and host VM paths" {
+    let report = explore_check_selection(.None)
+    assert report is .Proved { stats: .Graph { states, edges, .. } } && states == 17 && edges == 16
+}
+
+test "bounded check selection detects dropped work, promoted fallback, and host docs mutations" {
+    let mutations: Vec<SelectionMutation> = [.DropDeferred, .PromoteFallback, .RunHostDocs]
+    for mutation in mutations {
+        verify.breaks("wrong check route", explore_check_selection(mutation), .{ op: .Some("check selection"), kind: .Some(.Custom("wrong work scheduled")) }).assert_caught()
+    }
+}
