@@ -1,0 +1,69 @@
+# Compare the opt-in Blood proposal selection with the Python authority.
+# This stays out of renovate-admission.yml: landing requires that run to have
+# completed successfully, so a slow or failed comparison there could hold it.
+name: Renovate Blood select shadow
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact stable Bun types version to compare; leave empty for the scheduled lanes
+        type: string
+        required: false
+  workflow_run:
+    workflows: [Renovate]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: renovate-select-shadow
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@v20
+        with:
+          extra-conf: accept-flake-config = true
+      - name: Build the Blood CLI without a token
+        run: |
+          toolchain=$(nix build --no-link --print-out-paths .#blood)
+          cd prototypes/renovate-blood
+          "$toolchain/bin/blood" pkg fetch
+          "$toolchain/bin/blood" build -o "$RUNNER_TEMP/renovate-admission-blood"
+      - name: Compare read-only selections
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TYPES_VERSION: ${{ inputs.version }}
+        run: |
+          args=()
+          if [[ -n "$TYPES_VERSION" ]]; then
+            args=(--version "$TYPES_VERSION")
+          fi
+          status=0
+          python3 scripts/renovate_admission.py select "${args[@]}" > "$RUNNER_TEMP/python.json" || status=$?
+          blood_status=0
+          "$RUNNER_TEMP/renovate-admission-blood" select "${args[@]}" > "$RUNNER_TEMP/blood.json" || blood_status=$?
+          printf 'python exit %s\nblood exit %s\n' "$status" "$blood_status" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$status" = "$blood_status"
+          if [[ "$status" == 0 ]]; then
+            jq -S . "$RUNNER_TEMP/python.json" | tee -a "$GITHUB_STEP_SUMMARY"
+            jq -e --slurp 'length == 2 and .[0] == .[1]' "$RUNNER_TEMP/python.json" "$RUNNER_TEMP/blood.json"
+          fi
