@@ -1356,25 +1356,32 @@ run_check() {
   printf 'check: ok (%d warning(s))\n' "$WARNINGS"
 }
 
-parse_arguments "$@"
-if [[ $COMMAND != check && $COMMAND != outdated ]]; then
-  acquire_mutation_lock
-fi
+manage_dispatch() {
+  if [[ $COMMAND != check && $COMMAND != outdated ]]; then
+    acquire_mutation_lock
+  fi
 
-case "$COMMAND" in
-check)
-  run_check
-  ;;
-restore)
-  run_restore
-  ;;
-snapshot)
-  run_snapshot
-  ;;
-outdated)
-  run_outdated
-  ;;
-update)
-  run_update
-  ;;
-esac
+  case "$COMMAND" in
+  check)
+    run_check
+    ;;
+  restore)
+    run_restore
+    ;;
+  snapshot)
+    run_snapshot
+    ;;
+  outdated)
+    run_outdated
+    ;;
+  update)
+    run_update
+    ;;
+  esac
+}
+
+# The side-by-side Blood candidate sources these Linux effect adapters.
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  parse_arguments "$@"
+  manage_dispatch
+fi

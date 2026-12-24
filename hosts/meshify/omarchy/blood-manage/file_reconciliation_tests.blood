@@ -1,0 +1,99 @@
+namespace omarchy_manage
+
+test "check reports content, mode and format in order but never follows a symlink" {
+    assert plan_file_check(.{ kind: .Regular, same_content: false, same_mode: false, valid_format: false })
+        == [.Content, .Mode, .Format]
+    assert plan_file_check(.{ kind: .Regular, same_content: true, same_mode: true, valid_format: true }).is_empty()
+    assert plan_file_check(.{ kind: .Symlink, same_content: false, same_mode: false, valid_format: false })
+        == [.Missing]
+}
+
+test "mode-only restore backs up the old file, but capture ignores a live mode change" {
+    let file = FileObservation { kind: .Regular, same_content: true, same_mode: false, valid_format: true }
+    assert plan_file_restore(file) == [.Backup, .Install]
+    assert plan_file_snapshot(file) == .KeepSource
+}
+
+test "missing target can be installed but not captured" {
+    let file = FileObservation { kind: .Missing, same_content: false, same_mode: false, valid_format: false }
+    assert plan_file_restore(file) == [.Install]
+    assert plan_file_snapshot(file) == .RefuseFile
+}
+
+@derive(Copy)
+priv enum PlanMutation { None, FollowLink, SkipBackup, BypassInventory }
+
+@derive(Copy, Eq, Hash)
+priv struct Scenario { kind: FileKind, content: bool, mode: bool, unknown: bool }
+
+@derive(Copy)
+priv struct Reconciliation { mutation: PlanMutation }
+
+impl verify.Model<Scenario, str> for Reconciliation {
+    fn init(_model: Self, mut out: Vec<Scenario>) {
+        // Exhaustive product: 4 path kinds × 2 content × 2 mode × 2 inventory states.
+        let kinds: Vec<FileKind> = [.Missing, .Regular, .Symlink, .Other]
+        for kind in kinds {
+            for content in [false, true] {
+                for mode in [false, true] {
+                    for unknown in [false, true] { out.push(.{ kind, content, mode, unknown }) }
+                }
+            }
+        }
+    }
+
+    fn actions(_model: Self, _s: Scenario, mut _out: Vec<str>) {}
+    fn step(_model: Self, _s: Scenario, _event: str) -> Option<Scenario> { .None }
+
+    fn check(model: Self, s: Scenario, mut broken: Vec<verify.FailureId>) {
+        let file = FileObservation { kind: s.kind, same_content: s.content, same_mode: s.mode, valid_format: true }
+        let steps = plan_file_restore(file)
+        if model.mutation is .FollowLink && s.kind is .Symlink { steps = [.Install] }
+        if model.mutation is .SkipBackup && steps.contains(.Backup) { steps = [.Install] }
+        if s.kind is .Symlink && steps != [.RefuseSymlink] {
+            broken.push(verify.FailureId.invariant("restore", .Custom("symlink not refused")))
+        }
+        if s.kind is .Regular {
+            if s.content && s.mode {
+                if !steps.is_empty() {
+                    broken.push(verify.FailureId.invariant("restore", .Custom("matched file written")))
+                }
+            } else if steps != [.Backup, .Install] {
+                broken.push(verify.FailureId.invariant("restore", .Custom("install without prior backup")))
+            }
+        }
+        let allowed = snapshot_inventory_allows_capture(if s.unknown { 1 } else { 0 })
+        if model.mutation is .BypassInventory { allowed = true }
+        if s.unknown && allowed {
+            broken.push(verify.FailureId.invariant("snapshot", .Custom("inventory refusal bypassed")))
+        }
+        if !s.unknown && !allowed {
+            broken.push(verify.FailureId.invariant("snapshot", .Custom("clean inventory refused")))
+        }
+        if allowed && plan_file_snapshot(file) == .Capture && (s.kind != .Regular || s.content) {
+            broken.push(verify.FailureId.invariant("snapshot", .Custom("captured unchanged or nonregular file")))
+        }
+    }
+}
+
+impl verify.Named<str> for Reconciliation {
+    fn action_name(_model: Self, event: str) -> str { event.clone() }
+}
+
+priv fn explore_reconciliation(mutation: PlanMutation) -> verify.Proof<str> {
+    verify.spec<Reconciliation, Scenario, str>(Reconciliation { mutation })
+        .try_explore(.{ name: "file reconciliation", max_states: .Some(32) }).verdict
+}
+
+test "all 32 bounded file and inventory cases obey reconciliation invariants" {
+    assert explore_reconciliation(.None) is .Proved { stats: .Graph { states, .. } } && states == 32
+}
+
+test "reconciliation oracle catches following links, skipping backup and bypassing inventory" {
+    verify.breaks("follow symlink", explore_reconciliation(.FollowLink),
+        .{ op: .Some("restore"), kind: .Some(.Custom("symlink not refused")) }).assert_caught()
+    verify.breaks("skip backup", explore_reconciliation(.SkipBackup),
+        .{ op: .Some("restore"), kind: .Some(.Custom("install without prior backup")) }).assert_caught()
+    verify.breaks("ignore inventory", explore_reconciliation(.BypassInventory),
+        .{ op: .Some("snapshot"), kind: .Some(.Custom("inventory refusal bypassed")) }).assert_caught()
+}

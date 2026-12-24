@@ -1,0 +1,48 @@
+namespace omarchy_manage
+
+@derive(Copy, Eq, Hash)
+priv enum FileKind { Missing, Regular, Symlink, Other }
+
+@derive(Copy)
+priv struct FileObservation {
+    kind: FileKind,
+    same_content: bool,
+    same_mode: bool,
+    valid_format: bool,
+}
+
+@derive(Copy, Eq)
+priv enum FileDrift { Missing, Content, Mode, Format }
+
+@derive(Copy, Eq)
+priv enum RestoreFileStep { RefuseSymlink, Backup, Install }
+
+@derive(Copy, Eq)
+priv enum SnapshotFilePlan { RefuseFile, KeepSource, Capture }
+
+priv fn plan_file_check(file: FileObservation) -> Vec<FileDrift> {
+    if file.kind != .Regular { return [.Missing] }
+    let drift: Vec<FileDrift> = []
+    if !file.same_content { drift.push(.Content) }
+    if !file.same_mode { drift.push(.Mode) }
+    if !file.valid_format { drift.push(.Format) }
+    drift
+}
+
+// The caller must stop on a failed step, including a failed backup.
+priv fn plan_file_restore(file: FileObservation) -> Vec<RestoreFileStep> {
+    match file.kind {
+        .Symlink => [.RefuseSymlink],
+        .Regular => if file.same_content && file.same_mode { [] } else { [.Backup, .Install] },
+        .Missing | .Other => [.Install],
+    }
+}
+
+priv fn plan_file_snapshot(file: FileObservation) -> SnapshotFilePlan {
+    if file.kind != .Regular { return .RefuseFile }
+    if file.same_content { .KeepSource } else { .Capture }
+}
+
+priv fn snapshot_inventory_allows_capture(errors: u64) -> bool {
+    errors == 0
+}

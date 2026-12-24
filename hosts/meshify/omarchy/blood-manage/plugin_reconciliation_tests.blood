@@ -1,0 +1,124 @@
+namespace omarchy_manage
+
+test "plugin check keeps all diagnostics when a checkout exists but is wrong" {
+    assert plan_plugin_check(.{
+        path: .Checkout, origin_matches: false, revision_matches: false, locked_commit_present: false,
+        tree_matches: false, manifest_matches: false, patched: false,
+    }) == [.Origin, .Revision, .LockedCommit, .Dirty, .Manifest]
+}
+
+test "plugin restore checks ordinary dirt before origin but patched dirt after origin" {
+    let plugin = PluginObservation {
+        path: .Checkout, origin_matches: false, revision_matches: false, locked_commit_present: false,
+        tree_matches: false, manifest_matches: false, patched: false,
+    }
+    assert plan_plugin_restore(plugin, false) == .Dirty
+    plugin.patched = true
+    assert plan_plugin_restore(plugin, false) == .Origin
+    plugin.origin_matches = true
+    assert plan_plugin_restore(plugin, false) == .LockedCommit
+    plugin.locked_commit_present = true
+    assert plan_plugin_restore(plugin, false) == .Dirty
+}
+
+@derive(Copy)
+priv enum PluginMutation { None, IgnoreDirty, IgnoreOrigin, BypassLockedCommit, GrantTransport }
+
+@derive(Copy, Eq, Hash)
+priv struct PluginScenario { path: PluginPath, facts: u64 }
+
+@derive(Copy)
+priv struct PluginAdmission { mutation: PluginMutation }
+
+impl verify.Model<PluginScenario, u64> for PluginAdmission {
+    fn init(_m: Self, mut out: Vec<PluginScenario>) {
+        let paths: Vec<PluginPath> = [.Missing, .Checkout, .Other, .Symlink]
+        for path in paths { out.push(.{ path, facts: 0 }) }
+    }
+
+    // Visit every combination of checkout and transport observations.
+    fn actions(_m: Self, s: PluginScenario, mut out: Vec<u64>) {
+        for bit in [1u64, 2u64, 4u64, 8u64, 16u64] { if s.facts & bit == 0 { out.push(bit) } }
+    }
+
+    fn step(_m: Self, s: PluginScenario, bit: u64) -> Option<PluginScenario> {
+        if (bit != 1 && bit != 2 && bit != 4 && bit != 8 && bit != 16) || s.facts & bit != 0 { return .None }
+        .Some(.{ path: s.path, facts: s.facts | bit })
+    }
+
+    fn check(m: Self, s: PluginScenario, mut broken: Vec<verify.FailureId>) {
+        let valid_origin = s.facts & 1 == 1
+        let object_present = s.facts & 2 == 2
+        let clean = s.facts & 4 == 4
+        let patched = s.facts & 8 == 8
+        let fixture_transport = s.facts & 16 == 16
+        let plugin = PluginObservation {
+            path: s.path,
+            origin_matches: valid_origin || m.mutation is .IgnoreOrigin,
+            revision_matches: false,
+            locked_commit_present: object_present || m.mutation is .BypassLockedCommit,
+            tree_matches: clean || m.mutation is .IgnoreDirty,
+            manifest_matches: false,
+            patched,
+        }
+        let plan = plan_plugin_restore(plugin, fixture_transport || m.mutation is .GrantTransport)
+        let checkout = plan == .Checkout
+        // The old revision and old manifest need not match: checkout is the
+        // repair, and the new manifest is validated after it.
+        let authorized = s.path is .Checkout && valid_origin && object_present && clean
+        if checkout != authorized {
+            broken.push(verify.FailureId.invariant("local checkout", .Custom("incorrect authorization")))
+        }
+        // An Infomarchy fetch may precede its final exact-patch check; a
+        // normal dirty checkout must be refused without fetching.
+        let should_clone = fixture_transport && s.path is .Missing
+        let should_fetch = fixture_transport && s.path is .Checkout && valid_origin && !object_present && (clean || patched)
+        if (plan == .Clone) != should_clone || (plan == .Fetch) != should_fetch {
+            broken.push(verify.FailureId.invariant("fixture transport", .Custom("incorrect authorization")))
+        }
+    }
+}
+
+impl verify.Named<u64> for PluginAdmission {
+    fn action_name(_m: Self, bit: u64) -> str { "observe $bit" }
+}
+
+priv fn explore_plugin_admission(mutation: PluginMutation) -> verify.Proof<u64> {
+    // Each edge adds one fact; the graph cannot exceed depth five.
+    verify.spec<PluginAdmission, PluginScenario, u64>(PluginAdmission { mutation })
+        .try_explore(.{ name: "local plugin checkout", max_states: .Some(128) }).verdict
+}
+
+test "all 128 plugin states enforce local checkout and fixture transport gates" {
+    assert explore_plugin_admission(.None) is .Proved { stats: .Graph { states, edges, .. } }
+        && states == 128 && edges == 320
+}
+
+test "plugin admission oracle catches skipped cleanliness, origin, object and transport checks" {
+    let variants: Vec<PluginMutation> = [.IgnoreDirty, .IgnoreOrigin, .BypassLockedCommit, .GrantTransport]
+    for mutation in variants {
+        // A bypass can be observed while choosing transport or before checkout.
+        verify.breaks("gate bypass", explore_plugin_admission(mutation),
+            .{ kind: .Some(.Custom("incorrect authorization")) }).assert_caught()
+    }
+}
+
+test "restore provisions only a fixture remote and fetches only after checkout admission" {
+    let plugin = PluginObservation {
+        path: .Missing, origin_matches: false, revision_matches: false, locked_commit_present: false,
+        tree_matches: false, manifest_matches: false, patched: false,
+    }
+    assert plan_plugin_restore(plugin, false) == .Missing
+    assert plan_plugin_restore(plugin, true) == .Clone
+    plugin.path = .Checkout
+    assert plan_plugin_restore(plugin, true) == .Dirty
+    plugin.tree_matches = true
+    assert plan_plugin_restore(plugin, true) == .Origin
+    plugin.origin_matches = true
+    assert plan_plugin_restore(plugin, false) == .LockedCommit
+    assert plan_plugin_restore(plugin, true) == .Fetch
+    plugin.locked_commit_present = true
+    assert plan_plugin_restore(plugin, true) == .Checkout
+    plugin.path = .Symlink
+    assert plan_plugin_restore(plugin, true) == .Symlink
+}

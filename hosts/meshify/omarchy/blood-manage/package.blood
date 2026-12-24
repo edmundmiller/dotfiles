@@ -1,0 +1,4 @@
+Package {
+    name: "omarchy-manage"
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

@@ -1,0 +1,141 @@
+namespace omarchy_manage
+
+priv fn file_kind_argument(kind: str) -> Option<FileKind> {
+    match kind {
+        "missing" => .Some(.Missing),
+        "regular" => .Some(.Regular),
+        "symlink" => .Some(.Symlink),
+        "other" => .Some(.Other),
+        _ => .None,
+    }
+}
+
+priv fn flag_argument(word: str) -> Option<bool> {
+    match word {
+        "0" => .Some(false),
+        "1" => .Some(true),
+        _ => .None,
+    }
+}
+
+priv fn plan_file_arguments(args: Vec<str>) -> Option<str> {
+    if args.len() != 5 { return .None }
+    let .Some(kind) = file_kind_argument(args[1]) else { return .None }
+    let .Some(same_content) = flag_argument(args[2]) else { return .None }
+    let .Some(same_mode) = flag_argument(args[3]) else { return .None }
+    let .Some(valid_format) = flag_argument(args[4]) else { return .None }
+    let file = FileObservation { kind, same_content, same_mode, valid_format }
+    match args[0] {
+        "check-file" => {
+            let drift = plan_file_check(file)
+            let names: Vec<str> = []
+            for issue in drift {
+                names.push(match issue {
+                    .Missing => "missing", .Content => "content", .Mode => "mode", .Format => "format",
+                })
+            }
+            .Some(if names.is_empty() { "keep" } else { std.text.join(names, " ") })
+        },
+        "restore-file" => {
+            let steps = plan_file_restore(file)
+            let names: Vec<str> = []
+            for step in steps {
+                names.push(match step {
+                    .RefuseSymlink => "refuse-symlink", .Backup => "backup", .Install => "install",
+                })
+            }
+            .Some(if names.is_empty() { "keep" } else { std.text.join(names, " ") })
+        },
+        "snapshot-file" => .Some(match plan_file_snapshot(file) {
+            .RefuseFile => "refuse-file", .KeepSource => "keep", .Capture => "capture",
+        }),
+        _ => .None,
+    }
+}
+
+priv fn plan_plugin_arguments(args: Vec<str>) -> Option<str> {
+    if args.len() != 9 { return .None }
+    let path: PluginPath = match args[1] {
+        "missing" => .Missing, "checkout" => .Checkout, "other" => .Other, "symlink" => .Symlink,
+        _ => return .None,
+    }
+    let .Some(origin_matches) = flag_argument(args[2]) else { return .None }
+    let .Some(revision_matches) = flag_argument(args[3]) else { return .None }
+    let .Some(locked_commit_present) = flag_argument(args[4]) else { return .None }
+    let .Some(tree_matches) = flag_argument(args[5]) else { return .None }
+    let .Some(manifest_matches) = flag_argument(args[6]) else { return .None }
+    let .Some(patched) = flag_argument(args[7]) else { return .None }
+    let .Some(fixture_transport) = flag_argument(args[8]) else { return .None }
+    let plugin = PluginObservation { path, origin_matches, revision_matches, locked_commit_present, tree_matches, manifest_matches, patched }
+    match args[0] {
+        "check-plugin" => {
+            let names: Vec<str> = []
+            for drift in plan_plugin_check(plugin) {
+                names.push(match drift {
+                    .Missing => "missing", .Origin => "origin", .Revision => "revision",
+                    .LockedCommit => "locked-commit", .Dirty => "dirty", .Manifest => "manifest",
+                })
+            }
+            .Some(if names.is_empty() { "keep" } else { std.text.join(names, " ") })
+        },
+        "restore-plugin" => .Some(match plan_plugin_restore(plugin, fixture_transport) {
+            .Missing => "missing", .NonGit => "non-git", .Symlink => "symlink", .Dirty => "dirty",
+            .Origin => "origin", .LockedCommit => "locked-commit", .Clone => "clone",
+            .Fetch => "fetch", .Checkout => "checkout",
+        }),
+        "admit-plugin-update" => .Some(match admit_plugin_update(plugin, fixture_transport) {
+            .Missing => "missing", .Symlink => "symlink", .Dirty => "dirty", .Origin => "origin",
+            .Revision => "revision", .Transport => "transport", .Fetch => "fetch",
+        }),
+        _ => .None,
+    }
+}
+
+priv fn update_transition_arguments(args: Vec<str>) -> Option<str> {
+    let phase: PluginUpdatePhase = match args[1] {
+        "fetch" => .Fetch, "ancestry" => .Ancestry, "review" => .Review,
+        "checkout" => .Checkout, "validate" => .Validate,
+        _ => return .None,
+    }
+    let event: PluginUpdateEvent = match args[2] {
+        "same-head" => .SameHead, "changed-head" => .ChangedHead,
+        "fast-forward" => .FastForward, "diverged" => .Diverged,
+        "accepted" => .Accepted, "declined" => .Declined, "checked-out" => .CheckedOut,
+        "manifest-valid" => .ManifestValid, "manifest-invalid" => .ManifestInvalid,
+        _ => return .None,
+    }
+    let .Some(next) = advance_plugin_update(phase, event) else { return .None }
+    .Some(match next {
+        .Fetch => "fetch", .Ancestry => "ancestry", .Review => "review", .Checkout => "checkout",
+        .Validate => "validate", .Advance => "advance", .Rollback => "rollback",
+        .Current => "current", .Diverged => "diverged", .Skipped => "skipped",
+    })
+}
+
+priv fn reconciliation_arguments(args: Vec<str>) -> Option<str> {
+    if args.len() == 9 { return plan_plugin_arguments(args) }
+    if args.len() == 3 && args[0] == "plugin-update" { return update_transition_arguments(args) }
+    if args.len() == 3 && args[0] == "plugin-upstream" {
+        let .Some(reachable) = flag_argument(args[1]) else { return .None }
+        let .Some(matches_lock) = flag_argument(args[2]) else { return .None }
+        return .Some(match classify_plugin_upstream(reachable, matches_lock) {
+            .Unreachable => "unreachable", .Current => "current", .Changed => "changed",
+        })
+    }
+    if args.len() == 2 && args[0] == "snapshot-inventory" {
+        let errors = std.num.parse_u64(args[1]) ?? { return .None }
+        return .Some(if snapshot_inventory_allows_capture(errors) { "allow" } else { "refuse" })
+    }
+    plan_file_arguments(args)
+}
+
+// Internal effect-adapter interface. Only observations cross argv; never file contents.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let .Some(plan) = reconciliation_arguments(args) else {
+        std.sys.Stdio.eprintln("omarchy-manage-plan: invalid reconciliation arguments")
+        return 64
+    }
+    std.sys.Stdio.write_out(std.bytes.of_str("$plan\n"))?
+    0
+}

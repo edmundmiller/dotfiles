@@ -1,0 +1,110 @@
+namespace omarchy_manage
+
+test "update requires current checkout and fixture transport before fetching" {
+    let plugin = PluginObservation {
+        path: .Checkout, origin_matches: true, revision_matches: false, locked_commit_present: true,
+        tree_matches: true, manifest_matches: true, patched: false,
+    }
+    assert admit_plugin_update(plugin, true) == .Revision
+    plugin.revision_matches = true
+    assert admit_plugin_update(plugin, false) == .Transport
+    assert admit_plugin_update(plugin, true) == .Fetch
+    plugin.tree_matches = false
+    assert admit_plugin_update(plugin, true) == .Dirty
+}
+
+test "an unreachable fixture is never reported as an upstream revision change" {
+    assert classify_plugin_upstream(false, false) == .Unreachable
+    assert classify_plugin_upstream(true, true) == .Current
+    assert classify_plugin_upstream(true, false) == .Changed
+}
+
+@derive(Copy)
+priv enum UpdateMutation { None, SkipAncestry, SkipConsent, SkipValidation }
+
+@derive(Copy)
+priv struct UpdateWorkflow { mutation: UpdateMutation }
+
+@derive(Copy, Eq, Hash)
+priv struct UpdateHistory {
+    phase: PluginUpdatePhase,
+    fast_forward: bool = false,
+    consent: bool = false,
+    checked_out: bool = false,
+    valid_manifest: bool = false,
+}
+
+priv fn mutated_plugin_transition(m: UpdateMutation, phase: PluginUpdatePhase, event: PluginUpdateEvent) -> Option<PluginUpdatePhase> {
+    if m is .SkipAncestry && phase is .Fetch && event is .ChangedHead { return .Some(.Review) }
+    if m is .SkipConsent && phase is .Review && event is .Declined { return .Some(.Checkout) }
+    if m is .SkipValidation && phase is .Checkout && event is .CheckedOut { return .Some(.Advance) }
+    advance_plugin_update(phase, event)
+}
+
+impl verify.Model<UpdateHistory, PluginUpdateEvent> for UpdateWorkflow {
+    fn init(_m: Self, mut out: Vec<UpdateHistory>) { out.push(.{ phase: .Fetch }) }
+
+    fn actions(m: Self, s: UpdateHistory, mut out: Vec<PluginUpdateEvent>) {
+        let events: Vec<PluginUpdateEvent> = [
+            .SameHead, .ChangedHead, .FastForward, .Diverged, .Accepted, .Declined, .CheckedOut,
+            .ManifestValid, .ManifestInvalid,
+        ]
+        for event in events {
+            if mutated_plugin_transition(m.mutation, s.phase, event).is_some() { out.push(event) }
+        }
+    }
+
+    fn step(m: Self, s: UpdateHistory, event: PluginUpdateEvent) -> Option<UpdateHistory> {
+        let .Some(phase) = mutated_plugin_transition(m.mutation, s.phase, event) else { return .None }
+        .Some(.{
+            phase,
+            fast_forward: s.fast_forward || event is .FastForward,
+            consent: s.consent || event is .Accepted,
+            checked_out: s.checked_out || event is .CheckedOut,
+            valid_manifest: s.valid_manifest || event is .ManifestValid,
+        })
+    }
+
+    fn check(_m: Self, s: UpdateHistory, mut broken: Vec<verify.FailureId>) {
+        if s.phase is .Review && !s.fast_forward {
+            broken.push(verify.FailureId.invariant("update preview", .Custom("not fast-forward")))
+        }
+        if s.phase is .Checkout && (!s.fast_forward || !s.consent) {
+            broken.push(verify.FailureId.invariant("update checkout", .Custom("not confirmed")))
+        }
+        if s.phase is .Advance && (!s.fast_forward || !s.consent || !s.checked_out || !s.valid_manifest) {
+            broken.push(verify.FailureId.invariant("update lock", .Custom("not validated")))
+        }
+    }
+}
+
+impl verify.Named<PluginUpdateEvent> for UpdateWorkflow {
+    fn action_name(_m: Self, event: PluginUpdateEvent) -> str {
+        match event {
+            .SameHead => "unchanged", .ChangedHead => "changed", .FastForward => "fast-forward",
+            .Diverged => "diverged", .Accepted => "confirmed", .Declined => "declined",
+            .CheckedOut => "checked out", .ManifestValid => "valid manifest", .ManifestInvalid => "invalid manifest",
+        }
+    }
+}
+
+priv fn explore_plugin_update(mutation: UpdateMutation) -> verify.Proof<PluginUpdateEvent> {
+    verify.spec<UpdateWorkflow, UpdateHistory, PluginUpdateEvent>(UpdateWorkflow { mutation })
+        .try_explore(.{ name: "plugin update", max_states: .Some(24), max_depth: .Some(8) }).verdict
+}
+
+test "update workflow reaches each outcome without bypassing ancestry, consent or validation" {
+    assert explore_plugin_update(.None) is .Proved { stats: .Graph { states, edges, .. } }
+        && states == 10 && edges == 9
+    assert advance_plugin_update(.Validate, .ManifestInvalid) is .Some(.Rollback)
+    assert advance_plugin_update(.Fetch, .Accepted) is .None
+}
+
+test "update model catches preview before ancestry, checkout without consent and premature lock advancement" {
+    verify.breaks("missing ancestry", explore_plugin_update(.SkipAncestry),
+        .{ op: .Some("update preview"), kind: .Some(.Custom("not fast-forward")) }).assert_caught()
+    verify.breaks("missing confirmation", explore_plugin_update(.SkipConsent),
+        .{ op: .Some("update checkout"), kind: .Some(.Custom("not confirmed")) }).assert_caught()
+    verify.breaks("missing manifest", explore_plugin_update(.SkipValidation),
+        .{ op: .Some("update lock"), kind: .Some(.Custom("not validated")) }).assert_caught()
+}

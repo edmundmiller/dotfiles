@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+candidate_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=manage
+source "$candidate_dir/manage"
+
+usage() {
+  printf '%s\n' \
+    'Usage: manage-blood <check|restore|snapshot|outdated|update> --no-system --no-secrets [options]' \
+    'Disposable fixtures only. File-only Git transport requires OMARCHY_BLOOD_FIXTURE_ROOT.' \
+    'Set OMARCHY_BLOOD_PLAN to the absolute path of the built Blood planner.'
+}
+
+parse_arguments "$@"
+(( NO_SYSTEM && NO_SECRETS )) || fail "manage-blood requires --no-system and --no-secrets"
+[[ ${OMARCHY_BLOOD_PLAN:-} == /* && -x $OMARCHY_BLOOD_PLAN ]] \
+  || fail "set OMARCHY_BLOOD_PLAN to the absolute path of the built Blood planner"
+
+# All Git transport is disabled except inside the verified fixture adapter.
+export GIT_ALLOW_PROTOCOL=''
+# shellcheck source=blood-manage/fixture-transport.sh
+source "$candidate_dir/blood-manage/fixture-transport.sh"
+configure_plugin_fixture_root
+if [[ $COMMAND == outdated || $COMMAND == update ]]; then
+  [[ -n $BLOOD_FIXTURE_ROOT ]] || fail "manage-blood $COMMAND requires OMARCHY_BLOOD_FIXTURE_ROOT"
+fi
+[[ $COMMAND != outdated || $NOTIFY == 0 ]] || fail "manage-blood does not send desktop notifications"
+# shellcheck source=blood-manage/file-effects.sh
+source "$candidate_dir/blood-manage/file-effects.sh"
+# shellcheck source=blood-manage/plugin-effects.sh
+source "$candidate_dir/blood-manage/plugin-effects.sh"
+# shellcheck source=blood-manage/plugin-update-effects.sh
+source "$candidate_dir/blood-manage/plugin-update-effects.sh"
+manage_dispatch

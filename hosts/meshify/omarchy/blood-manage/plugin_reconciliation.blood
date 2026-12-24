@@ -1,0 +1,47 @@
+namespace omarchy_manage
+
+@derive(Copy, Eq, Hash)
+priv enum PluginPath { Missing, Checkout, Other, Symlink }
+
+@derive(Copy)
+priv struct PluginObservation {
+    path: PluginPath,
+    origin_matches: bool,
+    revision_matches: bool,
+    locked_commit_present: bool,
+    tree_matches: bool,
+    manifest_matches: bool,
+    patched: bool,
+}
+
+@derive(Copy, Eq)
+priv enum PluginDrift { Missing, Origin, Revision, LockedCommit, Dirty, Manifest }
+
+@derive(Copy, Eq)
+priv enum PluginRestorePlan { Missing, NonGit, Symlink, Dirty, Origin, LockedCommit, Clone, Fetch, Checkout }
+
+priv fn plan_plugin_check(plugin: PluginObservation) -> Vec<PluginDrift> {
+    if plugin.path != .Checkout { return [.Missing] }
+    let drift: Vec<PluginDrift> = []
+    if !plugin.origin_matches { drift.push(.Origin) }
+    if !plugin.revision_matches { drift.push(.Revision) }
+    if !plugin.locked_commit_present { drift.push(.LockedCommit) }
+    if !plugin.tree_matches { drift.push(.Dirty) }
+    if !plugin.manifest_matches { drift.push(.Manifest) }
+    drift
+}
+
+// Only an admitted fixture transport can provision checkouts or fetch commits.
+priv fn plan_plugin_restore(plugin: PluginObservation, fixture_transport: bool) -> PluginRestorePlan {
+    match plugin.path {
+        .Missing => return if fixture_transport { .Clone } else { .Missing },
+        .Other => return .NonGit,
+        .Symlink => return .Symlink,
+        .Checkout => {},
+    }
+    if !plugin.patched && !plugin.tree_matches { return .Dirty }
+    if !plugin.origin_matches { return .Origin }
+    if !plugin.locked_commit_present { return if fixture_transport { .Fetch } else { .LockedCommit } }
+    if !plugin.tree_matches { return .Dirty }
+    .Checkout
+}
