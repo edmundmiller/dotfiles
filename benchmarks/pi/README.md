@@ -40,10 +40,10 @@ benchmarks/pi/bench.py --discovery --cold 3 --runs 15 > .amp/in/pi-discovery.jso
 Each profile takes the first position equally often with these sample counts.
 Compare `direct` in this run against both candidates. All load the same packages.
 
-- `selective` uses `prepareLoadout` to hide GitHub, Thimble, memory and goal
-  declarations while keeping their tools callable from native codemode. This
-  takes a benchmark extension. Disabling tools via `--tools` would also remove
-  them from the callable set.
+- `selective` loads the shared `config/pi/extensions/selective-discovery.ts`.
+  It hides GitHub, Thimble, memory, scratchpad and goal declarations only when
+  native codemode is active and can call them. All other benchmark profiles
+  omit this extension, even when it is installed on the host.
 - `only` uses Pi's built-in `codemode.mode = "only"` and `inlineBudget = 0`.
   Even routine reads and edits go through JavaScript.
 

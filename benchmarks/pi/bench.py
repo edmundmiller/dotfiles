@@ -48,8 +48,10 @@ def prepare(folder, source):
         or settings["defaultProvider"] != "openai-codex"
     ):
         raise ValueError("Expected the Meshify Codex model and terminal footer")
+    discovery = agent / "extensions/selective-discovery.ts"
+    discovery.unlink(missing_ok=True)
     if folder.name == "selective":
-        settings["extensions"].append(str(HERE / "selective.ts"))
+        discovery.symlink_to(ROOT / "config/pi/extensions" / discovery.name)
     elif folder.name == "only":
         settings["codemode"] = {"mode": "only", "inlineBudget": 0}
     (agent / "settings.json").write_text(json.dumps(settings))
@@ -93,8 +95,9 @@ def pi_command(folder, capture):
     return command + ["pi", "--offline", "--no-session", "--no-approve"]
 
 
-def check_discovery(folder, expected):
+def probe_provider(folder, *options):
     command = pi_command(folder, True) + [
+        *options,
         "-e",
         HERE / "discovery.ts",
         "--provider",
@@ -115,6 +118,11 @@ def check_discovery(folder, expected):
     output = folder / "tmp/context.json"
     probe = json.loads(output.read_text())
     output.unlink()
+    return probe
+
+
+def check_discovery(folder, expected, direct):
+    probe = probe_provider(folder)
     if (
         len(probe["declarations"]) != expected
         or "codemode" not in probe["declarations"]
@@ -123,6 +131,33 @@ def check_discovery(folder, expected):
     result = json.loads(probe["text"].split("Output:\n", 1)[1])
     if not result["goalRead"] or not all(result["ranks"].values()):
         raise RuntimeError(f"{folder.name}: discovery or nested execution failed")
+    names = set(result.pop("names"))
+    result["callable"] = len(names)
+    if folder.name == "direct":
+        direct.update(probe["declarations"])
+    if folder.name == "selective":
+        visible = set(probe["declarations"])
+        required = {
+            "read",
+            "bash",
+            "edit",
+            "write",
+            "codemode",
+            "ask",
+            "jj_vcs",
+            "web_search",
+            "web_fetch",
+            "batch_web_fetch",
+            "xurl",
+        }
+        hidden = direct - visible
+        if not required <= visible <= direct or len(hidden) != 24:
+            raise RuntimeError("Unexpected selective tool declarations")
+        if not hidden <= names or not all(n in probe["description"] for n in hidden):
+            raise RuntimeError("Codemode lost a hidden tool or its discovery hint")
+        fallback = probe_provider(folder, "--exclude-tools", "codemode")
+        if set(fallback["declarations"]) != direct - {"codemode"}:
+            raise RuntimeError("Disabling codemode failed to restore direct tools")
     return result
 
 
@@ -281,9 +316,10 @@ def main():
                         summary["p95_ms"] = sorted(values)[math.ceil(0.95 * runs) - 1]
                     profiles[name]["startup"][case] = summary
         if args.discovery:
+            direct = set()
             for name, result in profiles.items():
                 result["discovery"] = check_discovery(
-                    Path(tmp) / name, result["context"]["rpc"]["declarations"]
+                    Path(tmp) / name, result["context"]["rpc"]["declarations"], direct
                 )
     print(json.dumps(report, indent=2))
 

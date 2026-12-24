@@ -43,6 +43,7 @@ promptLinks
   ".pi/agent/packages/pistack".source = piPstack;
   ".pi/agent/packages/pi-thimble".source = piThimble;
   ".pi/agent/extensions/process-info.ts".source = "${piExtensions}/process-info.ts";
+  ".pi/agent/extensions/selective-discovery.ts".source = "${piExtensions}/selective-discovery.ts";
   ".pi/agent/extensions/tool-feedback.ts".source = "${piExtensions}/tool-feedback.ts";
   ".pi/agent/extensions/critique.ts".source = "${piExtensions}/critique.ts";
   ".pi/agent/extensions/commit-review.ts".source = "${piExtensions}/commit-review.ts";

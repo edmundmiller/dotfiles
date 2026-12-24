@@ -17,7 +17,7 @@ for (const [query, target] of [
   if (!await describeTool(target)) throw Error(target);
 }
 const goal = await tools.get_goal({});
-return { ranks, callable: ALL_TOOLS.length, goalRead: goal.includes("No goal is set") };
+return { ranks, names: ALL_TOOLS.map(t => t.name), goalRead: goal.includes("No goal is set") };
 `;
 
 export default function (pi: ExtensionAPI) {
@@ -41,11 +41,16 @@ export default function (pi: ExtensionAPI) {
     ],
     streamSimple(model, { messages }) {
       const stream = createAssistantMessageEventStream();
-      const declarations = getCurrentTools(messages).map((tool) => tool.name);
+      const tools = getCurrentTools(messages);
+      const declarations = tools.map((tool) => tool.name);
+      const description = tools.find((tool) => tool.name === "codemode")?.description;
       const last = messages.find((message) => message.role === "toolResult");
-      if (last?.role === "toolResult") {
-        const text = last.content.map((part) => (part.type === "text" ? part.text : "")).join("");
-        writeFileSync(path, JSON.stringify({ declarations, text }), { flag: "wx", mode: 0o600 });
+      if (!description || last?.role === "toolResult") {
+        const text = last?.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+        writeFileSync(path, JSON.stringify({ declarations, description, text }), {
+          flag: "wx",
+          mode: 0o600,
+        });
         process.exit(0);
       }
       const call = {
