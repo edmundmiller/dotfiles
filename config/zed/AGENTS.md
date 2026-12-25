@@ -1,8 +1,12 @@
-# Zed reference snapshot
+# Zed settings
 
-`settings.json` is a parked copy of live `~/.config/zed/settings.json`, not a
-managed deployment source; no rebuild or activation applies it. Refresh from
-the live file when requested, preserving user comments. Wiring it into Nix or
-Home Manager requires a separate request.
+`settings.json` holds the Zed preferences Nix owns. On activation, Home
+Manager merges it into the writable `~/.config/zed/settings.json`: declared
+keys win, and keys Zed writes itself stay. Keep runtime state out of this file,
+such as agent servers, MCP servers, and model favorites, or every rebuild
+resets it. `keymap.json` merges into the live keymap by `context`; declared
+bindings win and bindings added in Zed stay. The merge rewrites the live
+files as plain JSON, so their comments are dropped.
 
-Verify with a reviewed source diff and `hey check config/zed`.
+Verify with `hey check config/zed modules/editors/zed` and
+`hey check --platform darwin` before Mac activation.

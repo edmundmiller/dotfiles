@@ -97,11 +97,19 @@ in
   config = mkIf cfg.enable (mkMerge [
     {
       assertions = zedSchemaAssertions;
+
+      # Merge declared keys into Zed's writable settings on activation; declared
+      # values win, and keys Zed writes itself (models, agent and MCP servers) stay.
+      # Keymap entries merge by context, with declared bindings winning.
+      home-manager.users.${config.user.name}.programs.zed-editor = {
+        enable = true;
+        userSettings = zedSettings;
+        userKeymaps = lib.importJSON "${config.dotfiles.configDir}/zed/keymap.json";
+      };
     }
 
     (mkIf (!isDarwin) {
       home-manager.users.${config.user.name}.programs.zed-editor = {
-        enable = true;
         package = pkgs.zed-editor;
         installRemoteServer = true;
       };
@@ -109,6 +117,7 @@ in
 
     (optionalAttrs isDarwin {
       homebrew.casks = [ "zed" ];
+      home-manager.users.${config.user.name}.programs.zed-editor.package = null;
 
       modules.editors.file-associations = {
         enable = mkDefault true;

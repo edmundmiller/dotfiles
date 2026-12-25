@@ -30,39 +30,6 @@
   "session": {
     "trust_all_worktrees": true
   },
-  "agent_servers": {
-    "opencode": {
-      "type": "registry"
-    },
-    "factory-droid": {
-      "type": "registry"
-    },
-    "cursor": {
-      "type": "registry"
-    },
-    "claude-acp": {
-      "default_config_options": {
-        "mode": "auto"
-      },
-      "favorite_config_option_values": {
-        "mode": ["bypassPermissions", "auto"]
-      },
-      "type": "registry"
-    },
-    "amp-acp": {
-      "type": "registry"
-    },
-    "codex-acp": {
-      "favorite_config_option_values": {
-        "mode": ["full-access"]
-      },
-      "type": "registry"
-    },
-    "pi-acp": {
-      "favorite_models": ["openai-codex/gpt-5.6-terra", "openai-codex/gpt-5.6-luna"],
-      "type": "registry"
-    }
-  },
   "redact_private_values": true,
   "languages": {
     "TypeScript": {
@@ -79,43 +46,30 @@
     },
     "show_turn_stats": true,
     "single_file_review": true,
-    "play_sound_when_agent_done": "when_hidden",
-    "favorite_models": [],
-    "model_parameters": []
+    "play_sound_when_agent_done": "when_hidden"
   },
   "edit_predictions": {
     "mode": "subtle",
     "provider": "zed"
   },
-  "context_servers": {
-    "mcp-server-sequential-thinking": {
-      "enabled": false,
-      "remote": false,
-      "settings": {}
-    },
-    "mcp-server-context7": {
-      "enabled": false,
-      "remote": false,
-      "settings": {}
-    },
-    "linear": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "https://mcp.linear.app/mcp"],
-      "env": {}
-    },
-    "posthog": {
-      "settings": {},
-      "enabled": true,
-      "url": "https://mcp.posthog.com/mcp",
-      "headers": {
-        "Authorization": "Bearer undefined"
-      }
-    }
-  },
   "vim_mode": true,
   "ui_font_size": 14,
   "buffer_font_family": "JetBrains Mono",
   "buffer_font_size": 14,
+  "markdown_preview": {
+    "font_family": "Slop Sans"
+  },
+  // Switch profiles to draft prose with AI-cliche underlines.
+  "profiles": {
+    "Writing": {
+      "settings": {
+        "buffer_font_family": "Slop Sans",
+        "buffer_font_features": {
+          "calt": true
+        }
+      }
+    }
+  },
   "theme": {
     "mode": "system",
     "light": "Catppuccin Latte",
