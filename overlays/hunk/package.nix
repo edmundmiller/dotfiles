@@ -3,11 +3,26 @@ let
   metadata = builtins.fromJSON (builtins.readFile ./package-harness.json);
   patches = map (patch: ./. + "/${patch}") metadata.patches;
   reviewed = pkgs.fetchFromGitHub (builtins.fromJSON (builtins.readFile ./hunk-reviewed.json));
+  lens = pkgs.fetchFromGitHub {
+    owner = "modem-dev";
+    repo = "hunk-lens";
+    rev = "60646ae8bd45f8682bedde803c5f10aebf7f19ed";
+    hash = "sha256-UocyEdMJUdTA0FoM8o8ojogWNTXlGpDshM27PGTkiHE=";
+  };
+  guide = pkgs.fetchFromGitHub {
+    owner = "brettinternet";
+    repo = "hunk-guide";
+    rev = "6c004372fb1446f9c086329c4547f8d84ee16cb1";
+    hash = "sha256-mFDkexVJcGPMjYg+fmdOi06F9obfZLWoctdSL1VLrBc=";
+  };
   extensions = pkgs.runCommand "hunk-extensions" { } ''
     mkdir -p $out
     # Hunk's directory scan requires real subdirectories, not directory symlinks.
     cp -R ${inputs.hunk-commit-log} $out/hunk-commit-log
     cp -R ${reviewed} $out/hunk-reviewed
+    cp -R ${lens} $out/hunk-lens
+    # Guide's entry imports ../src relative to its manifest directory.
+    cp -R ${guide}/hunk-guide ${guide}/src $out/
     cp ${../../config/hunk/jev-priority.ts} $out/jev-priority.ts
   '';
 in
@@ -54,7 +69,7 @@ inputs.hunk.packages.${pkgs.stdenv.hostPlatform.system}.default.overrideAttrs (
       # Upstream's environment wrapper runs behind ours; the native process
       # stays libexec/hunk/hunk.
       mv $out/bin/hunk $out/libexec/hunk/hunk-env
-      makeWrapper $out/libexec/hunk/hunk-env $out/bin/hunk --run ${pkgs.lib.escapeShellArg ''
+      makeWrapper $out/libexec/hunk/hunk-env $out/bin/hunk --unset HUNK_GUIDE_COMMAND --run ${pkgs.lib.escapeShellArg ''
         # Match Hunk's leading bootstrap flags without consuming the caller's argv.
         # Other built-ins reject extension flags and never load extensions.
         hunk_load_extensions=true

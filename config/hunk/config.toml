@@ -6,6 +6,9 @@ line_numbers = true
 wrap_lines = false
 agent_notes = true
 
+[extension.hunk-guide]
+default_open = false
+
 [keybindings]
 "hunk-commit-log.next" = "ctrl+n"
 "hunk-reviewed.toggleHunk" = "H"

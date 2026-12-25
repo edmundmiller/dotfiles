@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { createPtyHarness } from "./test/pty/harness";
@@ -16,6 +16,7 @@ const env = {
   GIT_CONFIG_NOSYSTEM: "1",
   HUNK_DISABLE_UPDATE_NOTICE: "1",
   HUNK_MCP_DISABLE: "1",
+  HUNK_GUIDE_COMMAND: '["unexpected-provider"]',
   HUNK_JEV_PRIORITY: "1",
   TYPESAFE_API_KEY: "",
 };
@@ -44,9 +45,9 @@ beforeAll(() => {
   git("add", ".");
   git("commit", "-qm", "Require authentication");
   mkdirSync(join(configHome, "hunk"), { recursive: true });
-  writeFileSync(
-    join(configHome, "hunk/config.toml"),
-    '[keybindings]\n"hunk-commit-log.next" = "ctrl+n"\n"hunk-reviewed.toggleHunk" = "H"\n'
+  copyFileSync(
+    join(process.env.HOME!, ".config/hunk/config.toml"),
+    join(configHome, "hunk/config.toml")
   );
   // A built-in's name used as an option value must not be mistaken for the command.
   mkdirSync(join(repo, "session"));
@@ -58,6 +59,7 @@ beforeAll(() => {
       return { kind: "exit", code: 0 };
     });
     hunk.registerCliCommand({ name: "probe", summary: "Echo arguments" }, async (args, ctx) => {
+      if (process.env.HUNK_GUIDE_COMMAND !== undefined) throw new Error("Guide provider enabled");
       await ctx.stdout.write(JSON.stringify(args));
       return { kind: "exit", code: 0 };
     });

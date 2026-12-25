@@ -12,12 +12,17 @@ to review a file, `H` to review a hunk and `U` to undo. Lowercase `h` still
 toggles the commit log. Meshify installs the same pinned review extension
 with Hunk's extension manager and also accepts `h` without the commit log.
 
+The Nix package also includes `hunk-lens`, which shows the selected split row
+as old above new, and `hunk-guide` (`Alt+G`), which reads `.hunk/guide.json`,
+`hunk-guide.json` or an explicit `HUNK_GUIDE_FILE`. The wrapper unsets
+`HUNK_GUIDE_COMMAND` so Guide cannot launch an external generator.
+
 The Nix wrapper loads an immutable extension directory through Hunk's documented
 `--extension` option for review and custom extension commands. Built-ins that
 do not load extensions, such as `skill`, `completion`, `extension`, and `session`,
 run without package-injected flags. Home Manager installs only the user config, not extension
 files. The `hunkdiff` alias uses the same wrapper, including respawned reviews.
-These remain user extensions, so `--no-extensions` disables all three and
+These remain user extensions, so `--no-extensions` disables all five and
 `--disable-extension jev-priority` disables only ranking. See the
 [Hunk extension documentation](https://www.hunk.dev/docs/extend/extensions/).
 

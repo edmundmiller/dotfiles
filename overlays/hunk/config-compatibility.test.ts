@@ -36,6 +36,8 @@ test("deployed config loads every extension command without key collisions", asy
 
   expect(loaded.issues).toEqual([]);
   expect(loaded.loaded.map(({ id }) => id)).toContain("hunk-commit-log");
+  expect(loaded.loaded.map(({ id }) => id)).toContain("hunk-guide");
+  expect(loaded.loaded.map(({ id }) => id)).toContain("hunk-lens");
   expect(loaded.loaded.map(({ id }) => id)).toContain("hunk-reviewed");
   expect(loaded.loaded.map(({ id }) => id)).toContain("jev-priority");
   expect(loaded.registry.changesetTransforms.map(({ extensionId }) => extensionId)).toContain(
@@ -72,6 +74,8 @@ test.each([
   [["--no-extensions"]],
   [["--disable-extension", "jev-priority"]],
   [["--disable-extension", "hunk-commit-log"]],
+  [["--disable-extension", "hunk-guide"]],
+  [["--disable-extension", "hunk-lens"]],
   [["--disable-extension", "hunk-reviewed"]],
 ])("packaged extensions honor selection controls: %j", async (flags) => {
   const input = await parseCli([
@@ -94,7 +98,13 @@ test.each([
   });
   expect(loaded.issues).toEqual([]);
   const ids = loaded.loaded.map(({ id }) => id);
-  for (const id of ["hunk-commit-log", "hunk-reviewed", "jev-priority"]) {
+  for (const id of [
+    "hunk-commit-log",
+    "hunk-guide",
+    "hunk-lens",
+    "hunk-reviewed",
+    "jev-priority",
+  ]) {
     expect(ids.includes(id)).toBe(flags[0] !== "--no-extensions" && flags[1] !== id);
   }
 });
