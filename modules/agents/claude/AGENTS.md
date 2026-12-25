@@ -12,6 +12,9 @@ T3 Claude providers follow `claude.package.enable` on activation; restart T3 if
 it keeps the previous path. A pstack-only setup (as on NUC) does not sync T3 and
 leaves permissions, hooks, instructions and MCP untouched.
 
+`cleanupPeriodDays` is the exception to both rules: it also applies on
+pstack-only hosts, and a longer live value beats the template.
+
 Claude skills are links into `~/.agents/skills`; do not duplicate the full
 catalog under `~/.claude/skills`. `skills/flake.nix` owns shared skill sources
 and selection.

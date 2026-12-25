@@ -177,6 +177,8 @@ in
                   raise
               existing = {}
 
+          retention_days = data["cleanupPeriodDays"]
+
           if not managed_settings:
               # Plugin-only hosts retain their existing permissions and settings.
               template_data = data
@@ -231,6 +233,10 @@ in
               for section, names in retired.items():
                   for name in names:
                       data.get(section, {}).pop(name, None)
+
+          # Claude deletes transcripts older than this (30 days when unset), so
+          # apply it on plugin-only hosts too and never shorten a longer live value.
+          data["cleanupPeriodDays"] = max(retention_days, existing.get("cleanupPeriodDays", 0))
 
           if pstack_enabled:
               data["extraKnownMarketplaces"]["cursor-plugins"]["source"]["path"] = str(
