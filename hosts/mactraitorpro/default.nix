@@ -122,6 +122,7 @@ in
         rex = {
           enable = true;
           leaf.enable = true;
+          head.enable = true;
         };
         herald.enable = true;
         displayctl.enable = true;
