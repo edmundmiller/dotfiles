@@ -24,6 +24,17 @@ jj diff --stat -r <rev>                       # must list every intended file
 restore skips them. If the stat misses a file, run `jj file track <path>` and
 restore again. Unlisted paths stay in the working copy.
 
+## Move another workspace's `@`
+
+State read minutes ago may be stale: other sessions commit, rebase, and push.
+
+1. Immediately before moving it, re-read `jj op log --limit 5` and
+   `jj log -r '<workspace>@ | <workspace>@-'`.
+2. Rebase the task commits onto that current parent first, then rebase
+   `<workspace>@` onto the task tip. Stop if either changed since step 1.
+3. Confirm that `jj diff --stat --from <old-parent> --to <task-tip>` lists only
+   the task's files, and that uncommitted edits are unchanged.
+
 ## Colocated workspaces
 
 With jj 0.46 or newer, `jj workspace add` from a colocated workspace also
