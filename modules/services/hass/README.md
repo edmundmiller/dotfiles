@@ -93,7 +93,9 @@ The server gets a read-only mount of that directory at `/run/hass-health-status`
 This avoids systemd's `/run/private` isolation for preserved dynamic-user runtime
 directories without sharing the checker's user identity or credential directory.
 Only a successful sample no more than five minutes old returns HTTP 200.
-Failure, missing or unreadable data, a future timestamp, and stale data return 503. A stopped timer therefore cannot leave a permanently green cached result.
+Failure, missing or unreadable data, a future timestamp, and stale data return 503.
+An unhealthy or unknown result publishes a failure without failing `hass-health.service`,
+so it cannot fail a NixOS switch. A timeout, signal or other exit code still fails the unit. A stopped timer therefore cannot leave a permanently green cached result.
 Idle HTTP connections time out after five seconds. systemd restarts a crashed
 HTTP reader after five seconds; it does not restart HA or rerun the checker.
 Restarting the reader does not refresh the sample or hide a stale checker.

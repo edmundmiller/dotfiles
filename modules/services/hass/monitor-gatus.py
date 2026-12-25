@@ -109,6 +109,10 @@ def compare(args):
 
 def publish(args):
     result = os.environ["SERVICE_RESULT"]
+    # The unit accepts the checker's unhealthy and unknown exit codes, so systemd
+    # calls those runs successful. They must still publish as failures.
+    if result == "success" and os.environ["EXIT_STATUS"] != "0":
+        result = "exit-code"
     sample = {
         "schema_version": 1,
         "kind": "ha_monitor_sample",

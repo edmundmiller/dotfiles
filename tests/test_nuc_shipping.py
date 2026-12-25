@@ -1874,11 +1874,21 @@ class HaMonitorTests(unittest.TestCase):
                     self.assertIsNone(coverage["trailing_gap_seconds"])
 
     def test_publish_covers_success_exit_code_timeout_and_signal(self):
-        for result in ("success", "exit-code", "timeout", "signal"):
-            with self.subTest(result=result), patch.dict(os.environ, {"SERVICE_RESULT": result}):
+        for result, status, published in (
+            ("success", "0", "success"),
+            # The unit accepts these checker results, but they are not healthy.
+            ("success", "1", "exit-code"),
+            ("success", "2", "exit-code"),
+            ("exit-code", "3", "exit-code"),
+            ("timeout", "TERM", "timeout"),
+            ("signal", "KILL", "signal"),
+        ):
+            with self.subTest(result=result, status=status), \
+                    patch.dict(os.environ, {"SERVICE_RESULT": result, "EXIT_STATUS": status}):
                 code, report = self.invoke("publish")
                 self.assertEqual(code, 0)
-                self.assertEqual(report["success"], result == "success")
+                self.assertEqual(report["service_result"], published)
+                self.assertEqual(report["success"], published == "success")
                 self.assertEqual(json.loads(self.status.read_text()), report)
                 self.assertEqual(self.status.stat().st_mode & 0o777, 0o644)
 

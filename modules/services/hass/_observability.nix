@@ -62,6 +62,9 @@ in
           RuntimeDirectoryPreserve = "yes";
           TimeoutStartSec = "90s";
           TimeoutStopSec = "10s";
+          # 1 is unhealthy and 2 is unknown. Both are results, not a broken unit;
+          # a failed unit here would fail any NixOS switch it overlaps.
+          SuccessExitStatus = "1 2";
           NoNewPrivileges = true;
           ProtectSystem = "strict";
           ProtectHome = true;
