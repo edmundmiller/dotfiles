@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Match packages/slop-sans/default.nix on this Nix-free host.
+digest=e3059e0199f52e0670ff825659f0f8f0d87e417cb6b5d7344b1a7864952dd122
+font=$HOME/.local/share/fonts/SlopSans.ttf
+
+[[ ${1:-} == restore || ${1:-} == check ]] || exit 2
+if [[ $1 == check ]]; then
+  echo "$digest  $font" | sha256sum --check --quiet
+  exit
+fi
+
+if ! echo "$digest  $font" | sha256sum --check --quiet 2>/dev/null; then
+  mkdir -p "${font%/*}"
+  tmp=$(mktemp)
+  trap 'rm -f "$tmp"' EXIT
+  curl -fsSL --max-time 90 https://raw.githubusercontent.com/context-dot-dev/slopsans/af4222c3fc2cca9315d18497eb586ce90ff28d8c/dist/SlopSans.ttf -o "$tmp"
+  echo "$digest  $tmp" | sha256sum --check
+  install -m644 "$tmp" "$font"
+fi
+fc-cache "${font%/*}"

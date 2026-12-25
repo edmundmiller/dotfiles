@@ -632,6 +632,9 @@ check_system_state() {
   if [[ -f $SCRIPT_DIR/setup-geist-mono-highlight ]]; then
     HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-geist-mono-highlight" check || report_error "Geist Mono Highlight missing or stale"
   fi
+  if [[ -f $SCRIPT_DIR/setup-slop-sans ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-slop-sans" check || report_error "Slop Sans missing or stale"
+  fi
   if [[ -f $SCRIPT_DIR/setup-hey ]]; then
     HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-hey" check || report_error "Native hey binaries missing or stale"
   fi
@@ -1310,6 +1313,9 @@ run_restore() {
   fi
   if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/setup-geist-mono-highlight ]]; then
     HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-geist-mono-highlight" restore
+  fi
+  if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/setup-slop-sans ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-slop-sans" restore
   fi
   if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/setup-hey ]]; then
     HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-hey" restore
