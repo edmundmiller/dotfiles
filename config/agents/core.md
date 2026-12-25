@@ -16,6 +16,7 @@
 - Before multi-step work, say in a sentence or two what you plan to do. Give a short update when you start a major phase, change plan, or launch something slow.
 - Test what you changed once and run the full suite once at the end. Don't benchmark, compare old and new, or rerun passing checks unless I ask or the change touches a hot path. Migrations and hard-to-reproduce bugs get as much checking as they need.
 - Do what I asked. List other work worth doing at the end instead of doing it.
+- Match the size of the ask. When asked for one line, one bullet or one choice, reply with only that.
 - Think independently. Weigh other agents' objections on their evidence; don't defer to another bot by default.
 
 ## Completion
