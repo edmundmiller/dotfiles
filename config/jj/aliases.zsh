@@ -7,7 +7,8 @@
 # JJ completions are expensive to load. This wrapper loads them on first use.
 
 function jj {
-  if [[ -z $_JJ_LOADED ]]; then
+  # Agent shells copy this function without compinit, so compdef would fail.
+  if [[ -o interactive && -z $_JJ_LOADED ]]; then
     source <(command jj util completion zsh)
     _JJ_LOADED=1
   fi
