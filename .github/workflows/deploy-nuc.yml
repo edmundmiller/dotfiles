@@ -689,6 +689,8 @@ jobs:
         run: |
           set -euo pipefail
           # Check the local receiver without injecting a production incident.
+          # queue_used also counts delivered incidents that are still open, which is
+          # normal while HA is unhealthy, so report it without requiring zero.
           # shellcheck disable=SC2016
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net '
             set -eu
@@ -700,8 +702,8 @@ jobs:
             test "$(sudo -n stat -Lc "%U:%G:%a" /run/agenix/gatus-notion-api)" = root:root:400
             curl -fsS --max-time 5 --retry 5 --retry-connrefused --retry-delay 1 http://127.0.0.1:8125/health |
               jq -e '\''{pending, delivery_errors, oldest_pending_seconds, queue_used} |
-                if .pending == 0 and .delivery_errors == 0 and .oldest_pending_seconds == 0 and .queue_used == 0
-                then . else error("Notion queue not empty and healthy after activation") end'\''
+                if .pending == 0 and .delivery_errors == 0 and .oldest_pending_seconds == 0
+                then . else error("Notion delivery pending or failing after activation: \(tojson)") end'\''
             printf "HA-runtime-only Notion receiver is active, loopback-only and healthy.\n"
           '
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'sudo -n uv run --no-project python -' <<'PY'

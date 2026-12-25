@@ -366,6 +366,38 @@ class NucShippingTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 22 if failed else 0, result.stderr)
                 self.assertEqual(result.stdout.splitlines(), routes)
 
+    def test_notion_check_accepts_a_delivered_open_incident(self):
+        setup = """
+            tailscale() {
+                # Skip the later schema read and the host metadata checks.
+                [[ $3 != *"uv run"* ]] || return 0
+                curl() { echo "$HEALTH"; }
+                eval "set -e; curl -fsS${3#*curl -fsS}"
+            }
+        """
+        for pending, errors, age, used, code in (
+            (0, 0, 0, 0, 0),
+            (0, 0, 0, 1, 0),
+            (1, 0, 0, 1, 5),
+            (0, 1, 0, 1, 5),
+            (0, 0, 9, 1, 5),
+        ):
+            with self.subTest(pending=pending, errors=errors, age=age, used=used):
+                self.env["HEALTH"] = json.dumps(
+                    {
+                        "pending": pending,
+                        "delivery_errors": errors,
+                        "oldest_pending_seconds": age,
+                        "queue_used": used,
+                    }
+                )
+                result = self.workflow_shell(
+                    "Verify HA-runtime Notion receiver after activation", setup=setup
+                )
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                if code:
+                    self.assertIn(f'"pending":{pending}', result.stderr)
+
     def test_ha_baseline_reaches_the_check_after_activation(self):
         reports = self.root / "reports"
         sudo = self.root / "sudo"
