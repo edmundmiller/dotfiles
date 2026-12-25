@@ -13,6 +13,12 @@ let
   mediaGroup = config.users.users.${config.user.name}.group;
   home = "/var/lib/torrential";
   downloads = "/data/media/downloads/torrential";
+  inbox = "/var/lib/torrential-arr";
+  apps = filter (app: config.modules.services.${app}.enable) [
+    "sonarr"
+    "radarr"
+    "prowlarr"
+  ];
   port = 47919;
   # The engine edits config.yaml itself (settings, indexer keys), so Nix seeds
   # it once instead of owning it.
@@ -62,17 +68,66 @@ in
         }
       ];
 
-      environment.systemPackages = [ pair ];
+      environment.systemPackages = [
+        pair
+        (pkgs.writeShellScriptBin "torrential-arr-setup" ''
+          exec ${pkgs.python3}/bin/python3 ${./torrential-setup.py} ${escapeShellArgs apps}
+        '')
+      ];
+
+      # Keep tracker credentials off the NAS. DynamicUser Prowlarr only needs
+      # access to its local drop box, not membership in the media group.
+      users.groups.torrential-drop = mkIf prowlarr { };
+      systemd.services.prowlarr.serviceConfig = mkIf prowlarr {
+        SupplementaryGroups = [ "torrential-drop" ];
+        ReadWritePaths = [ "${inbox}/prowlarr" ];
+      };
+      systemd.tmpfiles.rules = [
+        "d ${inbox} 0711 ${config.user.name} - -"
+      ]
+      ++ concatMap (app: [
+        "d ${inbox}/${app} 2770 ${config.user.name} ${
+          if app == "prowlarr" then "torrential-drop" else app
+        } -"
+        "a+ ${inbox}/${app} - - - - default:user:${config.user.name}:r-x"
+      ]) apps;
 
       # Same UID as qBittorrent, so the qb-egress nftables rule confines every
       # torrential socket to lo and the Mullvad-routed tailscale0.
-      containers.qb.bindMounts = mkIf prowlarr {
-        "/run/prowlarr-config.xml".hostPath = "/var/lib/private/prowlarr/config.xml";
+      containers.qb.bindMounts = {
+        "/run/prowlarr-config.xml" = mkIf prowlarr {
+          hostPath = "/var/lib/private/prowlarr/config.xml";
+        };
+        ${inbox} = {
+          hostPath = inbox;
+          isReadOnly = false;
+        };
       };
       containers.qb.config = {
         systemd.tmpfiles.rules = [
           "d ${downloads} 0775 qbittorrent ${mediaGroup} -"
         ];
+        systemd.timers.torrential-arr = {
+          wantedBy = [ "qb-workload.target" ];
+          timerConfig = {
+            OnActiveSec = "15s";
+            OnUnitInactiveSec = "15s";
+            AccuracySec = "2s";
+          };
+        };
+        systemd.services.torrential-arr = {
+          after = [ "torrential.service" ];
+          requisite = [ "torrential.service" ];
+          serviceConfig = {
+            Type = "oneshot";
+            User = "qbittorrent";
+            Group = mediaGroup;
+            UMask = "0002";
+            ExecStart = "${pkgs.python3}/bin/python3 ${./torrential-arr.py} ${concatStringsSep " " apps}";
+            IPAddressDeny = "any";
+            IPAddressAllow = "localhost";
+          };
+        };
         systemd.services.torrential = {
           description = "torrential streaming torrent engine";
           wantedBy = [ "qb-workload.target" ];
