@@ -339,6 +339,7 @@
             "airband"
             "audio-priority-bar"
             "betteraudio"
+            "crypt"
             "dji-mic-mini-receiver-mute"
             "ergodox-firmware"
             "lgtm"

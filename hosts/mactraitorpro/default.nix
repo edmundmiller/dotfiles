@@ -423,6 +423,7 @@ in
       my.airband
       my.betteraudio
       my.critique
+      my.crypt
       my.discrawl-backup
       my.emeraldian
       my.excalidraw-cli
