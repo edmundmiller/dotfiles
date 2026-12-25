@@ -49,7 +49,7 @@ return function(options)
       end
       if not space then fail("no saved head space matches this session; custom roots need an explicit space path") end
       local text = exec({ options.rex, "-S", state.endpoint, "do", options.script, "--args",
-        assert(rex.json.encode({ command = "status", space = space })) })
+        assert(rex.json.encode({ command = "status", space = space, _connected = true })) })
       local snapshot, snapshot_error = rex.json.decode(text)
       if not snapshot then fail(tostring(snapshot_error)) end
       if snapshot.session_id ~= ctx.session_id then fail("head session changed; reopen the picker") end

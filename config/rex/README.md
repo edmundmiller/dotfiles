@@ -87,8 +87,12 @@ rex do "$HOME/.config/dotfiles/config/rex/space.lua" \
 `open` reuses a live head without duplicating it, or resumes its saved Pi
 conversation in a new tab or session if it was closed. It does not replay the
 initial goal. Defaults follow `XDG_DATA_HOME`; `space=/path` overrides them.
-Keep the source checkout at its current location while these sessions use it.
-The Lua coordinator is source-run only, not installed in the Nix profile yet.
+These manual commands run the checkout, which can lag behind the activated
+configuration. Verify its revision before using it, and keep that checkout at
+its current location while sessions use it. With `head.enable`, the picker
+instead uses the immutable `space.lua` path recorded as `script` in the activated
+`~/.config/rex/init.lua`. Use that exact script for installed-version checks;
+rebuilding does not update the checkout or an existing head's saved commands.
 It uses Rex's JSON, session/layout API, and subprocess streaming, plus macOS's
 `lockf` for launch serialization. There is no Python runtime dependency or separate
 Lua installation. Arguments use Rex's `key=value` syntax; pass `--args` with a JSON

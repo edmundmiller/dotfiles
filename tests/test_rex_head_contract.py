@@ -34,8 +34,13 @@ rex = {
   end,
   stop = os.exit,
   call = function(method)
-    assert(method == "server.version", method)
-    return { api_revision = input.api_revision or 17 }
+    if method == "server.version" then return { api_revision = input.api_revision or 17 } end
+    if input.status_script then
+      if method == "session.attach" then return {} end
+      if method == "session.list_blocks" then return { blocks = input.live_blocks } end
+      if method == "com.superlogical.terminal.process" then return { child = { pid = 123 } } end
+    end
+    error("unexpected RPC: " .. method)
   end,
   session = { focus_block = function(target)
     if input.missing_block then return nil, "not_found" end
@@ -68,12 +73,31 @@ rex.exec = setmetatable({}, { __call = function(_, argv)
     local code = os.execute(table.concat(words, " ") .. " 2>/dev/null")
     return { ok = code == 0, stdout = "", stderr = "claim exists" }
   elseif argv[1] == "find" then
+    if input.status_script and argv[2] == root .. "/tasks" then
+      local paths = {}
+      for _, task in ipairs(input.snapshot.tasks) do
+        paths[#paths + 1] = root .. "/tasks/" .. task.name .. "/task.json"
+      end
+      return { ok = true, stdout = table.concat(paths, "\0") .. "\0" }
+    end
     return { ok = true, stdout = table.concat(input.roots, "/space.json\0") .. "/space.json\0" }
   elseif argv[1] == "fixture-rex" then
     assert(argv[2] == "-S" and argv[3] == "unix://fixture")
     local request = json.decode(argv[#argv])
     assert(request.command == "status" and request.space == root)
+    if input.status_script then
+      local output = {}
+      local previous_args, previous_write, previous_flush = rex.args, io.write, io.flush
+      rex.args = request
+      io.write = function(text) output[#output + 1] = text end
+      io.flush = function() end
+      dofile(input.status_script)
+      rex.args, io.write, io.flush = previous_args, previous_write, previous_flush
+      return { ok = true, stdout = table.concat(output), stderr = "" }
+    end
     return { ok = true, stdout = json.encode(input.snapshot) }
+  elseif argv[1] == "rex" then
+    return nil, "rex: executable file not found in PATH"
   end
   error("unexpected command: " .. table.concat(argv, " "))
 end })
@@ -168,6 +192,23 @@ class RexHeadContractTests(unittest.TestCase):
         prompt = json.loads((self.space / "prompt.json").read_text())
         self.assertEqual([(row["id"], row["detail"]) for row in prompt["items"]],
                          [("first", "done"), ("second", "running")])
+        self.assertEqual(json.loads((self.space / "focused.json").read_text()),
+                         {"session_id": "exact-session", "block_id": "exact-worker"})
+        self.assertFalse((self.space / "launched").exists())
+
+    def test_picker_reads_real_worker_status_without_rex_on_path(self):
+        first = self.space / "tasks/first/result.json"
+        self.save(first, {"status": "done", "exit_code": 0})
+        closed = {"name": "third", "status": "running", "block_id": "closed-worker",
+                  "attempt": "attempt-three"}
+        (self.space / "tasks/third").mkdir()
+        self.save(self.space / "tasks/third/task.json", closed)
+        self.run_case(status_script=str(ROOT / "config/rex/space.lua"),
+                      live_blocks=[{"block_id": "exact-worker"}],
+                      snapshot=self.state | {"tasks": self.tasks + [closed]})
+        prompt = json.loads((self.space / "prompt.json").read_text())
+        self.assertEqual([(row["id"], row["detail"]) for row in prompt["items"]],
+                         [("first", "done"), ("second", "running"), ("third", "interrupted")])
         self.assertEqual(json.loads((self.space / "focused.json").read_text()),
                          {"session_id": "exact-session", "block_id": "exact-worker"})
         self.assertFalse((self.space / "launched").exists())
