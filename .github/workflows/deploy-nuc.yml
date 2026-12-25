@@ -754,11 +754,11 @@ jobs:
           read_changed() {
             units=$(systemctl list-units --type=service --all --no-legend --plain | awk '{print $1}')
             # shellcheck disable=SC2086
-            systemctl show -p Id -p ActiveState -p SubState -p Result -p StateChangeTimestampMonotonic $units |
+            systemctl show -p Id -p Type -p ActiveState -p SubState -p Result -p TimeoutStartUSec -p StateChangeTimestampMonotonic $units |
               awk -v since="$since_us" 'BEGIN { RS=""; FS="\n" } {
                 delete f; for (i = 1; i <= NF; i++) { split($i, kv, "="); f[kv[1]] = substr($i, length(kv[1]) + 2) }
                 if (f["StateChangeTimestampMonotonic"] + 0 > since + 0)
-                  printf "{\"Id\":\"%s\",\"ActiveState\":\"%s\",\"SubState\":\"%s\",\"Result\":\"%s\"}\n", f["Id"], f["ActiveState"], f["SubState"], f["Result"]
+                  printf "{\"Id\":\"%s\",\"Type\":\"%s\",\"ActiveState\":\"%s\",\"SubState\":\"%s\",\"Result\":\"%s\",\"TimeoutStartUSec\":\"%s\"}\n", f["Id"], f["Type"], f["ActiveState"], f["SubState"], f["Result"], f["TimeoutStartUSec"]
               }' | jq -s .
           }
           # A timer's oneshot that happens to be running reads as activating. Let

@@ -247,6 +247,19 @@ for changed in healthy failed; do
   if [[ $changed == healthy ]]; then assert_json '.outcome == "deployed" and .unhealthyChangedUnits == []';
   else assert_json '.outcome == "activated_unhealthy" and .unhealthyChangedUnits[0].Id == "worker.service"'; fi
 done
+# Only a running oneshot with a time limit may outlast the settle wait.
+while read -r type sub result limit expected; do
+  jq -n --arg revision "dotfiles=$target;agents-workspace=$agents" --arg type "$type" --arg sub "$sub" --arg result "$result" --arg limit "$limit" \
+    '{configurationRevision:$revision,changedUnits:[{Id:"job.service",Type:$type,ActiveState:"activating",SubState:$sub,Result:$result,TimeoutStartUSec:$limit}]}' >"$tmp/readback"
+  run report --previous "$previous" --target "$target" --main "$target" --activation success --health success --readback "$tmp/readback"
+  assert_json --arg outcome "$expected" '.outcome == $outcome'
+done <<EOF
+oneshot start success 45min deployed
+oneshot start success infinity activated_unhealthy
+oneshot auto-restart success 45min activated_unhealthy
+oneshot start exit-code 45min activated_unhealthy
+notify start success 45min activated_unhealthy
+EOF
 printf '{"interrupted":' >"$tmp/readback"
 run report --previous "$previous" --target "$target" --main "$target" --activation success --health success --readback "$tmp/readback"
 assert_json '.outcome == "unknown" and .active == null'

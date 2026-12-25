@@ -687,7 +687,9 @@ rollout flag.
 **Failure handling.** After activation, the run always reads the host back:
 configurationRevision, `/run/current-system`, `/run/booted-system`, failed
 units, and the service units whose state changed during the run. It classifies
-the result from that readback, never from the exit status alone:
+the result from that readback, never from the exit status alone. Units get up
+to 90 seconds to settle. A oneshot job that is still running then fails the
+rollout, unless `TimeoutStartSec` limits it, in which case systemd ends it:
 
 | Outcome               | Meaning                                                                         | Next                                                                             |
 | --------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |

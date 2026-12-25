@@ -139,7 +139,10 @@ report() {
     --arg active "$active" --argjson data "$data" --rawfile log "$log" \
     --arg run "${GITHUB_SERVER_URL:-https://github.com}/$repository/actions/runs/${GITHUB_RUN_ID:-0}" '
     ($data.changedUnits // []) as $changed |
-    [$changed[] | select((.ActiveState | IN("active","inactive") | not) or .Result != "success")] as $unhealthy |
+    # A oneshot still running after the settle wait may be hung, unless systemd has a time limit that ends it.
+    [$changed[] | select(((.ActiveState | IN("active","inactive")) or
+      (.Type == "oneshot" and .ActiveState == "activating" and .SubState == "start" and
+       (.TimeoutStartUSec // "" | IN("", "infinity") | not)) | not) or .Result != "success")] as $unhealthy |
     (if $active == "" then null else $active end) as $active |
     (if $activation == "success" and $health == "success" and ($unhealthy | length) == 0 and $active == $target then "deployed"
      elif $active == $previous and ($log | contains("NUC deployment lock is held") or contains("NUC agent restart deferred:")) then "host_busy"
