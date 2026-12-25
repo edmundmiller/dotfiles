@@ -49,4 +49,4 @@ jobs:
           set -euo pipefail
           args=()
           if [[ "$EVENT" != workflow_run ]]; then args=(--retry-deferred); fi
-          nix run --file packages/nuc-rollout/standalone.nix -- dispatch "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          nix run --file packages/nuc-rollout/standalone.nix '' -- dispatch "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
