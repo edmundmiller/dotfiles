@@ -103,7 +103,9 @@ in
       # Keymap entries merge by context, with declared bindings winning.
       home-manager.users.${config.user.name}.programs.zed-editor = {
         enable = true;
-        userSettings = zedSettings;
+        # config/zed owns Zed's fonts; Stylix's Zed target would otherwise
+        # define conflicting buffer_font_family and buffer_font_size values.
+        userSettings = lib.mkForce zedSettings;
         userKeymaps = lib.importJSON "${config.dotfiles.configDir}/zed/keymap.json";
       };
     }
