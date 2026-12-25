@@ -50,10 +50,8 @@ in
   # NixOS-only service
   config = mkIf cfg.enable (
     optionalAttrs (!isDarwin) {
-      services.jellyfin = {
-        enable = true;
-        openFirewall = true;
-      };
+      # Hosts grant LAN access separately. Don't open DLNA or discovery globally.
+      services.jellyfin.enable = true;
 
       user.extraGroups = [ "jellyfin" ];
       networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 8096 ];

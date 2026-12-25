@@ -470,6 +470,7 @@ in
     ./disko.nix
     ./backups.nix
     ./audiobookshelf.nix
+    ./jellyfin.nix
     ./radarr.nix
     ./sonarr.nix
     ./ups.nix
