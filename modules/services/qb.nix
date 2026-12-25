@@ -140,6 +140,22 @@ in
             ];
           };
           systemd.targets.qb-workload.description = "Downloader services after host veth setup";
+          # The Mullvad exit's table 52 (priority 5270) also captures the host
+          # link, so route only Prowlarr's port back over eth0 ahead of it.
+          systemd.services.qb-prowlarr-route = mkIf config.modules.services.prowlarr.enable {
+            wantedBy = [ "qb-workload.target" ];
+            before = [ "tailscaled-set.service" ];
+            path = [ pkgs.iproute2 ];
+            serviceConfig = {
+              Type = "oneshot";
+              RemainAfterExit = true;
+            };
+            script = ''
+              ip rule del priority 5200 2>/dev/null || true
+              ip rule add priority 5200 to 192.168.150.1/32 ipproto tcp dport 9696 lookup main
+            '';
+            preStop = "ip rule del priority 5200 || true";
+          };
           systemd.services.tailscaled-autoconnect = {
             wantedBy = mkForce [ "qb-workload.target" ];
             serviceConfig = {
