@@ -33,7 +33,7 @@ stdenvNoCC.mkDerivation {
   '';
 
   meta = {
-    description = "Foot pedal F13: toggle Google Meet mute in Helium during a call, Hex dictation otherwise";
+    description = "Foot pedal F13: toggle Google Meet mute in Chrome or Helium during a call, Hex dictation otherwise";
     license = lib.licenses.mit;
     platforms = [ "aarch64-darwin" ];
     mainProgram = "pedal-meet";

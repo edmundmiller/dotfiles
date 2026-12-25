@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Weekly prune of idle agent state: session scratch, job output, Codex evidence
 # and agent worktrees. Anything touched within AGENT_PRUNE_AGE_DAYS stays, and
-# git itself refuses to remove dirty or locked worktrees.
+# commits must have a retaining ref. Git refuses dirty or locked worktrees.
 set -uo pipefail
 shopt -s nullglob
 
@@ -26,10 +26,18 @@ remove_dir() {
 }
 
 remove_worktree() {
-  local gitdir common out
+  local gitdir common out refs
   gitdir=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 0
   # The worktree's own index and HEAD record its last checkout or staging.
   [[ -z "$(/usr/bin/find "$gitdir/index" "$gitdir/HEAD" -mtime "-$age" -print -quit 2>/dev/null)" ]] || return 0
+  # A clean detached HEAD may be the only reference to unpublished commits.
+  # Ignore other worktrees' HEADs and reflogs, which disappear on removal too.
+  refs=$(git -C "$1" for-each-ref --format='%(refname)' --contains=HEAD refs/heads refs/remotes refs/tags 2>/dev/null) || refs=
+  if [[ -z $refs ]]; then
+    printf 'kept worktree %s: HEAD has no retaining branch or tag\n' "$1"
+    kept=$((kept + 1))
+    return 0
+  fi
   if [[ $dry == 1 ]]; then
     printf 'would remove worktree %s\n' "$1"
     removed=$((removed + 1))
@@ -61,4 +69,4 @@ done
 # Codex groups worktrees under numbered folders that git leaves empty.
 [[ $dry == 1 ]] || /usr/bin/find "$HOME/.codex/worktrees" -mindepth 1 -maxdepth 1 -type d -empty -delete 2>/dev/null
 
-printf 'agent prune: %s removed, %s worktrees kept with local changes (age %s days)\n' "$removed" "$kept" "$age"
+printf 'agent prune: %s removed, %s worktrees kept for safety (age %s days)\n' "$removed" "$kept" "$age"

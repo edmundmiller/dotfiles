@@ -2,13 +2,13 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-// F13 (the foot pedal) owner on macOS. In a Google Meet call in Helium, each
+// F13 (the foot pedal) owner on macOS. In a Google Meet call in Chrome or Helium, each
 // press toggles Meet's own mute with Command-D. Otherwise pressing starts Hex
 // dictation and releasing stops it, as Hex's own F13 hold binding did.
 
 let f13: Int64 = 105
 let dKey: CGKeyCode = 2
-let heliumID = "net.imput.helium"
+let browserIDs = ["com.google.Chrome", "net.imput.helium"]
 let hexPath = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "/run/current-system/sw/bin/hex"
 
 // Meeting rooms only, not the landing page: meet.google.com/abc-defg-hij.
@@ -24,21 +24,26 @@ func log(_ message: String) {
 func appleScript(_ source: String) -> NSAppleEventDescriptor? {
     var error: NSDictionary?
     let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
-    if let error { log("AppleScript failed: \(error)") }
+    if let error {
+        log("AppleScript failed: \(error)")
+        return nil
+    }
     return result
 }
 
-/// (window id, tab index) of the first Meet call tab in Helium. Window indexes
+/// The browser, window id and tab index of the first Meet call. Window indexes
 /// shift as windows (such as Meet's picture-in-picture) come and go; ids don't.
-func findMeetTab() -> (Int, Int)? {
-    guard NSRunningApplication.runningApplications(withBundleIdentifier: heliumID).first != nil,
-          let result = appleScript("tell application id \"\(heliumID)\" to get {id of windows, URL of tabs of windows}"),
-          let ids = result.atIndex(1), let windows = result.atIndex(2)
-    else { return nil }
-    for w in 0..<windows.numberOfItems {
-        guard let tabs = windows.atIndex(w + 1), let id = ids.atIndex(w + 1)?.int32Value else { continue }
-        for t in 0..<tabs.numberOfItems where isMeetCall(tabs.atIndex(t + 1)?.stringValue ?? "") {
-            return (Int(id), t + 1)
+func findMeetTab() -> (browser: String, window: Int, tab: Int)? {
+    for browser in browserIDs {
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: browser).first != nil,
+              let result = appleScript("tell application id \"\(browser)\" to get {id of windows, URL of tabs of windows}"),
+              let ids = result.atIndex(1), let windows = result.atIndex(2)
+        else { continue }
+        for w in 0..<windows.numberOfItems {
+            guard let tabs = windows.atIndex(w + 1), let id = ids.atIndex(w + 1)?.int32Value else { continue }
+            for t in 0..<tabs.numberOfItems where isMeetCall(tabs.atIndex(t + 1)?.stringValue ?? "") {
+                return (browser, Int(id), t + 1)
+            }
         }
     }
     return nil
@@ -53,20 +58,25 @@ func postCommandD() {
     }
 }
 
+func isBrowserApplication(_ applicationID: String, browser: String) -> Bool {
+    applicationID == browser || (browser == "com.google.Chrome" && applicationID.hasPrefix("com.google.Chrome.app."))
+}
+
 func waitFrontmost(_ bundleID: String, timeout: TimeInterval = 1) -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
-        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleID { return true }
+        if let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+           isBrowserApplication(frontmost, browser: bundleID) { return true }
         RunLoop.current.run(until: Date().addingTimeInterval(0.02))
     }
     return false
 }
 
 /// Focus the Meet tab, send Command-D, then put the previous tab and app back.
-func toggleMeetMute(window: Int, tab: Int) {
+func toggleMeetMute(browser: String, window: Int, tab: Int) {
     let previousApp = NSWorkspace.shared.frontmostApplication
-    let previousTab = appleScript("""
-        tell application id "\(heliumID)"
+    guard let previousTab = appleScript("""
+        tell application id "\(browser)"
             set meetWindow to window id \(window)
             set previousTab to active tab index of meetWindow
             set active tab index of meetWindow to \(tab)
@@ -74,16 +84,17 @@ func toggleMeetMute(window: Int, tab: Int) {
             activate
             return previousTab
         end tell
-        """)?.int32Value ?? Int32(tab)
-    // Never send Command-D anywhere but Helium: elsewhere it bookmarks or duplicates.
-    guard waitFrontmost(heliumID) else { return log("Helium did not come forward; not sending Command-D") }
+        """)?.int32Value else { return log("Could not select the Meet tab; not sending Command-D") }
+    // Chrome's installed Meet app has its own bundle id but shares Chrome's windows.
+    // Never send Command-D to another browser or app: it bookmarks or duplicates.
+    guard waitFrontmost(browser) else { return log("\(browser) did not come forward; not sending Command-D") }
     RunLoop.current.run(until: Date().addingTimeInterval(0.08))
     postCommandD()
     RunLoop.current.run(until: Date().addingTimeInterval(0.08))
     if previousTab != Int32(tab) {
-        appleScript("tell application id \"\(heliumID)\" to set active tab index of front window to \(previousTab)")
+        appleScript("tell application id \"\(browser)\" to set active tab index of window id \(window) to \(previousTab)")
     }
-    if let previousApp, previousApp.bundleIdentifier != heliumID { previousApp.activate() }
+    if let previousApp, previousApp.bundleIdentifier != browser { previousApp.activate() }
     log("toggled Meet mute")
 }
 
@@ -97,8 +108,8 @@ func hex(_ action: String) {
 var dictating = false
 
 func pedalDown() {
-    if let (window, tab) = findMeetTab() {
-        toggleMeetMute(window: window, tab: tab)
+    if let meet = findMeetTab() {
+        toggleMeetMute(browser: meet.browser, window: meet.window, tab: meet.tab)
     } else {
         hex("start")
         dictating = true
@@ -160,6 +171,18 @@ enum PedalMeet {
         ]
         for (url, expected) in cases where isMeetCall(url) != expected {
             print("FAIL \(url): expected \(expected)"); exit(1)
+        }
+        let applications: [(String, String, Bool)] = [
+            ("com.google.Chrome", "com.google.Chrome", true),
+            ("com.google.Chrome.app.kjgfgldnnfoeklkmfkjfagphfepbbdan", "com.google.Chrome", true),
+            ("net.imput.helium", "net.imput.helium", true),
+            ("net.imput.helium", "com.google.Chrome", false),
+            ("com.google.Chrome", "net.imput.helium", false),
+            ("com.google.Chrome.app.kjgfgldnnfoeklkmfkjfagphfepbbdan", "net.imput.helium", false),
+            ("com.google.ChromeOther", "com.google.Chrome", false),
+        ]
+        for (application, browser, expected) in applications where isBrowserApplication(application, browser: browser) != expected {
+            print("FAIL \(application) as \(browser): expected \(expected)"); exit(1)
         }
         print("ok")
     }
