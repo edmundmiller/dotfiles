@@ -1,14 +1,6 @@
-import { expect, mock, test } from "bun:test";
+import { expect, test } from "bun:test";
+import "./lib/mock-tui";
 
-// Pi supplies pi-tui at runtime; this checkout has no node_modules. Plain-text
-// stand-ins are exact for the unstyled strings these tests render.
-mock.module("@earendil-works/pi-tui", () => ({
-  visibleWidth: (text: string) => [...text].length,
-  truncateToWidth: (text: string, width: number, ellipsis = "...") =>
-    [...text].length <= width
-      ? text
-      : [...text].slice(0, width - [...ellipsis].length).join("") + ellipsis,
-}));
 const { fitSegments, formatTokens, locationSegments, sessionSegments, statusLine } =
   await import("./compact-footer");
 

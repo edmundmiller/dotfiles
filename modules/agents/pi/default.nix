@@ -232,7 +232,7 @@ in
         provider = "typesafe";
         id = "jev-latest";
       };
-      description = "Host classifier selection included in Pi agent instructions. Null omits them. Credentials use Pi auth.json or provider environment variables.";
+      description = "Host classifier for Pi agent instructions and session highlights. Null disables both. Credentials use Pi auth.json or provider environment variables.";
     };
     computerUse.enable = mkOption {
       type = types.bool;
@@ -363,6 +363,7 @@ in
       {
         home.file = import ./lib/_home-files.nix {
           statusUi = cfg.statusUi.enable;
+          inherit (cfg) classifierModel;
           inherit
             builtins
             configDir

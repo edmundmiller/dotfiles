@@ -2,6 +2,7 @@
   builtins,
   configDir,
   agentCore,
+  classifierModel,
   piPkgDeps,
   piPstack,
   piThimble,
@@ -68,6 +69,13 @@ promptLinks
   ".pi/agent/extensions/compact-footer.ts".source = "${piExtensions}/compact-footer.ts";
 
   ".pi/agent/extensions/prompt-url-widget.ts".source = "${piExtensions}/prompt-url-widget.ts";
+  ".pi/agent/extensions/session-highlights.ts" = {
+    enable = classifierModel != null;
+    text = ''
+      import sessionHighlights from "${piExtensions}/session-highlights.ts";
+      export default (pi) => sessionHighlights(pi, ${builtins.toJSON classifierModel});
+    '';
+  };
   ".pi/overwatch/config.json".text = ''
     {
       "dashboard": {
