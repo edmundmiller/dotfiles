@@ -179,6 +179,10 @@ in
         };
         pi = {
           enable = true;
+          classifierModel = {
+            provider = "openrouter";
+            id = "~typesafe/jev-latest";
+          };
           roam.enable = true;
         };
         agentsview.enable = true;
