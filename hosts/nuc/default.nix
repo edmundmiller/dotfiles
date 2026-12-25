@@ -624,6 +624,7 @@ in
       };
       # Claude's CLI is a backend here; keep its existing permissions/settings.
       claude.pstack.enable = true;
+      traces.localArchive = true;
       codex.enable = true;
       opencode.enable = true;
       pi.enable = true;
