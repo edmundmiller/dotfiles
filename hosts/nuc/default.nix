@@ -796,6 +796,7 @@ in
         webuiCredentialsFile = "/run/agenix/qb-webui";
         mullvadExitNode = "us-dal-wg-707.mullvad.ts.net";
       };
+      torrential.enable = true;
       radarr = {
         enable = true;
         tailscaleService.enable = true;
