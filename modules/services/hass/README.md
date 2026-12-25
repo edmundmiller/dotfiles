@@ -128,6 +128,16 @@ date, another Repair, or an escalation to error still fails. Ordinary
 `hass-health health` stays strict unless `--expected-warning DOMAIN/ISSUE_ID@CREATED`
 is explicitly supplied. This exemption does not establish restic backup health.
 
+`expectedOffline` lists integration domains whose devices may be switched off;
+the NUC lists `brother`, the printer. Entries in that domain stay in the report
+but do not fail it while HA is retrying the connection. Setup errors still fail.
+The exemption covers every entry in the domain, and `ha-diagnostics` repeats it.
+
+Deployments do not require a healthy monitor. The workflow records the failures
+in the latest report before activation, then waits up to six minutes for a new
+report that adds none. A failure that was already there is listed but does not
+fail the run. With no recent report before activation, any failure fails it.
+
 After authorized deployment, inspect `systemctl list-timers hass-health`,
 `systemctl status hass-health.service`, and `journalctl -u hass-health.service`.
 Verify fresh successful Gatus probes and an active loopback server too. Stopping

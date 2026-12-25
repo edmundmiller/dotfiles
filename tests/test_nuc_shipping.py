@@ -350,11 +350,12 @@ class NucShippingTests(unittest.TestCase):
         setup = '''
             tailscale() {
                 # The NUC login shell reserves status. Run just the route checks.
+                [[ $3 != *" compare "* ]] || return 0
                 readonly status=0
                 curl() { echo "${!#}"; [[ ${!#} != "$FAIL_URL" ]] || return 22; }
                 eval "${3#*no production events injected.*$'\\n'}"
             }
-        '''
+        ''' + f'export RUNNER_TEMP="{self.root}"\n'
         routes = [f"http://127.0.0.1:{port}/health" for port in (8084, 8124)]
         for failed in ["", *routes]:
             with self.subTest(failed=failed):
@@ -364,6 +365,52 @@ class NucShippingTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 22 if failed else 0, result.stderr)
                 self.assertEqual(result.stdout.splitlines(), routes)
+
+    def test_ha_baseline_reaches_the_check_after_activation(self):
+        reports = self.root / "reports"
+        sudo = self.root / "sudo"
+        # Run the real helper over a fake journal, with fresh reports for each call.
+        sudo.write_text(f"#!{sys.executable}\n" + textwrap.dedent(f'''
+            import datetime, json, os, subprocess, sys
+            assert sys.argv[1:6] == ["-n", "uv", "run", "--no-project", "python"]
+            future = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=1)).isoformat()
+            failures = [dict(domain="roomba", entry_id=name, state="setup_retry") for name in os.environ["DOWN"].split()]
+            open({str(reports)!r}, "w").write(json.dumps(dict(observed_at=future, checks=dict(
+                integrations=dict(status="unhealthy", failures=failures)))))
+            source = sys.stdin.read().replace("COMPARE_TIMEOUT = 360", "COMPARE_TIMEOUT = 0")
+            sys.exit(subprocess.run([sys.executable, *sys.argv[6:]], input=source, text=True).returncode)
+        '''))
+        sudo.chmod(0o755)
+        journalctl = self.root / "journalctl"
+        journalctl.write_text(f"#!/bin/sh\ncat {reports}\n")
+        journalctl.chmod(0o755)
+        setup = f'''
+            hostname() {{ echo nuc; }}
+            tailscale() {{
+                if [[ $3 == *"python - "* ]]; then bash -c "$3"; return; fi
+                printf 'gatus:8084 HTTP %s\\nha-monitor:8124 HTTP %s\\n' $PROBES
+                [[ $PROBES == "200 200" ]] || return 22
+            }}
+            export -f hostname tailscale
+            export RUNNER_TEMP="{self.root}"
+        '''
+        check = "Verify HA-runtime email receiver after activation"
+        self.env.update(DOWN="a", PROBES="200 503")
+        self.assertEqual(self.workflow_shell(check, setup=setup).returncode, 1)
+        result = self.workflow_shell("Record HA failures that predate activation", setup=setup)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for down, probes, code in (
+            ("a", "200 503", 0),
+            ("a b", "200 503", 1),
+            # A green answer can predate activation, so it still needs a new report.
+            ("a b", "200 200", 1),
+            ("a", "503 503", 22),
+            ("a", "200 000", 22),
+        ):
+            with self.subTest(down=down, probes=probes):
+                self.env.update(DOWN=down, PROBES=probes)
+                result = self.workflow_shell(check, setup=setup)
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
 
     def test_incident_lookback_is_bounded_before_host_access(self):
         sudo = self.root / "sudo"
@@ -857,6 +904,7 @@ gh() {
                     re.findall(r"--expected-warning\s+(\S+)", command),
                     ["backup/automatic_backup_failed@2026-04-17T04:28:36.370422+00:00"],
                 )
+                self.assertEqual(re.findall(r"--expected-offline\s+(\S+)", command), ["brother"])
                 self.assertEqual("--pura-area living_room" in command, bool(pura_args))
 
     def test_read_only_diagnostics_follow_materialized_token_rename(self):

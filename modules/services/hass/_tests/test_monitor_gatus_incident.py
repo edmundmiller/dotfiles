@@ -1,5 +1,6 @@
 """Exercise the incident CLI with synthetic journal evidence, without host access."""
 
+import base64
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime, timedelta
 import importlib.util
@@ -372,6 +373,78 @@ class IncidentContractTest(unittest.TestCase):
                 else:
                     self.assertEqual(report["datagrams_received"], 128 if error is None else 0)
                     self.assertEqual(report["response_limit_reached"], error is None)
+
+    def deployment_check(self, before, after):
+        """Run baseline and compare over a fake journal; each wait lets one report arrive."""
+        journal, clock = [], [NOW]
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return clock[0]
+
+        def add(checks):
+            journal.append(json.dumps({"schema_version": 1, "observed_at": clock[0].isoformat(), "checks": {
+                name: {"status": "unhealthy" if isinstance(value, list) else value,
+                       **({"failures": value} if isinstance(value, list) else {})}
+                for name, value in checks.items()}}))
+
+        def invoke(*args):
+            output = io.StringIO()
+            with patch.object(sys, "argv", [str(SOURCE), *args]), redirect_stdout(output):
+                code = MONITOR.main()
+            return code, output.getvalue()
+
+        pending = iter(after)
+
+        def sleep(_seconds):
+            clock[0] += timedelta(minutes=2)
+            if (checks := next(pending, None)) is not None:
+                add(checks)
+
+        with patch.object(MONITOR, "datetime", Clock), \
+                patch.object(MONITOR.time, "sleep", side_effect=sleep), \
+                patch.object(MONITOR.time, "monotonic", side_effect=lambda: clock[0].timestamp()), \
+                patch.object(MONITOR.subprocess, "run", side_effect=lambda argv, **_: subprocess.CompletedProcess(
+                    argv, 0, stdout="Starting check\n" + "\n".join(journal))):
+            if before is not None:
+                add(before)
+            clock[0] += timedelta(seconds=30)
+            code, saved = invoke("baseline")
+            self.assertEqual(code, 0)
+            clock[0] += timedelta(seconds=30)
+            code, result = invoke("compare", "--baseline", base64.b64encode(saved.encode()).decode())
+        return code, json.loads(result)
+
+    def test_deployment_check_fails_only_on_failures_absent_before_activation(self):
+        def entry(name, state="setup_retry"):
+            return {"domain": "roomba", "entry_id": name, "state": state}
+
+        def script(name):
+            return {"domain": "script", "item_id": name, "run_id": "differs"}
+
+        offline = {"integrations": [entry("a")]}
+        for name, before, after, new in (
+            ("already failing", offline, [offline], None),
+            ("mid-retry before", {"integrations": [entry("a", "setup_in_progress")]}, [offline], None),
+            ("recovered", offline, [{"integrations": "healthy"}], None),
+            ("settles after restart", offline, [{"integrations": [entry("a"), entry("b")]}, offline], None),
+            ("second device of the same kind", offline, [{"integrations": [entry("a"), entry("b")]}] * 9,
+             ["integrations:roomba/b:setup_retry"]),
+            ("offline device now broken", offline, [{"integrations": [entry("a", "setup_error")]}] * 9,
+             ["integrations:roomba/a:setup_error"]),
+            ("another script", {"recent_traces": [script("old")]},
+             [{"recent_traces": [script("old"), script("new")]}] * 9, ["recent_traces:script/new"]),
+            ("check without a failure list", offline, [offline | {"version": "unhealthy"}] * 9, ["version:unhealthy"]),
+            ("unreadable check", offline, [offline | {"repairs": "unknown"}] * 9, ["repairs:unknown"]),
+            ("no baseline", None, [offline] * 9, ["integrations:roomba/a:setup_retry"]),
+            # The report from before activation must not count as evidence.
+            ("no new report", offline, [], []),
+        ):
+            with self.subTest(name):
+                code, result = self.deployment_check(before, after)
+                self.assertEqual(code, 0 if new is None else 1, result)
+                self.assertEqual(result["new_failures"], new or [])
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 """Publish local HA monitor status and inspect Gatus without exporting HA contents."""
 
 import argparse
+import base64
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -21,6 +22,8 @@ READY = Path("/var/lib/hass-health/nuc-ha-runtime-gatus.ready")
 STATUS = Path("/run/hass-health/status.json")
 ENDPOINT = "/api/v1/endpoints/smart-home_home-assistant-runtime/statuses?pageSize=1500"
 MAX_AGE = 300
+# The checker runs every two minutes, so this covers at least two runs.
+COMPARE_TIMEOUT = 360
 CRITICAL_ENTITIES = {
     "climate.main_floor", "climate.master_suite", "script.goodnight",
     "script.good_morning", "script.get_ready_for_bed",
@@ -43,6 +46,65 @@ def read_status(path):
         }
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {"status": "unknown", "fresh": False, "sampled_at": None}
+
+
+def report_failures(report):
+    """Stable names for each failure, so two reports can be compared."""
+    names = {
+        # HA alternates between these two states while a device is unreachable.
+        "integrations": lambda item: f"{item['domain']}/{item['entry_id']}:"
+            + ("setup_retry" if item["state"] == "setup_in_progress" else item["state"]),
+        "repairs": lambda item: f"{item['domain']}/{item['issue_id']}:{item['severity']}",
+        "critical_entities": lambda item: item["entity_id"],
+        "recent_traces": lambda item: f"{item['domain']}/{item['item_id']}",
+    }
+    failures = set()
+    for check, result in report["checks"].items():
+        if result["status"] == "healthy":
+            continue
+        if result.get("failures"):
+            failures.update(f"{check}:{names[check](item)}" for item in result["failures"])
+        else:
+            failures.add(f"{check}:{result['status']}")
+    return sorted(failures)
+
+
+def latest_report(since):
+    journal = subprocess.run(
+        ["journalctl", "-u", "hass-health.service", "--since", since.isoformat(), "-o", "cat", "--no-pager"],
+        check=True, capture_output=True, text=True, timeout=20,
+    )
+    reports = [json.loads(line) for line in journal.stdout.splitlines() if line.startswith("{")]
+    reports = [item for item in reports if "checks" in item and timestamp(item["observed_at"]) >= since]
+    return max(reports, key=lambda item: timestamp(item["observed_at"]), default=None)
+
+
+def baseline(_args):
+    """Record what already fails. Without a recent report, assume nothing does."""
+    report = latest_report(datetime.now(UTC) - timedelta(seconds=MAX_AGE))
+    return {
+        "observed_at": report["observed_at"] if report else None,
+        "failures": report_failures(report) if report else [],
+    }
+
+
+def compare(args):
+    """Wait for a report newer than this call that has no failure absent from the baseline."""
+    known = set(json.loads(base64.b64decode(args.baseline))["failures"]) if args.baseline else set()
+    since = datetime.now(UTC)
+    deadline = time.monotonic() + COMPARE_TIMEOUT
+    while True:
+        report = latest_report(since)
+        failures = set(report_failures(report)) if report else set()
+        result = {
+            "observed_at": report["observed_at"] if report else None,
+            "new_failures": sorted(failures - known),
+            "existing_failures": sorted(failures & known),
+        }
+        result["passed"] = report is not None and not result["new_failures"]
+        if result["passed"] or time.monotonic() >= deadline:
+            return result
+        time.sleep(10)
 
 
 def publish(args):
@@ -634,7 +696,7 @@ def inspect(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("setup", "status", "incident", "roomba-discovery", "publish", "serve"))
+    parser.add_argument("action", choices=("setup", "status", "incident", "roomba-discovery", "publish", "serve", "baseline", "compare"))
     parser.add_argument("--gatus-url", default="http://127.0.0.1:8084")
     parser.add_argument("--token-file", type=Path, default=Path("/run/agenix/ha-service-token"))
     parser.add_argument("--ready-file", type=Path, default=READY)
@@ -642,6 +704,7 @@ def main():
     parser.add_argument("--port", type=int, default=8124)
     parser.add_argument("--since-hours", type=int, choices=range(1, 49), default=2)
     parser.add_argument("--require-live", action="store_true")
+    parser.add_argument("--baseline", default="", help="compare only. Base64 output of an earlier baseline run; empty accepts no failures.")
     args = parser.parse_args()
     if args.action != "incident" and args.since_hours > 24:
         parser.error("--since-hours above 24 is only supported for incident")
@@ -653,9 +716,13 @@ def main():
             result = incident_diagnostics(args.since_hours)
         elif args.action == "roomba-discovery":
             result = roomba_discovery()
+        elif args.action in ("baseline", "compare"):
+            result = baseline(args) if args.action == "baseline" else compare(args)
         else:
             result = publish(args) if args.action == "publish" else inspect(args)
         print(json.dumps(result, sort_keys=True))
+        if args.action == "compare":
+            return 0 if result["passed"] else 1
         if args.require_live:
             cutoff = datetime.now(UTC) - timedelta(minutes=5)
             return 0 if (

@@ -736,6 +736,7 @@ Local CLI fixtures cover failure-to-issue creation, label-at-open, repeated atte
 - activation,
 - provenance readback,
 - HA-runtime email receiver checks,
+- no HA monitor failure that was absent before activation,
 - changed-unit health.
 
 CI requires `hey check --platform hosts-vm` for host, shared Nix and validation

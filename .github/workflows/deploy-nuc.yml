@@ -484,6 +484,19 @@ jobs:
             uname -a
             exec sudo -n uv run --no-project python - setup
           ' < modules/services/hass/monitor-gatus.py
+      - name: Record HA failures that predate activation
+        if: steps.revision.outputs.operation == 'deploy' || steps.revision.outputs.operation == 'repair-after' || inputs.operation == 'rollout'
+        # Without a baseline, the check after activation accepts no failures.
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2016
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net '
+            set -eu
+            test "$(hostname)" = nuc
+            exec sudo -n uv run --no-project python - baseline
+          ' < modules/services/hass/monitor-gatus.py | tee "$RUNNER_TEMP/ha-baseline.json"
       - name: Read the active NUC generation before rollout
         id: before
         if: inputs.operation == 'rollout'
@@ -628,6 +641,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          remote=0
           # Read only service metadata, a credential-free allowlist and queue health.
           # Do not send synthetic production events or inspect live SQLite files.
           # shellcheck disable=SC2016
@@ -651,7 +665,23 @@ jobs:
             curl -fsS --max-time 5 -o /dev/null -w "gatus:8084 HTTP %{http_code}\n" http://127.0.0.1:8084/health || probe_rc=$?
             curl -fsS --max-time 5 -o /dev/null -w "ha-monitor:8124 HTTP %{http_code}\n" http://127.0.0.1:8124/health || probe_rc=$?
             exit "$probe_rc"
-          '
+          ' | tee "$RUNNER_TEMP/ha-probes.log" || remote=$?
+          # The probe lines above are matched verbatim by scripts/nuc_repair.py and
+          # Family Ops, so judge a 503 here. They run last: if both answered,
+          # every earlier check passed.
+          if ((remote)) && ! { grep -qx 'gatus:8084 HTTP 200' "$RUNNER_TEMP/ha-probes.log" &&
+              grep -qx 'ha-monitor:8124 HTTP 503' "$RUNNER_TEMP/ha-probes.log"; }; then
+            exit "$remote"
+          fi
+          # Fail only on HA failures that are absent from the baseline. Base64 is
+          # safe to place in the remote command.
+          baseline=
+          if [[ -s "$RUNNER_TEMP/ha-baseline.json" ]]; then baseline=$(base64 -w0 "$RUNNER_TEMP/ha-baseline.json"); fi
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "
+            set -eu
+            test \"\$(hostname)\" = nuc
+            exec sudo -n uv run --no-project python - compare --baseline '$baseline'
+          " < modules/services/hass/monitor-gatus.py
       - name: Verify HA-runtime Notion receiver after activation
         id: notion-health
         if: steps.revision.outputs.operation == 'deploy' || inputs.operation == 'ha-reload' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
@@ -1462,6 +1492,7 @@ jobs:
             exec sudo -n uv run --no-project --script - health \
               --url http://127.0.0.1:8123 --token-file "$token_file" \
               --expected-warning backup/automatic_backup_failed@2026-04-17T04:28:36.370422+00:00 \
+              --expected-offline brother \
               --expected-version 2026.12.2 --entity climate.main_floor --entity climate.master_suite \
               --entity script.goodnight --entity script.good_morning --entity script.get_ready_for_bed --failure-details '"$PURA_TARGET_ARGS"' --json
           ' < modules/services/hass/hass-health.py > "$RUNNER_TEMP/ha-health.json" || result=$?
