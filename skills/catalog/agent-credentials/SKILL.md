@@ -32,17 +32,21 @@ and keep the loud ones gated behind Edmund's approval.
   Prove it with `ssh -vT -o BatchMode=yes HOST` and read `Server accepts key`.
 - `BatchMode=yes` does not suppress 1Password approval. A loud path stays loud.
 
-## Secrets: a run `.env`, made at the start
+## Secrets: load once at launch
 
 1. At the start of a run, while Edmund is present and 1Password is unlocked,
    write the secrets the run needs to a `.env`:
    `umask 077; op inject -i .env.tpl -o .env` or `op read` per value. Prefer a
    path outside the repo, or confirm it is gitignored.
-2. During the run, read only that `.env`. Frontier's `mise run bench` skips
-   1Password when `FRONTIER_BENCH_SECRETS=1` and the keys are in the shell.
-3. When the run ends, delete the `.env`.
+   If policy blocks the file, set only the required environment variables to
+   `op://` references and use `op run -- <launcher>` to resolve them in the
+   child process. Never put secret values on the command line.
+2. During the run, use only the prepared file or process environment. For
+   Frontier, set `FRONTIER_BENCH_SECRETS=1` when passing the keys through the
+   environment so `mise run bench` skips a second 1Password lookup.
+3. When the run ends, delete the run file if you created one.
 
-Mid-run, `op` is a loud path. When a value is missing from `.env`, stop that
+Mid-run, `op` is a loud path. When a value is missing, stop that
 step and report the variable name. Retrying `op signin` from an agent shell
 does not help.
 
@@ -59,8 +63,10 @@ it; do not read it mid-run.
   `OP_ACCOUNT=seqera.1password.eu`.
 - "RequestDelegatedSession: cannot setup session" means the app refused. Grep
   `~/Library/Group Containers/2BUA8C4S2C.com.1password/Library/Application Support/1Password/Data/logs`
-  for `NoRefreshOrReauthAvailable`: the Seqera SSO session expired, and only
-  Edmund re-signing in to Seqera with SSO in the app fixes it.
+  for `NoRefreshOrReauthAvailable`. Ask Edmund to sign back into Seqera via
+  SSO in the app. If the error persists, ask him to fully quit and reopen
+  1Password. Confirm the required vaults with the read above before retrying
+  the launcher.
 - "you do not have the right permissions to perform this action: performing an
   Environment operation" is an access grant, not a sign-in problem.
 
