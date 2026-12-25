@@ -406,7 +406,9 @@ class NucShippingTests(unittest.TestCase):
             import datetime, json, os, subprocess, sys
             assert sys.argv[1:6] == ["-n", "uv", "run", "--no-project", "python"]
             future = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=1)).isoformat()
-            failures = [dict(domain="roomba", entry_id=name, state="setup_retry") for name in os.environ["DOWN"].split()]
+            # DOWN lists entries as name or name:state; a bare name is an unreachable device.
+            failures = [dict(domain="roomba", entry_id=item.split(":")[0],
+                             state=(item.split(":") + ["setup_retry"])[1]) for item in os.environ["DOWN"].split()]
             open({str(reports)!r}, "w").write(json.dumps(dict(observed_at=future, checks=dict(
                 integrations=dict(status="unhealthy", failures=failures)))))
             source = sys.stdin.read().replace("COMPARE_TIMEOUT = 360", "COMPARE_TIMEOUT = 0")
@@ -427,15 +429,23 @@ class NucShippingTests(unittest.TestCase):
             export RUNNER_TEMP="{self.root}"
         '''
         check = "Verify HA-runtime email receiver after activation"
-        self.env.update(DOWN="a", PROBES="200 503")
-        self.assertEqual(self.workflow_shell(check, setup=setup).returncode, 1)
+        # Without a baseline, an unreachable device only warns; a broken setup fails.
+        for down, code in (("a", 0), ("a:setup_error", 1)):
+            with self.subTest(baseline=False, down=down):
+                self.env.update(DOWN=down, PROBES="200 503")
+                result = self.workflow_shell(check, setup=setup)
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        self.env.update(DOWN="a:setup_error", PROBES="200 503")
         result = self.workflow_shell("Record HA failures that predate activation", setup=setup)
         self.assertEqual(result.returncode, 0, result.stderr)
         for down, probes, code in (
-            ("a", "200 503", 0),
-            ("a b", "200 503", 1),
+            ("a:setup_error", "200 503", 0),
+            # Offline devices warn even when they drop off during the deploy.
+            ("a:setup_error b c", "200 503", 0),
+            ("a:setup_error b:setup_error", "200 503", 1),
             # A green answer can predate activation, so it still needs a new report.
-            ("a b", "200 200", 1),
+            ("a:setup_error b:setup_error", "200 200", 1),
+            # Home Assistant or its monitor not answering fails before any comparison.
             ("a", "503 503", 22),
             ("a", "200 000", 22),
         ):

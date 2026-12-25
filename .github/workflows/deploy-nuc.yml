@@ -737,13 +737,23 @@ jobs:
           set -eu
           test "$(hostname)" = nuc
           since_us=$(awk -v s="${SINCE:-0}" 'BEGIN { printf "%.0f", s * 1000000 }')
-          units=$(systemctl list-units --type=service --all --no-legend --plain | awk '{print $1}')
-          changed=$(systemctl show -p Id -p ActiveState -p SubState -p Result -p StateChangeTimestampMonotonic $units |
-            awk -v since="$since_us" 'BEGIN { RS=""; FS="\n" } {
-              delete f; for (i = 1; i <= NF; i++) { split($i, kv, "="); f[kv[1]] = substr($i, length(kv[1]) + 2) }
-              if (f["StateChangeTimestampMonotonic"] + 0 > since + 0)
-                printf "{\"Id\":\"%s\",\"ActiveState\":\"%s\",\"SubState\":\"%s\",\"Result\":\"%s\"}\n", f["Id"], f["ActiveState"], f["SubState"], f["Result"]
-            }' | jq -s .)
+          read_changed() {
+            units=$(systemctl list-units --type=service --all --no-legend --plain | awk '{print $1}')
+            # shellcheck disable=SC2086
+            systemctl show -p Id -p ActiveState -p SubState -p Result -p StateChangeTimestampMonotonic $units |
+              awk -v since="$since_us" 'BEGIN { RS=""; FS="\n" } {
+                delete f; for (i = 1; i <= NF; i++) { split($i, kv, "="); f[kv[1]] = substr($i, length(kv[1]) + 2) }
+                if (f["StateChangeTimestampMonotonic"] + 0 > since + 0)
+                  printf "{\"Id\":\"%s\",\"ActiveState\":\"%s\",\"SubState\":\"%s\",\"Result\":\"%s\"}\n", f["Id"], f["ActiveState"], f["SubState"], f["Result"]
+              }' | jq -s .
+          }
+          # A timer's oneshot that happens to be running reads as activating. Let
+          # transitional units settle for up to 90 seconds; one still stuck is recorded.
+          for _attempt in $(seq 1 18); do
+            changed=$(read_changed)
+            jq -e 'any(.[]; .ActiveState | IN("activating", "deactivating", "reloading"))' <<<"$changed" >/dev/null || break
+            sleep 5
+          done
           failed=$(systemctl list-units --failed --no-legend --plain | awk '{print $1}' | jq -R . | jq -s .)
           jq -n --arg revision "$(nixos-version --configuration-revision || true)" \
             --arg current "$(readlink -f /run/current-system)" --arg booted "$(readlink -f /run/booted-system)" \
