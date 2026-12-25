@@ -655,6 +655,8 @@ in
           tokenFile = config.age.secrets.ha-service-token.path;
           # Retain this existing notice, but alert on new or escalated Repairs.
           expectedWarnings = [ "backup/automatic_backup_failed@2026-04-17T04:28:36.370422+00:00" ];
+          # The printer is switched off on purpose.
+          expectedOffline = [ "brother" ];
         };
         homebridge.enable = true;
         # ciao includes every interface address in one unsplittable probe.

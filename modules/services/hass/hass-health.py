@@ -207,7 +207,14 @@ def health(ha, args, now):
                 if reason_codes:
                     summary["failure_reason_codes"] = reason_codes
             entries.append(summary)
-        failures = [entry for entry in entries if entry["state"] != "loaded"]
+        # Only an unreachable device is expected. HA briefly reports setup_in_progress
+        # on every retry. Broken setup, credentials or migrations still fail.
+        failures = [
+            entry for entry in entries
+            if entry["state"] != "loaded"
+            and not (entry["domain"] in args.expected_offline
+                     and entry["state"] in ("setup_retry", "setup_in_progress"))
+        ]
         return check(
             "unhealthy" if failures else "healthy", entries=entries, failures=failures
         )
@@ -580,6 +587,13 @@ def parser():
         default=[],
         metavar="DOMAIN/ISSUE_ID@CREATED",
         help="Report this exact dated Repair warning without failing; repeat as needed. Errors always fail.",
+    )
+    status.add_argument(
+        "--expected-offline",
+        action="append",
+        default=[],
+        metavar="DOMAIN",
+        help="Report this integration's unreachable entries without failing; repeat as needed. Other setup errors always fail.",
     )
     status.add_argument("--since-hours", type=positive_number, default=24)
     status.add_argument(

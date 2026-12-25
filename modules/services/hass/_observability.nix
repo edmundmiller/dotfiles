@@ -22,6 +22,8 @@ in
     enable = lib.my.mkBoolOpt false;
     tokenFile = lib.my.mkOpt lib.types.str "";
     expectedWarnings = lib.my.mkOpt (lib.types.listOf lib.types.str) [ ];
+    # Integration domains whose devices may be switched off.
+    expectedOffline = lib.my.mkOpt (lib.types.listOf lib.types.str) [ ];
   }
   // lib.my.mkRegistry {
     gatus = {
@@ -74,6 +76,10 @@ in
                   "--expected-warning"
                   warning
                 ]) cfg.expectedWarnings
+                ++ lib.concatMap (domain: [
+                  "--expected-offline"
+                  domain
+                ]) cfg.expectedOffline
               )}
           '';
           # Capture timeout/signal failures too, without publishing HA contents.

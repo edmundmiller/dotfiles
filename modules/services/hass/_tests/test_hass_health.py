@@ -431,6 +431,24 @@ class HassHealthTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(report["checks"]["repairs"]["status"], "unknown")
 
+    def test_expected_offline_covers_only_unreachable_entries_of_that_domain(self):
+        entry = self.responses["config_entries/get"][0]
+        for state, domain, expected in (
+            ("setup_retry", "test", 0),
+            ("setup_in_progress", "test", 0),
+            ("setup_error", "test", 1),
+            ("migration_error", "test", 1),
+            ("not_loaded", "test", 1),
+            ("setup_retry", "other", 1),
+        ):
+            with self.subTest(state=state, domain=domain):
+                entry.update(state=state, domain=domain)
+                code, report = self.health("--expected-offline", "test")
+                self.assertEqual(code, expected)
+                self.assertEqual(report["checks"]["integrations"]["entries"][0]["state"], state)
+        entry.update(state="setup_retry", domain="test")
+        self.assertEqual(self.health()[0], 1, "Diagnostics must stay strict by default")
+
     def test_ignored_integrations_are_excluded_but_enabled_unloaded_entries_fail(self):
         self.responses["config_entries/get"].append(
             {
