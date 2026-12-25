@@ -96,10 +96,15 @@ def compare(args):
     while True:
         report = latest_report(since)
         failures = set(report_failures(report)) if report else set()
+        # An unreachable device is ordinary household churn, not a broken deploy,
+        # even when it drops off mid-rollout or no baseline exists. HA itself, broken
+        # setups, Repairs, critical entities and script errors still count.
+        unreachable = {name for name in failures if name.startswith("integrations:") and name.endswith(":setup_retry")}
         result = {
             "observed_at": report["observed_at"] if report else None,
-            "new_failures": sorted(failures - known),
-            "existing_failures": sorted(failures & known),
+            "new_failures": sorted(failures - known - unreachable),
+            "existing_failures": sorted((failures & known) - unreachable),
+            "unreachable_devices": sorted(unreachable),
         }
         result["passed"] = report is not None and not result["new_failures"]
         if result["passed"] or time.monotonic() >= deadline:
