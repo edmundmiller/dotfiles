@@ -26,6 +26,16 @@ let
     torrent_interface: tailscale0
     public_address: http://${cfg.hostName}:${toString port}
   '';
+  prowlarr = config.modules.services.prowlarr.enable;
+  # Indexers in config.yaml name PROWLARR_API_KEY with api_key_env, so the key
+  # stays in Prowlarr's own config instead of argv or torrential's config.
+  engine = pkgs.writeShellScript "torrential-engine" ''
+    if [ -r "$CREDENTIALS_DIRECTORY/prowlarr" ]; then
+      PROWLARR_API_KEY=$(${pkgs.gnused}/bin/sed -nE 's:.*<ApiKey>([^<]*)</ApiKey>.*:\1:p' "$CREDENTIALS_DIRECTORY/prowlarr")
+      export PROWLARR_API_KEY
+    fi
+    exec ${getExe pkgs.my.torrential} engine run --server
+  '';
   # Pair a phone or browser from the NUC: `sudo torrential-pair`.
   pair = pkgs.writeShellApplication {
     name = "torrential-pair";
@@ -56,6 +66,9 @@ in
 
       # Same UID as qBittorrent, so the qb-egress nftables rule confines every
       # torrential socket to lo and the Mullvad-routed tailscale0.
+      containers.qb.bindMounts = mkIf prowlarr {
+        "/run/prowlarr-config.xml".hostPath = "/var/lib/private/prowlarr/config.xml";
+      };
       containers.qb.config = {
         systemd.tmpfiles.rules = [
           "d ${downloads} 0775 qbittorrent ${mediaGroup} -"
@@ -87,7 +100,8 @@ in
               '.mullvad_exit_ip == true' >/dev/null
           '';
           serviceConfig = {
-            ExecStart = "${getExe pkgs.my.torrential} engine run --server";
+            ExecStart = engine;
+            LoadCredential = mkIf prowlarr [ "prowlarr:/run/prowlarr-config.xml" ];
             User = "qbittorrent";
             Group = mediaGroup;
             StateDirectory = "torrential";

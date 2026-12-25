@@ -113,6 +113,10 @@ in
                   chain output {
                     type filter hook output priority -10; policy accept;
                     meta skuid ${toString mediaUid} oifname { "lo", "tailscale0" } accept
+                    ${optionalString config.modules.services.prowlarr.enable ''
+                      # Indexer searches only: the host's Prowlarr over the private container link.
+                      meta skuid ${toString mediaUid} oifname "eth0" ip daddr 192.168.150.1 tcp dport 9696 accept
+                    ''}
                     meta skuid ${toString mediaUid} counter reject
                   }
                 '';
