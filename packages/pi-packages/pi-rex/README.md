@@ -104,7 +104,10 @@ opts the current Pi session in. Pi must discover and choose targets explicitly.
 Only an explicit fork moves focus. The extension does not rename sessions. It instructs Pi to save
 full IDs for created panes, run temporary commands as the pane's own program,
 and close temporary panes it created once it has handled their results. Pi
-never closes panes it did not create, persistent servers or interactive agents.
+never closes panes, tabs or sessions it did not create unless asked, nor
+persistent servers or interactive agents. It ends a session only with
+`rex kill session:ID`; the permission policy refuses a kill that starts with
+a label or carries a variable or block ID.
 These are agent instructions, not an ownership-enforcement mechanism.
 
 ## Fork into a split or tab

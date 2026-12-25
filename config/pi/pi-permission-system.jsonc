@@ -100,6 +100,14 @@
       "*rex kill *": "deny",
       "*rex session kill *": "deny",
       "*rex -S * kill *": "deny",
+      // Session cleanup: only literal session: IDs. Nix sorts these keys before Pi reads
+      // them and the last match wins, so each exception must sort after the rule it overrides.
+      "rex kill session:*": "allow",
+      "rex kill session:*$*": "deny",
+      "rex kill session:*block:*": "deny",
+      "rex session kill session:*": "allow",
+      "rex session kill session:*$*": "deny",
+      "rex session kill session:*block:*": "deny",
       // Seqera Terraform freeze (2026-12-09): no provider/module upgrades.
       "*terraform*init*-upgrade*": "deny",
       "*tofu*init*-upgrade*": "deny",

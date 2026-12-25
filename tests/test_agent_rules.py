@@ -343,6 +343,29 @@ class RexSessionKillTests(unittest.TestCase):
                 self.assertFalse(probe.claude_denies(command))
                 self.assertFalse(probe.pi_denies(command))
 
+    def test_pi_kills_only_literal_session_ids(self):
+        # Pi takes the last matching rule, and Nix's toJSON sorts the keys it deploys.
+        def decision(command):
+            result = None
+            for pattern, action in sorted(TerraformFreezeTests.pi_bash_rules().items()):
+                if OnePasswordSessionProbeTests.glob_matches(pattern, command):
+                    result = action
+            return result
+
+        for command in ("rex kill session:01a251c0-177b-763d-bd19-64030bb17836", "rex session kill session:abc session:def"):
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "allow")
+        for command in self.KILLS + (
+            "rex kill session:abc block:def",
+            "rex session kill session:abc block:def",
+            "rex kill session:abc $other",
+            'rex kill "$s"',
+            "rex kill block:def",
+            "rex -S devbox kill session:abc",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "deny")
+
     @unittest.skipUnless(shutil.which("codex"), "codex CLI required")
     def test_codex_execpolicy_forbids_rex_kill(self):
         rules = []
