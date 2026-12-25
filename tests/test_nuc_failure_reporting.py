@@ -100,6 +100,7 @@ class FailureReportingTests(unittest.TestCase):
             [sys.executable, str(ROOT / "scripts/report_nuc_failure.py")],
             env=os.environ | {"PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}",
                               "REPORT_FIXTURE": str(self.root / "state.json"),
+                              "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "2",
                               "GITHUB_EVENT_PATH": str(self.root / "event.json"),
                               "GITHUB_STEP_SUMMARY": str(self.root / "summary")},
             capture_output=True, text=True, timeout=20,
@@ -127,6 +128,27 @@ class FailureReportingTests(unittest.TestCase):
         self.assertEqual(issue["labels"], ["nuc-deploy-failure"])
         for value in (SHA, "42/attempts/2", "Verify HA-runtime email receiver", "Host state is unverified"):
             self.assertIn(value, issue["body"])
+
+    def test_rollout_reports_before_completion_and_fallback_does_not_duplicate(self):
+        source = self.event.pop("workflow_run")
+        self.state["run"].update(status="in_progress", conclusion=None)
+        self.state["jobs"][0]["conclusion"] = "success"
+        self.run_reporter(success=False)
+        self.assertEqual(self.state["issues"], [])
+        self.state["jobs"][0]["conclusion"] = "failure"
+        self.busy_report()
+        self.state["jobs"][0]["steps"][0]["name"] = "Verify HA-runtime email receiver after activation"
+        self.state["report"].update(outcome="activated_unhealthy", healthReason="ha_down",
+                                    unhealthyChangedUnits=[{"Id": "worker.service"}, {"Id": "@PRIVATE.service"}])
+        self.assertEqual(self.run_reporter()["outcome"], "new_issue")
+        body = self.state["issues"][0]["body"]
+        self.assertIn("Home Assistant was inactive", body)
+        self.assertIn("worker.service", body)
+        self.assertNotIn("PRIVATE", body)
+        self.event["workflow_run"] = source
+        self.state["run"].update(status="completed", conclusion="failure")
+        self.assertEqual(self.run_reporter()["outcome"], "existing_issue")
+        self.assertEqual(self.state["comments"], [])
 
     def test_same_failure_reuses_open_issue_and_deduplicates_each_attempt(self):
         self.run_reporter()

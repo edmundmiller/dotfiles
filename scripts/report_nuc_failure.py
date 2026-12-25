@@ -65,15 +65,60 @@ def text(value):
     return html.escape(str(value).replace("\n", " ")).replace("@", "&#64;").replace("`", "&#96;")
 
 
+def failure_reasons(report, failed):
+    # Artifacts are untrusted. Never interpolate free-form monitor output or logs.
+    reason = {
+        "ha_down": "Home Assistant was inactive or its HTTP manifest did not respond successfully.",
+        "monitor_down": "Gatus responded but the HA monitor probe failed.",
+        "gatus_down": "Gatus did not return HTTP 200.",
+        "preflight": "The remote service or email receiver check failed before both probes completed.",
+        "no_report": "The HA monitor produced no fresh report after activation.",
+        "new_failures": "The HA monitor found new failures beyond unreachable devices.",
+        "compare_failed": "The HA baseline comparison could not complete.",
+    }.get(str(report.get("healthReason")))
+    if reason:
+        yield reason
+    units = report.get("unhealthyChangedUnits")
+    if isinstance(units, list):
+        for unit in units[:10]:
+            if isinstance(unit, dict) and re.fullmatch(r"[\w.-]{1,128}\.service", str(unit.get("Id"))):
+                yield f"Changed service `{unit['Id']}` did not reach a healthy state."
+    outcome = {
+        "not_activated": "The previous generation was still active after the activation attempt.",
+        "unknown": "Readback could not confirm the target or previous generation.",
+        "unknown_active": "The active configuration revision was unreadable.",
+        "blocked": "An earlier rollout left the host state unknown.",
+        "diverged": "The active revision was outside the eligible main history.",
+        "selection_failed": "The controller produced no usable target selection.",
+    }.get(str(report.get("outcome")))
+    if outcome:
+        yield outcome
+    for step in failed:
+        if step["name"] == "Request one rollout when current main is unevaluated":
+            yield "Controller dispatch failed before it could confirm a rollout request."
+        elif step["name"] == ACTIVATE:
+            yield "Target CI verification, build or activation failed."
+        elif step["name"] == CLASSIFY:
+            yield "The controller could not classify the deployment or write its report."
+        elif step["name"] == "Verify HA-runtime Notion receiver after activation":
+            yield "The Notion receiver, delivery queue or read-only schema check failed."
+
+
 def report_failure(event):
-    source = event["workflow_run"]
     if event["repository"]["full_name"] != REPOSITORY:
         return {"outcome": "ignored"}
+    direct = "workflow_run" not in event
+    source = ({"id": int(os.environ["GITHUB_RUN_ID"]), "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"])}
+              if direct else event["workflow_run"])
     run = github(f"actions/runs/{int(source['id'])}")
     if (run["path"] not in WORKFLOWS or run["head_branch"] != "main"
             or run["head_repository"]["full_name"] != REPOSITORY
-            or run["status"] != "completed" or run["conclusion"] not in FAILURES
             or run["run_attempt"] != source["run_attempt"]):
+        return {"outcome": "ignored"}
+    if direct:
+        if run["path"] != ".github/workflows/deploy-nuc.yml" or run["status"] != "in_progress":
+            return {"outcome": "ignored"}
+    elif run["status"] != "completed" or run["conclusion"] not in FAILURES:
         return {"outcome": "ignored"}
     sha = run["head_sha"]
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
@@ -82,6 +127,11 @@ def report_failure(event):
     url = f"https://github.com/{REPOSITORY}/actions/runs/{attempt}"
     pages = github(f"actions/runs/{attempt}/jobs?per_page=100", paginate=True)
     jobs = [job for page in pages for job in page["jobs"]]
+    if direct:
+        # Our own job keeps the run in progress. Require a finished failed job.
+        if not any(job.get("conclusion") in FAILURES for job in jobs):
+            raise ValueError("No failed rollout job visible for this attempt")
+        run["conclusion"] = "failure"
     steps = [step for job in jobs for step in job.get("steps", [])]
     failed = [step for step in steps if step.get("conclusion") in FAILURES]
     report = rollout_report(run, steps)
@@ -110,8 +160,11 @@ def report_failure(event):
                 lines.append(f"- {text(job['name'])}: {', '.join(names) or 'No failing step metadata available.'}")
     if lines[-1] == "Failed jobs/steps:":
         lines.append("- No failing job/step metadata available; inspect the run for startup/timeout failure.")
+    reasons = list(failure_reasons(report, failed))
+    if reasons:
+        lines += ["", "Why it failed:", *(f"- {reason}" for reason in reasons)]
     lines += ["", "Host state is unverified here. Inspect this attempt's rollout report and generation/health readback before proposing a repair. "
-              "No logs, credentials or host report contents are copied into this issue."]
+              "No raw logs, credentials or device identifiers are copied into this issue."]
     body = "\n".join(lines)
 
     issues = github(f"issues?state=open&labels={LABEL}&per_page=100", paginate=True)

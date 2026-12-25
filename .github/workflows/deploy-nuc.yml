@@ -649,10 +649,10 @@ jobs:
             set -eu
             test "$(hostname)" = nuc
             for unit in gatus.service gatus-email.service home-assistant.service hass-health.timer; do
-              systemctl is-active --quiet "$unit"
+              systemctl is-active --quiet "$unit" || { echo "inactive: $unit"; exit 1; }
             done
             curl -fsS --max-time 5 --retry 60 --retry-all-errors --retry-delay 2 --retry-max-time 120 \
-              http://127.0.0.1:8123/manifest.json > /dev/null
+              http://127.0.0.1:8123/manifest.json > /dev/null || { echo "HA unavailable"; exit 1; }
             endpoints=$(systemctl show gatus-email.service -p ExecStart --value | grep -oE "/nix/store/[a-z0-9]+-gatus-email-endpoints.json")
             jq -e '\''. == ["Smart Home: Home Assistant Runtime"]'\'' "$endpoints"
             test "$(ss -H -ltn "sport = :8126" | awk "{print \$4}")" = 127.0.0.1:8126
@@ -671,6 +671,13 @@ jobs:
           # every earlier check passed.
           if ((remote)) && ! { grep -qx 'gatus:8084 HTTP 200' "$RUNNER_TEMP/ha-probes.log" &&
               grep -qx 'ha-monitor:8124 HTTP 503' "$RUNNER_TEMP/ha-probes.log"; }; then
+            probes="$RUNNER_TEMP/ha-probes.log"
+            reason=preflight
+            if grep -Eq '^(inactive: home-assistant.service|HA unavailable)$' "$probes"; then reason=ha_down
+            elif grep -qx 'gatus:8084 HTTP 200' "$probes"; then reason=monitor_down
+            elif grep -q '^gatus:8084 HTTP ' "$probes"; then reason=gatus_down
+            fi
+            echo "$reason" > "$RUNNER_TEMP/health-reason"
             exit "$remote"
           fi
           # Fail only on HA failures that are absent from the baseline. Base64 is
@@ -681,7 +688,14 @@ jobs:
             set -eu
             test \"\$(hostname)\" = nuc
             exec sudo -n uv run --no-project python - compare --baseline '$baseline'
-          " < modules/services/hass/monitor-gatus.py
+          " < modules/services/hass/monitor-gatus.py > "$RUNNER_TEMP/comparison.json" || {
+            rc=$?
+            jq -er 'if .observed_at then "new_failures" elif has("observed_at") then "no_report" else "compare_failed" end' \
+              "$RUNNER_TEMP/comparison.json" > "$RUNNER_TEMP/health-reason" || echo compare_failed > "$RUNNER_TEMP/health-reason"
+            exit "$rc"
+          }
+          offline=$(jq -er 'select(.passed == true) | .unreachable_devices | length' "$RUNNER_TEMP/comparison.json")
+          if ((offline)); then echo "::warning::Home Assistant: $offline unreachable device(s) after activation."; fi
       - name: Verify HA-runtime Notion receiver after activation
         id: notion-health
         if: steps.revision.outputs.operation == 'deploy' || inputs.operation == 'ha-reload' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
@@ -779,7 +793,8 @@ jobs:
           if [[ -n "$TARGET" ]]; then
             nix run --file packages/nuc-rollout/standalone.nix '' -- report --previous "$PREVIOUS" --target "$TARGET" --main "$MAIN" \
               --activation "$ACTIVATION" --health "$HEALTH" \
-              --readback "$RUNNER_TEMP/readback.json" --log "$RUNNER_TEMP/activate.log" > "$RUNNER_TEMP/report/report.json"
+              --readback "$RUNNER_TEMP/readback.json" --log "$RUNNER_TEMP/activate.log" |
+              jq --arg reason "$(cat "$RUNNER_TEMP/health-reason" 2>/dev/null || true)" '.healthReason = $reason' > "$RUNNER_TEMP/report/report.json"
           elif [[ -f "$RUNNER_TEMP/selection.json" ]]; then
             cp "$RUNNER_TEMP/selection.json" "$RUNNER_TEMP/report/report.json"
           else
@@ -1518,3 +1533,23 @@ jobs:
             printf '\n```\n'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$result"
+
+  # A chained rollout may finish without a workflow_run notification. The
+  # separate reporter remains a fallback and deduplicates by run attempt.
+  report-failure:
+    needs: [wait-for-ci, deploy]
+    if: failure() && inputs.operation == 'rollout' && github.repository == 'edmundmiller/dotfiles' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Report this failed rollout attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/report_nuc_failure.py

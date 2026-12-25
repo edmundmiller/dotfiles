@@ -350,7 +350,7 @@ class NucShippingTests(unittest.TestCase):
         setup = '''
             tailscale() {
                 # The NUC login shell reserves status. Run just the route checks.
-                [[ $3 != *" compare "* ]] || return 0
+                if [[ $3 == *" compare "* ]]; then echo '{"passed":true,"unreachable_devices":[]}'; return; fi
                 readonly status=0
                 curl() { echo "${!#}"; [[ ${!#} != "$FAIL_URL" ]] || return 22; }
                 eval "${3#*no production events injected.*$'\\n'}"
@@ -430,11 +430,14 @@ class NucShippingTests(unittest.TestCase):
         '''
         check = "Verify HA-runtime email receiver after activation"
         # Without a baseline, an unreachable device only warns; a broken setup fails.
-        for down, code in (("a", 0), ("a:setup_error", 1)):
+        for down, code in (("roomba purifier printer", 0), ("a:setup_error", 1)):
             with self.subTest(baseline=False, down=down):
                 self.env.update(DOWN=down, PROBES="200 503")
                 result = self.workflow_shell(check, setup=setup)
                 self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                if not code:
+                    self.assertIn("::warning::Home Assistant: 3 unreachable", result.stdout)
+                    self.assertNotIn("purifier", result.stdout)
         self.env.update(DOWN="a:setup_error", PROBES="200 503")
         result = self.workflow_shell("Record HA failures that predate activation", setup=setup)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -451,8 +454,31 @@ class NucShippingTests(unittest.TestCase):
         ):
             with self.subTest(down=down, probes=probes):
                 self.env.update(DOWN=down, PROBES=probes)
+                evidence = self.root / "health-reason"
+                evidence.unlink(missing_ok=True)
                 result = self.workflow_shell(check, setup=setup)
                 self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                if code:
+                    reason = {"503 503": "gatus_down", "200 000": "monitor_down"}.get(probes, "new_failures")
+                    self.assertEqual(evidence.read_text().strip(), reason)
+                else:
+                    self.assertEqual("::warning::" in result.stdout, down == "a:setup_error b c")
+                    self.assertFalse(evidence.exists())
+
+    def test_ha_baseline_cannot_excuse_home_assistant_being_down(self):
+        self.env.update(RUNNER_TEMP=str(self.root))
+        setup = '''
+            hostname() { echo nuc; }
+            systemctl() { [[ $3 != "$INACTIVE" ]]; }
+            curl() { [[ ${!#} == http://127.0.0.1:8123/manifest.json ]] && return 7; return 99; }
+            export -f hostname systemctl curl
+            tailscale() { bash -c "$3"; }
+        '''
+        for inactive in ("home-assistant.service", ""):
+            self.env.update(INACTIVE=inactive)
+            result = self.workflow_shell("Verify HA-runtime email receiver after activation", setup=setup)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual((self.root / "health-reason").read_text().strip(), "ha_down")
 
     def test_incident_lookback_is_bounded_before_host_access(self):
         sudo = self.root / "sudo"

@@ -72,6 +72,51 @@ artifact() {
   update --arg name "$1" --arg created "${2:-2026-11-19T00:00:00Z}" '.artifacts += [{name:$name,expired:false,created_at:$created}]'
 }
 
+# Run outside the derivation: the Nix CLI must parse the actual workflow
+# commands, including the empty installable, continuations and redirects.
+if [[ ${1:-} == --workflows ]]; then
+  unset GH_TOKEN GITHUB_TOKEN
+  fixture
+  main=$(commit green success)
+  update --arg main "$main" '.main = $main'
+  export RUNNER_TEMP=$tmp GITHUB_OUTPUT=$tmp/output EVENT=schedule
+  export CONFIGURATION_REVISION="dotfiles=$active;agents-workspace=$agents"
+  export TARGET=$main PREVIOUS=$active MAIN=$main ACTIVATION=success HEALTH=success
+  ln -s "$root"/{packages,bin,flake.lock} "$tmp/repo/"
+  git -C "$tmp/repo" remote add origin "$tmp/repo"
+  export DEPLOY_SHA=$active
+  workflow_step() {
+    local step=$1 file=${2:-deploy-nuc}
+    echo "Testing $step" >&2
+    awk -v step="$step" '
+      /^      - / { if (running) exit; found = ($0 == "      - name: " step) }
+      found && /^        run: \|$/ { running=1; next }
+      running && step ~ /^Build and activate/ {
+        if (/^          nix run .* -- verify /) { verified=1; print substr($0, 11); exit }
+        next
+      }
+      running { print substr($0, 11) }
+      END { if (!running || (step ~ /^Build and activate/ && !verified)) exit 1 }
+    ' "$root/.github/workflows/$file.yml" > "$tmp/step"
+    (cd "$tmp/repo"; bash -eo pipefail "$tmp/step") > "$tmp/result"
+  }
+  workflow_step 'Request one rollout when current main is unevaluated' nuc-rollout
+  assert_json '.state == "rollout_requested"'
+  workflow_step 'Select the newest green published commit'
+  grep -Fxq "target=$main" "$GITHUB_OUTPUT"
+  workflow_step 'Build and activate the selected revision with the published-ancestry guard'
+  assert_json --arg target "$main" '.outcome == "ci_verified" and .target == $target'
+  jq -n --arg revision "dotfiles=$main;agents-workspace=$agents" '{configurationRevision:$revision}' > "$tmp/readback.json"
+  workflow_step 'Classify and report the rollout'
+  grep -Fxq 'marker=nuc-rollout-deployed' "$GITHUB_OUTPUT"
+  HEALTH=failure
+  echo ha_down > "$tmp/health-reason"
+  workflow_step 'Classify and report the rollout'
+  jq -e '.outcome == "activated_unhealthy" and .healthReason == "ha_down"' "$tmp/report/report.json"
+  grep -Fxq "marker=nuc-rollout-failed-$main" "$GITHUB_OUTPUT"
+  exit 0
+fi
+
 fixture
 b=$(commit b success); c=$(commit c success); red=$(commit red failure); pending=$(commit pending pending)
 select_target

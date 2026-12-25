@@ -81,6 +81,12 @@ jobs:
           extra-conf: |
             accept-flake-config = true
             extra-sandbox-paths = /etc/nix/bend-memory-max
+      - name: Exercise NUC workflow commands and post-activation checks
+        timeout-minutes: 5
+        run: |
+          bash packages/nuc-rollout/test.bash --workflows
+          python3 -m unittest tests.test_nuc_shipping -k ha_baseline
+          python3 -m unittest tests.test_nuc_failure_reporting
       # Evaluate only public recipes. Never archive the runner's whole store
       # or root-flake checks, host configurations and private inputs.
       - name: Identify public Hey outputs
