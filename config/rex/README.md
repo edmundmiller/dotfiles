@@ -314,15 +314,19 @@ the orchestrator and `<task>.md` from each worker.
 
 `modules.shell.rex.head.enable` defaults to `false`. With Rex enabled, opting in
 registers **Head: inspect worker** in the native command palette. Invoke it
-directly in the head's session. It finds that session's saved space under
+directly in the head's session. CLI invocation needs `rex -C CLIENT` to name the
+app that should navigate, with Remote Control enabled; a session attachment alone
+does not identify an app. It finds that session's saved space under
 `$XDG_DATA_HOME/rex/spaces`, or `~/.local/share/rex/spaces`. For a custom root,
 pass the action's `space` argument as an absolute path. Ambiguous session mappings
 fail instead of choosing a head. No agent or watcher starts when the config loads.
 
 The picker shows one snapshot of worker names and process/report states, not
 acceptance decisions or inferred pending questions. Selecting a row rechecks the
-recorded session, block and attempt, then focuses that exact worker. Missing or
-detached blocks fail visibly. It never falls back to the currently focused pane,
+recorded session, block and attempt, resolves that block's live window, focuses
+the exact worker and asks the invoking app to show that window. Server focus
+alone does not switch the app's visible tab. Missing or detached blocks fail
+visibly. It never falls back to the currently focused pane,
 types into a terminal, sends a message, or starts a replacement. Cancellation
 changes nothing. Busy, timeout, no-client and unsupported prompt errors also
 leave state unchanged and report the reason.

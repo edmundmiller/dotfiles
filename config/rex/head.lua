@@ -23,6 +23,7 @@ return function(options)
     args = { space = "string?" },
     run = function(ctx, args)
       if not ctx.session_id then fail("open this action in the head's Rex session") end
+      if not ctx.client_id then fail("invoke from the Rex palette or use rex -C with an explicit app client") end
       local version, version_error = rex.call("server.version", {})
       if not version then fail(tostring(version_error)) end
       if (tonumber(version.api_revision) or 0) < 17 or not rex.ui or not rex.ui.pick then
@@ -77,10 +78,21 @@ return function(options)
         or not task.block_id or recorded.block_id ~= task.block_id or recorded.attempt ~= task.attempt then
         fail("worker identity changed; reopen the picker")
       end
-      -- focus_block rejects missing and detached blocks. Never fall back to the
-      -- focused terminal, a label match, or a replacement worker.
+      local blocks, blocks_error = rex.session.list_blocks({ session_id = current.session_id })
+      if not blocks then fail("cannot locate recorded worker: " .. tostring(blocks_error)) end
+      local window_id
+      for _, block in ipairs(blocks.blocks or {}) do
+        if block.block_id == task.block_id and block.placement == "placed"
+          and type(block.window_id) == "string" and block.window_id ~= "" then
+          window_id = block.window_id
+        end
+      end
+      if not window_id then fail("recorded worker block unavailable") end
+      -- Server focus alone does not select the app's visible tab. Resolve the
+      -- exact block's live window, never a label, tab ordinal or focused pane.
       local focused, focus_error = rex.session.focus_block({ session_id = current.session_id, block_id = task.block_id })
       if not focused then fail("recorded worker block unavailable: " .. tostring(focus_error)) end
+      rex.client.queue("session.select", { session_id = current.session_id, window_id = window_id })
       return focused
     end,
   })

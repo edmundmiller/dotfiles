@@ -24,7 +24,7 @@ local function write(path, text)
   local f = assert(io.open(path, "w")); f:write(text); f:close()
 end
 local input = json.decode(read(arg[1]))
-local root, action = input.root, nil
+local root, action, queued = input.root, nil, {}
 local function quote(s) return "'" .. s:gsub("'", "'\"'\"'") .. "'" end
 rex = {
   args = input.args, session_id = input.session_id, block_id = input.block_id,
@@ -42,9 +42,21 @@ rex = {
     end
     error("unexpected RPC: " .. method)
   end,
-  session = { focus_block = function(target)
+  client = { queue = function(name, args)
+    assert(name == "session.select", name)
+    queued[#queued + 1] = args
+  end },
+  session = { list_blocks = function(target)
+    assert(target.session_id == input.session_id)
+    if input.missing_block then return { blocks = {} } end
+    return { blocks = {
+      { block_id = "other-worker", placement = "placed", window_id = "other-window" },
+      { block_id = "exact-worker", placement = input.detached_block and "detached" or "placed",
+        window_id = "exact-window" },
+    } }
+  end, focus_block = function(target)
     if input.missing_block then return nil, "not_found" end
-    write(root .. "/focused.json", json.encode(target)); return target
+    write(root .. "/focused.json", json.encode(target)); return { revision = 4 }
   end, new_window = function(window)
     write(root .. "/window.json", json.encode(window)); return window
   end },
@@ -121,7 +133,15 @@ elseif input.mode == "durable" then
 else
   dofile(input.script)({ rex = "fixture-rex", script = "fixture-space.lua" })
   assert(action.name == "head_inspect_worker")
-  action.run({ session_id = input.session_id, block_id = "competing-focused-block" }, input.args or {})
+  write(root .. "/visible.json", json.encode({ session_id = input.session_id, block_id = "competing-visible-block" }))
+  local ctx = { session_id = input.session_id, block_id = "competing-focused-block" }
+  if not input.no_client_context then ctx.client_id = "originating-client" end
+  action.run(ctx, input.args or {})
+  for _, target in ipairs(queued) do
+    assert(ctx.client_id == "originating-client")
+    assert(target.session_id == input.session_id and target.window_id == "exact-window")
+    write(root .. "/visible.json", json.encode({ session_id = target.session_id, block_id = "exact-worker" }))
+  end
 end
 '''
 
@@ -194,6 +214,8 @@ class RexHeadContractTests(unittest.TestCase):
                          [("first", "done"), ("second", "running")])
         self.assertEqual(json.loads((self.space / "focused.json").read_text()),
                          {"session_id": "exact-session", "block_id": "exact-worker"})
+        self.assertEqual(json.loads((self.space / "visible.json").read_text()),
+                         {"session_id": "exact-session", "block_id": "exact-worker"})
         self.assertFalse((self.space / "launched").exists())
 
     def test_picker_reads_real_worker_status_without_rex_on_path(self):
@@ -243,16 +265,27 @@ class RexHeadContractTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 self.run_case(reason=reason, error=None if reason == "cancelled" else reason)
                 self.assertFalse((self.space / "focused.json").exists())
+                self.assertEqual(json.loads((self.space / "visible.json").read_text())["block_id"],
+                                 "competing-visible-block")
                 self.assertEqual({key: value for key, value in self.evidence().items()
-                                  if key != "prompt.json"}, before)
+                                  if key not in ("prompt.json", "visible.json")}, before)
 
     def test_picker_refuses_stale_block_and_session_without_fallback(self):
-        for change in ({"missing_block": True}, {"changed_block": True}, {"changed_session": True}):
+        for change in ({"missing_block": True}, {"detached_block": True},
+                       {"changed_block": True}, {"changed_session": True}):
             with self.subTest(change=change):
                 self.save(self.space / "space.json", self.state)
                 self.save(self.space / "tasks/second/task.json", self.tasks[1])
-                self.run_case(error="unavailable" if "missing_block" in change else "identity changed", **change)
+                self.run_case(error="unavailable" if "missing_block" in change or "detached_block" in change
+                              else "identity changed", **change)
                 self.assertFalse((self.space / "focused.json").exists())
+                self.assertEqual(json.loads((self.space / "visible.json").read_text())["block_id"],
+                                 "competing-visible-block")
+
+    def test_picker_requires_an_explicit_client_without_changing_focus(self):
+        self.run_case(no_client_context=True, error="client")
+        self.assertFalse((self.space / "prompt.json").exists())
+        self.assertFalse((self.space / "focused.json").exists())
 
     def test_picker_refuses_old_api_ambiguous_or_wrong_session(self):
         self.run_case(api_revision=16, error="revision 17")
