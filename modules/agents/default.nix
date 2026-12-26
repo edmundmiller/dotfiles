@@ -51,7 +51,8 @@ in
       pkgs.my.darkline
       pkgs.my.fx
       pkgs.my.sgrep
-    ];
+    ]
+    ++ lib.optional (pkgs.stdenv.hostPlatform.system == "aarch64-darwin") pkgs.my.napkin-canvas;
 
     # Darkline's CLI is also a stdio MCP server over local PDFs; every host
     # reconciling agent MCP gets it (see config/agents/mcp.nix).

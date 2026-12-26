@@ -91,3 +91,12 @@
     ];
   };
 }
+// lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "aarch64-darwin") {
+  napkin = {
+    enable = lib.mkDefault true;
+    transport = lib.mkDefault "stdio";
+    command = lib.mkDefault (lib.getExe pkgs.my.napkin-canvas);
+    args = lib.mkDefault [ "mcp" ];
+    description = lib.mkDefault "Inspect, render and edit HTML artboards on the open Napkin Canvas board.";
+  };
+}

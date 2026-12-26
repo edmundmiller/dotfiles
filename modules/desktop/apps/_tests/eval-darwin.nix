@@ -112,6 +112,7 @@ let
             "coding-agent"
             "darkline"
             "fx"
+            "napkin-canvas"
             "sgrep"
           ];
       msg = "${name} must install the agents toolbelt through the quoted \"user.packages\" sink";
