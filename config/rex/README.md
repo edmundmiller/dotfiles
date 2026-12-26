@@ -314,9 +314,12 @@ the orchestrator and `<task>.md` from each worker.
 
 `modules.shell.rex.head.enable` defaults to `false`. With Rex enabled, opting in
 registers **Head: inspect worker** in the native command palette. Invoke it
-directly in the head's session. CLI invocation needs `rex -C CLIENT` to name the
-app that should navigate, with Remote Control enabled; a session attachment alone
-does not identify an app. It finds that session's saved space under
+directly in the head's session. The action requires a resolved app client, with
+Remote Control enabled. For deterministic CLI targeting, use `rex -C CLIENT` to
+name the app that should navigate. Rex can resolve an app for a registered CLI
+action even without `-C`; the action checks the resolved context, not which flags
+the caller supplied. A file-loaded action can lack that context and fail before
+prompting. It finds that session's saved space under
 `$XDG_DATA_HOME/rex/spaces`, or `~/.local/share/rex/spaces`. For a custom root,
 pass the action's `space` argument as an absolute path. Ambiguous session mappings
 fail instead of choosing a head. No agent or watcher starts when the config loads.

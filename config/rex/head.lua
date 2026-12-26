@@ -23,7 +23,7 @@ return function(options)
     args = { space = "string?" },
     run = function(ctx, args)
       if not ctx.session_id then fail("open this action in the head's Rex session") end
-      if not ctx.client_id then fail("invoke from the Rex palette or use rex -C with an explicit app client") end
+      if not ctx.client_id then fail("no app client resolved; invoke from the Rex palette or target an app with rex -C CLIENT") end
       local version, version_error = rex.call("server.version", {})
       if not version then fail(tostring(version_error)) end
       if (tonumber(version.api_revision) or 0) < 17 or not rex.ui or not rex.ui.pick then

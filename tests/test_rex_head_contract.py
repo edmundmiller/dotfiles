@@ -282,7 +282,7 @@ class RexHeadContractTests(unittest.TestCase):
                 self.assertEqual(json.loads((self.space / "visible.json").read_text())["block_id"],
                                  "competing-visible-block")
 
-    def test_picker_requires_an_explicit_client_without_changing_focus(self):
+    def test_picker_requires_resolved_client_context_without_changing_focus(self):
         self.run_case(no_client_context=True, error="client")
         self.assertFalse((self.space / "prompt.json").exists())
         self.assertFalse((self.space / "focused.json").exists())
