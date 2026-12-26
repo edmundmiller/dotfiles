@@ -32,7 +32,7 @@ in
       order = 10;
       href =
         if cfg.tailscaleService.enable then
-          "https://nuc.cinnamon-rooster.ts.net:7878"
+          "https://${cfg.tailscaleService.serviceName}.cinnamon-rooster.ts.net"
         else
           "http://nuc.cinnamon-rooster.ts.net:7878";
       description = "Movies";

@@ -12,8 +12,7 @@ let
   ];
 in
 {
-  # These advertised VIPs don't have MagicDNS records yet. Serve on the
-  # node too, without putting any routes on its public port 443 Funnel.
+  # Keep existing bookmarks on private node ports, separate from the 443 Funnel.
   services = lib.genAttrs apps (_: {
     settings.server.bindaddress = "127.0.0.1";
     settings.auth.method = "External";
