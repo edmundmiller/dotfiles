@@ -690,6 +690,10 @@ command keeps the exact pinned-flake build, provenance readback and host lock.
 Under that lock, the host wrapper's `--nuc-deploy-published` checks that the
 target is still reachable from live `origin/main`; it no longer requires the
 target to _be_ main. Exact deployments keep `--nuc-deploy-expected-main`.
+After the build, the wrapper reads main again. If main moved forward, the rollout
+activates its original target; a later rollout picks up the newer commits. If main
+was rewritten or cannot be read, it stops with an error. Exact deployments stop
+whenever main moved.
 The workflow rechecks the target's latest main-push CI immediately before calling the host build and activation command. A red newer main does not invalidate an older green target, but a failed or pending rerun of the target itself blocks it.
 The caller builds and executes the dispatching revision's packaged wrapper, so
 the installed wrapper does not need an initial exact deployment to accept the

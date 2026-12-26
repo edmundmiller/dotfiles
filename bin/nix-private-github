@@ -471,18 +471,35 @@ EOF
     fi
     ha_restart_planned=1
   fi
-  test "$(readlink -f /run/current-system)" = "$old_system"
-  test "$(systemctl show home-assistant.service -p MainPID -p ActiveEnterTimestampMonotonic)" = "$ha_before"
-  main_now="$("$deploy_git" ls-remote https://github.com/edmundmiller/dotfiles.git refs/heads/main)"
+  if [[ "$(readlink -f /run/current-system)" != "$old_system" ]]; then
+    echo "nix-private-github: the active generation changed during the build; refusing activation" >&2
+    exit 65
+  fi
+  if [[ "$(systemctl show home-assistant.service -p MainPID -p ActiveEnterTimestampMonotonic)" != "$ha_before" ]]; then
+    echo "nix-private-github: Home Assistant restarted during the build; refusing activation" >&2
+    exit 65
+  fi
+  if ! main_now="$("$deploy_git" ls-remote https://github.com/edmundmiller/dotfiles.git refs/heads/main)"; then
+    echo "nix-private-github: could not recheck dotfiles origin/main after the build" >&2
+    exit 69
+  fi
   read -r main_sha _ <<<"$main_now"
-  if [[ "$ha_domains" == 1 && "$main_sha" != "$remote_main" ]]; then
-    # A fast-forward during the build cannot change the pinned domain source.
-    [[ "$main_sha" =~ ^[0-9a-f]{40}$ ]] || exit 65
-    "$deploy_git" -C "$ancestry_dir" fetch --quiet --no-tags --filter=tree:0 \
-      https://github.com/edmundmiller/dotfiles.git "$main_sha"
-    "$deploy_git" -C "$ancestry_dir" merge-base --is-ancestor "$remote_main" "$main_sha"
-  else
-    test "$main_sha" = "$remote_main"
+  if [[ "$main_sha" != "$remote_main" ]]; then
+    if [[ -z "$deploy_published" ]]; then
+      echo "nix-private-github: dotfiles origin/main moved during the build; rerun CI and deployment" >&2
+      exit 65
+    fi
+    # A fast-forward during the build cannot change the pinned source.
+    if ! {
+      [[ "$main_sha" =~ ^[0-9a-f]{40}$ ]] &&
+        "$deploy_git" -C "$ancestry_dir" fetch --quiet --no-tags --filter=tree:0 \
+          https://github.com/edmundmiller/dotfiles.git "$main_sha" &&
+        "$deploy_git" -C "$ancestry_dir" merge-base --is-ancestor "$remote_main" "$main_sha"
+    }; then
+      echo "nix-private-github: could not confirm that dotfiles origin/main only moved forward during the build; refusing activation" >&2
+      exit 65
+    fi
+    echo "nix-private-github: dotfiles origin/main moved forward to $main_sha during the build; activating $deploy_published" >&2
   fi
   printf 'ha_restart_planned=%s target=%s\n' "$ha_restart_planned" "$target"
 

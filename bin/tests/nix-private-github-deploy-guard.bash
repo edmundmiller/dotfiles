@@ -106,7 +106,10 @@ if [[ ${1:-} == -C ]]; then shift 2; fi
 case ${1:-} in
   rev-parse) exit 1 ;;
   init) exit 0 ;;
-  fetch) printf '%s\n' "$*" >>"$FAKE_GIT_LOG"; exit "$FAKE_GIT_FETCH_STATUS" ;;
+  fetch)
+    printf '%s\n' "$*" >>"$FAKE_GIT_LOG"
+    if [[ -n ${MOVED_MAIN:-} && ${!#} == "$MOVED_MAIN" ]]; then exit "$RECHECK_FETCH_STATUS"; fi
+    exit "$FAKE_GIT_FETCH_STATUS" ;;
   merge-base)
     printf '%s\n' "$*" >>"$FAKE_GIT_LOG"
     if [[ ${3:-} == "$FAKE_ACTIVE_SHA" ]]; then exit "$FAKE_ACTIVE_ANCESTOR_STATUS"; fi
@@ -116,6 +119,8 @@ case ${1:-} in
       touch "$FIXTURE_ROOT/interrupted"
       exit 143
     fi
+    if [[ -n ${MOVED_MAIN:-} && -e $FIXTURE_ROOT/looked-up ]]; then FAKE_GIT_REMOTE_MAIN=$MOVED_MAIN; fi
+    touch "$FIXTURE_ROOT/looked-up"
     printf '%s\trefs/heads/main\n' "$FAKE_GIT_REMOTE_MAIN"
     exit "$FAKE_GIT_LS_REMOTE_STATUS" ;;
   *) exit 2 ;;
@@ -389,6 +394,26 @@ $newer 0 1 rejected
 $newer 128 0 rejected
 not-a-sha 0 0 rejected
 EOF
+# Main moves between the lookup under the lock and the recheck after the build.
+while read -r mode moved fetch ancestor expected message; do
+  fixture
+  args=("${published[@]}"); if [[ $mode == approved ]]; then args=("${approved[@]}"); fi
+  # The first fetch sees unmoved main, so only the recheck may use these statuses.
+  export MOVED_MAIN=$moved RECHECK_FETCH_STATUS=$fetch FAKE_GIT_ANCESTOR_STATUS=$ancestor
+  invoke "$expected" "${args[@]}"
+  grep -q "$message" "$tmp/error"
+  if [[ $expected == 0 ]]; then
+    grep -Fxq "merge-base --is-ancestor $sha $newer" "$FAKE_GIT_LOG"
+    grep -Fq "github:edmundmiller/dotfiles/$sha#nuc" "$COMMAND_MARKER"
+  fi
+done <<EOF
+published $newer 0 0 0 moved forward
+published $newer 0 1 65 could not confirm
+published $newer 128 0 65 could not confirm
+published not-a-sha 0 0 65 could not confirm
+approved $newer 0 0 65 rerun CI
+EOF
+unset MOVED_MAIN RECHECK_FETCH_STATUS
 fixture
 invoke 64 "--nuc-deploy-published=$sha" "$FIXTURE_ROOT/nixos-rebuild" switch --flake "github:edmundmiller/dotfiles/$newer#nuc"
 invoke 64 "--nuc-deploy-published=$sha" "$FIXTURE_ROOT/nixos-rebuild" --rollback switch
