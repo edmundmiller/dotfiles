@@ -226,15 +226,18 @@ else
 fi
 if [[ "$remote_flake" -eq 0 || "$dotfiles_remote_flake" -eq 1 || -n "$deploy_approved" ]]; then
   if [[ -z "$remote_main" ]]; then
-    if ! remote_main_output="$(
-      "$deploy_git" ls-remote \
-        https://github.com/edmundmiller/dotfiles.git \
-        refs/heads/main
-    )"; then
-      echo "nix-private-github: could not resolve current dotfiles origin/main" >&2
-      exit 69
-    fi
-    read -r remote_main _ <<<"$remote_main_output"
+    # Bound time under the deployment lock. Never use output from a failed read.
+    for attempt in 1 2; do
+      if remote_main_output=$(timeout -k 5s 30s "$deploy_git" ls-remote --exit-code \
+        https://github.com/edmundmiller/dotfiles.git refs/heads/main); then
+        read -r remote_main _ <<<"$remote_main_output"
+        break
+      fi
+      if [[ $attempt == 1 ]]; then
+        echo "nix-private-github: dotfiles origin/main lookup failed; retrying once" >&2
+        sleep 2
+      fi
+    done
   fi
   if [[ -z "$remote_main" ]]; then
     echo "nix-private-github: could not resolve current dotfiles origin/main" >&2

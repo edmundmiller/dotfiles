@@ -112,6 +112,10 @@ case ${1:-} in
     if [[ ${3:-} == "$FAKE_ACTIVE_SHA" ]]; then exit "$FAKE_ACTIVE_ANCESTOR_STATUS"; fi
     exit "$FAKE_GIT_ANCESTOR_STATUS" ;;
   ls-remote)
+    if [[ ${INTERRUPT_LOOKUP:-0} == 1 && ! -e $FIXTURE_ROOT/interrupted ]]; then
+      touch "$FIXTURE_ROOT/interrupted"
+      exit 143
+    fi
     printf '%s\trefs/heads/main\n' "$FAKE_GIT_REMOTE_MAIN"
     exit "$FAKE_GIT_LS_REMOTE_STATUS" ;;
   *) exit 2 ;;
@@ -186,6 +190,16 @@ for mode in success activation-failure health-failure unexpected-generation revi
   fi
 done
 unset COMMAND_STATUS
+
+# Retry only the interrupted read. A changed tip or a second failure must
+# still stop the switch, even with a matching cached NIXOS_DEPLOY_REMOTE_MAIN.
+fixture
+INTERRUPT_LOOKUP=1 invoke 0 "${approved[@]}"
+test "$(wc -l <"$COMMAND_MARKER")" -eq 1
+fixture
+INTERRUPT_LOOKUP=1 FAKE_GIT_REMOTE_MAIN=$newer invoke 65 "${approved[@]}"
+fixture
+FAKE_GIT_LS_REMOTE_STATUS=128 invoke 69 "${published[@]}"
 
 fixture
 COMMAND_HOLD=1 "$wrapper" --nuc-deploy-repair-transaction "${approved[@]}" >"$tmp/first.out" 2>"$tmp/first.err" & pid=$!
