@@ -357,6 +357,7 @@ A systemd timer pings the healthchecks.io URL every 2 minutes. If the NUC goes d
 - **Sonarr** — `http://localhost:8989/ping`
 - **Radarr** — `http://localhost:7878/ping`
 - **Prowlarr** — `http://localhost:9696/ping`
+- **qBittorrent** — `https://qb-downloads.cinnamon-rooster.ts.net/` (expects the WebUI login page)
 - **Audiobookshelf** — `http://localhost:13378/healthcheck` (conditional)
 - **Music Assistant** — `http://localhost:8095` (conditional)
 

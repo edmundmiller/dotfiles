@@ -11,4 +11,8 @@ in
     edmundmiller
     nuc
   ];
+  "ha-client.age".publicKeys = [
+    edmundmiller
+    nuc
+  ];
 }

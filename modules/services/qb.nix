@@ -9,6 +9,7 @@ with lib;
 with lib.my;
 let
   cfg = config.modules.services.qb;
+  webuiUrl = "https://qb-downloads.cinnamon-rooster.ts.net";
   mediaUid = config.users.users.${config.user.name}.uid;
   mediaGroup = config.users.users.${config.user.name}.group;
   mediaGid = config.users.groups.${mediaGroup}.gid;
@@ -31,6 +32,27 @@ in
       default = "";
       example = "us-dal-wg-601.mullvad.ts.net";
       description = "Mullvad exit-node DNS name for the isolated downloader.";
+    };
+  }
+  // lib.my.mkRegistry {
+    gatus = {
+      name = "qBittorrent";
+      group = "Media";
+      order = 75;
+      url = "${webuiUrl}/";
+      conditions = [
+        "[STATUS] == 200"
+        "[BODY] == pat(*qBittorrent WebUI*)"
+      ];
+      alerts = true;
+    };
+    homepage = {
+      name = "qBittorrent";
+      group = "Downloads";
+      order = 40;
+      href = webuiUrl;
+      description = "Torrent downloads via Mullvad";
+      icon = "qbittorrent.svg";
     };
   };
 

@@ -474,6 +474,7 @@ in
     ./radarr.nix
     ./sonarr.nix
     ./arr-serve.nix
+    ./media-integrations.nix
     ./ups.nix
     ./amp-orbs.nix
     ./note4c-voice.nix
@@ -691,7 +692,6 @@ in
           "elgato" # Elgato Light, not Stream Deck
           "brother" # Brother Printer over local SNMP
           "busybar"
-          "gatus"
           "jellyfin"
           "syncthing"
           "laundrify"
@@ -704,9 +704,6 @@ in
           "open_router"
           "ourgroceries"
           "iron_os" # Pinecil V2 with Bluetooth and IronOS >= 2.21
-          "qbittorrent"
-          "radarr"
-          "sonarr"
           "simplefin"
           "steam_online"
           "tailscale" # Read-only device monitoring, not tailnet connectivity
