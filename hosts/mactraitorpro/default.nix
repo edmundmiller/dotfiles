@@ -176,6 +176,18 @@ in
             github.enable = true;
             notion.enable = true;
             openrouter.enable = true;
+            things = {
+              enable = true;
+              transport = "stdio";
+              command = "/Applications/Things3.app/Contents/MacOS/thingscli";
+              args = [ "mcp" ];
+              excludeAgents = [
+                "pi"
+                "claude"
+                "codex"
+                "opencode"
+              ];
+            };
           };
         };
         pi = {
