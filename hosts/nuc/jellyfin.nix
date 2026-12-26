@@ -124,13 +124,28 @@ in
       LimitCORE = 0;
       UMask = "0077";
       StandardOutput = "null";
+      StandardError = "journal";
     };
     script = ''
       set -euo pipefail
       exec 3>&2 2>/dev/null
+      export HOME="$RUNTIME_DIRECTORY"
       OP_SERVICE_ACCOUNT_TOKEN=$(cat "$CREDENTIALS_DIRECTORY/op")
       export OP_SERVICE_ACCOUNT_TOKEN
       title='Jellyfin moni'
+      # Only fixed messages may reach the journal. Never print CLI errors,
+      # item contents or the vault token, even on failed writes.
+      op() {
+        local error
+        if ! error=$(command op "$@" 2>&1 >&4); then
+          case "''${error,,}" in
+            *permission*|*forbidden*|*denied*|*not\ authorized*|*403*) echo '1Password denied access' >&3 ;;
+            *rate\ limit*|*429*) echo '1Password rate limit' >&3 ;;
+            *unauthorized*|*401*|*invalid\ token*) echo '1Password authentication failed' >&3 ;;
+          esac
+          return 1
+        fi
+      } 4>&1
       count=$(op item list --vault Agents --format json | jq -e --arg title "$title" '[.[] | select(.title == $title)] | length') || {
         echo 'Cannot list the Agents vault' >&3
         exit 1
@@ -141,12 +156,19 @@ in
           echo 'Cannot create Jellyfin moni in Agents' >&3
           exit 1
         }
-      else
-        test "$count" = 1
+      elif [ "$count" != 1 ]; then
+        echo 'Multiple Jellyfin moni items in Agents' >&3
+        exit 1
       fi
-      test "$(op read 'op://Agents/Jellyfin moni/username')" = moni
-      op read --no-newline 'op://Agents/Jellyfin moni/password' > "$RUNTIME_DIRECTORY/password"
-      test "$(wc -c < "$RUNTIME_DIRECTORY/password")" -ge 24
+      if [ "$(op read 'op://Agents/Jellyfin moni/username')" != moni ]; then
+        echo 'Cannot verify Jellyfin moni username' >&3
+        exit 1
+      fi
+      if ! op read --no-newline 'op://Agents/Jellyfin moni/password' > "$RUNTIME_DIRECTORY/password" ||
+          [ "$(wc -c < "$RUNTIME_DIRECTORY/password")" -lt 24 ]; then
+        echo 'Cannot read a Jellyfin moni password of at least 24 characters' >&3
+        exit 1
+      fi
     '';
   };
 
