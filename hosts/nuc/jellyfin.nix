@@ -4,6 +4,8 @@ let
     "/data/media/video/movies"
     "/data/media/video/shows"
   ];
+  live = "/var/lib/jellyfin-12/live";
+  setup = "${pkgs.util-linux}/bin/setpriv --reuid=jellyfin --regid=jellyfin --clear-groups ${pkgs.python3.interpreter} -I ${./jellyfin-setup.py}";
 in
 {
   # The i5-10210U has Gen9.5 graphics. Newer OpenCL runtimes dropped it.
@@ -17,6 +19,7 @@ in
 
   # Direct play is negotiated by the client. Only fallback streams use VAAPI.
   services.jellyfin = {
+    package = pkgs.unstable.jellyfin;
     forceEncodingConfig = true;
     hardwareAcceleration = {
       enable = true;
@@ -39,13 +42,53 @@ in
     };
   };
 
+  # NixOS stops the old unit before starting its replacement. Leave the
+  # original tree in place for 10.11 rollback, including config and plugins.
+  systemd.services.jellyfin-prepare-12 = {
+    unitConfig.ConditionPathExists = "!${live}";
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      User = "jellyfin";
+      Group = "jellyfin";
+      StateDirectory = "jellyfin-12";
+      StateDirectoryMode = "0700";
+      ReadOnlyPaths = [ "/var/lib/jellyfin" ];
+      TimeoutStartSec = "10min";
+    };
+    script = ''
+      set -eu
+      test "$(${pkgs.systemd}/bin/systemctl show jellyfin.service -p MainPID --value)" = 0
+      source=/var/lib/jellyfin
+      test -s "$source/config/system.xml"
+      test -s "$source/data/jellyfin.db"
+      stage=$(mktemp -d "$STATE_DIRECTORY/copy.XXXXXXXX")
+      cp -a --reflink=auto "$source/." "$stage/"
+      ${pkgs.diffutils}/bin/diff -qr --no-dereference "$source" "$stage"
+      test "$(${pkgs.sqlite}/bin/sqlite3 -readonly "$stage/data/jellyfin.db" 'PRAGMA quick_check')" = ok
+      # Keep plugin configuration but don't load pre-12 plugin assemblies.
+      for dll in "$stage"/plugins/*/*.dll; do
+        if test -f "$dll"; then
+          mkdir -p "$stage/plugins-pre12"
+          mv "$(dirname "$dll")" "$stage/plugins-pre12/"
+        fi
+      done
+      mv -T "$stage" ${live}
+    '';
+  };
+
   systemd.services.jellyfin = {
+    requires = [ "jellyfin-prepare-12.service" ];
+    after = [ "jellyfin-prepare-12.service" ];
     unitConfig.RequiresMountsFor = libraries;
     bindsTo = [
       "data-media-video-movies.mount"
       "data-media-video-shows.mount"
     ];
     serviceConfig = {
+      # Preserve absolute paths in the migrated database without letting
+      # the new server write into the previous generation's data.
+      BindPaths = [ "${live}:/var/lib/jellyfin" ];
       SupplementaryGroups = [ "render" ];
       ReadOnlyPaths = libraries;
     };
@@ -60,6 +103,76 @@ in
     );
   };
 
+  # Fetch only the new login as root. The Jellyfin process never receives
+  # the vault credential. A successful setup needs no future vault access.
+  systemd.services.jellyfin-moni = {
+    wantedBy = [ "jellyfin.service" ];
+    after = [ "jellyfin-playback-check.service" ];
+    requires = [ "jellyfin-playback-check.service" ];
+    unitConfig.ConditionPathExists = "!${live}/.moni-verified";
+    path = [
+      pkgs._1password-cli
+      pkgs.jq
+    ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      TimeoutStartSec = "3min";
+      LoadCredential = "op:/etc/opnix-token";
+      WorkingDirectory = live;
+      ExecStopPost = "${setup} cleanup";
+      LimitCORE = 0;
+      UMask = "0077";
+      StandardOutput = "null";
+    };
+    script = ''
+      set -euo pipefail
+      exec 3>&2 2>/dev/null
+      (
+        cd /
+        OP_SERVICE_ACCOUNT_TOKEN=$(cat "$CREDENTIALS_DIRECTORY/op")
+        export OP_SERVICE_ACCOUNT_TOKEN
+        title='Jellyfin moni'
+        count=$(op item list --vault Agents --format json | jq -e --arg title "$title" '[.[] | select(.title == $title)] | length') || {
+          echo 'Cannot list the Agents vault' >&3
+          exit 1
+        }
+        if [ "$count" = 0 ]; then
+          op item create --vault Agents --category login --title "$title" \
+            --url https://jellyfin.cinnamon-rooster.ts.net --generate-password=32,letters,digits username=moni >/dev/null || {
+              echo 'Cannot create Jellyfin moni in Agents' >&3
+              exit 1
+            }
+        else
+          test "$count" = 1
+        fi
+        test "$(op read 'op://Agents/Jellyfin moni/username')" = moni
+        echo 'Found the Jellyfin moni login in Agents' >&3
+        op read 'op://Agents/Jellyfin moni/password'
+      ) | ${setup}
+      ${pkgs.util-linux}/bin/setpriv --reuid=jellyfin --regid=jellyfin --clear-groups touch .moni-verified
+    '';
+  };
+
+  systemd.services.jellyfin-network-check = {
+    wantedBy = [ "jellyfin.service" ];
+    after = [ "jellyfin-playback-check.service" ];
+    partOf = [ "jellyfin.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      DynamicUser = true;
+      TimeoutStartSec = "2min";
+    };
+    script = ''
+      set -eo pipefail
+      lan=$(${pkgs.iproute2}/bin/ip -j -4 addr show dev eno1 | ${pkgs.jq}/bin/jq -er '.[0].addr_info[0].local')
+      for url in "http://$lan:8096" https://jellyfin.cinnamon-rooster.ts.net; do
+        ${pkgs.curl}/bin/curl -fsS --retry 10 --retry-all-errors --retry-delay 3 --max-time 5 "$url/health" | grep -qx Healthy
+      done
+    '';
+  };
+
   # Rollout reports this unit independently: a failed GPU probe must not stop
   # direct play. Check the live index without minting an admin token.
   systemd.services.jellyfin-playback-check = {
@@ -69,22 +182,30 @@ in
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
-      TimeoutStartSec = 90;
+      TimeoutStartSec = "12min";
       User = "jellyfin";
       Group = "jellyfin";
       SupplementaryGroups = [ "render" ];
       ReadOnlyPaths = libraries;
     };
     script = ''
-      ${pkgs.curl}/bin/curl -fsS --retry 15 --retry-delay 2 --retry-connrefused \
-        --max-time 3 http://127.0.0.1:8096/health
+      set -eo pipefail
+      for attempt in $(seq 1 200); do
+        if ${pkgs.curl}/bin/curl -fs --max-time 3 http://127.0.0.1:8096/health | grep -qx Healthy; then
+          break
+        fi
+        test "$attempt" -lt 200
+        sleep 2
+      done
+      ${pkgs.curl}/bin/curl -fsS --max-time 5 http://127.0.0.1:8096/System/Info/Public |
+        ${pkgs.jq}/bin/jq -e '.StartupWizardCompleted and (.Version | startswith("${pkgs.unstable.jellyfin.version}."))' >/dev/null
       for root in ${lib.escapeShellArgs libraries}; do
-        count=$(${pkgs.sqlite}/bin/sqlite3 -readonly /var/lib/jellyfin/data/jellyfin.db \
+        count=$(${pkgs.sqlite}/bin/sqlite3 -readonly ${live}/data/jellyfin.db \
           "SELECT count(*) FROM BaseItems WHERE Path LIKE '$root/%' AND Type IN ('MediaBrowser.Controller.Entities.TV.Episode', 'MediaBrowser.Controller.Entities.Movies.Movie');")
         echo "$root: $count indexed videos"
         test "$count" -gt 0
       done
-      ${pkgs.jellyfin-ffmpeg}/bin/ffmpeg -nostdin -v error -xerror \
+      ${pkgs.unstable.jellyfin-ffmpeg}/bin/ffmpeg -nostdin -v error -xerror \
         -init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device opencl=ocl@va \
         -filter_hw_device va -f lavfi -i testsrc2=size=1280x720:rate=24 \
         -vf format=nv12,hwupload -frames:v 24 -c:v h264_vaapi -f null -
