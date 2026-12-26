@@ -1,0 +1,8 @@
+{
+  "$schema": "https://pi.dev/schemas/pi-roam.schema.json",
+  "plugins": {
+    "sources": [
+      "git:github.com/badlogic/pi-roam-computer-use@d4c3ba3c25ff8dd1acafc8a7fb3418f6d212bd98"
+    ]
+  }
+}

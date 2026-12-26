@@ -915,6 +915,14 @@ Roam client. The launcher starts `pi-roam.service` and waits for HTTP before
 opening the page. The service follows the graphical session; only loopback is
 listening. It does not enroll Meshify in Radius or replace `/usr/bin/pi`.
 
+Roam 1.11+ loads [Computer use](https://github.com/badlogic/pi-roam-computer-use)
+from `pi.json`. Keep its revision in sync with `config/pi/roam.json` at the repo
+root. Meshify can host the session, but only connected Macs and Windows PCs
+can share their desktops. Anyone with shell access to a machine in the session
+can control its screen, and readers can see an open desktop. In a private session,
+choose **+ → Remote desktop**. On a Mac, grant Accessibility and Screen & System
+Audio Recording to the program Roam identifies under **Computer use tools**.
+
 The official installer owns the Roam runtime and its updates. The recovery
 manifest owns the port, user service, launcher script and desktop entry. On a
 fresh host, inspect the installer and install the runtime before restore:

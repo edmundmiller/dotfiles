@@ -6,11 +6,11 @@
 }:
 stdenvNoCC.mkDerivation {
   pname = "pi-roam";
-  version = "1.10.0-202612211633";
+  version = "1.12.0-202612251826";
 
   src = fetchurl {
-    url = "https://dl.earendil.com/pi-roam-mac/stable/files/Pi-Roam-202612211633.dmg";
-    hash = "sha256-CjGYgeAxNHQANMXBHCnsHPdT3+MhGTal+jBEogMcK9w=";
+    url = "https://dl.earendil.com/pi-roam-mac/stable/files/Pi-Roam-202612251826.dmg";
+    hash = "sha256-vMLlIWgec09MmSiOSrL3FG8pAWlszDQRiFU43z0Q0cI=";
   };
 
   nativeBuildInputs = [ _7zz ];

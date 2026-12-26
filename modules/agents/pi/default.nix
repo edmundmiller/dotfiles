@@ -361,6 +361,10 @@ in
     home-manager.users.${config.user.name} =
       { lib, ... }:
       {
+        xdg.configFile."pi/server/default/pi.json" = lib.mkIf cfg.roam.enable {
+          source = "${configDir}/pi/roam.json";
+        };
+
         home.file = import ./lib/_home-files.nix {
           statusUi = cfg.statusUi.enable;
           inherit (cfg) classifierModel;
