@@ -45,5 +45,5 @@ printf 'Package { name: "omarchy-manage" }\n' > source/package.blood
   || fail 'built Blood planner did not report the expected protocol'
 install -m 0755 -- "$work/omarchy-manage-plan" "$work/install"
 mv -fT -- "$work/install" "$dest/omarchy-manage-plan"
-printf 'setup-omarchy-blood: installed Blood %s planner at %s (Bash remains the default)\n' \
+printf 'setup-omarchy-blood: installed Blood %s planner at %s\n' \
   "$version" "$dest/omarchy-manage-plan"

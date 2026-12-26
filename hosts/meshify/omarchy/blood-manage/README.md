@@ -1,21 +1,19 @@
 # Omarchy Blood planner
 
-`../manage` defaults to its original Bash implementation. The non-Nix Arch
-bootstrap does not need Blood. Select Bash explicitly to print the bootstrap or
-rollback choice, even if a planner is present:
+`../manage` defaults to this planner. The original Bash implementation remains
+as the bootstrap path for a fresh Arch host and as the rollback:
 
 ```sh
 MESHIFY_OMARCHY_ENGINE=bash ./hosts/meshify/omarchy/manage restore
 ```
 
 That is a selector, not an automatic retry: select the engine again on the
-next invocation. Unset preserves the original Bash outputs and does not look
-for Blood. An explicit `MESHIFY_OMARCHY_ENGINE=blood` checks the planner's
+next invocation. Unset or `MESHIFY_OMARCHY_ENGINE=blood` checks the planner's
 `meshify-omarchy-plan-v1` handshake before taking a lock or making changes, and
 prints the selected engine. A missing or incompatible planner is an error,
 not a switch to Bash.
 
-## Opt-in production path
+## Production path
 
 On non-Nix Linux, with Bash, GNU coreutils, curl, tar, Clang and LLD, run
 `./hosts/meshify/omarchy/setup-omarchy-blood` **only when authorized to install**.
@@ -112,5 +110,9 @@ installer's x86_64 selection and checksum rejection were exercised with a
 fixture. The unmodified arm64 archive built and installed a planner in the
 container using a cached archive in place of curl. The x86_64 binary was not
 executed. Meshify's checked-in package pins indicate x86_64; the aarch64
-container cannot certify the Meshify compiler/runtime, desktop integration,
-real network and credentials, or live restore. Bash remains the default.
+container cannot certify the Meshify compiler/runtime.
+
+On Meshify itself (x86_64, 2026-12-25) the installed planner matched Bash for a
+fresh restore, repeat restore, drift check and repair into a disposable home
+with `--no-system --no-secrets`, including real plugin clones. A live-home
+restore with system and secret effects has not been run through Blood.

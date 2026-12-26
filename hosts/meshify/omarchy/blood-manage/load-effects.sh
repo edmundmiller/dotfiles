@@ -4,7 +4,7 @@ load_blood_manage_effects() {
   if [[ $BLOOD_MANAGE_MODE == production ]]; then
     OMARCHY_BLOOD_PLAN="${OMARCHY_BLOOD_PLAN:-$HOME/.local/libexec/meshify-omarchy/omarchy-manage-plan}"
     [[ $OMARCHY_BLOOD_PLAN == /* && -f $OMARCHY_BLOOD_PLAN && -x $OMARCHY_BLOOD_PLAN ]] \
-      || fail "Blood planner unavailable: $OMARCHY_BLOOD_PLAN; use MESHIFY_OMARCHY_ENGINE=bash to bootstrap"
+      || fail "Blood planner unavailable: $OMARCHY_BLOOD_PLAN; run $SCRIPT_DIR/setup-omarchy-blood, or use MESHIFY_OMARCHY_ENGINE=bash to bootstrap"
     local protocol
     if ! protocol="$("$OMARCHY_BLOOD_PLAN" planner-protocol)" || [[ $protocol != meshify-omarchy-plan-v1 ]]; then
       fail "Blood planner protocol mismatch: $OMARCHY_BLOOD_PLAN; use MESHIFY_OMARCHY_ENGINE=bash to roll back"

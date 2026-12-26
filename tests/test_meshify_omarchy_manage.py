@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MANAGE = REPO_ROOT / "hosts" / "meshify" / "omarchy" / "manage"
@@ -24,6 +25,13 @@ class ManageCliTest(unittest.TestCase):
         self.module.mkdir()
         self.home.mkdir()
         shutil.copy2(MANAGE, self.module / "manage")
+        # These cases are the Bash oracle; the Blood suite selects its own engine.
+        engine = patch.dict(
+            os.environ,
+            MESHIFY_OMARCHY_ENGINE=os.environ.get("MESHIFY_OMARCHY_ENGINE", "bash"),
+        )
+        engine.start()
+        self.addCleanup(engine.stop)
 
     def test_font_restore_rejects_bad_checksum_without_replacing_existing_font(self) -> None:
         font = self.home / ".local/share/fonts/GeistMonoHighlight.ttf"

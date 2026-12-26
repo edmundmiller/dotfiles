@@ -1531,8 +1531,12 @@ The snapshot does not sync automatically. Refresh it after changing accounts.
 
    ```bash
    cd ~/.config/dotfiles/hosts/meshify/omarchy
-   ./manage restore
+   MESHIFY_OMARCHY_ENGINE=bash ./manage restore
+   ./setup-omarchy-blood
    ```
+
+   Bash bootstraps the compiler packages. Later `manage` runs use the
+   [Blood planner](blood-manage/README.md) by default and stop if it is missing.
 
 5. Complete any reported manual recovery gates, then rerun `./manage check`.
 

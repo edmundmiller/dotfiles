@@ -672,6 +672,11 @@
       "command": "clang"
     },
     {
+      "name": "lld",
+      "manager": "repo",
+      "command": "ld.lld"
+    },
+    {
       "name": "cmake",
       "manager": "repo",
       "command": "cmake"

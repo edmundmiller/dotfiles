@@ -22,6 +22,8 @@ DRIFT = b'not json\n'
 
 
 class Fixture:
+    keep_engine_notice = False
+
     def __init__(self, root, candidate):
         self.root = root
         self.plugin_id = PLUGIN_ID
@@ -86,6 +88,8 @@ class Fixture:
             "GIT_AUTHOR_DATE": "2000-01-01T00:00:00Z",
             "GIT_COMMITTER_DATE": "2000-01-01T00:00:00Z",
         }
+        if not candidate:
+            self.env["MESHIFY_OMARCHY_ENGINE"] = "bash"
         if sys.platform == "darwin" and shutil.which("flock") is None:
             # Exercise equivalent advisory-lock contention locally; Linux uses util-linux.
             tool_dir = root / "tools"
@@ -215,7 +219,9 @@ class Fixture:
         def normalize(text):
             return text.replace(str(self.root), "<fixture>")
 
-        return result.returncode, normalize(result.stdout), normalize(result.stderr)
+        # The engine notice is selector output, covered by compare_production_selector.py.
+        stderr = result.stderr if self.keep_engine_notice else result.stderr.removeprefix("manage: selected Bash engine\n")
+        return result.returncode, normalize(result.stdout), normalize(stderr)
 
 
 class CompareFileReconciliation(unittest.TestCase):

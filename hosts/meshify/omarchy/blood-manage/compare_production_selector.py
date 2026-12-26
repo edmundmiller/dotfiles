@@ -21,19 +21,31 @@ class ProductionSelectorTest(unittest.TestCase):
         self.blood.command = self.blood.module / "manage"
         self.blood.env["MESHIFY_OMARCHY_ENGINE"] = "blood"
 
-    def test_default_bash_and_explicit_rollback_work_without_planner(self):
+    def test_explicit_bash_rollback_works_without_planner(self):
         self.bash.live(DESIRED, 0o600)
         marker = self.bash.root / "planner-called"
         planner = self.bash.root / "planner"
         planner.write_text('#!/bin/sh\ntouch "$PLANNER_CALL_MARKER"\nexit 44\n')
         planner.chmod(0o755)
         self.bash.env.update(OMARCHY_BLOOD_PLAN=str(planner), PLANNER_CALL_MARKER=str(marker))
+        self.bash.keep_engine_notice = True
         status, out, err = self.bash.invoke("check")
-        self.assertEqual((status, err), (0, ""))
+        self.assertEqual((status, err), (0, "manage: selected Bash engine\n"))
         self.assertIn("check: ok", out)
-        self.bash.env["MESHIFY_OMARCHY_ENGINE"] = "bash"
-        self.assertEqual(self.bash.invoke("check"), (0, out, "manage: selected Bash engine\n"))
         self.assertFalse(marker.exists())
+
+    def test_unset_selects_blood_and_never_falls_back(self):
+        del self.blood.env["MESHIFY_OMARCHY_ENGINE"]
+        status, out, err = self.blood.invoke("restore")
+        self.assertEqual(status, 0, err)
+        self.assertIn("selected Blood engine", err)
+        self.assertEqual(self.blood.target.read_bytes(), DESIRED)
+        self.blood.target.unlink()
+        self.blood.env["OMARCHY_BLOOD_PLAN"] = "/no-planner"
+        status, out, err = self.blood.invoke("restore")
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("setup-omarchy-blood", err)
+        self.assertFalse(self.blood.target.exists())
 
     def test_missing_planner_refuses_before_lock_or_changes(self):
         self.blood.env["OMARCHY_BLOOD_PLAN"] = "/no-planner"
@@ -284,12 +296,14 @@ exec "$FIXTURE_REAL_MV" "$@"
             diagnostic = f"manage: updated plugin failed Omarchy validation: {PLUGIN_ID}\n"
             self.assertEqual(result.returncode, 1)
             self.assertIn(diagnostic, result.stderr)
+            notice, found, stderr = result.stderr.partition("\n")
+            self.assertTrue(found)
             if fixture is self.bash:
-                expected = (result.stdout, result.stderr)
+                self.assertEqual(notice, "manage: selected Bash engine")
+                expected = (result.stdout, stderr)
             else:
-                _, found, stderr = result.stderr.partition("\n")
+                self.assertIn("selected Blood engine", notice)
                 self.assertEqual((result.stdout, stderr), expected)
-                self.assertTrue(found)
             self.assertEqual(fixture.git("rev-parse", "HEAD"), old)
             lock = json.loads((fixture.module / "plugins.lock.json").read_text())
             self.assertEqual(lock["plugins"][0]["revision"], old)
