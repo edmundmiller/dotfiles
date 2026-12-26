@@ -1221,16 +1221,18 @@ class NucDeploymentWorkflowTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, result.stdout)
                     self.assertIn("NUC deployment revision mismatch", result.stderr)
         # Rollout may record a main that has since advanced, but never a non-SHA.
-        for expected_sha, accepted in (
-            ("89abcdef0123456789abcdef0123456789abcdef", True),
-            ("$(exit 0)", False),
-            ("", False),
+        for operation, expected_sha, accepted in (
+            ("rollout", "89abcdef0123456789abcdef0123456789abcdef", True),
+            ("rollout", "$(exit 0)", False),
+            ("rollout", "", False),
+            ("rollout-fix", "89abcdef0123456789abcdef0123456789abcdef", True),
+            ("rollout-fix", "", False),
         ):
-            with self.subTest(operation="rollout", expected_sha=expected_sha):
+            with self.subTest(operation=operation, expected_sha=expected_sha):
                 result = subprocess.run(
                     ["bash", "-c", github + gate],
                     env=os.environ | {"DEPLOY_SHA": captured_sha,
-                                      "EXPECTED_SHA": expected_sha, "OPERATION": "rollout"},
+                                      "EXPECTED_SHA": expected_sha, "OPERATION": operation},
                     capture_output=True, text=True, timeout=5,
                 )
                 self.assertEqual(result.returncode == 0, accepted, result.stderr)

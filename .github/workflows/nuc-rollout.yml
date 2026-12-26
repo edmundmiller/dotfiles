@@ -3,8 +3,8 @@ run-name: NUC rollout wake-up (${{ github.event_name }})
 
 # Wake-up only. Standing authority is the repository variable
 # NUC_ROLLOUT=continuous; per-task Ship approvals never enable this workflow.
-# It dispatches Deploy NUC operation=rollout because the tailnet identity trusts
-# only workflow_dispatch. That run picks the newest green published commit.
+# It dispatches Deploy NUC because the tailnet identity trusts
+# only workflow_dispatch. Completion events can dispatch marked fixes only.
 on:
   workflow_run:
     workflows: [CI, Deploy NUC]
@@ -39,14 +39,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+          fetch-depth: 100
           persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@2cb76beab460be7e44442c7ebdcbc30b638416df
-      - name: Request one rollout when current main is unevaluated
+      - name: Request a green fix or sweep ordinary commits
         env:
           EVENT: ${{ github.event_name }}
         shell: bash
         run: |
           set -euo pipefail
           args=()
-          if [[ "$EVENT" != workflow_run ]]; then args=(--retry-deferred); fi
+          if [[ "$EVENT" != workflow_run ]]; then args=(--sweep); fi
           nix run --file packages/nuc-rollout/standalone.nix '' -- dispatch "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

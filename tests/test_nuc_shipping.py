@@ -588,7 +588,7 @@ class NucShippingTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/deploy-nuc.yml").read_text()
         downstream = workflow.split(f"- name: {step}\n", 1)[1]
         self.assertNotRegex(downstream, r"if: .*inputs.operation == 'deploy'")
-        self.assertEqual(downstream.count("if: inputs.operation == 'rollout' || steps.revision.outputs.operation != ''"), 3)
+        self.assertEqual(downstream.count("if: env.ROLLOUT == 'true' || steps.revision.outputs.operation != ''"), 3)
         self.env["OPERATION"] = "ha-diagnostics"
         self.assertNotEqual(self.workflow_shell(step).returncode, 0)
         self.env["OPERATION"] = "ha-reload"
@@ -679,9 +679,10 @@ gh() {
         # A failed wait must skip the job; only rollout readback/report steps run after failure.
         self.assertNotIn("always()", deployment.split("    steps:\n", 1)[0])
         self.assertIn(
-            "- name: Require standing rollout authority\n        if: inputs.operation == 'rollout'\n",
+            "- name: Require standing rollout authority\n        if: env.ROLLOUT == 'true'\n",
             waiting,
         )
+        self.assertIn("ROLLOUT: ${{ inputs.operation == 'rollout' || inputs.operation == 'rollout-fix' }}", workflow)
         self.assertIn('if [[ "$NUC_ROLLOUT" != continuous ]]; then', waiting)
         self.assertIn("NUC_ROLLOUT: ${{ vars.NUC_ROLLOUT }}", waiting)
         self.assertIn("mise run nuc revision \"$TARGET\" published", deployment)

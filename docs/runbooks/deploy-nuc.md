@@ -635,8 +635,15 @@ checks selection, reporting and bounded dispatch against real Git fixtures.
 
 **Standing authority.** The repository variable `NUC_ROLLOUT=continuous` enables rollout. Edmund approves that settings change separately; shipping never sets it. Unset or any other value disables rollout, and `paused` revokes it. Routine Ship only publishes to main. No per-task request or approval enables deployment of arbitrary later main; combined-revision rollout relies on this standing authority.
 
-**Opting out.** Commit trailers control rollout:
+**Timing and opt-outs.** Ordinary commits wait for the hourly sweep (scheduled
+at minute 17 UTC; GitHub can start it late). Use Git trailers in a final
+paragraph separated from the message by a blank line:
 
+- `NUC-Rollout: now` on the pushed tip requests an immediate rollout once
+  main-push CI passes. Use it for fixes. A `fix:` subject alone has no effect.
+  Put it on the commit that gets CI, not an earlier commit in a batch. A fix
+  includes its ancestors, so it can carry earlier ordinary changes with it.
+  Combining `now` with either opt-out disables the fast path.
 - `NUC-Rollout: publication-only` stops the commit from triggering activation
   by itself. If every commit since the active revision carries it, the run
   reports `nothing_to_activate`. The commit still rides along with the next
@@ -647,13 +654,17 @@ checks selection, reporting and bounded dispatch against real Git fixtures.
 
 Unknown trailer values fail closed.
 
-**Triggers and coalescing.** `nuc-rollout.yml` wakes on completed main CI, on
-completed Deploy NUC runs, on an hourly sweep, or by hand. It dispatches Deploy
-NUC `operation=rollout` once for each unevaluated main head, because the tailnet
-identity trusts only `workflow_dispatch`. It never displaces a pending run. The
-shared `deploy-nuc` concurrency group serializes runs without cancelling an
-active switch. Each rollout picks its target when it starts, so revisions that
-landed while a switch was running collapse into a single later rollout.
+**Triggers and coalescing.** After main CI or Deploy NUC finishes,
+`nuc-rollout.yml` checks the newest green first-parent revision. It reports
+`waiting_for_sweep` for ordinary commits. For a marked fix it requests only
+that SHA. If the fix becomes ineligible while queued, no ordinary commit
+deploys in its place. The hourly sweep (or a manual wake-up) selects from
+live main at rollout start, even if the tip is red or pending.
+
+The wake-up dispatches Deploy NUC (`rollout` or `rollout-fix`) because the tailnet
+identity trusts only `workflow_dispatch`. It deduplicates by green SHA and
+never displaces a pending run. The shared `deploy-nuc` concurrency group
+serializes runs without cancelling an active switch.
 
 **Selection** (`nuc-rollout select`). The target is the newest
 first-parent commit, at or before live main, that meets all of these:

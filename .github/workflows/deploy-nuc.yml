@@ -1,11 +1,11 @@
 name: Deploy NUC
-run-name: ${{ startsWith(inputs.operation, 'repair-') && 'Check NUC probe' || (inputs.operation == 'gatus-email-diagnostic' || inputs.operation == 'gatus-email-client-diagnostic') && 'Diagnose Gatus email preflight' || (inputs.operation == 'gatus-email-acceptance' || inputs.operation == 'gatus-email-client-acceptance') && 'Test synthetic Gatus email' || inputs.operation == 'ha-plant-diagnostics' && 'Inspect HA plant lights' || inputs.operation == 'ha-climate-recurrence' && 'Inspect HA climate recurrence' || inputs.operation == 'ha-climate-diagnostics' && 'Inspect HA climate' || inputs.operation == 'ha-homebridge-recovery' && 'Recover Homebridge dependency' || inputs.operation == 'ha-homekit-retry' && 'Retry one HomeKit entry' || inputs.operation == 'ha-diagnostics' && (inputs.restart_bluetooth && 'Recover Bluetooth' || 'Inspect HA') || inputs.operation == 'ha-monitor-diagnostics' && 'Inspect HA monitor' || inputs.operation == 'orb-diagnostics' && 'Inspect orbs' || inputs.operation == 'orb-note4c-serial' && 'Enable Note 4C serial' || inputs.operation == 'orb-dji-capture' && 'Enable DJI capture' || inputs.operation == 'rollout' && 'Roll out NUC' || 'Deploy NUC' }} ${{ inputs.expected_sha }}
+run-name: ${{ startsWith(inputs.operation, 'repair-') && 'Check NUC probe' || (inputs.operation == 'gatus-email-diagnostic' || inputs.operation == 'gatus-email-client-diagnostic') && 'Diagnose Gatus email preflight' || (inputs.operation == 'gatus-email-acceptance' || inputs.operation == 'gatus-email-client-acceptance') && 'Test synthetic Gatus email' || inputs.operation == 'ha-plant-diagnostics' && 'Inspect HA plant lights' || inputs.operation == 'ha-climate-recurrence' && 'Inspect HA climate recurrence' || inputs.operation == 'ha-climate-diagnostics' && 'Inspect HA climate' || inputs.operation == 'ha-homebridge-recovery' && 'Recover Homebridge dependency' || inputs.operation == 'ha-homekit-retry' && 'Retry one HomeKit entry' || inputs.operation == 'ha-diagnostics' && (inputs.restart_bluetooth && 'Recover Bluetooth' || 'Inspect HA') || inputs.operation == 'ha-monitor-diagnostics' && 'Inspect HA monitor' || inputs.operation == 'orb-diagnostics' && 'Inspect orbs' || inputs.operation == 'orb-note4c-serial' && 'Enable Note 4C serial' || inputs.operation == 'orb-dji-capture' && 'Enable DJI capture' || (inputs.operation == 'rollout' || inputs.operation == 'rollout-fix') && 'Roll out NUC' || 'Deploy NUC' }} ${{ inputs.expected_sha }}
 
 on:
   workflow_dispatch:
     inputs:
       expected_sha:
-        description: Exact published main workflow commit (40-character lowercase SHA); rollout records the main it was dispatched for
+        description: Exact published main workflow commit (40-character lowercase SHA); rollout records the green revision that triggered it
         required: true
         type: string
       operation:
@@ -18,6 +18,7 @@ on:
           - repair-after
           - repair-service
           - rollout
+          - rollout-fix
           - ha-reload
           - ha-family-ops-capture
           - ha-family-ops-backup
@@ -139,6 +140,9 @@ on:
 permissions:
   contents: read
 
+env:
+  ROLLOUT: ${{ inputs.operation == 'rollout' || inputs.operation == 'rollout-fix' }}
+
 # One run at a time. A newer pending run replaces an older pending one; an
 # active switch is never cancelled. Rollout picks its target when it starts.
 concurrency:
@@ -165,9 +169,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Rollout records the main it was dispatched for; it selects its target later.
+          # Rollout validates the target against live main below.
           if [[ ! "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ||
-                ( "${OPERATION:-deploy}" != rollout && "${OPERATION:-deploy}" != ha-reload && "$EXPECTED_SHA" != "$DEPLOY_SHA" ) ]]; then
+                ( "${OPERATION:-deploy}" != rollout && "${OPERATION:-deploy}" != rollout-fix &&
+                  "${OPERATION:-deploy}" != ha-reload && "$EXPECTED_SHA" != "$DEPLOY_SHA" ) ]]; then
             echo "NUC deployment revision mismatch: expected_sha must be the exact captured main commit" >&2
             exit 1
           fi
@@ -175,7 +180,7 @@ jobs:
             printf 'DEPLOY_SHA=%s\n' "$EXPECTED_SHA" >> "$GITHUB_ENV"
           fi
       - name: Require standing rollout authority
-        if: inputs.operation == 'rollout'
+        if: env.ROLLOUT == 'true'
         env:
           NUC_ROLLOUT: ${{ vars.NUC_ROLLOUT }}
         shell: bash
@@ -188,7 +193,7 @@ jobs:
           fi
       - name: Wait for exact-main CI in GitHub
         id: wait
-        if: inputs.operation != 'rollout'
+        if: env.ROLLOUT != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           OPERATION: ${{ inputs.operation }}
@@ -251,9 +256,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Rollout never deploys expected_sha itself; it selects from live main below.
+          # Rollout validates the target against live main below.
           if [[ ! "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ||
-                ( "${OPERATION:-deploy}" != rollout && "${OPERATION:-deploy}" != ha-reload && "$EXPECTED_SHA" != "$DEPLOY_SHA" ) ]]; then
+                ( "${OPERATION:-deploy}" != rollout && "${OPERATION:-deploy}" != rollout-fix &&
+                  "${OPERATION:-deploy}" != ha-reload && "$EXPECTED_SHA" != "$DEPLOY_SHA" ) ]]; then
             echo "NUC deployment revision mismatch: expected_sha must be the exact captured main commit" >&2
             exit 1
           fi
@@ -263,7 +269,7 @@ jobs:
       # The host checks published ancestry under lock for domain-only reloads.
       - name: Require main to still match the authorized revision after CI
         id: revision
-        if: inputs.operation != 'rollout'
+        if: env.ROLLOUT != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           OPERATION: ${{ inputs.operation }}
@@ -296,7 +302,7 @@ jobs:
               .event == "push" and .status == "completed" and .conclusion == "success"
             '
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        if: inputs.operation == 'rollout' || steps.revision.outputs.operation != ''
+        if: env.ROLLOUT == 'true' || steps.revision.outputs.operation != ''
         with:
           ref: ${{ env.DEPLOY_SHA }}
           persist-credentials: false
@@ -328,9 +334,9 @@ jobs:
               ($now - .verifiedAt >= 0 and $now - .verifiedAt <= 600)
             ' > /dev/null
       - uses: DeterminateSystems/nix-installer-action@2cb76beab460be7e44442c7ebdcbc30b638416df
-        if: inputs.operation == 'rollout' || steps.revision.outputs.operation != ''
+        if: env.ROLLOUT == 'true' || steps.revision.outputs.operation != ''
       - name: Join tailnet with short-lived GitHub identity
-        if: inputs.operation == 'rollout' || steps.revision.outputs.operation != ''
+        if: env.ROLLOUT == 'true' || steps.revision.outputs.operation != ''
         uses: tailscale/github-action@d1b6cd204f8dceda5b3eaad7f1f767be390056cd # v4
         with:
           oauth-client-id: ${{ vars.TS_CLIENT_ID }}
@@ -485,7 +491,7 @@ jobs:
             exec sudo -n uv run --no-project python - setup
           ' < modules/services/hass/monitor-gatus.py
       - name: Record HA failures that predate activation
-        if: steps.revision.outputs.operation == 'deploy' || steps.revision.outputs.operation == 'repair-after' || inputs.operation == 'rollout'
+        if: steps.revision.outputs.operation == 'deploy' || steps.revision.outputs.operation == 'repair-after' || env.ROLLOUT == 'true'
         # Without a baseline, the check after activation accepts no failures.
         continue-on-error: true
         shell: bash
@@ -499,7 +505,7 @@ jobs:
           ' < modules/services/hass/monitor-gatus.py | tee "$RUNNER_TEMP/ha-baseline.json"
       - name: Read the active NUC generation before rollout
         id: before
-        if: inputs.operation == 'rollout'
+        if: env.ROLLOUT == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -513,10 +519,12 @@ jobs:
           printf 'monotonic=%s\n' "$(tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'cut -d" " -f1 /proc/uptime')" >> "$GITHUB_OUTPUT"
       - name: Select the newest green published commit
         id: select
-        if: inputs.operation == 'rollout'
+        if: env.ROLLOUT == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           CONFIGURATION_REVISION: ${{ steps.before.outputs.configuration_revision }}
+          FIX_ONLY: ${{ inputs.operation == 'rollout-fix' }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
           PYTHONDONTWRITEBYTECODE: "1"
         shell: bash
         run: |
@@ -524,7 +532,9 @@ jobs:
           git fetch --quiet --no-tags origin main
           main=$(git rev-parse FETCH_HEAD)
           git merge-base --is-ancestor "$DEPLOY_SHA" "$main"
-          nix run --file packages/nuc-rollout/standalone.nix '' -- select --main "$main" \
+          args=()
+          if [[ "$FIX_ONLY" == true ]]; then args=(--fix "$EXPECTED_SHA"); fi
+          nix run --file packages/nuc-rollout/standalone.nix '' -- select --main "$main" "${args[@]}" \
             --configuration-revision "$CONFIGURATION_REVISION" | tee "$RUNNER_TEMP/selection.json"
           {
             printf 'main=%s\n' "$main"
@@ -534,7 +544,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       - name: Build and activate the selected revision with the published-ancestry guard
         id: activate
-        if: inputs.operation == 'rollout' && steps.select.outputs.target != ''
+        if: env.ROLLOUT == 'true' && steps.select.outputs.target != ''
         env:
           TARGET: ${{ steps.select.outputs.target }}
           GH_TOKEN: ${{ github.token }}
@@ -637,7 +647,7 @@ jobs:
           [[ $active == "dotfiles=$expected;"* ]]
       - name: Verify HA-runtime email receiver after activation
         id: health
-        if: steps.revision.outputs.operation == 'deploy' || steps.revision.outputs.operation == 'repair-after' || inputs.operation == 'ha-reload' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
+        if: steps.revision.outputs.operation == 'deploy' || steps.revision.outputs.operation == 'repair-after' || inputs.operation == 'ha-reload' || (env.ROLLOUT == 'true' && steps.activate.outcome == 'success')
         shell: bash
         run: |
           set -euo pipefail
@@ -698,7 +708,7 @@ jobs:
           if ((offline)); then echo "::warning::Home Assistant: $offline unreachable device(s) after activation."; fi
       - name: Verify HA-runtime Notion receiver after activation
         id: notion-health
-        if: steps.revision.outputs.operation == 'deploy' || inputs.operation == 'ha-reload' || (inputs.operation == 'rollout' && steps.activate.outcome == 'success')
+        if: steps.revision.outputs.operation == 'deploy' || inputs.operation == 'ha-reload' || (env.ROLLOUT == 'true' && steps.activate.outcome == 'success')
         shell: bash
         run: |
           set -euo pipefail
@@ -739,7 +749,7 @@ jobs:
           print('Notion runtime credential authenticated and incident schema matched; no data written.')
           PY
       - name: Read back the active generation and affected services
-        if: always() && inputs.operation == 'rollout' && steps.select.outputs.target != ''
+        if: always() && env.ROLLOUT == 'true' && steps.select.outputs.target != ''
         env:
           SINCE: ${{ steps.before.outputs.monotonic }}
         shell: bash
@@ -777,9 +787,10 @@ jobs:
           READBACK
       - name: Classify and report the rollout
         id: report
-        if: always() && inputs.operation == 'rollout'
+        if: always() && env.ROLLOUT == 'true'
         env:
           OUTCOME: ${{ steps.select.outputs.outcome }}
+          FIX_ONLY: ${{ inputs.operation == 'rollout-fix' }}
           TARGET: ${{ steps.select.outputs.target }}
           PREVIOUS: ${{ steps.select.outputs.previous }}
           MAIN: ${{ steps.select.outputs.main }}
@@ -805,13 +816,15 @@ jobs:
           case "$outcome" in
             deployed) marker=nuc-rollout-deployed ;;
             host_busy) marker=nuc-rollout-deferred ;;
+            # A held or superseded fix hasn't evaluated ordinary fallback candidates.
+            nothing_eligible) marker=""; if [[ "$FIX_ONLY" == true ]]; then marker=nuc-rollout-deferred; fi ;;
             not_activated|activated_unhealthy) marker="nuc-rollout-failed-$TARGET" ;;
             unknown|unknown_active) marker=nuc-rollout-blocked ;;
             *) marker="" ;;
           esac
           printf 'outcome=%s\nmarker=%s\n' "$outcome" "$marker" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: always() && inputs.operation == 'rollout' && steps.report.outcome == 'success'
+        if: always() && env.ROLLOUT == 'true' && steps.report.outcome == 'success'
         with:
           name: nuc-rollout-report
           path: ${{ runner.temp }}/report/report.json
@@ -827,7 +840,7 @@ jobs:
           retention-days: 90
           if-no-files-found: error
       - name: Fail visibly unless the rollout succeeded or had nothing to do
-        if: always() && inputs.operation == 'rollout'
+        if: always() && env.ROLLOUT == 'true'
         env:
           OUTCOME: ${{ steps.report.outputs.outcome }}
         shell: bash
@@ -1538,7 +1551,7 @@ jobs:
   # separate reporter remains a fallback and deduplicates by run attempt.
   report-failure:
     needs: [wait-for-ci, deploy]
-    if: failure() && inputs.operation == 'rollout' && github.repository == 'edmundmiller/dotfiles' && github.ref == 'refs/heads/main'
+    if: failure() && (inputs.operation == 'rollout' || inputs.operation == 'rollout-fix') && github.repository == 'edmundmiller/dotfiles' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:

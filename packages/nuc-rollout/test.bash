@@ -27,9 +27,6 @@ gh() {
       jq --argjson payload "$result" '.dispatches += [$payload]' "$ROLLOUT_FIXTURE" >"$ROLLOUT_FIXTURE.new"
       mv "$ROLLOUT_FIXTURE.new" "$ROLLOUT_FIXTURE" ;;
     git/ref/heads/main) jq '{object:{sha:.main}}' "$ROLLOUT_FIXTURE" ;;
-    actions/workflows/ci.yml/runs\?*head_sha=*)
-      local sha=${endpoint#*head_sha=}; sha=${sha%%&*}
-      jq --arg sha "$sha" '{workflow_runs:[.ci[] | select(.head_sha == $sha)] | sort_by(-.id) | .[:1]}' "$ROLLOUT_FIXTURE" ;;
     actions/workflows/ci.yml/runs\?*) jq '{workflow_runs:.ci}' "$ROLLOUT_FIXTURE" ;;
     actions/workflows/deploy-nuc.yml/runs\?*) jq '{workflow_runs:(.deploys // [])}' "$ROLLOUT_FIXTURE" ;;
     actions/artifacts\?*)
@@ -79,7 +76,7 @@ if [[ ${1:-} == --workflows ]]; then
   fixture
   main=$(commit green success)
   update --arg main "$main" '.main = $main'
-  export RUNNER_TEMP=$tmp GITHUB_OUTPUT=$tmp/output EVENT=schedule
+  export RUNNER_TEMP=$tmp GITHUB_OUTPUT=$tmp/output EVENT=workflow_run FIX_ONLY=false
   export CONFIGURATION_REVISION="dotfiles=$active;agents-workspace=$agents"
   export TARGET=$main PREVIOUS=$active MAIN=$main ACTIVATION=success HEALTH=success
   ln -s "$root"/{packages,bin,flake.lock} "$tmp/repo/"
@@ -100,10 +97,19 @@ if [[ ${1:-} == --workflows ]]; then
     ' "$root/.github/workflows/$file.yml" > "$tmp/step"
     (cd "$tmp/repo"; bash -eo pipefail "$tmp/step") > "$tmp/result"
   }
-  workflow_step 'Request one rollout when current main is unevaluated' nuc-rollout
+  workflow_step 'Request a green fix or sweep ordinary commits' nuc-rollout
+  assert_json '.state == "waiting_for_sweep"'
+  EVENT=schedule workflow_step 'Request a green fix or sweep ordinary commits' nuc-rollout
   assert_json '.state == "rollout_requested"'
   workflow_step 'Select the newest green published commit'
   grep -Fxq "target=$main" "$GITHUB_OUTPUT"
+  fix=$(commit repair success now)
+  update --arg main "$fix" '.main = $main'
+  workflow_step 'Request a green fix or sweep ordinary commits' nuc-rollout
+  assert_json '.state == "rollout_requested"'
+  commit ordinary success >/dev/null
+  FIX_ONLY=true EXPECTED_SHA=$fix workflow_step 'Select the newest green published commit'
+  grep -Fxq "target=$fix" "$GITHUB_OUTPUT"
   workflow_step 'Build and activate the selected revision with the published-ancestry guard'
   assert_json --arg target "$main" '.outcome == "ci_verified" and .target == $target'
   jq -n --arg revision "dotfiles=$main;agents-workspace=$agents" '{configurationRevision:$revision}' > "$tmp/readback.json"
@@ -269,23 +275,45 @@ assert_json '.outcome == "unknown" and .active == null'
 grep -q 'unhealthy changed units: worker.service' "$GITHUB_STEP_SUMMARY"
 
 fixture
-main=$(commit b pending)
+main=$(commit 'fix: ordinary without a trailer' pending)
 update --arg main "$main" '.main = $main'
-run dispatch; assert_json '.state == "main_ci_pending"'
-update '.ci[-1].status = "completed" | .ci[-1].conclusion = "failure" | .deploys = [{id:5,status:"queued",conclusion:null,display_title:"Deploy NUC x"}]'
+run dispatch; assert_json '.state == "no_green_commit"'
+ci "$main" success
+run dispatch; assert_json '.state == "waiting_for_sweep"'
+pending=$(commit repair pending now)
+update --arg main "$pending" '.main = $main'
+run dispatch; assert_json '.state == "waiting_for_sweep"'
+ci "$pending" failure
+run dispatch; assert_json '.state == "waiting_for_sweep"'
+run dispatch --sweep; assert_json --arg main "$main" '.state == "rollout_requested" and .main == $main'
+jq -e --arg main "$main" '.dispatches == [{ref:"main",inputs:{expected_sha:$main,operation:"rollout"}}]' "$ROLLOUT_FIXTURE" >/dev/null
+revision="dotfiles=$active;agents-workspace=$agents"
+run select --main "$pending" --configuration-revision "$revision" --fix "$main"; assert_json '.outcome == "nothing_eligible"'
+ci "$pending" success
+later=$(commit later success)
+run select --main "$later" --configuration-revision "$revision" --fix "$pending"; assert_json --arg fix "$pending" '.target == $fix'
+ci "$pending" failure
+run select --main "$later" --configuration-revision "$revision" --fix "$pending"; assert_json '.outcome == "nothing_eligible"'
+commit stop success hold >/dev/null
+held=$(commit repair success now)
+run select --main "$held" --configuration-revision "$revision" --fix "$held"; assert_json '.outcome == "nothing_eligible" and .held != null'
+
+fixture
+main=$(commit repair success now)
+update --arg main "$main" '.main = $main | .deploys = [{id:5,status:"queued",conclusion:null,display_title:"Deploy NUC x"}]'
 run dispatch; assert_json '.state == "deploy_pending"'
 update '.deploys = []'
 run dispatch; assert_json '.state == "rollout_requested"'
-jq -e --arg main "$main" '.dispatches == [{ref:"main",inputs:{expected_sha:$main,operation:"rollout"}}]' "$ROLLOUT_FIXTURE" >/dev/null
+jq -e --arg main "$main" '.dispatches == [{ref:"main",inputs:{expected_sha:$main,operation:"rollout-fix"}}]' "$ROLLOUT_FIXTURE" >/dev/null
 update --arg main "$main" '.deploys = [{id:6,status:"completed",conclusion:"failure",display_title:("Roll out NUC " + $main),html_url:"u"}]'
 run dispatch; assert_json '.state == "already_evaluated"'
 update '.deploys[0].conclusion = "cancelled"'
 run dispatch; assert_json '.state == "rollout_requested"'
 update '.deploys[0].conclusion = "success" | .run_artifacts = {"6":[{name:"nuc-rollout-deferred"}]}'
 run dispatch; assert_json '.state == "already_evaluated"'
-run dispatch --retry-deferred; assert_json '.state == "rollout_requested"'
+run dispatch --sweep; assert_json '.state == "rollout_requested"'
 update '.deploys[0].status = "in_progress"'
-run dispatch --retry-deferred; assert_json '.state == "rollout_running"'
+run dispatch --sweep; assert_json '.state == "rollout_running"'
 export NUC_ROLLOUT=paused
 run dispatch; assert_json '.state == "rollout_disabled"'
 jq -e '.dispatches | length == 3' "$ROLLOUT_FIXTURE" >/dev/null

@@ -37,6 +37,14 @@ ci_states() {
       else .[$run.head_sha] = (if $run.status == "completed" then $run.conclusion else "pending" end) end)'
 }
 
+rollout_tags() {
+  git log '--format=%H|%(trailers:key=NUC-Rollout,valueonly,separator=%x2C)' "$@" | jq -Rn '
+    reduce inputs as $line ({}; ($line | split("|")) as $parts |
+      .[$parts[0]] = ($parts[1:] | join("|") | split(",") | map(gsub("^\\s+|\\s+$";"") | ascii_downcase) | map(select(length > 0)))) |
+    if any(.[]; any(.[]; . != "publication-only" and . != "hold" and . != "now"))
+    then error("Unknown NUC-Rollout trailer") else . end'
+}
+
 select_target() {
   local main=$1 active=$2 blocked deployed line tags states commits held=null skipped='[]' position=0 state count failed
   [[ $main =~ $sha_pattern ]] || die 'Live main must be an exact SHA'
@@ -60,13 +68,18 @@ select_target() {
     jq -n --arg active "$active" '{outcome:"diverged",$active,reason:"More than 100 commits behind main; deploy an exact SHA manually"}'
     return
   fi
-  # A printable delimiter keeps Git's NUL trailer separator out of shell variables.
-  tags=$(git log '--format=%H|%(trailers:key=NUC-Rollout,valueonly,separator=%x2C)' "$active..$main" | jq -Rn '
-    reduce inputs as $line ({}; ($line | split("|")) as $parts |
-      .[$parts[0]] = ($parts[1:] | join("|") | split(",") | map(gsub("^\\s+|\\s+$";"") | ascii_downcase) | map(select(length > 0)))) |
-    if any(.[]; any(.[]; . != "publication-only" and . != "hold"))
-    then error("Unknown NUC-Rollout trailer") else . end')
+  tags=$(rollout_tags "$active..$main")
   line=$(git rev-list --first-parent "$active..$main")
+  # A queued fix must neither advance to a newer ordinary head nor fall back
+  # to an ordinary commit if the fix becomes ineligible.
+  if [[ -n $fix ]]; then
+    if ! jq -e --arg sha "$fix" --arg line "$line" '
+      ($line | split("\n") | index($sha) != null) and (.[$sha] | unique == ["now"])' <<<"$tags" >/dev/null; then
+      jq -n --arg active "$active" '{outcome:"nothing_eligible",$active}'
+      return
+    fi
+    line=$fix
+  fi
   states=$(ci_states)
   while IFS= read -r candidate; do
     commits=$(git rev-list "$active..$candidate" | jq -Rsc 'split("\n") | map(select(length > 0))')
@@ -101,12 +114,22 @@ select_target() {
 }
 
 dispatch() {
-  local retry=$1 main runs deploys run names payload
+  local main states deploys run names payload tags
   if [[ ${NUC_ROLLOUT:-} != continuous ]]; then jq -n '{state:"rollout_disabled"}'; return; fi
   main=$(github git/ref/heads/main | jq -er .object.sha)
-  runs=$(github "actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$main&per_page=1")
-  if ! jq -e '.workflow_runs[0].status == "completed"' <<<"$runs" >/dev/null; then
-    jq -n --arg main "$main" '{state:"main_ci_pending",$main}'; return
+  [[ $main =~ $sha_pattern ]] || die 'Live main must be an exact SHA'
+  states=$(ci_states)
+  # Key the sweep by the green revision, so a pending tip still gets its
+  # own evaluation when it passes. The wake workflow checks out main.
+  main=$(git rev-list --first-parent -100 "$main" | jq -Rrn --argjson states "$states" '[inputs | select($states[.] == "success")][0] // empty')
+  if [[ -z $main ]]; then
+    jq -n '{state:"no_green_commit"}'; return
+  fi
+  if [[ $sweep != true ]]; then
+    tags=$(rollout_tags -1 "$main")
+    if ! jq -e --arg sha "$main" '.[$sha] | unique == ["now"]' <<<"$tags" >/dev/null; then
+      jq -n --arg main "$main" '{state:"waiting_for_sweep",$main}'; return
+    fi
   fi
   deploys=$(github 'actions/workflows/deploy-nuc.yml/runs?per_page=50')
   if jq -e 'any(.workflow_runs[]; .status | IN("queued","waiting","requested","pending"))' <<<"$deploys" >/dev/null; then
@@ -118,11 +141,11 @@ dispatch() {
       jq -n --arg main "$main" '{state:"rollout_running",$main}'; return
     fi
     names=$(github "actions/runs/$(jq -er .id <<<"$run")/artifacts")
-    if [[ $retry != true ]] || ! jq -e 'any(.artifacts[]; .name == "nuc-rollout-deferred")' <<<"$names" >/dev/null; then
+    if [[ $sweep != true ]] || ! jq -e 'any(.artifacts[]; .name == "nuc-rollout-deferred")' <<<"$names" >/dev/null; then
       jq -n --arg main "$main" --arg run "$(jq -er .html_url <<<"$run")" '{state:"already_evaluated",$main,$run}'; return
     fi
   fi
-  payload=$(jq -n --arg main "$main" '{ref:"main",inputs:{expected_sha:$main,operation:"rollout"}}')
+  payload=$(jq -n --arg main "$main" --argjson sweep "$sweep" '{ref:"main",inputs:{expected_sha:$main,operation:(if $sweep then "rollout" else "rollout-fix" end)}}')
   github actions/workflows/deploy-nuc.yml/dispatches --method POST --input - <<<"$payload"
   jq -n --arg main "$main" '{state:"rollout_requested",$main}'
 }
@@ -160,8 +183,8 @@ report() {
 
 usage() {
   cat <<'EOF'
-Usage: nuc-rollout dispatch [--retry-deferred]
-       nuc-rollout select --main SHA --configuration-revision REVISION
+Usage: nuc-rollout dispatch [--sweep]
+       nuc-rollout select --main SHA --configuration-revision REVISION [--fix SHA]
        nuc-rollout verify --sha SHA
        nuc-rollout report --previous SHA --target SHA --main SHA --activation STATUS --health STATUS [--readback FILE] [--log FILE]
 EOF
@@ -170,14 +193,15 @@ command=${1:-}
 if [[ $command == --help || $command == -h ]]; then usage; exit 0; fi
 [[ $# -gt 0 ]] || die 'Expected dispatch, select, verify or report'
 shift
-main='' revision='' sha='' previous='' target='' activation='' health='' readback='' log='' retry=false
+main='' revision='' sha='' previous='' target='' activation='' health='' readback='' log='' sweep=false fix=''
 while [[ $# -gt 0 ]]; do
   if [[ $1 == --help || $1 == -h ]]; then usage; exit 0; fi
   if [[ $1 == --*=* ]]; then value=$1; shift; set -- "${value%%=*}" "${value#*=}" "$@"; fi
   case "$command:$1" in
-    dispatch:--retry-deferred) retry=true; shift; continue ;;
+    dispatch:--sweep) sweep=true; shift; continue ;;
     select:--main|report:--main) option=main ;;
     select:--configuration-revision) option=revision ;;
+    select:--fix) [[ ${2:-} =~ $sha_pattern ]] || die 'Fix must be an exact SHA'; option=fix ;;
     verify:--sha) option=sha ;;
     report:--previous) option=previous ;;
     report:--target) option=target ;;
@@ -192,7 +216,7 @@ while [[ $# -gt 0 ]]; do
   shift 2
 done
 case "$command" in
-  dispatch) result=$(dispatch "$retry") ;;
+  dispatch) result=$(dispatch) ;;
   select)
     [[ -n $main && -n $revision ]] || die 'select requires --main and --configuration-revision'
     result=$(select_target "$main" "$(parse_active "$revision")") ;;
