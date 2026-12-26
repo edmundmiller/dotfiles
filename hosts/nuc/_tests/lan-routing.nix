@@ -77,7 +77,8 @@ pkgs.testers.runNixOSTest {
     meshify.succeed(up + " --accept-routes")
     route = "ip route get ${lan.steamdeck.dock.lan}"
     meshify.wait_until_succeeds(route + " | grep 'dev tailscale0'", timeout=30)
-    manage = "PATH=${recovery}/bin:$PATH ${recovery}/manage"
+    # This guest has no Blood planner; the routing effects are the same in both engines.
+    manage = "MESHIFY_OMARCHY_ENGINE=bash PATH=${recovery}/bin:$PATH ${recovery}/manage"
     assert "--accept-routes=false" in meshify.fail(manage + " check --no-secrets 2>&1")
     for _ in range(2):
         meshify.succeed(manage + " restore --no-secrets")
