@@ -7,6 +7,8 @@ description: Reviews unarchived Amp and Puck threads for unresolved requests wit
 
 Run in an authenticated Amp thread in the dotfiles checkout, including a Puck-directed orb. The script uses Node 24.2+ and the Amp CLI. Jev needs the running thread's plugin API. Do not start an agent per thread.
 
+From the repo root, run `npm ci --ignore-scripts --include=dev` if `node_modules/effect` or `node_modules/@effect/platform-node` is missing.
+
 1. From the repo root run `node .agents/skills/triaging-amp-threads/scripts/triage.mjs` to freeze the owner's unarchived inventory. Append `--limit 10` for a sample of recent threads. Search includes personal Puck conversations. If a boundary day hits the 100-result search cap, report incomplete coverage rather than using `threads list`.
 2. Find `plugins.triage_threads` with `tool_search`. If absent, use `amp.load_plugin` in `code_exec` with `path: '.amp/plugins/thread-triage.js'`. Call the tool with the **basename** of the directory printed in step 1:
 
