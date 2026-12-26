@@ -5,7 +5,7 @@ let
     "/data/media/video/shows"
   ];
   live = "/var/lib/jellyfin-12/live";
-  setup = "${pkgs.util-linux}/bin/setpriv --reuid=jellyfin --regid=jellyfin --clear-groups ${pkgs.python3.interpreter} -I ${./jellyfin-setup.py}";
+  setup = "${pkgs.python3.interpreter} -I ${./jellyfin-setup.py}";
 in
 {
   # The i5-10210U has Gen9.5 graphics. Newer OpenCL runtimes dropped it.
@@ -103,13 +103,13 @@ in
     );
   };
 
-  # Fetch only the new login as root. The Jellyfin process never receives
-  # the vault credential. A successful setup needs no future vault access.
-  systemd.services.jellyfin-moni = {
-    wantedBy = [ "jellyfin.service" ];
+  # Keep the vault token with root. systemd copies just the login into the
+  # setup unit, then removes both runtime directories when the job exits.
+  systemd.services.jellyfin-moni-vault = {
     after = [ "jellyfin-playback-check.service" ];
     requires = [ "jellyfin-playback-check.service" ];
     unitConfig.ConditionPathExists = "!${live}/.moni-verified";
+    unitConfig.StopWhenUnneeded = true;
     path = [
       pkgs._1password-cli
       pkgs.jq
@@ -119,8 +119,8 @@ in
       RemainAfterExit = true;
       TimeoutStartSec = "3min";
       LoadCredential = "op:/etc/opnix-token";
-      WorkingDirectory = live;
-      ExecStopPost = "${setup} cleanup";
+      RuntimeDirectory = "jellyfin-moni";
+      RuntimeDirectoryMode = "0700";
       LimitCORE = 0;
       UMask = "0077";
       StandardOutput = "null";
@@ -128,29 +128,47 @@ in
     script = ''
       set -euo pipefail
       exec 3>&2 2>/dev/null
-      (
-        cd /
-        OP_SERVICE_ACCOUNT_TOKEN=$(cat "$CREDENTIALS_DIRECTORY/op")
-        export OP_SERVICE_ACCOUNT_TOKEN
-        title='Jellyfin moni'
-        count=$(op item list --vault Agents --format json | jq -e --arg title "$title" '[.[] | select(.title == $title)] | length') || {
-          echo 'Cannot list the Agents vault' >&3
+      OP_SERVICE_ACCOUNT_TOKEN=$(cat "$CREDENTIALS_DIRECTORY/op")
+      export OP_SERVICE_ACCOUNT_TOKEN
+      title='Jellyfin moni'
+      count=$(op item list --vault Agents --format json | jq -e --arg title "$title" '[.[] | select(.title == $title)] | length') || {
+        echo 'Cannot list the Agents vault' >&3
+        exit 1
+      }
+      if [ "$count" = 0 ]; then
+        op item create --vault Agents --category login --title "$title" \
+          --url https://jellyfin.cinnamon-rooster.ts.net --generate-password=32,letters,digits username=moni >/dev/null || {
+          echo 'Cannot create Jellyfin moni in Agents' >&3
           exit 1
         }
-        if [ "$count" = 0 ]; then
-          op item create --vault Agents --category login --title "$title" \
-            --url https://jellyfin.cinnamon-rooster.ts.net --generate-password=32,letters,digits username=moni >/dev/null || {
-              echo 'Cannot create Jellyfin moni in Agents' >&3
-              exit 1
-            }
-        else
-          test "$count" = 1
-        fi
-        test "$(op read 'op://Agents/Jellyfin moni/username')" = moni
-        echo 'Found the Jellyfin moni login in Agents' >&3
-        op read 'op://Agents/Jellyfin moni/password'
-      ) | ${setup}
-      ${pkgs.util-linux}/bin/setpriv --reuid=jellyfin --regid=jellyfin --clear-groups touch .moni-verified
+      else
+        test "$count" = 1
+      fi
+      test "$(op read 'op://Agents/Jellyfin moni/username')" = moni
+      op read --no-newline 'op://Agents/Jellyfin moni/password' > "$RUNTIME_DIRECTORY/password"
+      test "$(wc -c < "$RUNTIME_DIRECTORY/password")" -ge 24
+    '';
+  };
+
+  systemd.services.jellyfin-moni = {
+    wantedBy = [ "multi-user.target" ];
+    after = [ "jellyfin-moni-vault.service" ];
+    requires = [ "jellyfin-moni-vault.service" ];
+    unitConfig.ConditionPathExists = "!${live}/.moni-verified";
+    serviceConfig = {
+      Type = "oneshot";
+      User = "jellyfin";
+      Group = "jellyfin";
+      TimeoutStartSec = "3min";
+      LoadCredential = "password:/run/jellyfin-moni/password";
+      WorkingDirectory = live;
+      ExecStopPost = "${setup} cleanup";
+      LimitCORE = 0;
+      UMask = "0077";
+    };
+    script = ''
+      ${setup} < "$CREDENTIALS_DIRECTORY/password"
+      touch .moni-verified
     '';
   };
 
