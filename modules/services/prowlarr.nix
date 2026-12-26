@@ -32,7 +32,7 @@ in
       order = 30;
       href =
         if cfg.tailscaleService.enable then
-          "https://${cfg.tailscaleService.serviceName}.cinnamon-rooster.ts.net"
+          "https://nuc.cinnamon-rooster.ts.net:9696"
         else
           "http://nuc.cinnamon-rooster.ts.net:9696";
       description = "Indexer manager";
@@ -43,7 +43,7 @@ in
   config = mkIf cfg.enable (
     optionalAttrs (!isDarwin) {
       services.prowlarr.enable = true;
-      services.prowlarr.openFirewall = true;
+      services.prowlarr.openFirewall = !cfg.tailscaleService.enable;
 
       services.tailscale.serve = mkIf cfg.tailscaleService.enable {
         enable = true;

@@ -251,6 +251,17 @@ in
                 '.mullvad_exit_ip == true' >/dev/null
             '';
           };
+          # Keep authenticated TCP 8090 for the download clients.
+          systemd.services.qb-https = {
+            wantedBy = [ "qb-workload.target" ];
+            requires = [ "tailscaled-set.service" ];
+            after = [ "tailscaled-set.service" ];
+            serviceConfig = {
+              ExecStart = "${pkgs.tailscale}/bin/tailscale serve --https=443 http://127.0.0.1:8090";
+              Restart = "always";
+              RestartSec = "5s";
+            };
+          };
           systemd.services.qb-tailscale-serve = {
             wantedBy = [ "qb-workload.target" ];
             requires = [ "tailscaled-set.service" ];

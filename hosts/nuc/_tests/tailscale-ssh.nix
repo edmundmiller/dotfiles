@@ -33,14 +33,29 @@ let
         route:
         let
           endpoints = cfg.services.tailscale.serve.services.${route.name}.endpoints;
+          arr = builtins.elem route.name [
+            "sonarr"
+            "radarr"
+            "prowlarr"
+          ];
+          app = cfg.services.${route.name};
         in
         {
           test =
             endpoints."tcp:443" == "http://127.0.0.1:${route.port}"
-            &&
-              cfg.modules.services.${route.name}.registry.homepage.href
-              == "https://${route.name}.cinnamon-rooster.ts.net";
-          msg = "${route.name} must expose its correct backend through its own HTTPS service hostname.";
+            && (
+              if arr then
+                app.settings.server.bindaddress == "127.0.0.1"
+                && app.settings.auth.method == "External"
+                && !app.openFirewall
+                &&
+                  cfg.modules.services.${route.name}.registry.homepage.href
+                  == "https://nuc.cinnamon-rooster.ts.net:${route.port}"
+              else
+                cfg.modules.services.${route.name}.registry.homepage.href
+                == "https://${route.name}.cinnamon-rooster.ts.net"
+            );
+          msg = "${route.name} must use its private backend and reachable HTTPS URL.";
         }
       )
       [

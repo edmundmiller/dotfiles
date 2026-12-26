@@ -473,6 +473,7 @@ in
     ./jellyfin.nix
     ./radarr.nix
     ./sonarr.nix
+    ./arr-serve.nix
     ./ups.nix
     ./amp-orbs.nix
     ./note4c-voice.nix

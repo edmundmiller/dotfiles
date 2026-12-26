@@ -32,7 +32,7 @@ in
       order = 10;
       href =
         if cfg.tailscaleService.enable then
-          "https://${cfg.tailscaleService.serviceName}.cinnamon-rooster.ts.net"
+          "https://nuc.cinnamon-rooster.ts.net:7878"
         else
           "http://nuc.cinnamon-rooster.ts.net:7878";
       description = "Movies";
@@ -43,7 +43,7 @@ in
   config = mkIf cfg.enable (
     optionalAttrs (!isDarwin) {
       services.radarr.enable = true;
-      services.radarr.openFirewall = true;
+      services.radarr.openFirewall = !cfg.tailscaleService.enable;
 
       services.tailscale.serve = mkIf cfg.tailscaleService.enable {
         enable = true;
