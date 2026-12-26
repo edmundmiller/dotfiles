@@ -129,29 +129,34 @@ in
     script = ''
       set -euo pipefail
       exec 3>&2 2>/dev/null
-      export HOME="$RUNTIME_DIRECTORY"
+      export HOME="$RUNTIME_DIRECTORY" OP_CACHE=false
       OP_SERVICE_ACCOUNT_TOKEN=$(cat "$CREDENTIALS_DIRECTORY/op")
       export OP_SERVICE_ACCOUNT_TOKEN
       title='Jellyfin moni'
       # Only fixed messages may reach the journal. Never print CLI errors,
       # item contents or the vault token, even on failed writes.
-      op() {
-        local error
-        if ! error=$(command op "$@" 2>&1 >&4); then
+      # No command substitutions or pipes around op: a background child
+      # holding a pipe open can block the shell even after op has exited.
+      vault() {
+        local step=$1 error status
+        shift
+        echo "Jellyfin login: $step" >&3
+        timeout -k 3s 30s op "$@" 3>&- 2>"$RUNTIME_DIRECTORY/error" || {
+          status=$?
+          error=$(<"$RUNTIME_DIRECTORY/error")
+          if [ "$status" = 124 ]; then echo '1Password request timed out' >&3; fi
           case "''${error,,}" in
             *permission*|*forbidden*|*denied*|*not\ authorized*|*403*) echo '1Password denied access' >&3 ;;
             *rate\ limit*|*429*) echo '1Password rate limit' >&3 ;;
             *unauthorized*|*401*|*invalid\ token*) echo '1Password authentication failed' >&3 ;;
           esac
           return 1
-        fi
-      } 4>&1
-      count=$(op item list --vault Agents --format json | jq -e --arg title "$title" '[.[] | select(.title == $title)] | length') || {
-        echo 'Cannot list the Agents vault' >&3
-        exit 1
+        }
       }
+      vault list item list --vault Agents --format json > "$RUNTIME_DIRECTORY/items"
+      count=$(jq -e --arg title "$title" '[.[] | select(.title == $title)] | length' "$RUNTIME_DIRECTORY/items")
       if [ "$count" = 0 ]; then
-        op item create --vault Agents --category login --title "$title" \
+        vault create item create --vault Agents --category login --title "$title" \
           --url https://jellyfin.cinnamon-rooster.ts.net --generate-password=32,letters,digits username=moni >/dev/null || {
           echo 'Cannot create Jellyfin moni in Agents' >&3
           exit 1
@@ -160,11 +165,12 @@ in
         echo 'Multiple Jellyfin moni items in Agents' >&3
         exit 1
       fi
-      if [ "$(op read 'op://Agents/Jellyfin moni/username')" != moni ]; then
+      vault username read 'op://Agents/Jellyfin moni/username' > "$RUNTIME_DIRECTORY/username"
+      if [ "$(<"$RUNTIME_DIRECTORY/username")" != moni ]; then
         echo 'Cannot verify Jellyfin moni username' >&3
         exit 1
       fi
-      if ! op read --no-newline 'op://Agents/Jellyfin moni/password' > "$RUNTIME_DIRECTORY/password" ||
+      if ! vault password read --no-newline 'op://Agents/Jellyfin moni/password' > "$RUNTIME_DIRECTORY/password" ||
           [ "$(wc -c < "$RUNTIME_DIRECTORY/password")" -lt 24 ]; then
         echo 'Cannot read a Jellyfin moni password of at least 24 characters' >&3
         exit 1
