@@ -19,6 +19,7 @@ let
     "radarr"
     "prowlarr"
   ];
+  transmission = config.modules.services.sonarr.enable || config.modules.services.radarr.enable;
   port = 47919;
   # The engine edits config.yaml itself (settings, indexer keys), so Nix seeds
   # it once instead of owning it.
@@ -92,6 +93,19 @@ in
         "a+ ${inbox}/${app} - - - - default:user:${config.user.name}:r-x"
       ]) apps;
 
+      # Bridge host loopback to the container without opening a tailnet port
+      # or making an exception to qb's egress policy.
+      systemd.sockets.torrential-rpc = mkIf transmission {
+        wantedBy = [ "sockets.target" ];
+        listenStreams = [ "127.0.0.1:47920" ];
+      };
+      systemd.services.torrential-rpc = mkIf transmission {
+        serviceConfig = {
+          User = config.user.name;
+          ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd ${inbox}/transmission.sock";
+        };
+      };
+
       # Same UID as qBittorrent, so the qb-egress nftables rule confines every
       # torrential socket to lo and the Mullvad-routed tailscale0.
       containers.qb.bindMounts = {
@@ -107,6 +121,20 @@ in
         systemd.tmpfiles.rules = [
           "d ${downloads} 0775 qbittorrent ${mediaGroup} -"
         ];
+        systemd.services.torrential-rpc = mkIf transmission {
+          wantedBy = [ "qb-workload.target" ];
+          after = [ "torrential.service" ];
+          serviceConfig = {
+            User = "qbittorrent";
+            Group = mediaGroup;
+            UMask = "0002";
+            ExecStart = "${pkgs.python3}/bin/python3 ${./torrential-arr.py} serve";
+            IPAddressDeny = "any";
+            IPAddressAllow = "localhost";
+            Restart = "on-failure";
+          };
+        };
+        # Keep draining the original inboxes during cutover and rollback.
         systemd.timers.torrential-arr = {
           wantedBy = [ "qb-workload.target" ];
           timerConfig = {

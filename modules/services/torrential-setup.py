@@ -1,4 +1,4 @@
-"""Run once as root on the NUC after activation. Never edit existing clients."""
+"""Test before switching only the managed Torrential clients, restoring them on failure."""
 
 import json
 import sys
@@ -29,47 +29,65 @@ def api(app, method, suffix='', body=None):
         conn.close()
 
 
-def setup(app):
+def setup(app, undo):
     clients = api(app, 'GET')
     existing = next((c for c in clients if c['name'] == 'Torrential'), None)
     fields = dict(torrentFolder=f'/var/lib/torrential-arr/{app}',
                   saveMagnetFiles=True, magnetFileExtension='magnet')
     if app != 'prowlarr':
         fields.update(watchFolder=f'/data/media/downloads/complete/torrential/{app}', readOnly=False)
-    if existing:
+    implementation = 'TorrentBlackhole' if app == 'prowlarr' else 'Transmission'
+    migrate = existing and existing['implementation'] == 'TorrentBlackhole' and app != 'prowlarr'
+    if migrate:
+        old = {f['name']: f.get('value') for f in existing['fields']}
+        if not fields.items() <= old.items() or not existing['enable'] or existing['tags']:
+            raise RuntimeError(f'{app}: refusing to replace custom Blackhole settings')
+    if app != 'prowlarr':
+        category = 'tvCategory' if app == 'sonarr' else 'movieCategory'
+        fields = {'host': '127.0.0.1', 'port': 47920, 'urlBase': f'/{app}/', category: app, 'addPaused': False}
+    if existing and not migrate:
         client = existing
     else:
-        client = next(c for c in api(app, 'GET', '/schema') if c['implementation'] == 'TorrentBlackhole')
+        client = next(c for c in api(app, 'GET', '/schema') if c['implementation'] == implementation)
         client.update(name='Torrential', enable=True, priority=50)
+        if migrate:
+            client['id'] = existing['id']
         for field in client['fields']:
             if field['name'] in fields:
                 field['value'] = fields[field['name']]
     actual = {f['name']: f.get('value') for f in client['fields']}
-    if (client['implementation'] != 'TorrentBlackhole' or not client['enable']
+    if (client['implementation'] != implementation or not client['enable'] or client['priority'] != 50
+            or (app != 'prowlarr' and not client['removeCompletedDownloads'])
             or not fields.items() <= actual.items()):
         raise RuntimeError(f'{app}: unexpected schema or existing Torrential settings')
-    for other in clients:
-        if other['implementation'].lower() == 'qbittorrent' and other['enable']:
-            if other['priority'] >= client['priority']:
-                raise RuntimeError(f'{app}: cannot keep qBittorrent preferred')
-            api(app, 'POST', '/test', other)
+    if app != 'prowlarr':
+        preferred = next(c for c in clients if c['implementation'].lower() == 'qbittorrent'
+                         and c['enable'] and c['priority'] == 1)
+        api(app, 'POST', '/test', preferred)
     api(app, 'POST', '/test', client)
-    if not existing:
+    if migrate:
+        undo.append((app, existing['id'], existing))
+        client = api(app, 'PUT', f"/{existing['id']}", client)
+    elif not existing:
         client = api(app, 'POST', body=client)
-        created.append((app, client['id']))
+        undo.append((app, client['id'], None))
+    if migrate or not existing:
+        client = api(app, 'GET', f"/{client['id']}")
+        if client['implementation'] != implementation:
+            raise RuntimeError(f'{app}: client replacement failed')
         api(app, 'POST', '/test', client)
     print(f"{app}: Torrential {client['id']} passed Test")
 
 
 if __name__ == '__main__':
-    created = []
+    undo = []
     try:
         for name in sys.argv[1:]:
-            setup(name)
+            setup(name, undo)
     except Exception:
-        for name, client_id in reversed(created):
+        for name, client_id, original in reversed(undo):
             try:
-                api(name, 'DELETE', f'/{client_id}')
+                api(name, 'PUT' if original else 'DELETE', f'/{client_id}', original)
             except Exception:
                 print(f'{name}: rollback failed for client {client_id}', file=sys.stderr)
         raise
