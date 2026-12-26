@@ -3,7 +3,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import test from "node:test";
 import { Effect, FileSystem } from "effect";
 import { NodeServices } from "@effect/platform-node";
-import { inventory, recheck } from "../.agents/skills/triaging-amp-threads/scripts/triage.mjs";
+import {
+  inventory,
+  recheck,
+  delivery,
+  main,
+} from "../.agents/skills/triaging-amp-threads/scripts/triage.mjs";
 import { assess, review } from "../.agents/skills/triaging-amp-threads/scripts/review.mjs";
 
 test("done requires valid confidence for the ending and each intent", async () => {
@@ -179,4 +184,116 @@ test("only an unchanged idle owned completion reaches archive", async () => {
     await check();
   }
   assert.deepEqual(archived, [[row.id, "idle", row.updatedAt]]);
+});
+
+function message(role, text) {
+  return { role, content: [{ type: "text", text }], state: { stopReason: "end_turn" } };
+}
+
+test("local work is unshipped unless blocked on a decision", async () => {
+  const ai = {
+    generate: async () => ({ m0: ["fix the parser"] }),
+    decide: async () => ({
+      answers: {
+        ending: { choice: "done", probabilities: { done: 1 } },
+        i0: { choice: "resolved", probabilities: { resolved: 1 } },
+        delivery: { choice: "unshipped", probabilities: { unshipped: 1 } },
+      },
+    }),
+  };
+  const thread = {
+    messages: [message("user", "Fix the parser"), message("assistant", "Fixed. Ready to ship.")],
+  };
+  const review = () => Effect.runPromise(assess(ai, thread, { extract: 0, jev: 0 }));
+  const result = await review();
+  assert.equal(result.label, "unshipped");
+  assert.match(result.delivery, /Ready to ship/);
+  thread.meta = { statusMessage: { waitingOnInput: true } };
+  assert.equal((await review()).label, "waiting");
+  thread.meta = {};
+  thread.messages[1] = message(
+    "assistant",
+    "Pushed. <suggested-replies>Ready to ship</suggested-replies>"
+  );
+  assert.equal((await review()).label, "done");
+});
+
+test("only successful workspace edits without a linked commit or PR count", async () => {
+  const run = { status: "done", result: { files: [{ uri: "file:///repo/foo.ts" }] } };
+  const thread = {
+    id: "test",
+    updatedAt: "now",
+    messages: [{ content: [{ type: "tool_result", run }] }, message("assistant", "Tests passed.")],
+  };
+  const unlinked = (_, query) =>
+    Effect.succeed(query.includes("commit:false pr:false") ? [thread] : []);
+  const check = (find = unlinked) => Effect.runPromise(delivery(thread, find));
+  assert.match(await check(), /no commit or PR/);
+  assert.equal(await check(() => Effect.succeed([])), undefined);
+  run.status = "error";
+  assert.equal(await check(), undefined);
+  run.status = "done";
+  run.result.files[0].uri = "file:///repo/.amp/in/artifacts/test.png";
+  assert.equal(await check(), undefined);
+});
+
+test("ship shares archive guards, sends the built-in prompt and needs a subsequent push report", async () => {
+  const started = "2026-01-02T00:00:00Z";
+  const row = {
+    id: "T-00000000-0000-0000-0000-000000000001",
+    owner: "me",
+    mode: "high",
+    updatedAt: "2026-01-01T00:00:00Z",
+    label: "unshipped",
+    endingProbability: 0.95,
+    intents: [{ resolved: true, probability: 0.9 }],
+    delivery: "Final reply: Not pushed",
+  };
+  const live = {
+    ...row,
+    creatorUserID: "me",
+    agentMode: "high",
+    messages: [message("assistant", "Not pushed yet.")],
+    meta: { lastKnownAgentState: { state: "idle" } },
+  };
+  const writes = [];
+  const run = (op) =>
+    Effect.sync(() => (op === "search" ? [row] : op === "export" ? live : writes.push(op)));
+  const tools = { call: async (name, args) => writes.push({ name, ...args }) };
+  await assert.rejects(
+    Effect.runPromise(
+      main(["--archive", "a", "--ship", "b"], tools).pipe(Effect.provide(NodeServices.layer))
+    ),
+    /one mode/
+  );
+  await Effect.runPromise(recheck(row, started, run));
+  for (const change of [
+    { creatorUserID: "other" },
+    { updatedAt: started },
+    { meta: { lastKnownAgentState: { state: "working" } } },
+    { meta: { ...live.meta, statusMessage: { waitingOnInput: true } } },
+  ]) {
+    await Effect.runPromise(
+      recheck(
+        row,
+        started,
+        (op) => (op === "export" ? Effect.succeed({ ...live, ...change }) : run(op)),
+        tools
+      )
+    );
+  }
+  assert.deepEqual(writes, []);
+  await Effect.runPromise(recheck(row, started, run, tools));
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].name, "send_thread_message");
+  assert.equal(writes[0].prompt, "ship");
+  assert.equal(writes[0].thread, row.id);
+  live.messages.push(message("user", writes[0].message), message("assistant", "Push failed."));
+  const fresh = { ...row, label: "done", updatedAt: "2026-01-01T13:00:00Z" };
+  live.updatedAt = fresh.updatedAt;
+  const after = (op) => (op === "search" ? Effect.succeed([fresh]) : run(op));
+  assert.equal(await Effect.runPromise(recheck(fresh, started, after)), "unshipped");
+  live.messages.push(message("assistant", `PUSHED ${"a".repeat(40)}`));
+  assert.equal(await Effect.runPromise(recheck(fresh, started, after)), "archived");
+  assert.equal(writes.length, 2);
 });
