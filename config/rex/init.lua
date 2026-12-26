@@ -154,9 +154,34 @@ rex.action({
   end,
 })
 
--- pi-rex handles these keys without replacing the Pi editor's draft.
-rex.bind("ctrl+c>f", "pane.send_key", { key = "ctrl+alt+f" })
-rex.bind("ctrl+c>shift+f", "pane.send_key", { key = "ctrl+alt+t" })
+-- Only pi-rex knows the live branch after /tree. Its completion record can
+-- outlive Pi, so check the foreground PID before forwarding a shortcut.
+local function bind_pi_fork(binding, name, title, shortcut)
+  rex.action({
+    name = name,
+    title = title,
+    run = function(ctx)
+      local target = { session_id = ctx.session_id, block_id = ctx.block_id, args = {} }
+      if ctx.session_id and ctx.block_id then
+        local status = rex.call("com.superlogical.terminal.program_status", target)
+        local process = rex.call("com.superlogical.terminal.process", target)
+        local foreground = process and process.foreground
+        for _, record in ipairs(status and status.records or {}) do
+          if foreground and foreground.argv0 == "pi" and foreground.pid and foreground.name
+            and record.app == "pi" and record.owner and record.owner.pid == foreground.pid
+            and record.owner.name == foreground.name then
+            rex.client.queue("pane.send_key", { key = shortcut })
+            return
+          end
+        end
+      end
+      error("Focus a Pi terminal with pi-rex loaded before forking.", 0)
+    end,
+  })
+  rex.bind(binding, name)
+end
+bind_pi_fork("ctrl+c>f", "pi_fork_split", "Pi: Fork into Right Split", "ctrl+alt+f")
+bind_pi_fork("ctrl+c>shift+f", "pi_fork_tab", "Pi: Fork into New Tab", "ctrl+alt+t")
 
 -- Use the documented server API for directional focus. Client action names
 -- vary by client; block_id must be explicit even though session_id is inferred.

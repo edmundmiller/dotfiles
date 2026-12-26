@@ -788,11 +788,12 @@ to that exact build, and each rebuild drops it.
 Bare `Ctrl+H/J/K/L` pass through to terminal applications. Other Rex shortcuts
 keep their client defaults, including the `Cmd+Shift+P` command palette.
 
-The fork bindings require the `pi-rex` extension in the focused Pi session.
-They send `Ctrl+Alt+F` and `Ctrl+Alt+T` to Pi without replacing its editor draft.
-The fork contains the selected conversation branch, opens in the same working
-directory, and gets focus. Wait for Pi to finish its current turn first.
-These keys are not shell commands; use them only while Pi is in the foreground.
+In a saved Pi conversation, wait for the current turn to finish. Press
+`Cmd+Shift+P` and choose **Pi: Fork into Right Split** or **Pi: Fork into New Tab**,
+or use the shortcuts above. Rex checks that the foreground process owns the Pi
+status record before forwarding the shortcut. If Rex refuses a Pi pane, run
+`/reload` in Pi to load `pi-rex`. The fork opens the selected branch in the same
+working directory. Your unsent draft stays in the original pane.
 See [pi-rex](../../packages/pi-packages/pi-rex/README.md#fork-into-a-split-or-tab).
 
 Validate a draft on a Mac with Rex installed:

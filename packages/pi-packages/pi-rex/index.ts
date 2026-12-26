@@ -4,6 +4,7 @@ import {
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -180,9 +181,9 @@ ${guide ? `Installed Rex guide:\n${guide}` : "The installed guide could not be l
       if (target && target !== "split" && target !== "tab") {
         throw new Error("Usage: /rex fork [split | tab]");
       }
-      const session = process.env.REX_SESSION;
+      let session = process.env.REX_SESSION;
       const block = process.env.REX_BLOCK;
-      if (!session || !block || process.env.TMUX || process.env.STY) {
+      if (!block || process.env.TMUX || process.env.STY) {
         throw new Error("Run /rex fork directly inside a Rex terminal.");
       }
       if (!ctx.hasUI || ctx.mode !== "tui") {
@@ -193,6 +194,16 @@ ${guide ? `Installed Rex guide:\n${guide}` : "The installed guide could not be l
         target || (await ctx.ui.select("Fork Pi session", ["split", "tab"], { signal }));
       signal.throwIfAborted();
       if (!placement) return;
+      // Rex login shells can inherit only REX_BLOCK. Never use another pane's session.
+      if (!session) {
+        const here = JSON.parse(await readRex(["whoami", "--json"], ctx));
+        signal.throwIfAborted();
+        const mismatch = "Could not verify this Rex pane's session. Fork cancelled.";
+        assert.equal(here?.block_id, block, mismatch);
+        const resolved: string = here.session_id;
+        assert.match(resolved, /^session:[\w-]+$/, mismatch);
+        session = resolved;
+      }
       if (!ctx.isIdle()) throw new Error("Wait for Pi to finish before forking.");
       const source = ctx.sessionManager.getSessionFile();
       const leaf = ctx.sessionManager.getLeafId();

@@ -354,8 +354,18 @@ test.each([
       manager.branch("chosen");
       let launched: string[] = [];
       let launches = 0;
+      if (trigger.startsWith("ctrl+")) delete process.env.REX_SESSION;
       const app = setup(async (command, args) => {
         expect(command).toBe("rex");
+        if (args[0] === "whoami") {
+          expect(args).toEqual(["whoami", "--json"]);
+          return {
+            stdout: JSON.stringify({ block_id: "block:agent", session_id: "session:agent" }),
+            stderr: "",
+            code: 0,
+            killed: false,
+          };
+        }
         launches++;
         launched = args;
         // A reply can fail after Rex has created the terminal. Keep the saved
@@ -449,8 +459,21 @@ test("fork refuses unsafe contexts and cancelling the picker launches nothing", 
   await app.command("fork tab");
   expect(app.notifications.at(-1)).toContain("directly inside a Rex terminal");
   delete process.env.TMUX;
-  delete process.env.REX_SESSION;
+  delete process.env.REX_BLOCK;
   await app.command("fork tab");
   expect(app.notifications.at(-1)).toContain("directly inside a Rex terminal");
   expect(launches).toBe(0);
+});
+
+test("fork rejects a Rex session resolved from a different pane", async () => {
+  delete process.env.REX_SESSION;
+  const app = setup(async () => ({
+    stdout: JSON.stringify({ block_id: "block:other", session_id: "session:other" }),
+    stderr: "",
+    code: 0,
+    killed: false,
+  }));
+  app.ctx.isIdle = () => true;
+  await app.shortcut("ctrl+alt+t");
+  expect(app.notifications.at(-1)).toContain("Could not verify this Rex pane");
 });
