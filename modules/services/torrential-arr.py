@@ -123,7 +123,8 @@ def rpc(app, method, args):
     if method == 'session-get':
         return {'version': '4.0.0 (Torrential adapter)', 'rpc-version': 17, 'download-dir': str(ROOT)}
     if method == 'torrent-add':
-        if args.get('paused') or args.get('labels') != [app] or 'download-dir' in args:
+        # Arr sends both the category label and session download-dir/category.
+        if args.get('paused') or args.get('labels') != [app] or args.get('download-dir') != str(folder):
             raise ValueError('unsupported destination or paused add')
         with tempfile.TemporaryDirectory(dir=INBOX) as tmp:
             if 'metainfo' in args:
