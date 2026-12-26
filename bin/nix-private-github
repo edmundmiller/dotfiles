@@ -427,7 +427,8 @@ if [[ "$deploy_action" == switch ]]; then
   # One reviewed NUC transition: add the qBittorrent probe. Pin both complete
   # units, including the immutable prepare scripts and their config templates.
   qb_probe=0
-  if [[ -n "$deploy_expected_main" && "$old_revision" == dotfiles=870a504c5d37901674c5208c7ce0891a498b1e29\;* ]] &&
+  if [[ "$ha_domains" == 0 && "$deploy_approved" == db4161354b1436dd330c8a9bb19fbd8e96198c78 &&
+    "$old_revision" == dotfiles=870a504c5d37901674c5208c7ce0891a498b1e29\;* ]] &&
     sha256sum --check --status <<EOF
 e63b8dc6a0a76c70a603dd8a07de97411750e64528221cda7aca4be7de99e813  $old_system/etc/systemd/system/gatus.service
 c31722f9e325bb1c38260119ab31b7824407d3acce2a726a90b26f89c3670f6a  $target/etc/systemd/system/gatus.service
