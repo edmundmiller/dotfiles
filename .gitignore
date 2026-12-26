@@ -16,6 +16,7 @@ mise.*.local.toml
 
 # Amp portal runtime files
 .amp/portals/*
+.amp/in/orb-backup/triage-*/
 
 # Injected only into the NUC's rsynced worktree so Nix can stamp the source HEAD.
 .nuc-deploy-source-revision
