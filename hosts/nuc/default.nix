@@ -502,9 +502,19 @@ in
     ) config.services.tailscale.serve.services
   );
 
+  # Roam reads device plugin sources at startup, separately from the owner's pi.json.
+  environment.etc."pi/pi.json".text = builtins.toJSON {
+    plugins.sources = [
+      "git:github.com/badlogic/pi-roam-voice@3f6ba0f8657dcfe75f9c5135968b4db49070acfe"
+      "git:github.com/badlogic/pi-roam-computer-use@d4c3ba3c25ff8dd1acafc8a7fb3418f6d212bd98"
+      "git:github.com/badlogic/pi-roam-browser@f040fe8bdffbe760af37e66709c480111f3964e2"
+    ];
+  };
+
   # Keep Roam available without an interactive login. Radius relays remote sessions.
   systemd.services.pi-roam = {
     description = "Pi Roam workspace server";
+    restartTriggers = [ config.environment.etc."pi/pi.json".source ];
     wantedBy = [ "multi-user.target" ];
     after = [
       "network-online.target"
@@ -514,6 +524,10 @@ in
     environment = {
       HOME = "/home/emiller";
       PATH = lib.mkForce "/etc/profiles/per-user/emiller/bin:/run/current-system/sw/bin";
+      # Match pi-roam-browser's Playwright 1.66.1 lookup without downloading a foreign binary.
+      PLAYWRIGHT_BROWSERS_PATH = pkgs.linkFarm "roam-browsers" {
+        "chromium-1260/chrome-linux64/chrome" = lib.getExe pkgs.chromium;
+      };
     };
     serviceConfig = {
       User = "emiller";
