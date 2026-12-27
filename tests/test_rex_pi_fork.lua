@@ -22,7 +22,7 @@ rex = {
   end },
 }
 dofile("config/rex/init.lua")
-local ctx = { session_id = "session", block_id = "focused" }
+local ctx = { session_id = "session", block_id = "focused", client_id = "requester" }
 local split, tab = actions[bindings["ctrl+c>f"]], actions[bindings["ctrl+c>shift+f"]]
 for _, run in ipairs({ split, tab }) do
   local ok, err = pcall(run, ctx)
@@ -34,4 +34,16 @@ assert(not pcall(split, ctx) and #sent == 0)
 foreground.argv0 = "pi"
 split(ctx)
 tab(ctx)
+local selections = 0
+rex.client.perform = function(request)
+  assert(request.client_id == "requester" and request.action == "session.select")
+  assert(request.args.session_id == "session" and request.args.window_id == "window:fork")
+  selections = selections + 1
+end
+local callback = { session_id = "session", block_id = "other", client_id = "cli" }
+tab(callback, { window_id = "window:other" })
+callback.block_id = "focused"
+tab(callback, { window_id = "window:fork" })
+tab(callback, { window_id = "window:stale" })
+assert(selections == 1)
 assert(table.concat(sent, ",") == "ctrl+alt+f,ctrl+alt+t")

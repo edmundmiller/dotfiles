@@ -175,7 +175,7 @@ ${guide ? `Installed Rex guide:\n${guide}` : "The installed guide could not be l
     }
   });
 
-  async function forkSession(target: string, ctx: ExtensionContext) {
+  async function forkSession(target: string, ctx: ExtensionContext, fromShortcut = false) {
     const signal = sessionAbort.signal;
     try {
       if (target && target !== "split" && target !== "tab") {
@@ -228,12 +228,26 @@ ${guide ? `Installed Rex guide:\n${guide}` : "The installed guide could not be l
       const command = ["run", "-s", session, "--cwd", ctx.cwd, "--keep-open", "--json"];
       if (placement === "split") command.push("-b", block, "--split=right");
       command.push("--", "pi", "--session", fork, "--session-dir", directory);
+      let result: string;
       try {
-        await readRex(command, ctx);
+        result = await readRex(command, ctx);
       } catch (error) {
         throw new Error(
           `Fork saved at ${fork}, but Rex could not confirm opening it. Check Rex before retrying. ${error instanceof Error ? error.message : String(error)}`
         );
+      }
+      if (fromShortcut && placement === "tab") {
+        try {
+          const windowId: string = JSON.parse(result)?.window_id;
+          assert.match(windowId, /^window:[\w-]+$/);
+          await readRex(
+            ["do", "-s", session, "-b", block, "pi_fork_new_tab", `window_id=${windowId}`],
+            ctx
+          );
+        } catch {
+          ctx.ui.notify("Fork opened. Select the new tab in the Rex sidebar.", "warning");
+          return;
+        }
       }
       ctx.ui.notify(
         `Opened a fork in a new Rex ${placement === "split" ? "split pane" : "tab"}.`,
@@ -252,7 +266,7 @@ ${guide ? `Installed Rex guide:\n${guide}` : "The installed guide could not be l
   });
   pi.registerShortcut("ctrl+alt+t", {
     description: "Fork Pi into a Rex tab",
-    handler: (ctx) => forkSession("tab", ctx),
+    handler: (ctx) => forkSession("tab", ctx, true),
   });
 
   pi.registerCommand("rex", {

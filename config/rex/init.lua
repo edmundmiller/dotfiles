@@ -157,10 +157,30 @@ rex.action({
 -- Only pi-rex knows the live branch after /tree. Its completion record can
 -- outlive Pi, so check the foreground PID before forwarding a shortcut.
 local function bind_pi_fork(binding, name, title, shortcut)
+  local pending = {}
+  local tab = name == "pi_fork_new_tab"
   rex.action({
     name = name,
     title = title,
-    run = function(ctx)
+    args = tab and { window_id = "string?" } or {},
+    run = function(ctx, args)
+      -- The Pi callback runs on a CLI connection, not the app that asked.
+      -- Only consume a recent request from this exact source pane.
+      local now = os.time()
+      for block, request in pairs(pending) do
+        if now > request.expires then pending[block] = nil end
+      end
+      if tab and args and args.window_id then
+        local request = pending[ctx.block_id]
+        if not request or request.session ~= ctx.session_id then return end
+        pending[ctx.block_id] = nil
+        local selected, err = rex.client.perform({
+          client_id = request.client, action = "session.select",
+          args = { session_id = request.session, window_id = args.window_id },
+        })
+        if err then error(tostring(err), 0) end
+        return selected
+      end
       local target = { session_id = ctx.session_id, block_id = ctx.block_id, args = {} }
       if ctx.session_id and ctx.block_id then
         local status = rex.call("com.superlogical.terminal.program_status", target)
@@ -170,6 +190,12 @@ local function bind_pi_fork(binding, name, title, shortcut)
           if foreground and foreground.argv0 == "pi" and foreground.pid and foreground.name
             and record.app == "pi" and record.owner and record.owner.pid == foreground.pid
             and record.owner.name == foreground.name then
+            if tab then
+              if not ctx.client_id then error("Open the fork from the Rex app.", 0) end
+              local previous = pending[ctx.block_id]
+              if previous and previous.client ~= ctx.client_id then error("Another app is forking this pane.", 0) end
+              pending[ctx.block_id] = { client = ctx.client_id, session = ctx.session_id, expires = now + 15 }
+            end
             rex.client.queue("pane.send_key", { key = shortcut })
             return
           end
@@ -181,7 +207,7 @@ local function bind_pi_fork(binding, name, title, shortcut)
   rex.bind(binding, name)
 end
 bind_pi_fork("ctrl+c>f", "pi_fork_split", "Pi: Fork into Right Split", "ctrl+alt+f")
-bind_pi_fork("ctrl+c>shift+f", "pi_fork_tab", "Pi: Fork into New Tab", "ctrl+alt+t")
+bind_pi_fork("ctrl+c>shift+f", "pi_fork_new_tab", "Pi: Fork into New Tab", "ctrl+alt+t")
 
 -- Use the documented server API for directional focus. Client action names
 -- vary by client; block_id must be explicit even though session_id is inferred.

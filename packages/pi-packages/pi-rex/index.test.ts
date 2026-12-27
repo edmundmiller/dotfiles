@@ -354,9 +354,14 @@ test.each([
       manager.branch("chosen");
       let launched: string[] = [];
       let launches = 0;
+      const callbacks: string[][] = [];
       if (trigger.startsWith("ctrl+")) delete process.env.REX_SESSION;
       const app = setup(async (command, args) => {
         expect(command).toBe("rex");
+        if (args[0] === "do") {
+          callbacks.push(args);
+          return { stdout: "", stderr: "", code: 0, killed: false };
+        }
         if (args[0] === "whoami") {
           expect(args).toEqual(["whoami", "--json"]);
           return {
@@ -371,7 +376,7 @@ test.each([
         // A reply can fail after Rex has created the terminal. Keep the saved
         // branch in both cases rather than deleting it or retrying the launch.
         return {
-          stdout: "{}",
+          stdout: JSON.stringify({ window_id: "window:fork", block_ids: ["block:new"] }),
           stderr: trigger === "API error" ? "connection lost" : "",
           code: trigger === "API error" ? 1 : 0,
           killed: trigger === "timeout",
@@ -399,6 +404,21 @@ test.each([
         );
       }
       expect(launches).toBe(1);
+      expect(callbacks).toEqual(
+        trigger === "ctrl+alt+t"
+          ? [
+              [
+                "do",
+                "-s",
+                "session:agent",
+                "-b",
+                "block:agent",
+                "pi_fork_new_tab",
+                "window_id=window:fork",
+              ],
+            ]
+          : []
+      );
       const separator = launched.indexOf("--");
       expect(launched.slice(0, separator)).toEqual([
         "run",
