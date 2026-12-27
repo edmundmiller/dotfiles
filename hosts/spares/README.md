@@ -1,0 +1,67 @@
+# Boot a spare NUC without changing its disk
+
+Identify `nuc-spare-1` by chassis serial `G6BE83900E4X`. Its minimal NixOS
+configuration excludes the production NUC's identities, NAS mounts and services.
+
+1. With the spare off, connect wired Ethernet, a display, keyboard and the
+   Lexar. Tap F10 at power-on, choose the UEFI Lexar entry and accept the
+   default NixOS LTS installer. Stop if Fedora boots or the USB is rejected.
+2. At the live `nixos` prompt, check the DHCP address and server fingerprint:
+
+   ```sh
+   ip -br -4 addr
+   systemctl is-active sshd
+   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+   ```
+
+   If Ethernet has no address, check `nmcli device status` and use `nmtui`
+   to activate the wired connection. Share the address and fingerprint from
+   the console, not a password. Handle one spare at a time.
+
+3. For temporary access, copy only the controller's verified **public** key
+   into the live user's `~/.ssh/authorized_keys` (directory 0700, file 0600).
+   Verify the key fingerprint against `ssh-keygen -lf ~/.ssh/id_ed25519.pub`
+   on the controller before enabling it. Pin the live host key separately
+   against the console fingerprint before logging in as `nixos`. Check
+   `sudo -n true` before continuing. Do not reuse the live host key.
+4. Check UEFI (`/sys/firmware/efi`), DMI model, `lsblk -o NAME,MODEL,SERIAL,SIZE,TRAN,FSTYPE,MOUNTPOINTS`,
+   `/dev/disk/by-id` and disk health. These are clean installs. Do not back
+   up the old spare disks or restore the production NUC onto them.
+   Compare `nixos-generate-config --show-hardware-config` with `system.nix`.
+   Stop for explicit approval naming the spare and serial before assigning
+   a disk in `hosts/<hostname>/default.nix`.
+
+## Keep the installed disks separate
+
+**Dead SSD, do not reuse:** On 2026-12-27, the Inland Professional 240 GB
+SATA SSD (P/N `240GBM`, S/N `21113024000059`) was removed from `nuc-spare-1`.
+It failed SMART attribute 170 and hit 100 write errors at 0.08% of the
+destructive test. The replacement 256 GB SATA SSD (`21101925600099`)
+passed SMART. Leave spare 1's NVMe (`22012510000266`) untouched.
+
+The installed system uses `192.168.1.61` on `eno1`, below the DHCP pool. The live
+installer uses DHCP. Power off and remove the Lexar before checking normal
+boot: spare 1 can select USB even with Linux Boot Manager listed first.
+
+Never run disk scripts on the controller or for a normal system update.
+Spare 1's `diskoScript` erases the SATA system disk.
+
+For an approved fresh install, build the host's `system.build.toplevel`
+and review the approved disk scripts. Copy the closures over the pinned SSH
+connection to the live system. Recheck the serial and mounts there immediately
+before any approved provisioning. Install the built system only to the
+verified `/mnt` layout. Confirm the installed SSH fingerprint and owner login
+route before leaving the live session. The installed user is `emiller`.
+
+The first boot keeps `@root` writable. `@root-blank` is a separate read-only
+snapshot, never an automatic reset target. `root-drift.service` compares the
+bare root to its first populated baseline at boot and daily. Read the private
+report at `/.snapshots/drift-latest` and check service success before trusting it.
+
+## Place services per host
+
+Set native NixOS service options or import workload modules in
+`hosts/nuc-spare-1/default.nix`. Start with no app
+workloads. Assign each stateful service to one machine unless it explicitly
+supports multiple writers. This distributes work by configuration, without
+automatic failover or a traffic proxy.

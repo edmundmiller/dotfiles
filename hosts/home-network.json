@@ -20,6 +20,11 @@
     "ethernet": "eno1",
     "tailscale": "100.112.179.64"
   },
+  "nuc-spare-1": {
+    "lan": "192.168.1.61",
+    "mac": "94:c6:91:a4:c1:41",
+    "ethernet": "eno1"
+  },
   "unas": {
     "lan": "192.168.1.206",
     "mac": "d4:5d:64:d5:a1:e0",

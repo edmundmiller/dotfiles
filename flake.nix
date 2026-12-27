@@ -391,10 +391,28 @@
         }
         // mapModulesRec ./modules import;
 
-        nixosConfigurations = builtins.removeAttrs (mapHosts ./hosts { }) [
-          "mactraitorpro"
-          "seqeratop"
-        ];
+        nixosConfigurations =
+          builtins.removeAttrs (mapHosts ./hosts { }) [
+            "mactraitorpro"
+            "seqeratop"
+          ]
+          //
+            lib.mapAttrs
+              (
+                hostName: hostModule:
+                nixpkgs.lib.nixosSystem {
+                  system = linuxSystem;
+                  modules = [
+                    inputs.disko.nixosModules.disko
+                    ./hosts/spares/system.nix
+                    { networking.hostName = hostName; }
+                    hostModule
+                  ];
+                }
+              )
+              {
+                nuc-spare-1 = ./hosts/nuc-spare-1;
+              };
 
         templates = {
           minimal = {
