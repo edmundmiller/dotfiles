@@ -8,30 +8,51 @@ Their meetings, dictation history, and settings from Seqeratop are archived in
 models were deleted. Homebrew cleanup is off, so MacTraitor-Pro keeps the Handy
 cask until `brew uninstall --cask handy` runs there.
 
-| Piece                  | Where                                            |
-| ---------------------- | ------------------------------------------------ |
-| Package (source build) | `packages/hex/` (see its README for Xcode/Metal) |
-| Module                 | `modules/desktop/apps/hex.nix`                   |
-| Shared preferences     | `config/hex/managed-settings.json`               |
-| Vocabulary lists       | `hosts/shared/secrets/hex-vocabulary-*.age`      |
-| Phone words exports    | `hosts/shared/secrets/hex-words-*.age`           |
-| Runtime words loader   | `config/hex/sync-words.py`                       |
-| Recipients             | `hosts/shared/secrets/secrets.nix`               |
-| Tracking issue         | `br show dotfiles-hex-vocabulary-hen3`           |
+| Piece                | Where                                       |
+| -------------------- | ------------------------------------------- |
+| Signed release       | `packages/blood-hex/`                       |
+| Module               | `modules/desktop/apps/hex.nix`              |
+| Shared preferences   | `config/hex/managed-settings.json`          |
+| Vocabulary lists     | `hosts/shared/secrets/hex-vocabulary-*.age` |
+| Phone words exports  | `hosts/shared/secrets/hex-words-*.age`      |
+| Runtime words loader | `config/hex/sync-words.py`                  |
+| Recipients           | `hosts/shared/secrets/secrets.nix`          |
+| Tracking issue       | `br show dotfiles-hex-vocabulary-hen3`      |
 
 ## Hosts
 
-| Host           | `apps.hex`                                                | Vocabulary     |
-| -------------- | --------------------------------------------------------- | -------------- |
-| MacTraitor-Pro | enabled, signed with the local Apple Development identity | personal       |
-| Seqeratop      | enabled, ad-hoc signed                                    | personal, work |
-| Meshify        | Arch/Omarchy service, no Nix                              | personal       |
+| Host           | `apps.hex`                   | Vocabulary     |
+| -------------- | ---------------------------- | -------------- |
+| MacTraitor-Pro | vendor-signed Blood          | personal       |
+| Seqeratop      | vendor-signed Blood          | personal, work |
+| Meshify        | Arch/Omarchy service, no Nix | personal       |
 
 Meshify's personal-only selection is declared in its `hex-sync-words` helper.
 Both personal files are encrypted for the two Macs and Meshify's dedicated
 `~/.ssh/hex_words_ed25519` identity. Its public key is in `host-keys.nix` and
 both personal entries in `secrets.nix`. Meshify is not a work recipient.
 No private key needs to leave its host.
+
+## Blood installation
+
+Both Macs pin the [vendor-signed beta.7 build 2325](https://github.com/anomalyco/hex/actions/runs/52141869781)
+with #4520. Quit Hex before switching. Run `hey check --platform darwin` and
+`hey re`, then open `~/Applications/Hex.app`. Update through Nix only.
+
+Blood activation verifies seven-day dictation retention before importing
+anything. It leaves Rust dictations in place and copies meetings (including
+audio) once to `~/.blood-hex/meetings`, the release MCP archive. It applies
+the subset in `blood_settings` rather than importing unrelated classic state.
+Classic-only labs and capture settings do not carry over. The loader pipes
+terms to Blood's importer and merges phone replacements in SQLite. Restart
+Blood to pick up new settings and words.
+
+Grant Hex and the `pedal-meet` shortcut helper Accessibility and Input
+Monitoring when prompted. The helper maps the configured aliases to Mic
+so Blood owns hold and double-tap. Check Mic without macOS Dictation, bare
+F13, both sides of Hyper+M, Option+Shift+V and a real meeting. On Seqeratop
+the separate Meet agent retains F13 and sends
+`start`/`stop` to `~/.blood-hex/ctl.sock` outside calls.
 
 ## Hotkeys
 
@@ -42,7 +63,7 @@ No private key needs to leave its host.
 - F13, which the PCsensor foot pedal sends while held. On Seqeratop, `pedal-meet`
   (`modules.desktop.apps.pedalMeet`) owns F13 instead: in a Google Meet call in
   Helium each press toggles Meet's mute (Command-D), otherwise holding dictates
-  through `hex dictation start/stop`. Hex's own F13 binding is unset there. The pedal stores the key
+  through the Blood control socket. Hex's own F13 binding is unset there. The pedal stores the key
   itself; program it with `footswitch-f13` ([docs/footswitch.md](../../docs/footswitch.md)).
   The ErgoDox Dictate keys, on the bottom row below V and below M, send the
   same F13 (`config/ergodox/README.md`).
@@ -63,13 +84,9 @@ Option+Shift+V pastes the last dictation.
 
 ## Preferences
 
-Activation runs `hex settings apply` with `managed-settings.json`. Declared keys
-overwrite Hex's values; anything not listed stays as set in the window. An
-unknown key or bad value applies nothing and prints a warning without failing
-the switch. `cancel_hotkey` is deliberately unlisted: Hex 3.7.0 prints its
-default as `esc` but rejects `esc` as input, which skipped every other setting.
-The JSON lands in the Nix store, so it must never hold credentials
-or private terms.
+Activation maps supported keys from `managed-settings.json` to Blood settings.
+Unmanaged preferences stay local. Never put private terms or credentials in
+the JSON: it goes into the Nix store.
 
 ## Vocabulary
 
@@ -143,26 +160,16 @@ from encrypted Git sources, not automatic phone/cloud synchronization.
 
 ### How it reaches Hex
 
-On `hey re`, the `hexVocabulary` activation step decrypts each selected file
+On `hey re`, the `hexSettings` activation step decrypts each selected file
 with `~/.ssh/id_ed25519` using `sync-words.py`. It does not use the agenix
 launchd agent, which is not ordered with activation. Plaintext stays in memory,
 outside the Nix store, process arguments and loader logs. Hex itself persists
 the resulting private words in its normal user-owned application state.
 
-Hex 3.4.0 has no native `.hexwords` import command. The loader uses its
-documented, authenticated loopback `/control` API, protocol v4, on both
-platforms. It adds vocabulary through `vocabulary-add`, which merges spellings,
-and merges replacements into `dictation_processing.default_mode`. Declared
-replacement phrases override matching local phrases, ignoring case and
-normalizing whitespace for comparison. Later selected files win a replacement
-clash. Other local replacements, Global transformations, rewriting settings,
-and app-specific modes remain untouched.
-
-All selected files must decrypt and parse before any Hex writes. If one fails,
-or Hex is not running, the loader reports failure without printing the words.
-The Mac activation still succeeds. Open Hex, make the identity available,
-and run `hey re` again. API writes are not one transaction: a failed request
-can leave earlier changes applied; rerunning safely completes the merge.
+The Mac loader decrypts and validates all selected files before writing. It
+verifies retention and vocabulary through the Blood CLI and merges settings
+and replacements in a SQLite transaction. Failure stops activation; correct
+the cause and rerun `hey re`. Earlier CLI writes may already have succeeded.
 
 Deleting an entry from a source does not delete it from Hex. Remove retired
 terms and replacements in Hex on each host. Terms added locally remain local
@@ -175,19 +182,9 @@ from `~/.config/dotfiles`. After updating that checkout, run `hex-sync-words`
 to apply the current personal files without restarting Hex. See the
 [Omarchy guide](../../hosts/meshify/omarchy/README.md#encrypted-personal-words).
 
-Check the result with:
-
-```sh
-hex vocabulary list --json
-hex settings get dictation_processing.default_mode --json
-hex settings get labs.vocabulary_biasing   # Hex 3.4: must be true for Parakeet
-# Meshify's Hex 3.5.2 instead exposes off/light/normal/strong:
-hex settings get vocabulary_boost         # normal on Meshify
-```
-
-The first two commands print private words. Inspect them on the host; do not
-paste their output into public logs. Offline tests use synthetic words and a
-loopback API fixture, not the real app:
+On Macs, inspect `hex vocab export-hexwords` privately. Meshify uses the
+classic control API; inspect `hex vocabulary list --json` there. Do not paste
+either output into logs. Offline tests use synthetic words:
 
 ```sh
 python3 -m unittest -v tests.test_hex_words
@@ -232,4 +229,4 @@ or work source. No weekly job or reminder is installed.
    `hex-vocabulary-<name>.age` entry to `secrets.nix`. A phone words export
    uses `hex-words-<name>.age` with the same recipients.
 3. Set `vocabularySecrets` in the host file, run `hey check --platform darwin`,
-   then `hey re` with Hex open.
+   then `hey re` with Hex closed.

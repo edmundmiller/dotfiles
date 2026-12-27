@@ -160,8 +160,7 @@ Still verify read-back after unplug/replug and Hex starting and stopping as
 intended. Linux hardware access and the native Darwin Nix package build have
 not been tested.
 
-The checked-in `config/hex/managed-settings.json` selects `right-option` as the
-primary hotkey and `f13` as the secondary hotkey. This work does not change Hex's
-shortcuts. Verify that the managed F13 binding is active on the attached host.
-Stored pedal configuration and physical F13 events do not by themselves prove
-the pedal-to-Hex path.
+On MacTraitor-Pro the shortcut helper maps bare F13 to Blood’s Mic shortcut.
+On Seqeratop only the Meet agent handles F13: it toggles mute during a call
+and sends start/stop over the Blood socket otherwise. Verify both press and
+release on the attached host.

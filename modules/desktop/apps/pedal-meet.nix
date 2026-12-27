@@ -19,10 +19,7 @@ in
       modules.desktop.apps.hex.settings.second_dictation_hotkey = mkForce null;
 
       launchd.user.agents.pedal-meet.serviceConfig = {
-        ProgramArguments = [
-          (getExe pkgs.my.pedal-meet)
-          "/run/current-system/sw/bin/hex"
-        ];
+        ProgramArguments = [ (getExe pkgs.my.pedal-meet) ];
         RunAtLoad = true;
         KeepAlive = true;
         ProcessType = "Interactive";

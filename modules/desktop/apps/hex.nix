@@ -9,8 +9,8 @@ let
   cfg = config.modules.desktop.apps.hex;
   settingsFile = pkgs.writeText "hex-managed-settings.json" (builtins.toJSON cfg.settings);
   signedApp = "${config.user.home}/Applications/Hex.app";
-  hexExecutable =
-    if cfg.signingIdentity == null then "${pkgs.my.hex}/bin/hex" else "${signedApp}/Contents/MacOS/hex";
+  package = pkgs.my.blood-hex;
+  hexExecutable = "${signedApp}/Contents/MacOS/blood-hex";
   vocabularyFiles = lib.concatMap (
     name:
     let
@@ -19,20 +19,12 @@ let
     [ "${../../../hosts/shared/secrets + "/hex-vocabulary-${name}.age"}" ]
     ++ lib.optional (builtins.pathExists words) "${words}"
   ) cfg.vocabularySecrets;
-  signingSource = pkgs.writeText "hex-signing-source" "${pkgs.my.hex}\n${cfg.signingIdentity}\n";
+  sourceApp = "${package}/Applications/Hex.app";
+  requirement = ''identifier "anomaly.hex" and anchor apple generic and certificate leaf[subject.OU] = "5NZ4Q7NXJ4"'';
 in
 {
   options.modules.desktop.apps.hex = {
     enable = lib.my.mkBoolOpt false;
-    signingIdentity = lib.mkOption {
-      type = lib.types.nullOr (lib.types.strMatching "[0-9A-Fa-f]{40}");
-      default = null;
-      description = ''
-        SHA-1 fingerprint of an existing code-signing identity in the user's
-        Keychain. Activation signs a copy in ~/Applications/Hex.app outside
-        the Nix store. Null installs the package's ad-hoc-signed app instead.
-      '';
-    };
     vocabularySecrets = lib.mkOption {
       type = lib.types.listOf (
         lib.types.enum [
@@ -67,18 +59,26 @@ in
 
   config = lib.optionalAttrs isDarwin (
     lib.mkIf cfg.enable {
-      # Do not register the ad-hoc app alongside the locally signed app.
       environment.systemPackages = [
-        (
-          if cfg.signingIdentity == null then
-            pkgs.my.hex
-          else
-            pkgs.writeShellScriptBin "hex" ''
-              exec ${lib.escapeShellArg hexExecutable} "$@"
-            ''
-        )
+        (pkgs.writeShellScriptBin "hex" ''
+          exec ${lib.escapeShellArg hexExecutable} "$@"
+        '')
       ];
       home.configFile."hex/managed-settings.json".source = settingsFile;
+
+      launchd.user.agents.hex-shortcuts = {
+        serviceConfig = {
+          ProgramArguments = [
+            (lib.getExe pkgs.my.pedal-meet)
+            "--aliases"
+          ]
+          ++ lib.optional (cfg.settings.second_dictation_hotkey == "f13") "--f13"
+          ++ lib.optional (cfg.settings.extra_dictation_hotkeys != [ ]) "--hyper-m";
+          KeepAlive = true;
+          RunAtLoad = true;
+          StandardErrorPath = "${config.user.home}/Library/Logs/hex-shortcuts.log";
+        };
+      };
 
       # BetterDisplay's volume-key control remaps Volume Down to F13, then eats
       # F13 (the pedal) as volume down. Keep it off; brightness keys still work.
@@ -90,47 +90,29 @@ in
         { lib, ... }:
         {
           home.activation = {
-            hexSettings =
-              lib.hm.dag.entryAfter
-                ([ "linkGeneration" ] ++ lib.optional (cfg.signingIdentity != null) "hexSigning")
-                ''
-                  # Use the running app's settings API; leave unlisted keys local.
-                  # After an upgrade the old app may still be running with an older
-                  # control protocol; warn instead of failing the whole switch.
-                  run ${lib.escapeShellArg hexExecutable} settings apply ${settingsFile} \
-                    || echo "Hex settings: skipped; restart Hex, then re-run activation" >&2
-                '';
-          }
-          // lib.optionalAttrs (cfg.vocabularySecrets != [ ]) {
-            # Decrypt here, not via the agenix launchd agent, which is not ordered
-            # with activation. Plaintext stays in memory; skip, never fail activation.
-            hexVocabulary = lib.hm.dag.entryAfter [ "hexSettings" ] ''
-              if [[ -v DRY_RUN ]]; then
-                echo "Hex words: would merge ${lib.concatStringsSep ", " cfg.vocabularySecrets}"
-              else
-                ${pkgs.python3}/bin/python3 ${../../../config/hex/sync-words.py} \
-                  --age ${pkgs.age}/bin/age ${lib.escapeShellArgs vocabularyFiles} \
-                  || echo "Hex words: skipped; re-run activation with Hex open and its identity available" >&2
-              fi
+            hexSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+              run ${pkgs.python3}/bin/python3 ${../../../config/hex/sync-words.py} \
+                --blood ${package}/bin/hex --settings ${settingsFile} \
+                --age ${pkgs.age}/bin/age ${lib.escapeShellArgs vocabularyFiles} || exit 1
             '';
-          }
-          // lib.optionalAttrs (cfg.signingIdentity != null) {
-            hexSigning = lib.hm.dag.entryAfter [ "copyApps" ] ''
+            hexSigning = lib.hm.dag.entryAfter [ "copyApps" "hexSettings" ] ''
               (
                 set -e
                 app=${lib.escapeShellArg signedApp}
                 if [[ -v DRY_RUN ]]; then
-                  echo "Hex signing: would sign and install $app"
+                  echo "Hex: would install $app"
                   exit 0
                 fi
                 marker="$app/Contents/Resources/nix-signing-source"
-                requirement=${lib.escapeShellArg ''identifier "anomaly.hex" and certificate leaf = H"${cfg.signingIdentity}"''}
-                if /usr/bin/cmp -s ${signingSource} "$marker" &&
+                source_app=${lib.escapeShellArg sourceApp}
+                requirement=${lib.escapeShellArg requirement}
+                # Keep the ownership marker outside the vendor's sealed resources.
+                current=$(/usr/bin/xattr -p org.nixos.blood-hex "$app" 2>/dev/null || true)
+                if [ "$current" = "$source_app" ] &&
                     /usr/bin/codesign --verify --deep --strict -R="$requirement" "$app"; then
-                  echo "Hex signing: installed app already matches the package and identity"
                   exit 0
                 fi
-                if [ -e "$app" ] && [ ! -f "$marker" ]; then
+                if [ -e "$app" ] && [ ! -f "$marker" ] && [ -z "$current" ]; then
                   echo "Hex signing: refusing to replace an unmanaged $app" >&2
                   exit 1
                 fi
@@ -143,16 +125,12 @@ in
                   fi
                   /bin/rm -rf "$stage"
                 ' EXIT
-                source_app=${pkgs.my.hex}/Applications/Hex.app
                 /usr/bin/ditto "$source_app" "$stage/Hex.app"
                 /bin/chmod -R u+w "$stage/Hex.app"
-                /bin/cp ${signingSource} "$stage/Hex.app/Contents/Resources/nix-signing-source"
-                /usr/bin/codesign --display --entitlements :- "$source_app" > "$stage/entitlements.plist" 2>/dev/null
-                /usr/bin/codesign --force --sign ${cfg.signingIdentity} \
-                  --entitlements "$stage/entitlements.plist" "$stage/Hex.app"
+                  /usr/bin/xattr -w org.nixos.blood-hex "$source_app" "$stage/Hex.app"
                 /usr/bin/codesign --verify --deep --strict -R="$requirement" "$stage/Hex.app"
 
-                # Finish signing before touching the installed app. Keep the old
+                # Verify the signature before touching the installed app. Keep the old
                 # copy until the replacement is in place; never edit store files.
                 if [ -e "$app" ]; then
                   /bin/mv "$app" "$stage/previous.app"

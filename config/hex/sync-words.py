@@ -1,15 +1,17 @@
-"""Add encrypted legacy vocabulary and Hex words exports to a running Hex."""
+"""Merge private words through classic Hex's API or prepare the Blood release profile."""
 
 import argparse
 import http.client
 import json
 import os
+import re
+import sqlite3
 import subprocess
 import sys
 import unicodedata
 from pathlib import Path
 
-# Hex's /control CONTROL_VERSION (docs/cli.md); bump with packages/hex.
+# Hex's /control CONTROL_VERSION (docs/cli.md) on Meshify.
 CONTROL_VERSION = 6
 
 
@@ -145,6 +147,131 @@ class Hex:
             )
 
 
+def blood_settings(settings):
+    # Only map preferences with a Blood equivalent. Unknown retention must
+    # never fall through to Blood's fresh-profile default (forever).
+    keys = {
+        "avoid_bluetooth_microphone": "avoid_bt_hfp",
+        "clean_up_what_i_say": "cleanup_enabled",
+        "screen_vocabulary": "screen_vocab_enabled",
+        "show_dock_icon": "show_dock_icon",
+        "labs.live_text": "live_preview",
+        "labs.keep_recordings": "save_audio",
+        "labs.spoken_symbols": "spoken_symbols_enabled",
+        "labs.stop_phrase": "stop_phrase_enabled",
+        "labs.caps_lock_dictation": "caps_lock_dictation",
+        "labs.middle_mouse_dictation": "middle_mouse_dictation",
+        "meetings.enabled": "meetings_enabled",
+        "meetings.show_recording_indicator": "meetings_indicator",
+        "meetings.stop_when_call_ends": "meetings_stop_on_end",
+        "meetings.speaker_names": "meetings_speaker_names",
+        "meetings.export.descriptive_filenames": "meetings_descriptive_filenames",
+    }
+    values = {dest: str(int(settings[src])) for src, dest in keys.items() if src in settings}
+    mode = {
+        ("hold", True, False): "auto:",
+        ("hold", False, False): "",
+    }[settings["shortcut_mode"], settings["double_tap_lock"], settings["double_tap_only"]]
+    values.update(
+        history_retention={"week": "7d"}[settings["history_retention"]],
+        hotkey={"mic": "custom:" + mode + "Mic"}[settings["dictation_hotkey"]],
+        paste_last_hotkey={"option+shift+v": "custom:tap:opt+shift+V"}[
+            settings["paste_last_hotkey"]
+        ],
+        keep_mic_open=str(int(not settings["release_microphone_while_idle"])),
+        while_dictating_media={"pause_media": "pause"}[settings["recording_audio_behavior"]],
+        sfx_preset=settings["sound_theme"] if settings["sound_effects"] else "off",
+        compute_device=settings["transcription_device"],
+        typing_wpm=str(settings["typing_wpm"]),
+        meetings_policy=settings["meetings.default_policy"],
+    )
+    return values
+
+
+def blood_rules(raw, replacements):
+    # Blood's text_pipeline.blood splits on unescaped semicolons or newlines.
+    # Leave unrelated rules (including ~substring matches) byte-for-byte intact.
+    def escape(text):
+        return (
+            text.replace("\\", "\\\\").replace(";", "\\;").replace("\n", "\\n").replace("\r", "\\r")
+        )
+
+    managed = {}
+    for entry in replacements:
+        heard = entry["heard"].strip()
+        if heard.startswith("~") or "=>" in heard:
+            raise ValueError("unrepresentable Blood replacement")
+        managed[word_key(heard)] = escape(heard) + "=>" + escape(entry["write"])
+    kept = []
+    for match in re.finditer(r"(?:\\[\\;]|[^;\n\\]|\\(?![\\;]))+", raw):
+        rule = match.group()
+        lhs = rule.partition("=>")[0].strip()
+        decoded = re.sub(r"\\([\\;nr])", lambda m: {"n": "\n", "r": "\r"}.get(m[1], m[1]), lhs)
+        if word_key(decoded.removeprefix("~")) not in managed:
+            kept.append(rule)
+    return "\n".join([*kept, *managed.values()])
+
+
+def apply_blood(executable, settings, vocabulary, replacements):
+    root = Path.home() / ".blood-hex"
+    root.mkdir(mode=0o700, exist_ok=True)
+    database = root / "history.sqlite"
+
+    def cli(*args, data=None, timeout=30):
+        return subprocess.run(
+            [executable, *args, "--db", database],
+            input=data,
+            capture_output=True,
+            check=True,
+            timeout=timeout,
+        ).stdout
+
+    # Let Hex initialize its schema, then read the policy back before any imports.
+    values = blood_settings(settings)
+    cli("--setting", "history_retention", values["history_retention"])
+    if cli("--setting", "history_retention").strip() != b"history_retention=7d":
+        raise ValueError("Blood retention check failed")
+    if vocabulary:
+        payload = json.dumps({"version": 1, "terms": vocabulary}, ensure_ascii=False).encode()
+        cli("vocab", "import-hexwords", "/dev/stdin", data=payload)
+        # The native importer silently caps terms, alias counts and UTF-8 lengths.
+        exported = json.loads(cli("vocab", "export-hexwords"))
+        actual = {
+            word_key(t["term"]): {word_key(s) for s in t["soundsLike"]} for t in exported["terms"]
+        }
+        for entry in vocabulary:
+            term = word_key(entry["term"])
+            aliases = {word_key(s) for s in entry.get("soundsLike", [])} - {term, ""}
+            if not aliases <= actual[term]:
+                raise ValueError("Blood omitted vocabulary")
+    with sqlite3.connect(database.as_uri() + "?mode=rw", uri=True) as db:
+        db.execute("BEGIN IMMEDIATE")
+        if replacements:
+            row = db.execute("SELECT value FROM settings WHERE key='replacements'").fetchone()
+            values["replacements"] = blood_rules(row[0] if row else "", replacements)
+        db.executemany(
+            "INSERT INTO settings(key,value) VALUES (?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            values.items(),
+        )
+        if not values.items() <= dict(db.execute("SELECT key,value FROM settings")).items():
+            raise ValueError("Blood settings check failed")
+
+    # One copy, never a shared writable archive. Don't resurrect meetings that
+    # the user subsequently removes in Blood on every Home Manager activation.
+    classic = Path.home() / "Library/Application Support/hex/meetings"
+    marker = root / ".classic-meetings-imported"
+    if classic.is_dir() and not marker.exists():
+        cli("--meetings", "import-hex", classic, "--meetings-dir", root / "meetings", timeout=1800)
+        if any(
+            not (root / "meetings" / item.name / "manifest.json").is_file()
+            for item in classic.iterdir()
+            if not item.is_symlink() and (item / "manifest.json").is_file()
+        ):
+            raise ValueError("incomplete meeting import")
+        marker.touch(mode=0o600)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--age", default="age")
@@ -159,8 +286,12 @@ def main():
         type=Path,
         default=Path(os.environ.get("HEX_APPLICATION_SUPPORT_DIR", default_dir)),
     )
-    parser.add_argument("files", type=Path, nargs="+")
+    parser.add_argument("--blood", type=Path, metavar="EXECUTABLE")
+    parser.add_argument("--settings", type=Path)
+    parser.add_argument("files", type=Path, nargs="*")
     args = parser.parse_args()
+    if bool(args.blood) != bool(args.settings) or not (args.blood or args.files):
+        parser.error("supply --blood with --settings, or classic words files")
     vocabulary, replacements = [], []
     try:
         # Validate every selected file before making any changes to Hex.
@@ -174,7 +305,10 @@ def main():
             terms, rules = read_words(decrypted.stdout.decode("utf-8-sig"))
             vocabulary.extend(terms)
             replacements.extend(rules)
-        Hex(args.data_dir).merge(vocabulary, replacements)
+        if args.blood:
+            apply_blood(args.blood, json.loads(args.settings.read_text()), vocabulary, replacements)
+        else:
+            Hex(args.data_dir).merge(vocabulary, replacements)
     except VersionMismatch as error:
         print(
             f"Hex words: sync failed; running Hex speaks control version {error.args[0]}, "
@@ -188,9 +322,15 @@ def main():
         KeyError,
         TypeError,
         StopIteration,
+        sqlite3.Error,
         subprocess.SubprocessError,
         http.client.HTTPException,
     ):
+        if args.blood:
+            print(
+                "Blood Hex: check settings, age identity, words and meeting import", file=sys.stderr
+            )
+            return 1
         print(
             "Hex words: sync failed; check the selected files, age identity and running Hex",
             file=sys.stderr,

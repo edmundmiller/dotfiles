@@ -233,7 +233,6 @@ in
         apps.rexVoice.enable = true;
         apps.hex = {
           enable = true;
-          signingIdentity = "FB1CF09F1E90E0A462FDB94ACB2CF9894D760EED";
           vocabularySecrets = [ "personal" ];
           settings = lib.importJSON ../../config/hex/managed-settings.json;
         };

@@ -136,7 +136,11 @@
               enable = true;
               transport = "stdio";
               command = "/run/current-system/sw/bin/hex";
-              args = [ "mcp" ];
+              args = [
+                "mcp"
+                "--meetings-dir"
+                "${config.user.home}/.blood-hex/meetings"
+              ];
             };
             # Screen Studio serves this endpoint only while the app is open.
             screen-studio = {

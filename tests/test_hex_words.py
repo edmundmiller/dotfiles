@@ -1,6 +1,7 @@
 import copy
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -11,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SYNC = ROOT / "config/hex/sync-words.py"
-# CONTROL_VERSION of the packaged Hex (packages/hex); bump with the package.
+# CONTROL_VERSION of Meshify’s Hex.
 HEX_CONTROL_VERSION = 6
 
 
@@ -46,7 +47,7 @@ class HexWordsTest(unittest.TestCase):
                     self.send_error(403)
                     return
                 if request.get("version") != HEX_CONTROL_VERSION:
-                    # Hex 3.7.0 answers any other version this way (docs/cli.md).
+                    # Classic Hex answers any other version this way (docs/cli.md).
                     reply = {
                         "status": "error",
                         "code": "version-mismatch",
@@ -140,6 +141,74 @@ class HexWordsTest(unittest.TestCase):
             text=True,
             env={**os.environ, "HOME": str(self.home)},
         )
+
+    @unittest.skipUnless(os.environ.get("BLOOD_HEX_BIN"), "requires the pinned Blood release")
+    def test_blood_activation(self):
+        binary = os.environ["BLOOD_HEX_BIN"]
+        phone = self.source(
+            "phone.age",
+            {
+                "format": "hex.words",
+                "version": 1,
+                "vocabulary": [{"term": "BuildKit", "soundsLike": ["build cat"]}],
+                "replacements": [{"heard": "Project name", "write": "New; spelling"}],
+            },
+        )
+        legacy = self.source("legacy.age", "BuildKit | build kit")
+        root = self.home / ".blood-hex"
+        meeting = self.home / "Library/Application Support/hex/meetings/1765731600000"
+        meeting.mkdir(parents=True)
+        (meeting / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "id": meeting.name,
+                    "title": "Review",
+                    "status": "complete",
+                    "created_at_ms": int(meeting.name),
+                }
+            )
+        )
+        args = ["--blood", binary, "--settings", SYNC.with_name("managed-settings.json")]
+        first = self.run_sync(*args)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertTrue((root / "meetings" / meeting.name / "manifest.json").is_file())
+        with sqlite3.connect(root / "history.sqlite") as db:
+            self.assertEqual(dict(db.execute("SELECT * FROM settings"))["history_retention"], "7d")
+            db.executemany(
+                "INSERT OR REPLACE INTO settings VALUES (?,?)",
+                [
+                    ("history_retention", "forever"),
+                    ("model_path", "local.gguf"),
+                    ("replacements", r"local=>keep\; me;PROJECT  NAME=>Old"),
+                ],
+            )
+            db.commit()
+            for _ in range(2):
+                result = self.run_sync(*args, legacy, phone)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("BuildKit", result.stdout + result.stderr)
+                values = dict(db.execute("SELECT * FROM settings"))
+                self.assertEqual(values["history_retention"], "7d")
+                self.assertEqual(values["model_path"], "local.gguf")
+                self.assertEqual(values["hotkey"], "custom:auto:Mic")
+                self.assertEqual(values["meetings_enabled"], "1")
+                self.assertEqual(
+                    json.loads(values["vocab_v2_hexwords"])["terms"],
+                    [
+                        {"term": "BuildKit", "soundsLike": ["build kit", "build cat"]},
+                    ],
+                )
+                self.assertCountEqual(
+                    values["replacements"].splitlines(),
+                    [
+                        r"local=>keep\; me",
+                        r"Project name=>New\; spelling",
+                        "buildkit=>BuildKit",
+                        "build kit=>BuildKit",
+                        "build cat=>BuildKit",
+                    ],
+                )
 
     def test_merges_legacy_and_phone_words_preserving_global_and_local_entries(self):
         legacy = self.source(

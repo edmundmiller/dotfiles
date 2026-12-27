@@ -1,0 +1,132 @@
+--- a/pedal-meet.swift
++++ b/pedal-meet.swift
+@@ -9,7 +9,38 @@
+ let f13: Int64 = 105
+ let dKey: CGKeyCode = 2
+ let browserIDs = ["com.google.Chrome", "net.imput.helium"]
+-let hexPath = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "/run/current-system/sw/bin/hex"
++let socketPath = NSHomeDirectory() + "/.blood-hex/ctl.sock"
++let aliases = CommandLine.arguments.contains("--aliases")
++let aliasF13 = CommandLine.arguments.contains("--f13")
++let aliasM = CommandLine.arguments.contains("--hyper-m")
++
++func matchesAlias(_ key: Int64, _ flags: CGEventFlags, f13Enabled: Bool, mEnabled: Bool) -> Bool {
++    let mods = flags.intersection([.maskControl, .maskAlternate, .maskCommand, .maskShift, .maskSecondaryFn])
++    if key == f13 { return f13Enabled && mods.subtracting(.maskSecondaryFn).isEmpty }
++    return mEnabled && key == 46 && mods == [.maskControl, .maskAlternate, .maskCommand]
++}
++
++// Repost at the start of the session tap chain, independent of launch order.
++// Blood handles hold and double-tap timing for all three keys identically.
++var heldAlias: Int64?
++func routeAlias(_ type: CGEventType, _ event: CGEvent) -> Bool {
++    let key = event.getIntegerValueField(.keyboardEventKeycode)
++    if type == .keyDown {
++        if heldAlias == key { return true }
++        guard heldAlias == nil, event.getIntegerValueField(.keyboardEventAutorepeat) == 0,
++              matchesAlias(key, event.flags, f13Enabled: aliasF13, mEnabled: aliasM),
++              FileManager.default.fileExists(atPath: socketPath) else { return false }
++        heldAlias = key
++    } else {
++        guard heldAlias == key else { return false }
++        heldAlias = nil
++    }
++    guard let mic = event.copy() else { return false }
++    mic.setIntegerValueField(.keyboardEventKeycode, value: 176)
++    mic.flags = []
++    mic.post(tap: .cgSessionEventTap)
++    return true
++}
+
+ // Meeting rooms only, not the landing page: meet.google.com/abc-defg-hij.
+ func isMeetCall(_ url: String) -> Bool {
+@@ -98,11 +129,25 @@
+     log("toggled Meet mute")
+ }
+
+-func hex(_ action: String) {
++func hex(_ action: String) -> Bool {
++    // Serialize press and release. Don't stop a session the pedal didn't start.
+     let process = Process()
+-    process.executableURL = URL(fileURLWithPath: hexPath)
+-    process.arguments = ["dictation", action]
+-    do { try process.run() } catch { log("hex dictation \(action) failed: \(error)") }
++    let input = Pipe(), output = Pipe()
++    process.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
++    process.arguments = ["-U", "-w", "2", socketPath]
++    process.standardInput = input
++    process.standardOutput = output
++    input.fileHandleForWriting.write(Data("\(action)\n".utf8))
++    input.fileHandleForWriting.closeFile()
++    do { try process.run() } catch { log("cannot run socket client"); return false }
++    let reply = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
++    process.waitUntilExit()
++    if reply == "ok already-active\n" { return false }
++    guard process.terminationStatus == 0, reply == (action == "start" ? "ok starting\n" : "ok stopping\n") else {
++        log("Blood socket \(action) failed")
++        return false
++    }
++    return true
+ }
+
+ var dictating = false
+@@ -111,15 +156,14 @@
+     if let meet = findMeetTab() {
+         toggleMeetMute(browser: meet.browser, window: meet.window, tab: meet.tab)
+     } else {
+-        hex("start")
+-        dictating = true
++        dictating = hex("start")
+     }
+ }
+
+ func pedalUp() {
+     guard dictating else { return }
+     dictating = false
+-    hex("stop")
++    _ = hex("stop")
+ }
+
+ @main
+@@ -135,12 +179,14 @@
+
+         let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
+         guard let tap = CGEvent.tapCreate(
+-            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
++            tap: .cgSessionEventTap, place: .headInsertEventTap, options: aliases ? .defaultTap : .listenOnly,
+             eventsOfInterest: CGEventMask(mask),
+             callback: { _, type, event, _ in
+                 if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                     if let tap = PedalMeet.tap { CGEvent.tapEnable(tap: tap, enable: true) }
+                     log("event tap re-enabled after \(type.rawValue)")
++                } else if aliases {
++                    if routeAlias(type, event) { return nil }
+                 } else if event.getIntegerValueField(.keyboardEventKeycode) == f13,
+                           event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                     // Work leaves the tap callback so the tap never times out.
+@@ -150,17 +196,23 @@
+             },
+             userInfo: nil
+         ) else {
+-            log("cannot create the F13 event tap: grant Input Monitoring to this binary, then restart the agent")
++            log("cannot create event tap: grant Accessibility and Input Monitoring, then restart the agent")
+             exit(1)
+         }
+         PedalMeet.tap = tap
+         CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+         CGEvent.tapEnable(tap: tap, enable: true)
+-        log("listening for F13; hex at \(hexPath)")
++        log(aliases ? "listening for Blood aliases" : "listening for Meet pedal")
+         CFRunLoopRun()
+     }
+
+     static func selfTest() {
++        let hyper: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand]
++        precondition(matchesAlias(105, .maskSecondaryFn, f13Enabled: true, mEnabled: true))
++        precondition(!matchesAlias(105, [], f13Enabled: false, mEnabled: true))
++        precondition(!matchesAlias(105, .maskShift, f13Enabled: true, mEnabled: true))
++        precondition(matchesAlias(46, hyper, f13Enabled: false, mEnabled: true))
++        precondition(!matchesAlias(46, hyper.union(.maskShift), f13Enabled: true, mEnabled: true))
+         let cases: [(String, Bool)] = [
+             ("https://meet.google.com/abc-defg-hij", true),
+             ("https://meet.google.com/abc-defg-hij?authuser=1", true),
