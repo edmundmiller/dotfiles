@@ -47,11 +47,14 @@ Classic-only labs and capture settings do not carry over. The loader pipes
 terms to Blood's importer and merges phone replacements in SQLite. Restart
 Blood to pick up new settings and words.
 
-Grant Hex and the `pedal-meet` shortcut helper Accessibility and Input
-Monitoring when prompted. The helper maps the configured aliases to Mic
-so Blood owns hold and double-tap. Check Mic without macOS Dictation, bare
+Hex Shortcuts registers only its configured global hotkeys with macOS. It
+needs no Input Monitoring, Accessibility or System & App Protection Override.
+It sends `start`, `cancel` and `stop` to `~/.blood-hex/ctl.sock`. Hold to
+dictate, or double-tap the same shortcut to lock and press again to stop.
+Hex itself handles the Mic key and pasting, with its own permissions.
+Check Mic without macOS Dictation, bare
 F13, both sides of Hyper+M, Option+Shift+V and a real meeting. On Seqeratop
-the separate Meet agent retains F13 and sends
+the separate Meet agent still needs keyboard access for F13 and sends
 `start`/`stop` to `~/.blood-hex/ctl.sock` outside calls.
 
 ## Hotkeys

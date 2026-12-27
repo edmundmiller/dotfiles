@@ -9,6 +9,20 @@ let
   cfg = config.modules.desktop.apps.hex;
   settingsFile = pkgs.writeText "hex-managed-settings.json" (builtins.toJSON cfg.settings);
   signedApp = "${config.user.home}/Applications/Hex.app";
+  shortcutsApp = "${config.user.home}/Applications/Hex Shortcuts.app";
+  shortcutsExe = lib.getExe pkgs.my.pedal-meet;
+  shortcutsId = "dev.edmundmiller.hex-shortcuts";
+  shortcutsInfo = pkgs.writeText "hex-shortcuts.plist" (
+    lib.generators.toPlist { } {
+      CFBundleExecutable = "pedal-meet";
+      CFBundleIdentifier = shortcutsId;
+      CFBundleName = "Hex Shortcuts";
+      CFBundlePackageType = "APPL";
+      CFBundleVersion = "1";
+      LSBackgroundOnly = true;
+    }
+  );
+  shortcutsSource = pkgs.writeText "hex-shortcuts-source" "${shortcutsExe}\n${shortcutsInfo}\n${cfg.signingIdentity}\n";
   package = pkgs.my.blood-hex;
   hexExecutable = "${signedApp}/Contents/MacOS/blood-hex";
   vocabularyFiles = lib.concatMap (
@@ -25,6 +39,15 @@ in
 {
   options.modules.desktop.apps.hex = {
     enable = lib.my.mkBoolOpt false;
+    signingIdentity = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "[0-9A-Fa-f]{40}");
+      default = null;
+      description = ''
+        SHA-1 fingerprint of the Keychain identity used to sign Hex Shortcuts
+        in ~/Applications. Null runs the ad-hoc signed helper from the Nix store.
+        Blood Hex itself keeps its vendor signature.
+      '';
+    };
     vocabularySecrets = lib.mkOption {
       type = lib.types.listOf (
         lib.types.enum [
@@ -69,7 +92,7 @@ in
       launchd.user.agents.hex-shortcuts = {
         serviceConfig = {
           ProgramArguments = [
-            (lib.getExe pkgs.my.pedal-meet)
+            (if cfg.signingIdentity == null then shortcutsExe else "${shortcutsApp}/Contents/MacOS/pedal-meet")
             "--aliases"
           ]
           ++ lib.optional (cfg.settings.second_dictation_hotkey == "f13") "--f13"
@@ -90,6 +113,53 @@ in
         { lib, ... }:
         {
           home.activation = {
+            hexShortcuts = lib.mkIf (cfg.signingIdentity != null) (
+              lib.hm.dag.entryAfter [ "copyApps" ] ''
+                (
+                  set -e
+                  app=${lib.escapeShellArg shortcutsApp}
+                  if [[ -v DRY_RUN ]]; then
+                    echo "Hex Shortcuts: would sign and install $app"
+                    exit 0
+                  fi
+                  marker="$app/Contents/Resources/nix-signing-source"
+                  requirement=${lib.escapeShellArg ''identifier "${shortcutsId}" and certificate leaf = H"${cfg.signingIdentity}"''}
+                  if [ -L "$app" ] || { [ -e "$app" ] && [ ! -f "$marker" ]; }; then
+                    echo "Hex Shortcuts: refusing to replace unmanaged $app" >&2
+                    exit 1
+                  fi
+                  if /usr/bin/cmp -s ${shortcutsSource} "$marker" &&
+                      /usr/bin/codesign --verify --strict -R="$requirement" "$app"; then
+                    exit 0
+                  fi
+
+                  /bin/mkdir -p "$HOME/Applications"
+                  stage=$(/usr/bin/mktemp -d "$HOME/Applications/.hex-shortcuts.XXXXXX")
+                  trap '
+                    if [ -d "$stage/previous.app" ] && [ ! -e "$app" ]; then
+                      /bin/mv "$stage/previous.app" "$app" || exit 1
+                    fi
+                    /bin/rm -rf "$stage"
+                  ' EXIT
+                  bundle="$stage/Hex Shortcuts.app"
+                  /bin/mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+                  /bin/cp ${shortcutsInfo} "$bundle/Contents/Info.plist"
+                  /bin/cp ${shortcutsSource} "$bundle/Contents/Resources/nix-signing-source"
+                  /usr/bin/install -m 755 ${lib.escapeShellArg shortcutsExe} "$bundle/Contents/MacOS/pedal-meet"
+                  /usr/bin/codesign --force --timestamp=none --sign ${lib.escapeShellArg cfg.signingIdentity} "$bundle"
+                  /usr/bin/codesign --verify --strict -R="$requirement" "$bundle"
+                  "$bundle/Contents/MacOS/pedal-meet" --self-test
+                  if [ -e "$app" ]; then
+                    /bin/mv "$app" "$stage/previous.app"
+                  fi
+                  /bin/mv "$bundle" "$app"
+                  # A new build doesn't change the launchd plist anymore.
+                  if /bin/launchctl print "gui/$UID/org.nixos.hex-shortcuts" >/dev/null 2>&1; then
+                    /bin/launchctl kickstart -k "gui/$UID/org.nixos.hex-shortcuts"
+                  fi
+                )
+              ''
+            );
             hexSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
               run ${pkgs.python3}/bin/python3 ${../../../config/hex/sync-words.py} \
                 --blood ${package}/bin/hex --settings ${settingsFile} \

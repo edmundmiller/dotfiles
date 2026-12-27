@@ -1,51 +1,91 @@
 --- a/pedal-meet.swift
 +++ b/pedal-meet.swift
-@@ -9,7 +9,38 @@
+@@ -1,4 +1,5 @@
+ import AppKit
++import Carbon
+ import CoreGraphics
+ import Foundation
+
+@@ -9,8 +10,72 @@
  let f13: Int64 = 105
  let dKey: CGKeyCode = 2
  let browserIDs = ["com.google.Chrome", "net.imput.helium"]
 -let hexPath = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "/run/current-system/sw/bin/hex"
 +let socketPath = NSHomeDirectory() + "/.blood-hex/ctl.sock"
-+let aliases = CommandLine.arguments.contains("--aliases")
-+let aliasF13 = CommandLine.arguments.contains("--f13")
-+let aliasM = CommandLine.arguments.contains("--hyper-m")
-+
-+func matchesAlias(_ key: Int64, _ flags: CGEventFlags, f13Enabled: Bool, mEnabled: Bool) -> Bool {
-+    let mods = flags.intersection([.maskControl, .maskAlternate, .maskCommand, .maskShift, .maskSecondaryFn])
-+    if key == f13 { return f13Enabled && mods.subtracting(.maskSecondaryFn).isEmpty }
-+    return mEnabled && key == 46 && mods == [.maskControl, .maskAlternate, .maskCommand]
-+}
-+
-+// Repost at the start of the session tap chain, independent of launch order.
-+// Blood handles hold and double-tap timing for all three keys identically.
-+var heldAlias: Int64?
-+func routeAlias(_ type: CGEventType, _ event: CGEvent) -> Bool {
-+    let key = event.getIntegerValueField(.keyboardEventKeycode)
-+    if type == .keyDown {
-+        if heldAlias == key { return true }
-+        guard heldAlias == nil, event.getIntegerValueField(.keyboardEventAutorepeat) == 0,
-+              matchesAlias(key, event.flags, f13Enabled: aliasF13, mEnabled: aliasM),
-+              FileManager.default.fileExists(atPath: socketPath) else { return false }
-+        heldAlias = key
-+    } else {
-+        guard heldAlias == key else { return false }
-+        heldAlias = nil
-+    }
-+    guard let mic = event.copy() else { return false }
-+    mic.setIntegerValueField(.keyboardEventKeycode, value: 176)
-+    mic.flags = []
-+    mic.post(tap: .cgSessionEventTap)
-+    return true
-+}
 
++// Match Blood's HoldOrDoubleTap timing using event timestamps, not socket latency.
++struct DictationShortcut {
++    private var held: UInt32?
++    private var pressedAt: TimeInterval = 0
++    private var lastTap: (key: UInt32, time: TimeInterval)?
++    private var locked = false
++
++    mutating func handle(_ key: UInt32, down: Bool, at time: TimeInterval, send: (String) -> Bool) {
++        if down {
++            guard held == nil else { return }
++            if locked {
++                locked = !send("stop")
++                return
++            }
++            let second = lastTap.map { $0.key == key && time - $0.time <= 0.320 } ?? false
++            lastTap = nil
++            guard send("start") else { return }
++            held = key
++            pressedAt = time
++            locked = second
++        } else if held == key {
++            held = nil
++            guard !locked else { return }
++            if time - pressedAt < 0.220 {
++                if send("cancel") { lastTap = (key, time) }
++            } else {
++                _ = send("stop")
++            }
++        }
++    }
++}
++
++// Serialize socket replies off the event loop so a fast release can't overtake start.
++let shortcutQueue = DispatchQueue(label: "hex-shortcuts")
++var shortcut = DictationShortcut()
++
++func runShortcuts() {
++    let app = NSApplication.shared
++    app.setActivationPolicy(.prohibited)
++    let target = GetApplicationEventTarget()
++    var events = [kEventHotKeyPressed, kEventHotKeyReleased].map {
++        EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
++    }
++    let status = InstallEventHandler(target, { _, event, _ in
++        var key = EventHotKeyID()
++        guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
++                                nil, MemoryLayout<EventHotKeyID>.size, nil, &key) == noErr,
++              key.signature == 0x48455853 else { return OSStatus(eventNotHandledErr) }
++        let id = key.id, time = GetEventTime(event), down = GetEventKind(event) == kEventHotKeyPressed
++        shortcutQueue.async { shortcut.handle(id, down: down, at: time, send: hex) }
++        return noErr
++    }, events.count, &events, nil, nil)
++    guard status == noErr else { log("shortcut handler failed: \(status)"); exit(1) }
++    let bindings = [("--f13", kVK_F13, 0), ("--hyper-m", kVK_ANSI_M, controlKey | optionKey | cmdKey)]
++    for (flag, code, mods) in bindings where CommandLine.arguments.contains(flag) {
++        let key = EventHotKeyID(signature: 0x48455853, id: UInt32(code))
++        var ref: EventHotKeyRef?
++        let result = RegisterEventHotKey(UInt32(code), UInt32(mods), key, target, 0, &ref)
++        guard result == noErr else { log("cannot register \(flag): \(result)"); exit(1) }
++        log("registered \(flag)")
++    }
++    app.run()
++}
++
  // Meeting rooms only, not the landing page: meet.google.com/abc-defg-hij.
  func isMeetCall(_ url: String) -> Bool {
-@@ -98,11 +129,25 @@
+     url.range(of: #"^https://meet\.google\.com/[a-z]{3}-[a-z]{4}-[a-z]{3}([/?#].*)?$"#, options: .regularExpression) != nil
+@@ -98,28 +163,49 @@
      log("toggled Meet mute")
  }
 
 -func hex(_ action: String) {
-+func hex(_ action: String) -> Bool {
++func bloodReply(_ action: String) -> String {
 +    // Serialize press and release. Don't stop a session the pedal didn't start.
      let process = Process()
 -    process.executableURL = URL(fileURLWithPath: hexPath)
@@ -58,19 +98,28 @@
 +    process.standardOutput = output
 +    input.fileHandleForWriting.write(Data("\(action)\n".utf8))
 +    input.fileHandleForWriting.closeFile()
-+    do { try process.run() } catch { log("cannot run socket client"); return false }
++    do { try process.run() } catch { log("cannot run socket client"); return "" }
 +    let reply = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
 +    process.waitUntilExit()
-+    if reply == "ok already-active\n" { return false }
-+    guard process.terminationStatus == 0, reply == (action == "start" ? "ok starting\n" : "ok stopping\n") else {
-+        log("Blood socket \(action) failed")
-+        return false
-+    }
-+    return true
++    return process.terminationStatus == 0 ? reply : ""
  }
 
++func hex(_ action: String) -> Bool {
++    if action == "start" && CommandLine.arguments.contains("--aliases") {
++        guard let state = try? JSONSerialization.jsonObject(with: Data(bloodReply("state --json").utf8)) as? [String: Any],
++              state["pause_state"] as? String == "running", state["secure_input"] as? Bool == false else { return false }
++    }
++    switch (action, bloodReply(action)) {
++    case ("start", "ok starting\n"), ("stop", "ok stopping\n"), ("cancel", "ok cancelling\n"),
++         ("stop", "ok idle\n"): return true
++    case ("start", "ok already-active\n"), ("cancel", "ok idle\n"): return false
++    default: log("Blood socket \(action) failed"); return false
++    }
++}
++
  var dictating = false
-@@ -111,15 +156,14 @@
+
+ func pedalDown() {
      if let meet = findMeetTab() {
          toggleMeetMute(browser: meet.browser, window: meet.window, tab: meet.tab)
      } else {
@@ -88,23 +137,15 @@
  }
 
  @main
-@@ -135,12 +179,14 @@
+@@ -128,6 +214,7 @@
 
-         let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
-         guard let tap = CGEvent.tapCreate(
--            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
-+            tap: .cgSessionEventTap, place: .headInsertEventTap, options: aliases ? .defaultTap : .listenOnly,
-             eventsOfInterest: CGEventMask(mask),
-             callback: { _, type, event, _ in
-                 if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                     if let tap = PedalMeet.tap { CGEvent.tapEnable(tap: tap, enable: true) }
-                     log("event tap re-enabled after \(type.rawValue)")
-+                } else if aliases {
-+                    if routeAlias(type, event) { return nil }
-                 } else if event.getIntegerValueField(.keyboardEventKeycode) == f13,
-                           event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
-                     // Work leaves the tap callback so the tap never times out.
-@@ -150,17 +196,23 @@
+     static func main() {
+         if CommandLine.arguments.contains("--self-test") { return selfTest() }
++        if CommandLine.arguments.contains("--aliases") { return runShortcuts() }
+         // Listening needs Input Monitoring; posting Command-D needs Accessibility.
+         if !CGPreflightListenEventAccess() { _ = CGRequestListenEventAccess() }
+         let axOptions = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+@@ -150,17 +237,36 @@
              },
              userInfo: nil
          ) else {
@@ -116,17 +157,30 @@
          CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
          CGEvent.tapEnable(tap: tap, enable: true)
 -        log("listening for F13; hex at \(hexPath)")
-+        log(aliases ? "listening for Blood aliases" : "listening for Meet pedal")
++        log("listening for Meet pedal")
          CFRunLoopRun()
      }
 
      static func selfTest() {
-+        let hyper: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand]
-+        precondition(matchesAlias(105, .maskSecondaryFn, f13Enabled: true, mEnabled: true))
-+        precondition(!matchesAlias(105, [], f13Enabled: false, mEnabled: true))
-+        precondition(!matchesAlias(105, .maskShift, f13Enabled: true, mEnabled: true))
-+        precondition(matchesAlias(46, hyper, f13Enabled: false, mEnabled: true))
-+        precondition(!matchesAlias(46, hyper.union(.maskShift), f13Enabled: true, mEnabled: true))
++        var keys = DictationShortcut()
++        var commands: [String] = []
++        func send(_ command: String) -> Bool { commands.append(command); return true }
++        keys.handle(105, down: true, at: 0, send: send)
++        keys.handle(105, down: true, at: 0.1, send: send)
++        keys.handle(46, down: false, at: 0.2, send: send)
++        keys.handle(105, down: false, at: 0.3, send: send)
++        precondition(commands == ["start", "stop"])
++        commands = []
++        keys.handle(46, down: true, at: 1, send: send)
++        keys.handle(46, down: false, at: 1.1, send: send)
++        keys.handle(46, down: true, at: 1.4, send: send)
++        keys.handle(46, down: false, at: 1.5, send: send)
++        precondition(commands == ["start", "cancel", "start"])
++        keys.handle(46, down: true, at: 2, send: send)
++        keys.handle(46, down: false, at: 2.1, send: send)
++        keys.handle(105, down: true, at: 3, send: { _ in false })
++        keys.handle(105, down: false, at: 4, send: send)
++        precondition(commands == ["start", "cancel", "start", "stop"])
          let cases: [(String, Bool)] = [
              ("https://meet.google.com/abc-defg-hij", true),
              ("https://meet.google.com/abc-defg-hij?authuser=1", true),
