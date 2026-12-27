@@ -1,0 +1,4 @@
+Package {
+    name: "viewer"
+    ffi: Ffi { symbols: ["viewer_*"] }
+}

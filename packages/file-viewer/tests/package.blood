@@ -1,0 +1,4 @@
+Package {
+    name: "faults",
+    ffi: Ffi { symbols: ["getpid", "_exit", "abort"] },
+}

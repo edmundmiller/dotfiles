@@ -1,0 +1,81 @@
+namespace viewer
+
+fn is_flag_safe(id: str) -> bool {
+    if id.is_empty() || id.starts_with("-") { return false }
+    for c in id.chars() {
+        if !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '_' && c != '-' && c != ':' && c != '.' { return false }
+    }
+    true
+}
+
+@export("viewer_safe_id")
+pub fn viewer_safe_id(bytes: [u8]) -> u64 {
+    let id = std.text.from_utf8_slice(bytes) ?? return 0
+    if is_flag_safe(id) { 1 } else { 0 }
+}
+
+@export("viewer_priority")
+pub fn viewer_priority(bytes: [u8]) -> u64 {
+    let state = std.text.from_utf8_slice(bytes) ?? return 0
+    if state == "working" { 5 }
+    else if state == "blocked" { 4 }
+    else if state == "error" { 3 }
+    else if state == "done" { 2 }
+    else if state == "idle" { 1 }
+    else { 0 }
+}
+
+// One-based agent and worktree indices reserve zero for absent. Keep the
+// first agent at equal priority, but never move focus on a tie between rows.
+@export("viewer_overlay")
+pub fn viewer_overlay(rows: [u64], ranks: [u64], mut winners: [u64]) -> u64 {
+    for i in 0..rows.len() {
+        if rows[i] != 0 {
+            let row = rows[i] - 1
+            let previous = winners[row]
+            if previous == 0 || ranks[i] > ranks[previous - 1] { winners[row] = i + 1 }
+        }
+    }
+    let preferred: u64 = 0
+    let highest: u64 = 0
+    for i in 0..winners.len() {
+        if winners[i] != 0 {
+            let rank = ranks[winners[i] - 1] + 1
+            if rank > highest {
+                highest = rank
+                preferred = i + 1
+            } else if rank == highest { preferred = 0 }
+        }
+    }
+    preferred
+}
+
+fn hex(b: u8) -> u8 {
+    if b >= 48 && b <= 57 { b - 48 }
+    else if b >= 65 && b <= 70 { b - 55 }
+    else if b >= 97 && b <= 102 { b - 87 }
+    else { 16 }
+}
+
+// Rex pwd URLs may contain malformed escapes. Preserve those verbatim.
+@export("viewer_decode")
+pub fn viewer_decode(path: [u8], mut dst: [u8]) -> u64 {
+    let i: u64 = 0
+    let n: u64 = 0
+    while i < path.len() {
+        if path[i] == 37 && i + 2 < path.len() {
+            let hi = hex(path[i + 1])
+            let lo = hex(path[i + 2])
+            if hi < 16 && lo < 16 {
+                dst[n] = hi * 16 + lo
+                i += 3
+                n += 1
+                continue
+            }
+        }
+        dst[n] = path[i]
+        i += 1
+        n += 1
+    }
+    n
+}

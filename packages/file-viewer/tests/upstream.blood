@@ -1,0 +1,40 @@
+namespace viewer
+
+// Adapter for upstream's injected root resolvers and cancellation closures.
+// The standalone library and executable do not import these symbols.
+extern service Upstream {
+    fn cancelled(context: u64) -> u64 = "viewer_cancelled";
+    fn append(context: u64, data: [u8]) = "viewer_append";
+    fn focused(context: u64, path: [u8]) -> u64 = "viewer_focused_root";
+    fn matches(context: u64, path: [u8]) -> u64 = "viewer_matches_root";
+}
+
+layer UpstreamCancel(move context: u64): Cancellation needs { Upstream } {
+    fn cancelled() -> bool { Upstream.cancelled(context) != 0 }
+}
+
+layer UpstreamRoots(move context: u64): RootLookup needs { Upstream } {
+    fn lookup(path: str, first: bool) -> Option<str> {
+        let same = if first { Upstream.focused(context, path) } else { Upstream.matches(context, path) }
+        if same != 0 { .Some("focused") } else { .None }
+    }
+}
+
+@export("viewer_capture")
+pub fn viewer_capture(argv: [u8], cap: u64, context: u64) -> u64 {
+    let output = std.bytes.Bytes.new()
+    let code = provide { Upstream, UpstreamCancel(context), std.sys.SystemProcess, std.sys.ProcSys, std.sys.Clock.Live, std.sys.SystemEnv } {
+        capture_git(argv, cap, mut output)
+    }
+    if output.len() > 0 { provide { Upstream } { Upstream.append(context, output.view_range(0, output.len())) } }
+    code
+}
+
+@export("viewer_launch")
+pub fn viewer_launch(src: [u8], context: u64, mut dst: [u8]) -> u64 {
+    let action = provide { Upstream, UpstreamRoots(context) } { launch(src, context != 0) }
+    let bytes: [u8] = action
+    if bytes.len() > dst.len() { return 0 }
+    for i in 0..bytes.len() { dst[i] = bytes[i] }
+    bytes.len()
+}

@@ -1,0 +1,512 @@
+--- a/src/setup_rex.rs
++++ b/src/setup_rex.rs
+@@ -36,8 +36,6 @@ pub const MIN_REX_API_REVISION: u64 = 10;
+ const MANAGED_FILE: &str = "file-viewer.lua";
+ const MODULE_NAME: &str = "file-viewer";
+ const MARKER: &str = "-- Managed by file-viewer setup rex.";
+-const REQUIRE_LINE: &str =
+-    "require(\"file-viewer\") -- file-viewer setup rex: file viewer actions and keys";
+
+ const LEGACY_MANAGED_FILE: &str = "herdr-file-viewer.lua";
+ const LEGACY_MODULE_NAME: &str = "herdr-file-viewer";
+@@ -266,7 +264,7 @@ pub fn run_with(
+             }
+         }
+         Some(text) => migrate_legacy_require_in_place(text),
+-        None => format!("{REQUIRE_LINE}\n"),
++        None => append_require(""),
+     };
+
+     let managed_changed = existing_managed.as_deref() != Some(new_managed.as_str());
+@@ -797,38 +795,15 @@ pub fn require_min_rex(version_output: &str) -> io::Result<()> {
+ /// modifier aliases (`option+f` / `opt+f` vs `alt+f`, `control` vs `ctrl`, `cmd`/`meta`/`win` vs
+ /// `super`) compare identically across duplicate and keymap conflict checks.
+ fn canonicalize_chord(chord: &str) -> Option<String> {
+-    let lower = chord.to_ascii_lowercase();
+-    if lower.is_empty() {
+-        return None;
+-    }
+-    let parts: Vec<&str> = lower.split('+').collect();
+-    if parts.iter().any(|p| p.is_empty()) {
+-        return None;
+-    }
+-    if parts.len() == 1 {
+-        return Some(lower);
+-    }
+-    let (mods, base) = parts.split_at(parts.len() - 1);
+-    fn canonical_mod(m: &str) -> &str {
+-        match m {
+-            "ctrl" | "control" => "ctrl",
+-            "alt" | "opt" | "option" => "alt",
+-            "shift" => "shift",
+-            "super" | "cmd" | "command" | "meta" | "win" => "super",
+-            other => other,
+-        }
+-    }
+-    let rank = |m: &str| match m {
+-        "ctrl" => 0,
+-        "alt" => 1,
+-        "shift" => 2,
+-        "super" => 3,
+-        _ => 4,
+-    };
+-    let mut mods: Vec<&str> = mods.iter().map(|m| canonical_mod(m)).collect();
+-    mods.sort_by(|a, b| rank(a).cmp(&rank(b)).then(a.cmp(b)));
+-    mods.push(base[0]);
+-    Some(mods.join("+"))
++    unsafe extern "C" {
++        fn viewer_chord(src: *const u8, len: usize, dst: *mut u8, cap: usize) -> usize;
++    }
++    // The longest expansion is cmd -> super. Empty means invalid.
++    let mut out = vec![0; chord.len() * 2];
++    // SAFETY: immutable input and exclusive output remain live and disjoint.
++    let n = unsafe { viewer_chord(chord.as_ptr(), chord.len(), out.as_mut_ptr(), out.len()) };
++    out.truncate(n);
++    String::from_utf8(out).ok().filter(|s| !s.is_empty())
+ }
+
+ /// Validate a key in Rex notation (`alt+f`, `alt+shift+f`, `ctrl+b>f`) or `none`.
+@@ -1026,52 +1001,43 @@ pub fn requires_module(init: &str) -> bool {
+ }
+
+ fn requires_named_module(init: &str, module_name: &str) -> bool {
+-    !find_module_require_spans_for(strip_bom(init), module_name).is_empty()
++    unsafe extern "C" {
++        fn viewer_requires(src: *const u8, len: usize, name: *const u8, name_len: usize) -> u64;
++    }
++    let body = strip_bom(init);
++    // SAFETY: both slices are immutable and remain live through the scan.
++    let result = unsafe {
++        viewer_requires(body.as_ptr(), body.len(), module_name.as_ptr(), module_name.len())
++    };
++    assert_ne!(result, 0, "Lua scanner failed");
++    result == 2
+ }
+
+-/// Migrate `init.lua` to load `file-viewer`: if `require("file-viewer")` is already present,
+-/// only strip any leftover `require("herdr-file-viewer")` calls; otherwise, if statement-level
+-/// `require("herdr-file-viewer")` calls exist, replace EVERY occurrence IN PLACE (preserving
+-/// position before any trailing `return` and keeping all `if`/`else` branches intact); else
+-/// append `REQUIRE_LINE` at the end.
+-fn migrate_legacy_require_in_place(init: &str) -> String {
+-    if requires_module(strip_bom(init)) {
+-        return remove_require_lines_for(init, LEGACY_MODULE_NAME);
+-    }
+-    let bom_len = if init.starts_with('\u{feff}') {
+-        '\u{feff}'.len_utf8()
+-    } else {
+-        0
++fn edit_init(init: &str, name: &str, action: u64) -> String {
++    unsafe extern "C" {
++        fn viewer_edit_init(
++            src: *const u8, len: usize, name: *const u8, name_len: usize,
++            action: u64, dst: *mut u8, cap: usize,
++        ) -> usize;
++    }
++    // Migration and removal shrink the file. Appending adds one require and newlines.
++    let mut out = vec![0; init.len() + 128];
++    // SAFETY: immutable inputs and exclusive output live through this synchronous call.
++    let n = unsafe {
++        viewer_edit_init(init.as_ptr(), init.len(), name.as_ptr(), name.len(),
++            action, out.as_mut_ptr(), out.len())
+     };
+-    let body = &init[bom_len..];
+-    let spans = find_module_require_spans_for(body, LEGACY_MODULE_NAME);
+-    if spans.is_empty() {
+-        return append_require(init);
+-    }
+-    let replacement = format!("require(\"{MODULE_NAME}\")");
+-    let mut out = String::with_capacity(init.len());
+-    out.push_str(&init[..bom_len]);
+-    let mut cursor = 0usize;
+-    for (s, e) in spans {
+-        out.push_str(&body[cursor..s]);
+-        out.push_str(&replacement);
+-        cursor = e;
+-    }
+-    out.push_str(&body[cursor..]);
+-    out
++    assert!(n > 0 && n <= out.len() + 1, "Lua rewrite failed");
++    out.truncate(n - 1);
++    String::from_utf8(out).expect("Lua rewrite preserves UTF-8")
+ }
+
+ fn append_require(init: &str) -> String {
+-    let mut out = init.to_string();
+-    if !out.is_empty() && !out.ends_with('\n') {
+-        out.push('\n');
+-    }
+-    if !out.is_empty() && !out.ends_with("\n\n") {
+-        out.push('\n');
+-    }
+-    out.push_str(REQUIRE_LINE);
+-    out.push('\n');
+-    out
++    edit_init(init, MODULE_NAME, 1)
++}
++
++fn migrate_legacy_require_in_place(init: &str) -> String {
++    edit_init(init, LEGACY_MODULE_NAME, 2)
+ }
+
+ fn remove_require_lines(init: &str) -> String {
+@@ -1079,294 +1045,18 @@ fn remove_require_lines(init: &str) -> String {
+ }
+
+ fn remove_require_lines_for(init: &str, module_name: &str) -> String {
+-    let has_bom = init.starts_with('\u{feff}');
+-    let body = strip_bom(init);
+-    let spans = find_module_require_spans_for(body, module_name);
+-    if spans.is_empty() {
+-        return init.to_string();
+-    }
+-
+-    // Group matched statement-level require spans per physical line (preserving exact `\r\n` vs
+-    // `\n` and whether the file ends with a newline).
+-    let mut out = String::with_capacity(init.len());
+-    if has_bom {
+-        out.push('\u{feff}');
+-    }
+-    let mut offset = 0usize;
+-    while offset < body.len() {
+-        let line_start = offset;
+-        let line_end = match body[offset..].find('\n') {
+-            Some(rel) => offset + rel + 1,
+-            None => body.len(),
+-        };
+-        offset = line_end;
+-
+-        let line = &body[line_start..line_end];
+-        let (line_no_nl, eol) = if let Some(s) = line.strip_suffix("\r\n") {
+-            (s, "\r\n")
+-        } else if let Some(s) = line.strip_suffix('\n') {
+-            (s, "\n")
+-        } else {
+-            (line, "")
+-        };
+-
+-        let line_spans: Vec<(usize, usize)> = spans
+-            .iter()
+-            .copied()
+-            .filter(|&(s, e)| s >= line_start && e <= line_start + line_no_nl.len())
+-            .map(|(s, e)| (s - line_start, e - line_start))
+-            .collect();
+-
+-        if line_spans.is_empty() {
+-            out.push_str(line);
+-            continue;
+-        }
+-
+-        // Remove each matched statement-level `require("herdr-file-viewer")` along with ONLY the
+-        // separator `;` belonging to the removed call (never a trailing `;` belonging to a
+-        // retained user statement on the same line).
+-        let mut rebuilt = String::with_capacity(line_no_nl.len());
+-        let mut pos = 0usize;
+-        for (s, e) in line_spans {
+-            let prefix = &line_no_nl[pos..s];
+-            let after = &line_no_nl[e..];
+-            let after_ws = after.trim_start_matches([' ', '\t']);
+-            if let Some(after_semi) = after_ws.strip_prefix(';') {
+-                // `require("herdr-file-viewer"); next()` → drop our require + its trailing `;`.
+-                rebuilt.push_str(prefix);
+-                let rest = after_semi.trim_start_matches([' ', '\t']);
+-                pos = line_no_nl.len() - rest.len();
+-            } else {
+-                // No `;` after our require: if there is a separating `;` immediately before our
+-                // require (e.g. `prev(); require("herdr-file-viewer")`), drop only that separator
+-                // `;` and spaces between them. Otherwise drop horizontal spaces right after our
+-                // require so `require("herdr-file-viewer") next()` becomes `next()`.
+-                let prefix_trim = prefix.trim_end_matches([' ', '\t']);
+-                if let Some(before_semi) = prefix_trim.strip_suffix(';') {
+-                    rebuilt.push_str(before_semi);
+-                    pos = e;
+-                } else {
+-                    rebuilt.push_str(prefix);
+-                    pos = line_no_nl.len() - after_ws.len();
+-                }
+-            }
+-        }
+-        rebuilt.push_str(&line_no_nl[pos..]);
+-
+-        // Drop the whole line only when nothing executable remains on it (and never when it opens
+-        // an unclosed `--[[` multi-line comment).
+-        let rest_trimmed = rebuilt.trim();
+-        let is_single_line_comment = rest_trimmed
+-            .strip_prefix("--")
+-            .is_some_and(|after| long_bracket_level(after).is_none());
+-        let line_now_empty = rest_trimmed.is_empty() || is_single_line_comment;
+-        if !line_now_empty {
+-            out.push_str(&rebuilt);
+-            out.push_str(eol);
+-        }
+-    }
+-    out
+-}
+-
+-/// Find `(start, end)` byte spans of live, statement-level `require("<module_name>")` /
+-/// `require '<module_name>'` calls outside Lua comments and strings across the full file.
+-///
+-/// Tracks Lua statement boundaries across comments and newlines so:
+-/// - Leading block comments (`--[[plugins]] require("file-viewer")`) still match.
+-/// - Value-producing expressions — on one line (`local v = require("file-viewer")`) or
+-///   spanning a newline (`local v =\nrequire("file-viewer")`, `return\nrequire(...)`) — are
+-///   left intact.
+-fn find_module_require_spans_for(text: &str, module_name: &str) -> Vec<(usize, usize)> {
+-    let mut spans = Vec::new();
+-    let bytes = text.as_bytes();
+-    let mut i = 0usize;
+-    // True at start of file, after `;`, or at the start of a new line when the previous token did
+-    // not leave an unfinished expression (`=`, `return`, `(`, `,`, binary/unary op). Comments do
+-    // not clear `stmt_start`.
+-    let mut stmt_start = true;
+-    let mut expects_expr = false;
+-    while i < bytes.len() {
+-        let tail = &text[i..];
+-        if bytes[i] == b'\n' {
+-            i += 1;
+-            if !expects_expr {
+-                stmt_start = true;
+-            }
+-            continue;
+-        }
+-        if matches!(bytes[i], b' ' | b'\t' | b'\r') {
+-            i += 1;
+-            continue;
+-        }
+-        if let Some(after) = tail.strip_prefix("--") {
+-            let skip = match long_bracket_level(after) {
+-                Some(level) => level + 2 + long_bracket_end(&after[level + 2..], level),
+-                None => after.find('\n').unwrap_or(after.len()),
+-            };
+-            i += 2 + skip;
+-            continue;
+-        }
+-        if let Some(level) = long_bracket_level(tail) {
+-            i += level + 2 + long_bracket_end(&tail[level + 2..], level);
+-            stmt_start = false;
+-            expects_expr = false;
+-            continue;
+-        }
+-        if matches!(bytes[i], b'"' | b'\'') {
+-            let quote = bytes[i];
+-            i += 1;
+-            while i < bytes.len() {
+-                if bytes[i] == b'\\' {
+-                    let esc_len = text[i + 1..].chars().next().map_or(0, char::len_utf8);
+-                    i = (i + 1 + esc_len).min(bytes.len());
+-                    continue;
+-                }
+-                if bytes[i] == b'\n' {
+-                    break;
+-                }
+-                if bytes[i] == quote {
+-                    i += 1;
+-                    break;
+-                }
+-                i += text[i..].chars().next().map_or(1, char::len_utf8);
+-            }
+-            stmt_start = false;
+-            expects_expr = false;
+-            continue;
+-        }
+-        if bytes[i] == b';' {
+-            i += 1;
+-            stmt_start = true;
+-            expects_expr = false;
+-            continue;
+-        }
+-        if bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' {
+-            let start = i;
+-            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+-                i += 1;
+-            }
+-            let ident = &text[start..i];
+-            if ident == "require"
+-                && stmt_start
+-                && let Some(end) = match_module_require_end(text, start, module_name)
+-            {
+-                spans.push((start, end));
+-                i = end;
+-                stmt_start = false;
+-                expects_expr = false;
+-                continue;
+-            }
+-            stmt_start = false;
+-            expects_expr = matches!(ident, "return" | "and" | "or" | "not");
+-            continue;
+-        }
+-        if matches!(
+-            bytes[i],
+-            b'=' | b','
+-                | b'('
+-                | b'{'
+-                | b'['
+-                | b'+'
+-                | b'-'
+-                | b'*'
+-                | b'/'
+-                | b'%'
+-                | b'^'
+-                | b'#'
+-                | b'.'
+-                | b':'
+-                | b'<'
+-                | b'>'
+-                | b'~'
+-        ) {
+-            i += 1;
+-            stmt_start = false;
+-            expects_expr = true;
+-            continue;
+-        }
+-        i += tail.chars().next().map_or(1, char::len_utf8);
+-        stmt_start = false;
+-        expects_expr = false;
+-    }
+-    spans
++    edit_init(init, module_name, 3)
+ }
+-
+-/// If `text[start..]` is `require("<module_name>")` or `require '<module_name>'`,
+-/// return the byte offset immediately after the closing `)` or quote.
+-fn match_module_require_end(text: &str, start: usize, module_name: &str) -> Option<usize> {
+-    let mut pos = start + "require".len();
+-    let bytes = text.as_bytes();
+-    // Must not be part of a longer identifier (e.g. `require_all`).
+-    if bytes
+-        .get(pos)
+-        .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+-    {
+-        return None;
+-    }
+-    while bytes.get(pos).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+-        pos += 1;
+-    }
+-    let has_paren = bytes.get(pos) == Some(&b'(');
+-    if has_paren {
+-        pos += 1;
+-        while bytes.get(pos).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+-            pos += 1;
+-        }
+-    }
+-    let quote = *bytes.get(pos)?;
+-    if !matches!(quote, b'"' | b'\'') {
+-        return None;
+-    }
+-    pos += 1;
+-    let rest = text.get(pos..)?;
+-    if !rest.starts_with(module_name) {
+-        return None;
+-    }
+-    pos += module_name.len();
+-    if bytes.get(pos) != Some(&quote) {
+-        return None;
+-    }
+-    pos += 1;
+-    if has_paren {
+-        while bytes.get(pos).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+-            pos += 1;
+-        }
+-        if bytes.get(pos) != Some(&b')') {
+-            return None;
+-        }
+-        pos += 1;
+-    }
+-    Some(pos)
+-}
+-
+-fn long_bracket_level(text: &str) -> Option<usize> {
+-    let open = text.strip_prefix('[')?;
+-    let level = open.len() - open.trim_start_matches('=').len();
+-    open[level..].starts_with('[').then_some(level)
+-}
+-
+-fn long_bracket_end(body: &str, level: usize) -> usize {
+-    let close = format!("]{}]", "=".repeat(level));
+-    body.find(&close)
+-        .map_or(body.len(), |end| end + close.len())
+-}
+-
+ fn lua_quote(s: &str) -> String {
+-    let mut out = String::with_capacity(s.len() + 2);
+-    out.push('"');
+-    for ch in s.chars() {
+-        match ch {
+-            '\\' => out.push_str("\\\\"),
+-            '"' => out.push_str("\\\""),
+-            '\n' => out.push_str("\\n"),
+-            '\r' => out.push_str("\\r"),
+-            '\t' => out.push_str("\\t"),
+-            c if c.is_ascii_control() => out.push_str(&format!("\\{:03}", c as u32)),
+-            c => out.push(c),
+-        }
+-    }
+-    out.push('"');
+-    out
++    unsafe extern "C" {
++        fn viewer_lua_quote(src: *const u8, len: usize, dst: *mut u8, cap: usize) -> usize;
++    }
++    let mut out = vec![0; 4 * s.len() + 2];
++    // SAFETY: each input byte emits at most four bytes, plus two quotes.
++    let n = unsafe { viewer_lua_quote(s.as_ptr(), s.len(), out.as_mut_ptr(), out.len()) };
++    assert!(n >= 2 && n <= out.len());
++    out.truncate(n);
++    String::from_utf8(out).expect("Lua escaping preserves UTF-8")
+ }
+
+ fn hdr(k: &Option<String>) -> &str {
+@@ -1716,45 +1406,17 @@ fn resolve_write_target(path: &Path) -> io::Result<PathBuf> {
+ }
+
+ fn write_atomic(path: &Path, content: &str) -> io::Result<()> {
+-    use std::sync::atomic::{AtomicU64, Ordering};
+-    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+-
+-    let target = resolve_write_target(path)?;
+-    let existing_perms = fs::metadata(&target).ok().map(|m| m.permissions());
+-    let name = target
+-        .file_name()
+-        .and_then(|n| n.to_str())
+-        .unwrap_or("file");
+-    let pid = std::process::id();
+-    let mut created = None;
+-    for _ in 0..32 {
+-        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+-        let tmp = target.with_file_name(format!(".{name}.{pid}.{seq}.tmp"));
+-        match open_private_new(&tmp) {
+-            Ok(f) => {
+-                created = Some((tmp, f));
+-                break;
+-            }
+-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+-            Err(e) => return Err(e),
+-        }
+-    }
+-    let (tmp, mut file) =
+-        created.ok_or_else(|| err("could not create unique temporary config file"))?;
+-    if let Err(e) = file.write_all(content.as_bytes()) {
+-        drop(file);
+-        let _ = fs::remove_file(&tmp);
+-        return Err(e);
+-    }
+-    drop(file);
+-    if let Some(perms) = existing_perms {
+-        let _ = fs::set_permissions(&tmp, perms);
++    unsafe extern "C" {
++        fn viewer_write_atomic(path: *const u8, len: usize, data: *const u8, size: usize) -> i32;
+     }
+-    if let Err(e) = fs::rename(&tmp, &target) {
+-        let _ = fs::remove_file(&tmp);
+-        return Err(e);
++    let target = resolve_write_target(path)?;
++    let bytes = target.as_os_str().as_encoded_bytes();
++    // SAFETY: the path and content are immutable during the synchronous write.
++    match unsafe { viewer_write_atomic(bytes.as_ptr(), bytes.len(), content.as_ptr(), content.len()) } {
++        -1 => Ok(()),
++        0 => Err(err("atomic config write failed")),
++        code => Err(io::Error::from_raw_os_error(code)),
+     }
+-    Ok(())
+ }
+
+ fn stash_for_uninstall(path: &Path) -> io::Result<PathBuf> {

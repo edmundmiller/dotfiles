@@ -1,0 +1,90 @@
+namespace viewer
+
+fn error_line(message: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("error: $message")
+    1
+}
+
+fn env(name: str) -> str needs { std.sys.Env } { std.sys.Env.var_non_empty(name) ?? "" }
+
+fn config_home() -> str needs { std.sys.Env } {
+    let xdg = env("XDG_CONFIG_HOME")
+    if !xdg.is_empty() { return xdg }
+    std.path.join(env("HOME"), ".config")
+}
+
+fn config_path() -> str needs { std.sys.Fs, std.sys.Env } {
+    let plugin = env("HERDR_PLUGIN_CONFIG_DIR")
+    let dir = if plugin.is_empty() { std.path.join(config_home(), "file-viewer") } else { plugin.clone() }
+    let path = std.path.join(dir, "config.toml")
+    if plugin.is_empty() && !(std.sys.Fs.exists(path) ?? true) {
+        let legacy = std.path.join(config_home(), "herdr-file-viewer/config.toml")
+        if std.sys.Fs.exists(legacy) ?? false { return legacy }
+    }
+    path
+}
+
+fn direction() -> str needs { std.sys.Fs, std.sys.Env } {
+    let value = setting(load_config(), "open_direction")
+    if value == "bottom" || value == "down" { "down" } else { "right" }
+}
+
+fn argument(args: Vec<str>, index: u64) -> str {
+    if index == 0 { return "" }
+    if index < args.len() { return args[index].clone() }
+    let pair = std.text.split_once(args[index - args.len() + 1], "=") ?? return ""
+    pair.after
+}
+
+fn rex_call(words: Vec<str>) -> Option<str> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    rex_with_timeout(words, 10_000_000_000)
+}
+
+fn rex_with_timeout(words: Vec<str>, timeout: u64) -> Option<str> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let fallback = if std.os.target() is .MacOs { "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex" } else { "rex" }
+    let program = std.sys.Env.var_non_empty("REX_BIN") ?? (std.sys.which("rex", .BinaryOnly) ?? fallback)
+    let cmd = std.sys.command(program)
+    cmd.timeout_ns = timeout
+    std.sys.arg(mut cmd, "--autostart=false")
+    for word in words { std.sys.arg(mut cmd, word) }
+    let out = std.sys.Process.run_status(cmd) ?? return .None
+    if out.status is std.sys.Exit.Code { code: 0 } { .Some(out.stdout) } else { .None }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemProcess,
+              std.sys.ProcSys, std.sys.Clock.Live, std.sys.Tty.Live, std.os.Libc, LiveRoots } {
+        let args = std.os.args()
+        if args.is_empty() { return 2 }
+        let state = [0u64; 11]
+        let i = 1u64
+        while i < args.len() {
+            let next = if i + 1 < args.len() { args[i+1].clone() } else { "" }
+            i += viewer_arg(args[i], next, i, args.len() - 1, mut state)
+        }
+        let target = argument(args, state[1])
+        if state[0] == 6 { return setup_rex(args, state) }
+        if state[0] == 4 || state[0] == 5 {
+            let input = std.bytes.Bytes.new()
+            while (std.sys.Stdio.read_in(mut input) ?? return 1) != 0 {}
+            let action = launch(input.view_range(0, input.len()), state[0] == 5)
+            std.sys.Stdio.write_out("$action\n") ?? return 1
+            return 0
+        }
+        if state[0] == 3 {
+            let split = direction()
+            std.sys.Stdio.write_out("$split\n") ?? return 1
+            return 0
+        }
+        if state[0] == 2 {
+            if target.is_empty() {
+                std.sys.Stdio.eprintln("error: --print-root requires a directory path")
+                return 2
+            }
+            let root = resolve_root(target) ?? target
+            std.sys.Stdio.write_out("$root\n") ?? return 1
+            return 0
+        }
+        provide { std.tasks.PoolTasks } { run_viewer(target, state[0] == 1) }
+    }
+}

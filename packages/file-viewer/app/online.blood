@@ -1,0 +1,135 @@
+namespace viewer
+
+// A refresh is independent of tree navigation. Only exit or the shared
+// discovery + document deadline can cancel it.
+layer Online(epoch: std.sync.Atomic<u64>, move timer: std.time.Timer): Cancellation needs { std.sys.Clock } {
+    fn cancelled() -> bool { epoch.load(.Acquire) == std.u64.MAX || timer.elapsed_ns() >= 15_000_000_000 }
+}
+
+fn online_worker(cache: Cache, now: u64, epoch: std.sync.Atomic<u64>, updates: std.sync.Channel<Cache>)
+    needs { std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Clock } {
+    if cache.last_check_unix <= now && now-cache.last_check_unix < 86400 { return }
+    let timer = std.time.Timer.start()
+    let fresh = provide { Online(epoch, timer) } { refresh_notices(cache, now) }
+    if fresh is Option.Some(record) { let _ = updates.send(record) }
+}
+
+fn remote(words: Vec<str>, limit: u64) -> Option<str>
+    needs { Cancellation, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Clock } {
+    if Cancellation.cancelled() { return .None }
+    let cmd = std.sys.RawCommand.new([])
+    for word in words { cmd.argv.push(git_word(word)) }
+    cmd.cwd = "/"
+    let vars = std.sys.EnvMap.from_in(.Exact, [("PATH", env("PATH")), ("GIT_CONFIG_NOSYSTEM", "1"),
+        ("GIT_CONFIG_GLOBAL", "/dev/null"), ("GIT_TERMINAL_PROMPT", "0"), ("GIT_ALLOW_PROTOCOL", "https")]) ?? return .None
+    for key in ["SSL_CERT_FILE", "GIT_SSL_CAINFO", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"] {
+        if std.sys.Env.var_non_empty(key) is Option.Some(value) { vars = std.sys.EnvMap.set(move vars, key, value) ?? return .None }
+    }
+    cmd.env = .Some(vars)
+    let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Null, own_group: true, reset_sigpipe: true }
+    let child = std.sys.spawn_stdout_raw(cmd, opts) ?? return .None
+    let output = std.bytes.Bytes.new()
+    if (drain_git(mut child, limit+1, mut output) ?? 0u64) != 3 {
+        std.sys.ReadPipeChild.abort(move child)
+        return .None
+    }
+    let status = std.sys.ReadPipeChild.close(move child) ?? return .None
+    if !(status is std.sys.Exit.Code { code: 0 }) || Cancellation.cancelled() { return .None }
+    .Some(output.to_str_range(0, output.len()) ?? return .None)
+}
+
+fn document(id: str, file: str) -> Option<str>
+    needs { Cancellation, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Clock } {
+    let url = "https://raw.githubusercontent.com/smarzban/file-viewer/$id/$file"
+    let data = remote(["curl", "--disable", "--silent", "--proto", "=https", "--max-time", "15", "--max-filesize", "1048576", "--write-out", "%{http_code}", url], 1048579) ?? return .None
+    if data.ends_with("404") { return .Some("") }
+    (try std.text.strip_suffix(data, "200")).ok()
+}
+
+struct Version { major: u64 = 0, minor: u64 = 0, patch: u64 = 0 }
+
+fn stable(value: str) -> Option<Version> {
+    if value.len() > 64 { return .None }
+    let parts = std.text.split(value, ".")
+    if parts.len() != 3 { return .None }
+    for c in value.chars() { if c != 46 && (c < 48 || c > 57) { return .None } }
+    let v = Version { major: std.text.parse_u64(parts[0]) ?? return .None, minor: std.text.parse_u64(parts[1]) ?? return .None, patch: std.text.parse_u64(parts[2]) ?? return .None }
+    if v.major > 4294967295 || v.minor > 4294967295 || v.patch > 4294967295 { return .None }
+    .Some(v)
+}
+
+fn newer(a: Version, b: Version) -> bool {
+    if a.major != b.major { return a.major > b.major }
+    if a.minor != b.minor { return a.minor > b.minor }
+    a.patch > b.patch
+}
+
+struct Section { version: Version, text: str }
+
+fn release_notes(text: str, latest: Version) -> str {
+    let sections: Vec<Section> = []
+    let total = 0u64
+    let offset = 0u64
+    while offset < text.len() {
+        let start = offset
+        while offset < text.len() {
+            let c = text.byte(offset); offset += 1
+            if c == 10 && text[offset..text.len()].starts_with("## ") { break }
+        }
+        let section = text[start..offset].clone()
+        let heading = std.text.split(section, "\n")[0].trim_end()
+        let pair = std.text.split_once(std.text.strip_prefix(heading, "## [") ?? continue, "]") ?? continue
+        if !pair.after.is_empty() && !pair.after.starts_with(" - ") { continue }
+        let v = stable(pair.before) ?? continue
+        if !newer(v, Version { major: 2 }) || newer(v, latest) { continue }
+        total += section.len()
+        if total > 262144 { return "" }
+        sections.push(Section { version: v, text: section })
+    }
+    sections.sort_by(|a: Section, b: Section| -> Ordering {
+        if newer(a.version, b.version) { .Less } else if newer(b.version, a.version) { .Greater } else { .Equal }
+    })
+    let out = std.text.Builder.new()
+    for section in sections { out.push_str(section.text) }
+    std.text.Builder.finish(move out)
+}
+
+fn refresh_notices(previous: Cache, now: u64) -> Option<Cache>
+    needs { Cancellation, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Clock } {
+    let refs = remote(["git", "ls-remote", "https://github.com/smarzban/file-viewer", "HEAD", "refs/tags/v*"], 262144) ?? return .None
+    let head = ""
+    let commit = ""
+    let latest = Version {}
+    let peeled = false
+    for line in std.text.split(refs, "\n") {
+        let row = std.text.split_once(line, "\t") ?? continue
+        let id = row.before.clone()
+        if id.len() != 40 && id.len() != 64 { continue }
+        let valid = true
+        for c in id.chars() { if !(c >= 48 && c <= 57 || c >= 65 && c <= 70 || c >= 97 && c <= 102) { valid = false } }
+        if !valid { continue }
+        if row.after == "HEAD" && head.is_empty() { head = id; continue }
+        let tag = std.text.strip_prefix(row.after, "refs/tags/v") ?? continue
+        let v = stable(std.text.strip_suffix(tag, "^{}") ?? tag.clone()) ?? continue
+        if newer(latest, v) || (!commit.is_empty() && !newer(v, latest) && (peeled || !tag.ends_with("^{}"))) { continue }
+        latest = v; commit = id; peeled = tag.ends_with("^{}")
+    }
+    if head.is_empty() { return .None }
+    let cache = previous.clone()
+    cache.last_check_unix = now
+    let version = "${latest.major}.${latest.minor}.${latest.patch}"
+    if commit.is_empty() || (previous.latest_seen ?? "") != version { cache.release_details = .None }
+    cache.latest_seen = if commit.is_empty() { .None } else { .Some(version.clone()) }
+    if newer(latest, Version { major: 2 }) && cache.release_details.is_none() {
+        if document(commit, "CHANGELOG.md") is Option.Some(text) {
+            let details = release_notes(text, latest)
+            if !details.is_empty() { cache.release_details = .Some(Release { release: version, details: details }) }
+        }
+    }
+    let last = cache.spotlight_retrieved_at_unix ?? 0u64
+    if (last > now || now-last >= 86400) && document(head, "project-spotlight.md") is Option.Some(text) {
+        cache.spotlight_retrieved_at_unix = .Some(now)
+        cache.spotlight = if spotlight_item(text).is_none() { .None } else { .Some(std.bytes.of_str(text)) }
+    }
+    .Some(cache)
+}

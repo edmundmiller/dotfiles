@@ -1,0 +1,664 @@
+namespace viewer
+
+struct Annotation { target: str, text: str }
+
+fn escaped(text: str) -> str {
+    let out = std.text.Builder.new()
+    for c in text.chars() {
+        if c == 38 { out.push_str("&amp;") }
+        else if c == 60 { out.push_str("&lt;") }
+        else if c == 62 { out.push_str("&gt;") }
+        else if c >= 32 && (c < 127 || c >= 160) { out.push_char(c) }
+    }
+    std.text.Builder.finish(move out)
+}
+
+struct Refresh { root: str, base: str, id: u64 }
+struct Snapshot { files: Vec<Entry>, id: u64 }
+
+// Supersede status probes, but let an in-progress name-status diff finish
+// under its own deadline: it may be updating the index.
+layer Current(epoch: std.sync.Atomic<u64>, move id: u64, move timer: std.time.Timer): Cancellation needs { std.sys.Clock } {
+    fn cancelled() -> bool { epoch.load(.Acquire) != id || timer.elapsed_ns() >= 5_000_000_000 }
+}
+
+fn refresh_worker(jobs: std.sync.Channel<Refresh>, results: std.sync.Channel<Snapshot>, epoch: std.sync.Atomic<u64>)
+    needs { std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Clock } {
+    loop {
+        let job = jobs.recv() ?? break
+        if job.id != epoch.load(.Acquire) { continue }
+        let timer = std.time.Timer.start()
+        let files = provide { Current(epoch, job.id, timer) } { changes(job.root, job.base) }
+        if job.id == epoch.load(.Acquire) { let _ = results.send(Snapshot { files: files, id: job.id }) }
+    }
+}
+
+fn run_viewer(target: str, pick: bool) -> u8
+    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Stdio, std.sys.Tty, std.os.Libc } {
+    let jobs = std.sync.Channel.unbounded<Refresh>()
+    let results = std.sync.Channel.unbounded<Snapshot>()
+    let epoch = std.sync.Atomic.new(0u64)
+    let environment = std.sys.Env.snapshot()
+    let updates = std.sync.Channel.unbounded<Cache>()
+    let config = load_config()
+    let enabled = !pick && updates_enabled(config)
+    let now = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000
+    let cache = Cache { latest_seen: .None, release_details: .None, spotlight: .None, spotlight_retrieved_at_unix: .None }
+    if enabled && read_cache(notice_dir()) is Option.Some(previous) { cache = previous }
+    let code = scope {
+        let first = fork { provide { std.sys.Env.Fixed(environment.clone()) } { refresh_worker(jobs, results, epoch) } }
+        let second = fork { provide { std.sys.Env.Fixed(environment.clone()) } { refresh_worker(jobs, results, epoch) } }
+        let online = fork {
+            if enabled { provide { std.sys.Env.Fixed(environment.clone()) } { online_worker(cache, now, epoch, updates) } }
+        }
+        let value = interact(target, pick, jobs, results, epoch, config, updates, cache)
+        epoch.store(std.u64.MAX, .Release)
+        jobs.close()
+        first.join_ok()
+        second.join_ok()
+        online.join_ok()
+        value
+    }
+    let _ = std.sync.Channel.into_vec(move updates)
+    let _ = std.sync.Channel.into_vec(move jobs)
+    let _ = std.sync.Channel.into_vec(move results)
+    let _ = std.sync.Atomic.into_inner(move epoch)
+    code
+}
+
+fn interact(target: str, pick: bool, jobs: std.sync.Channel<Refresh>, results: std.sync.Channel<Snapshot>, epoch: std.sync.Atomic<u64>, config: Config, updates: std.sync.Channel<Cache>, cache: Cache) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Stdio, std.sys.Tty, std.os.Libc } {
+    let fd = std.os.from_raw(0i32)
+    defer { let _ = std.os.into_raw(move fd) }
+    let saved = std.sys.Tty.raw_mode(fd) ?? return error_line("expected a terminal")
+    std.sys.Stdio.write_out("\x1b[?1049h\x1b[?25l\x1b[?1004h") ?? return 1
+    defer { let _ = try std.sys.Stdio.write_out("\x1b[?1004l\x1b[0m\x1b[?25h\x1b[?1049l") }
+    if pick { return pick_root(fd) }
+    let capture = "\x1b[?1002h\x1b[?1006h"
+    let release = "\x1b[?1006l\x1b[?1002l"
+    std.sys.Stdio.write_out(capture) ?? return 1
+    defer { let _ = try std.sys.Stdio.write_out(release) }
+    let root = resolve_root(start_path()) ?? return 1
+    std.sys.Stdio.write_out("\x00$root\x00") ?? return 1
+    let wanted = if target.is_empty() { std.sys.Env.var_non_empty("FILE_VIEWER_OPEN") ?? env("HERDR_FILE_VIEWER_OPEN") } else { target.clone() }
+    if std.path.is_abs(wanted) { wanted = std.text.strip_prefix(wanted, "$root/") ?? "" }
+    let jump = 0u64
+    if !wanted.is_empty() && !(std.sys.Fs.exists(std.path.join(root, wanted)) ?? true) {
+        if (try std.text.rsplit_once(wanted, ":")).ok() is Option.Some(pair) {
+            jump = std.text.parse_u64(std.text.split(pair.after, "-")[0]) ?? 0u64
+            if jump > 0 { wanted = pair.before.clone() }
+        }
+    }
+    let folder = std.path.parent(wanted) ?? ""
+    if folder == "." || folder == ".." || folder.starts_with("../") || folder.contains("/..") || std.path.is_abs(folder) { folder = "" }
+    let warnings: Vec<str> = []
+    let keymap = bindings(config, mut warnings)
+    let base = if setting(config, "baseline") == "head" { "HEAD" } else { baseline(root) }
+    let initial = std.time.Timer.start()
+    let changed = provide { Deadline(initial, 5_000_000_000) } { changes(root, base) }
+    let refreshing = false
+    let ignored = setting(config, "show_ignored") == "true"
+    let hidden = setting(config, "hide_dotfiles") != "true" || !wanted.is_empty()
+    let only = setting(config, "changed_only") == "true" && git_target(root).is_some() && wanted.is_empty()
+    let expand = setting(config, "expand_changed") == "true"
+    let files = listing(root, folder, changed, only, ignored, hidden, config, expand)
+    let branch = git_query(root, ["branch", "--show-current"], 2_000_000_000) ?? ""
+    let cursor = 0u64
+    for i in 0..files.len() { if files[i].path == wanted { cursor = i } }
+    let focus = !wanted.is_empty() && !files.is_empty() && files[cursor].path == wanted
+    let notice = if focus { "Opened $wanted" } else { "" }
+    let notices = cached_notices(cache)
+    let scroll = 0u64
+    let full = false
+    let host_full = false
+    defer { if host_full { zoom(false) } }
+    let prefer_diff = setting(config, "changed_file_view") != "content"
+    let diff = jump == 0 && prefer_diff
+    let source = jump != 0
+    let style = 0u8
+    let truncated = false
+    let query = ""
+    let notes: Vec<Annotation> = []
+    let confirm = setting(config, "confirm_discard") != "false"
+    let quitting = false
+    let anchor = 0u64
+    let line_end = 0u64
+    let overview = false
+    let help = false
+    let tab = 1u8
+    let switching = false
+    let rows: Vec<Tree> = []
+    let choice = 0u64
+    let pin: Vec<str> = []
+    let pinned = ""
+    let origin = ""
+    let share = 50u64
+    let status = false
+    let lines: Vec<str> = []
+    let dirty = true
+    let pct = number(config, "tree_width", 30, 20, 80)
+    let cap = number(config, "tree_max_cols", 30, 10, 1000)
+    let right = setting(config, "tree_position") == "right"
+    let manual = false
+    let wheel = number(config, "scroll_lines", 3, 1, 10)
+    let help_offset = 0u64
+    let help_x = 0u64
+    let help_y = 0u64
+    let mouse = Pointer {}
+    let clock = std.time.Timer.start()
+    let tree_left = 0u64
+    let left = 0u64
+    let pin_left = 0u64
+    let pin_scroll = 0u64
+    let pin_focus = false
+    let wrapped = false
+    let original: Vec<str> = []
+    let soft: Vec<bool> = []
+    let wrap_width = 0u64
+    let markers: Vec<str> = [" ", "M", "A", "D", "?"]
+    let pending = std.bytes.Bytes.new()
+    loop {
+        let size = std.sys.Tty.winsize(fd) ?? return 1
+        let w = size.cols.to_u64()
+        let h = size.rows.to_u64()
+        let sizes = [0u64; 7]
+        let _ = viewer_layout(w, h, 0, 0, if pinned.is_empty() { 0 } else { 1 }, if focus { 0 } else { 1 }, if full { 1 } else { 0 }, share, pct, if right { 1 } else { 0 }, cap, if manual { 1 } else { 0 }, 16, mut sizes)
+        let tree_x = if right { w+1-sizes[3] } else { 1u64 }
+        let active_x = if right { 1u64 } else { sizes[3]+1 }
+        let pin_x = active_x+sizes[4]
+        if sizes[5] == 0 { pin_focus = false }
+        let name = if files.is_empty() { "" } else { files[cursor].path.clone() }
+        if dirty {
+            anchor = 0
+            mouse.selection = Selection {}
+            left = 0
+            truncated = false
+            original = if files.is_empty() { [] } else { preview(root, files[cursor], diff, if status { "HEAD" } else { base.clone() }, config, style, source, mut truncated) }
+        }
+        if dirty || wrap_width != sizes[4] {
+            wrap_width = sizes[4]
+            soft = []
+            lines = if wrapped && wrap_width > 3 { wrap_lines(original, wrap_width-3, mut soft) } else { original.clone() }
+            scroll = clamp_pct(scroll, 0, if lines.is_empty() { 0 } else { lines.len()-1 })
+        }
+        if dirty {
+            scroll = if jump > 0 && !lines.is_empty() { clamp_pct(jump, 1, lines.len()) - 1 } else { 0u64 }
+            jump = 0
+            dirty = false
+        }
+        let title = std.path.file_name(root) ?? root.clone()
+        let labels: Vec<str> = []
+        for file in files {
+            let label = if only { file.path.clone() } else if !file.label.is_empty() { file.label.clone() } else { std.path.file_name(file.path) ?? file.path.clone() }
+            let icon = ""
+            if !only { for c in file.path[0..file.path.len()-label.len()].chars() { if c == '/' { icon.push("  ") } } }
+            icon.push(if file.dir { "▸ " } else { "  " })
+            labels.push("${markers[file.tag]} $icon$label")
+        }
+        let message = notice.clone()
+        if message.is_empty() { message = notices.status.clone() }
+        if truncated { message = "⚠ Truncated preview" }
+        if sizes[6] != 0 { message = "Pinned: $pinned — widen to view" }
+        if !query.is_empty() { message = "Search: $query · n next · N previous · Esc clear" }
+        let body = h
+        let frame = ""
+        if !message.is_empty() && h > 2 {
+            body -= 1
+            let bar = cells(message, w, " ")
+            frame.push("\x1b[${h};1H$bar")
+        }
+        let start = if cursor+3 > body { cursor+3-body } else { 0u64 }
+        frame.push(pane(tree_x, sizes[3], body, title, branch, labels, start, true, cursor, tree_left, Selection {}))
+        let footer = if notes.is_empty() { "? help" } else { "annotations: ${notes.len()} · ? help" }
+        if anchor > 0 { footer = "Lines $anchor-$line_end · J/K extend · a annotate" }
+        frame.push(pane(active_x, sizes[4], body, name, footer, lines, scroll, false, 0, left, mouse.selection))
+        frame.push(pane(pin_x, sizes[5], body, pinned, "p unpin", pin, pin_scroll, false, 0, pin_left, Selection {}))
+        if switching { frame.push(picker(w, h, root, rows, choice)) }
+        if overview || quitting {
+            let items: Vec<str> = []
+            for note in notes { items.push("${note.target} — ${note.text}") }
+            if items.is_empty() { items.push("No annotations") }
+            let heading = if quitting { "Discard annotations?" } else { "Annotations (${notes.len()})" }
+            let hint = if switching { "y copy and switch · Enter discard" } else if quitting { "y copy and quit · q discard" } else { "y copy · D clear" }
+            frame.push(popup(w, h, heading, hint, items, 0))
+        }
+        if help {
+            let page: Vec<str> = ["1 What's New · 2 Keybindings · 3 Settings · 4 About", ""]
+            if tab == 1 {
+                for line in notices.page { page.push(line.clone()) }
+                page.push("Rex: Z zooms the block and W shows worktree activity.")
+            }
+            if tab == 2 {
+                for warning in warnings { page.push(warning.clone()) }
+                for binding in keymap {
+                    let keys = if binding.keys.is_empty() { "(unbound)" } else { std.text.join(binding.keys, ", ") }
+                    page.push("${binding.name}: $keys")
+                }
+            }
+            if tab == 3 {
+                page.push(config_path())
+                if config.invalid { page.push("Invalid config, using defaults") }
+                page.push("Tree width: $pct% · column cap: $cap · scroll: $wheel")
+                for item in config.items { if !item.name.starts_with("keys.") { page.push("${item.name}: ${std.text.join(item.values, ", ")}") } }
+            }
+            if tab == 4 { page.push("file-viewer 2.0.0 · Blood · MIT"); page.push("github.com/smarzban/file-viewer") }
+            let limit = if page.len()+6 > h { page.len()+6-h } else { 0u64 }
+            help_offset = clamp_pct(help_offset, 0, limit)
+            for j in 0..help_offset { let _ = page.remove(2) ?? break }
+            if w >= 8 && h >= 7 {
+                let wide = 0u64
+                for line in page { wide = clamp_pct(std.text.str_width(line), wide, std.u64.MAX) }
+                help_x = (w-clamp_pct(wide+2, 2, w-4)-2)/2+3
+                help_y = (h-clamp_pct(page.len()+4, 5, h-2))/2+3
+            }
+            frame.push(popup(w, h, "Help", "Tab next · esc close", page, 0))
+        }
+        std.sys.Stdio.write_out(frame) ?? return 1
+        while pending.len() == 0 {
+            if updates.try_recv().ok() is Option.Some(record) {
+                let dir = notice_dir()
+                if !dir.is_empty() {
+                    let _ = try std.sys.Fs.make_dir_all(dir)
+                    let _ = try std.os.replace_file_bytes("$dir/update-check.json", std.json.encode(record), std.os.Durability.RenameOnly)
+                }
+                notices = cached_notices(record)
+                break
+            }
+            if refreshing && results.try_recv().ok() is Option.Some(snapshot) {
+                if snapshot.id != epoch.load(.Acquire) { continue }
+                refreshing = false
+                changed = snapshot.files.clone()
+                files = listing(root, folder, changed, only, ignored, hidden, config, expand)
+                cursor = 0
+                for j in 0..files.len() { if files[j].path == name { cursor = j; break } }
+                dirty = true
+                break
+            }
+            let count = try { std.sys.read_fd_within(0, "input", mut pending, if refreshing { 25_000_000 } else { 250_000_000 }, true)? } catch {
+                e => if e.kind is std.sys.IoKind.TimedOut { std.u64.MAX } else { 0u64 },
+            }
+            if count == 0 { return 0 }
+            if count == std.u64.MAX && (std.sys.Tty.winsize(fd) ?? return 1) != size { break }
+        }
+        if pending.len() == 0 { continue }
+        let input = git_word(pending.view_range(0, pending.len()))
+        pending.clear()
+        let n = input.len()
+        let i = 0u64
+        while i < n {
+            let begin = i
+            let ev = event(input, mut i)
+            if ev.key == "partial" && n-begin < 64 {
+                pending.push_bytes(input.view_range(begin, n))
+                if (std.sys.read_fd_within(0, "input", mut pending, 50_000_000, true) ?? 0u64) == 0 { pending.clear() }
+                break
+            }
+            let key = decode_key(ev.key, keymap, help || overview || quitting || switching || anchor > 0)
+            if ev.button != 255 && body >= 3 && w > 0 {
+                if overview || quitting || switching { continue }
+                let x = clamp_pct(ev.x, 1, w)
+                let y = clamp_pct(ev.y, 1, body)
+                let down = ev.button == 0 && !ev.up
+                let tree = x >= tree_x && x < tree_x+sizes[3]
+                let frozen = x >= pin_x && x < pin_x+sizes[5]
+                if help {
+                    if ev.button == 64 || ev.button == 65 { help_offset = step_by(help_offset, wheel, ev.button == 65, 1000000) }
+                    if down && y == help_y && x >= help_x {
+                        let col = x-help_x
+                        tab = if col < 15 { 1 } else if col < 31 { 2 } else if col < 44 { 3 } else { 4 }
+                        help_offset = 0
+                    }
+                    continue
+                }
+                if ev.button == 64 || ev.button == 65 {
+                    if tree { cursor = step_by(cursor, wheel, ev.button == 65, files.len()); dirty = true }
+                    else if frozen { pin_scroll = step_by(pin_scroll, wheel, ev.button == 65, pin.len()) }
+                    else { scroll = step_by(scroll, wheel, ev.button == 65, lines.len()) }
+                    continue
+                }
+                if ev.button == 66 || ev.button == 67 {
+                    if tree && sizes[3] > 2 { tree_left = step_by(tree_left, 4, ev.button == 67, horizontal_limit(labels, sizes[3]-2)+1) }
+                    else if frozen { pin_left = step_by(pin_left, 4, ev.button == 67, horizontal_limit(pin, sizes[5]-3)+1) }
+                    else if sizes[4] > 3 { left = step_by(left, 4, ev.button == 67, horizontal_limit(lines, sizes[4]-3)+1) }
+                    continue
+                }
+                if ev.button != 0 && ev.button != 32 { continue }
+                if down {
+                    mouse.drag = ""
+                    mouse.selection = Selection {}
+                    let divider = if right { tree_x } else { active_x }
+                    if sizes[3] > 0 && sizes[4] > 0 && x == divider { mouse.drag = "split" }
+                    else if sizes[5] > 0 && x == pin_x { mouse.drag = "share" }
+                    else if y == body { mouse.drag = if tree { "tree-x" } else if frozen { "pin-x" } else { "active-x" } }
+                    else if tree && x+1 == tree_x+sizes[3] && files.len() > body-2 { mouse.drag = "tree-y" }
+                    else if !tree && x+1 == pin_x && lines.len() > body-2 { mouse.drag = "active-y" }
+                    else if frozen && x+1 == pin_x+sizes[5] { mouse.drag = "pin-y" }
+                    else if tree && x+1 == divider { mouse.drag = "split" }
+                    else if tree || y == 1 {
+                        let row = if tree { start+y+1 } else { 1u64 }
+                        let now = clock.elapsed_ns()
+                        let twice = mouse.previous == row && now-mouse.when <= 400_000_000
+                        mouse.previous = if twice { 0 } else { row }
+                        mouse.when = now
+                        if tree && y >= 2 && start+y-2 < files.len() {
+                            cursor = start+y-2; focus = false; pin_focus = false; dirty = true
+                            if twice {
+                                let action = setting(config, "double_click_file")
+                                key = if files[cursor].dir { 13 } else if action == "open_in_editor" { 'e' } else if action == "open_with_app" { 'O' } else { 13 }
+                            }
+                        } else if !tree && !frozen && twice { key = 'z' }
+                    } else {
+                        focus = true; pin_focus = frozen
+                        if !frozen && scroll+y-2 < lines.len() {
+                            mouse.drag = "text"
+                            mouse.selection.row = scroll+y-2
+                            mouse.selection.col = left+clamp_pct(x, active_x+2, w+2)-active_x-2
+                        }
+                    }
+                }
+                let drag = mouse.drag.clone()
+                if ev.up { mouse.drag = "" }
+                if drag == "split" && !down { manual = true; pct = clamp_pct((if right { w+1-x } else { x })*100/w, 1, 90) }
+                if drag == "share" && !down && w > sizes[3] { share = clamp_pct((pin_x+sizes[5]-clamp_pct(x, active_x, pin_x+sizes[5]))*100/(w-sizes[3]), 20, 80) }
+                let row = clamp_pct(y, 2, body)-2
+                if drag == "tree-y" && !files.is_empty() { cursor = track(row, body-2, files.len()-1); dirty = true }
+                if drag == "active-y" && lines.len() > body-2 { scroll = track(row, body-2, lines.len()+2-body) }
+                if drag == "pin-y" && pin.len() > body-2 { pin_scroll = track(row, body-2, pin.len()+2-body) }
+                if drag == "tree-x" && sizes[3] > 2 { tree_left = track(clamp_pct(x, tree_x, w)-tree_x, sizes[3], horizontal_limit(labels, sizes[3]-2)) }
+                if drag == "active-x" && sizes[4] > 3 { left = track(clamp_pct(x, active_x, w)-active_x, sizes[4], horizontal_limit(lines, sizes[4]-3)) }
+                if drag == "pin-x" && sizes[5] > 3 { pin_left = track(clamp_pct(x, pin_x, w)-pin_x, sizes[5], horizontal_limit(pin, sizes[5]-3)) }
+                if drag == "text" && !down && !lines.is_empty() {
+                    if y == 1 && scroll > 0 { scroll -= 1 }
+                    if y == body && scroll+body-2 < lines.len() { scroll += 1 }
+                    mouse.selection.last = clamp_pct(scroll+row, 0, lines.len()-1)
+                    mouse.selection.end = left+clamp_pct(x, active_x+2, w+2)-active_x-2
+                    mouse.selection.active = mouse.selection.row != mouse.selection.last || mouse.selection.col != mouse.selection.end
+                    if anchor > 0 { anchor = mouse.selection.row+1; line_end = mouse.selection.last+1 }
+                    else if ev.up && mouse.selection.active { copy_text(selected_text(lines, mouse.selection, soft)) }
+                }
+            }
+            if key == 0 { continue }
+            notice = ""
+            if help {
+                if key == 'j' { help_offset += 1; continue }
+                if key == 'k' { if help_offset > 0 { help_offset -= 1 }; continue }
+                help_offset = 0
+                if key == 'q' || key == 27 || key == '?' { help = false }
+                if key >= '1' && key <= '4' { tab = key - '0' }
+                if key == 9 || key == 'l' { tab = tab % 4 + 1 }
+                if key == 'h' { tab = if tab == 1 { 4 } else { tab - 1 } }
+                continue
+            }
+            if overview || quitting {
+                if key == 'y' && !notes.is_empty() {
+                    let text = "<file-annotations>\n"
+                    for note in notes { text.push("- ${escaped(note.target)} -> ${escaped(note.text)}\n") }
+                    text.push("</file-annotations>")
+                    copy_text(text)
+                }
+                if quitting && switching {
+                    if key == 27 { quitting = false; continue }
+                    if key != 13 && key != 'y' { continue }
+                    key = 13
+                } else {
+                    if quitting && (key == 'q' || key == 'y') { return 0 }
+                    if overview && key == 'D' { notes = [] }
+                    if key == 27 || key == 'q' || key == 'y' { overview = false; quitting = false }
+                    continue
+                }
+            }
+            if switching {
+                if key == 'q' || key == 27 { switching = false }
+                if key == 'j' && choice+1 < rows.len() { choice += 1 }
+                if key == 'k' && choice > 0 { choice -= 1 }
+                if key != 13 || rows.is_empty() { continue }
+                if !quitting && confirm && !notes.is_empty() && rows[choice].path != root { quitting = true; continue }
+                quitting = false
+                let next_root = trusted_root(rows[choice].path) ?? continue
+                if next_root != root { notes = [] }
+                root = next_root
+                changed = []
+                std.sys.Stdio.write_out("\x00$root\x00") ?? return 1
+                query = ""
+                if host_full { zoom(false); host_full = false }
+                full = false
+                focus = false
+                folder = ""
+                base = if setting(config, "baseline") == "head" { "HEAD" } else { baseline(root) }
+                switching = false
+                key = 'r'
+            }
+            if key == 27 && mouse.selection.active { mouse.selection = Selection {}; anchor = 0; continue }
+            if key == 'L' && focus && !lines.is_empty() { anchor = scroll+1; line_end = anchor; continue }
+            if anchor > 0 {
+                if (key == 'J' || key == 'j') && line_end < lines.len() { line_end += 1 }
+                if (key == 'K' || key == 'k') && line_end > 1 { line_end -= 1 }
+                if key == 'j' || key == 'k' { anchor = line_end }
+                if key == 13 || key == 'y' || key == 'Y' {
+                    let low = if anchor < line_end { anchor } else { line_end }
+                    let high = if anchor > line_end { anchor } else { line_end }
+                    if key == 13 { copy_text(if low == high { "$name:$low" } else { "$name:$low-$high" }) }
+                    else if mouse.selection.active { copy_text(selected_text(lines, mouse.selection, soft)) }
+                    else { copy_text(selected_text(lines, Selection { active: true, row: low-1, last: high-1, end: std.u64.MAX }, soft)) }
+                    anchor = 0; mouse.selection = Selection {}; continue
+                }
+                if key == 27 || key == 'q' { anchor = 0; continue }
+                if key != 'a' { continue }
+            }
+            if key == 27 && !query.is_empty() { query = ""; continue }
+            if full && (key == 'q' || key == 27 || key == 'z' || key == 'Z') {
+                if host_full { zoom(false); host_full = false }
+                full = false
+                focus = false
+                continue
+            }
+            if key == 'q' || key == 27 {
+                if confirm && !notes.is_empty() { quitting = true; continue }
+                return 0
+            }
+            if key == '?' { help = true }
+            if key == 'u' {
+                if notices.status.starts_with("Spotlight:") {
+                    let _ = try std.os.replace_file_bytes(notices.path, notices.record, std.os.Durability.RenameOnly)
+                    notices.status = notices.update.clone()
+                } else { notices.status = "" }
+            }
+            if (key == 'e' || key == 'O' || key == 'R') && !files.is_empty() {
+                let mac = std.os.target() is .MacOs
+                let program = setting(config, if key == 'e' { "editor" } else if key == 'O' { "open" } else { "reveal" })
+                let custom = !program.is_empty()
+                if !custom { program = if key == 'e' { env("EDITOR") } else if mac { "open" } else { "xdg-open" } }
+                let words = command_words(program, name)
+                if words.is_empty() { notice = "Set EDITOR to open a file"; continue }
+                let path = std.path.join(root, files[cursor].path)
+                let cmd = std.sys.RawCommand.new([git_word(words[0])])
+                for j in 1..words.len() { cmd.argv.push(git_word(words[j])) }
+                if key == 'R' && mac && !custom { cmd.argv.push(git_word("-R")) }
+                if key == 'R' && (!mac || custom) { path = std.path.parent(path) ?? continue }
+                cmd.argv.push(git_word(path))
+                let opts = std.sys.SpawnOptions { stdin: .Inherit, stdout: .File { path: "/dev/tty", append: true }, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+                std.sys.Stdio.write_out("$release\x1b[?1004l\x1b[0m\x1b[?25h\x1b[?1049l") ?? return 1
+                std.sys.Tty.restore(fd, saved) ?? return 1
+                let result = try std.sys.run_raw_inherit(cmd, opts)
+                let _ = std.sys.Tty.raw_mode(fd) ?? return 1
+                std.sys.Stdio.write_out("\x1b[?1049h\x1b[?25l\x1b[?1004h$capture") ?? return 1
+                if !(result.ok() is Option.Some(std.sys.Exit.Code { code: 0 })) { notice = "Could not open $path" }
+                dirty = true
+            }
+            if key == 'y' && !name.is_empty() { copy_text(name) }
+            if key == 'Y' && !name.is_empty() { copy_text(std.path.join(root, name)) }
+            if key == 'A' { overview = true }
+            // A single PTY read can span both sides of a modal transition.
+            if key == 'a' || key == 'f' || key == 's' || key == ':' || key == '/' {
+                pending.push_bytes(input.view_range(i, n))
+                i = n
+            }
+            if key == 'a' && !name.is_empty() {
+                let location = name.clone()
+                if anchor > 0 {
+                    if anchor == line_end { location.push(":$anchor") }
+                    else if anchor < line_end { location.push(":$anchor-$line_end") }
+                    else { location.push(":$line_end-$anchor") }
+                }
+                let note = prompt(fd, "Add annotation", location, ignored, [], mut pending) ?? continue
+                if !note.label.is_empty() { notes.push(Annotation { target: location, text: note.label.clone() }) }
+                anchor = 0
+            }
+            if key == 'f' || key == 's' {
+                let hit = prompt(fd, if key == 'f' { "Go to file" } else { "Search contents" }, root, ignored, [], mut pending) ?? continue
+                folder = std.path.parent(hit.path) ?? ""
+                if folder == "." { folder = "" }
+                only = false
+                hidden = true
+                files = listing(root, folder, changed, only, ignored, hidden, config, false)
+                cursor = 0
+                for j in 0..files.len() { if files[j].path == hit.path { cursor = j; break } }
+                jump = hit.line
+                diff = jump == 0 && prefer_diff
+                source = jump != 0
+                dirty = true
+                focus = true
+            }
+            if key == ':' {
+                let hit = prompt(fd, "Go to line:", root, ignored, [], mut pending) ?? continue
+                jump = std.text.parse_u64(hit.label) ?? continue
+                diff = false
+                source = true
+                dirty = true
+            }
+            if key == '/' {
+                let hit = prompt(fd, "Search:", root, ignored, lines, mut pending) ?? continue
+                query = hit.label.clone()
+            }
+            if (key == '/' || key == 'n' || key == 'N') && !query.is_empty() {
+                for step in 0..lines.len() {
+                    let at = if key == 'N' { scroll + lines.len() - step - 1 } else if key == 'n' { scroll + step + 1 } else { scroll + step }
+                    let line = at % lines.len()
+                    if matches_text(lines[line], query) { scroll = line; focus = true; break }
+                }
+            }
+            if key == 'W' {
+                rows = worktrees(root)
+                choice = 0
+                let highest = 0u64
+                let tied = false
+                let own = ""
+                if (try std.json.decode_bytes<Context>(env("HERDR_PLUGIN_CONTEXT_JSON"))).ok() is Option.Some(ctx) { own = ctx.workspace_id ?? "" }
+                for j in 0..rows.len() {
+                    let rank = viewer_priority(rows[j].badge)
+                    if !rows[j].workspace.is_empty() { rank = if rows[j].workspace == own { 2 } else { 1 } }
+                    if rank > highest { highest = rank; choice = j; tied = false }
+                    else if rank == highest { tied = true }
+                }
+                if tied || highest == 0 {
+                    for j in 0..rows.len() { if rows[j].path == root { choice = j } }
+                }
+                switching = true
+            }
+            if (key == 'Z' || key == 13 || key == 'z') && !files.is_empty() {
+                if files[cursor].dir {
+                    let selected = files[cursor].path.clone()
+                    key = if cursor+1 < files.len() && files[cursor+1].path.starts_with("$selected/") { 'h' } else { 'l' }
+                } else {
+                    full = true
+                    focus = true
+                    if key == 'Z' { zoom(true); host_full = true }
+                    continue
+                }
+            }
+            if key == 9 {
+                if focus && !pin_focus && sizes[5] > 0 { pin_focus = true }
+                else { focus = !focus; pin_focus = false }
+            }
+            if key == 'w' { wrapped = !wrapped; wrap_width = std.u64.MAX; left = 0 }
+            if !focus && (key == 'H' || key == 'L') && sizes[3] > 2 { tree_left = step_by(tree_left, 4, key == 'L', horizontal_limit(labels, sizes[3]-2)+1) }
+            if focus && (key == 'h' || key == 'l') && sizes[4] > 3 {
+                if pin_focus { pin_left = step_by(pin_left, 4, key == 'l', horizontal_limit(pin, sizes[5]-3)+1) }
+                else { left = step_by(left, 4, key == 'l', horizontal_limit(lines, sizes[4]-3)+1) }
+                continue
+            }
+            if (key == 11 || key == 12) && body > 2 {
+                if pin_focus { pin_scroll = step_by(pin_scroll, body-2, key == 12, pin.len()) }
+                else if focus { scroll = step_by(scroll, body-2, key == 12, lines.len()) }
+                else { cursor = step_by(cursor, body-2, key == 12, files.len()); dirty = true }
+            }
+            if key == 'v' { diff = !diff; source = !diff; dirty = true }
+            if key == 'D' { style = (style+1)%3; dirty = true }
+            if key == '<' || key == '>' {
+                if w > 0 && !manual { pct = sizes[3]*100/w }
+                manual = true
+                pct = if key == '>' { clamp_pct(pct+5, 1, 90) } else if pct > 5 { pct-5 } else { 1u64 }
+            }
+            if key == 'b' {
+                base = if base != "HEAD" { "HEAD" } else { baseline(root) }
+                key = 'r'
+            }
+            if key == 'd' || key == 'c' {
+                only = if key == 'd' { !status } else { status || !only }
+                status = key == 'd' && only
+                if status { diff = true }
+                focus = false
+                key = 'r'
+            }
+            if key == '{' && share > 20 { share -= 5 }
+            if key == '}' && share < 80 { share += 5 }
+            if key == 'p' && !files.is_empty() && !files[cursor].dir {
+                pin_left = 0; pin_scroll = 0; pin_focus = false
+                if pinned != name || origin != root { pinned = name.clone(); origin = root.clone(); pin = lines.clone() } else { pinned = ""; pin = [] }
+            }
+            if key == 'r' || key == 'h' || key == 'l' || key == 'i' || key == '.' || key == 'x' {
+                if key == 'r' {
+                    let id = epoch.fetch_add(1, .AcqRel) + 1
+                    let _ = jobs.send(Refresh { root: root.clone(), base: if status { "HEAD" } else { base.clone() }, id: id })
+                    refreshing = true
+                    branch = git_query(root, ["branch", "--show-current"], 2_000_000_000) ?? ""
+                }
+                else if key == 'i' { ignored = !ignored }
+                else if key == '.' { hidden = !hidden }
+                else if key == 'x' { folder = "" }
+                else if key == 'h' {
+                    if focus { focus = false; continue }
+                    if !files.is_empty() && !only {
+                        let selected = files[cursor].path.clone()
+                        if cursor+1 >= files.len() || !files[cursor+1].path.starts_with("$selected/") {
+                            let parent = std.path.parent(selected) ?? ""
+                            for j in 0..cursor { if files[j].path == parent { cursor = j; break } }
+                        }
+                        let at = files[cursor].path.clone()
+                        if cursor+1 < files.len() && files[cursor+1].path.starts_with("$at/") {
+                            while cursor+1 < files.len() && files[cursor+1].path.starts_with("$at/") { let _ = files.remove(cursor+1) ?? break }
+                            dirty = true
+                            continue
+                        }
+                    }
+                    folder = std.path.parent(folder) ?? ""
+                    if folder == "." { folder = "" }
+                } else {
+                    if files.is_empty() || !files[cursor].dir { focus = true; continue }
+                    let at = files[cursor].path.clone()
+                    if cursor+1 < files.len() && files[cursor+1].path.starts_with("$at/") { continue }
+                    let children = listing(root, at, changed, false, ignored, hidden, config, false)
+                    for j in 0..children.len() { files.insert(cursor+j+1, children[j].clone()) ?? break }
+                    continue
+                }
+                files = listing(root, folder, changed, only, ignored, hidden, config, expand && key == 'r')
+                cursor = 0
+                dirty = true
+            }
+            if key == 'j' || key == 'k' || key == ']' || key == '[' {
+                if focus && (key == 'j' || key == 'k') {
+                    if pin_focus { pin_scroll = step_by(pin_scroll, 1, key == 'j', pin.len()); continue }
+                    if key == 'j' && scroll+1 < lines.len() { scroll += 1 }
+                    if key == 'k' && scroll > 0 { scroll -= 1 }
+                } else {
+                    let next = cursor
+                    for step in 0..files.len() {
+                        if key == 'j' || key == ']' { next = (next+1) % files.len() }
+                        else { next = if next == 0 { files.len()-1 } else { next-1 } }
+                        if key == 'j' || key == 'k' || files[next].tag != 0 { cursor = next; dirty = true; break }
+                    }
+                }
+            }
+        }
+    }
+}

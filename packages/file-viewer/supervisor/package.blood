@@ -1,0 +1,4 @@
+Package {
+    name: "supervisor",
+    ffi: Ffi { symbols: ["tcgetattr", "tcsetattr", "isatty", "ioctl", "chdir"] },
+}

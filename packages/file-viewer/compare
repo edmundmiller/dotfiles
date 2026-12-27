@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Usage: compare /path/to/upstream/checkout /path/to/candidate/file-viewer
+# Requires @vincentkoc/blood-anything 0.2.0, Blood, Clang, Rust, jq and uv.
+set -euo pipefail
+here=$(dirname "$(realpath "$0")")
+source_dir=$(realpath "${1:?upstream checkout}")
+ref=$(jq -r .ref "$here/package-harness.json")
+test "$(git -C "$source_dir" rev-parse HEAD)" = "$ref"
+git -C "$source_dir" diff --quiet HEAD --
+cargo build --locked --manifest-path "$source_dir/Cargo.toml" --target-dir "$source_dir/target"
+original=$source_dir/target/debug/file-viewer
+candidate=$(realpath "${2:?candidate binary}")
+if cmp -s "$original" "$candidate"; then
+    echo 'Refusing to compare identical executables' >&2
+    exit 2
+fi
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# Isolate the upstream function without changing its body. The scalar driver
+# requires a public free function called port on the Blood side.
+sed -n '/^pub(crate) fn is_flag_safe/,/^}/p' "$source_dir/src/launch.rs" | sed 's/pub(crate)/pub/' > "$work/flag.rs"
+sed -n '/^fn is_flag_safe/,/^}/p' "$here/blood/hosts.blood" | sed 's/fn is_flag_safe/pub fn port/;s/id:/a0:/;s/id\./a0./g' > "$work/port.blood"
+printf '%s\n' '[[""],["-"],["--test"],["a"],["A._-:09"],["w1:p2"],["a b"],["é"],["abc\n"],["a/b"],["_"],[":"],["."],["@"]]' > "$work/calls.json"
+blood-anything bridge "$work/flag.rs" is_flag_safe "$work/flag" --cases "$work/calls.json" --port "$work/port.blood"
+blood-anything record "$work/flag"
+blood-anything diff "$work/flag"
+
+export HOME=$work XDG_CONFIG_HOME=$work/config REX_CONFIG=$work/init.lua
+export REX_BIN=$work/rex FILE_VIEWER_NO_UPDATE_CHECK=1
+unset HERDR_PLUGIN_CONFIG_DIR HERDR_PLUGIN_CONTEXT_JSON
+cat > "$REX_BIN" <<'SH'
+#!/bin/sh
+case "$*" in
+  '--autostart=false version') echo 'api: revision 10' ;;
+  '--autostart=false keymap --json') echo '{"bindings":[{"keys":["ctrl+x"],"action":"cut"}]}' ;;
+  '--autostart=false config check') echo '{"diagnostics":[]}' ;;
+  '--autostart=false config reload') echo reloaded ;;
+  *) echo "Unexpected Rex command: $*" >&2; exit 1 ;;
+esac
+SH
+chmod +x "$REX_BIN"
+jq -n --arg exe "$original" '{kind:"cli",command:[$exe],cases:[
+  {args:["--open-direction"]},
+  {args:["--print-root"]},
+  {args:["--print-root=."]},
+  {args:["--open","--print-root","."]},
+  {args:["--launch-decision"],stdin:"invalid"},
+  {args:["--launch-decision"],stdin:({result:{panes:[{focused:true,pane_id:"--unsafe",label:"Files"}]}}|tojson)},
+  {args:["--launch-decision"],stdin:({result:{panes:[{focused:true,pane_id:"p1"},{pane_id:"w1:p2",label:"Files"}]}}|tojson)},
+  {args:["--launch-decision"],stdin:({result:{panes:[{focused:true,pane_id:"p1",label:"Files"}]}}|tojson)},
+  {args:["--launch-decision-tab","--open-direction"],stdin:({result:{panes:[{focused:true,tab_id:"w1:t1"},{tab_id:"w1:t2",label:"Files",pane_id:"w1:p2"}]}}|tojson)},
+  {args:["setup","rex","--check"]},
+  {args:["setup","rex","--unknown"]},
+  {args:["setup","rex","--at-tab-key"]},
+  {args:["setup","rex","--split-key=ctrl+x"]},
+  {args:["setup","rex","--tab-key","alt+f"]},
+  {args:["setup","rex","--at-key=bad key"]}
+]}' > "$work/cases.json"
+blood-anything app record "$work/cases.json" "$work/recording"
+blood-anything app gate "$work/recording" --binary "$candidate"
+
+# Stream comparisons omit side effects. Use the same invocation path so that
+# the embedded launcher path in the generated Lua is directly comparable.
+for exe in "$original" "$candidate"; do
+    ln -sf "$exe" "$work/file-viewer"
+    "$work/file-viewer" setup rex --split-key=ctrl+b --at-tab-key none
+    test "$("$work/file-viewer" setup rex --check)" = bound
+    if [[ -f $work/original.lua ]]; then
+        cmp "$work/original.lua" "$work/file-viewer.lua"
+        cmp "$work/original-init.lua" "$REX_CONFIG"
+    else
+        cp "$work/file-viewer.lua" "$work/original.lua"
+        cp "$REX_CONFIG" "$work/original-init.lua"
+    fi
+    "$work/file-viewer" setup rex --uninstall
+    test "$("$work/file-viewer" setup rex --check)" = unbound
+    rm -f "$REX_CONFIG"
+done
+
+# An existing config can contain examples, value-producing calls, and a
+# live legacy binding before a return. Compare the bytes after both edits.
+for exe in "$original" "$candidate"; do
+    ln -sf "$exe" "$work/file-viewer"
+    printf '\357\273\277%s\r\n' '--[=[require("file-viewer")]=]' > "$REX_CONFIG"
+    printf '%s\r\n' 'local example =' 'require("file-viewer")' \
+        'print("λ"); require("herdr-file-viewer"); print("done")' 'return example' >> "$REX_CONFIG"
+    "$work/file-viewer" setup rex --split-key='shift+option+ctrl+b>f' --tab-key=cmd+k
+    if [[ -f $work/migrated.lua ]]; then
+        cmp "$work/migrated.lua" "$REX_CONFIG"
+        cmp "$work/chords.lua" "$work/file-viewer.lua"
+    else
+        cp "$REX_CONFIG" "$work/migrated.lua"
+        cp "$work/file-viewer.lua" "$work/chords.lua"
+    fi
+    "$work/file-viewer" setup rex --uninstall
+    if [[ -f $work/removed.lua ]]; then
+        cmp "$work/removed.lua" "$REX_CONFIG"
+    else
+        cp "$REX_CONFIG" "$work/removed.lua"
+    fi
+done
+
+uv run --script "$here/compare-terminal.py" "$original" "$candidate"

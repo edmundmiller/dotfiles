@@ -1,0 +1,95 @@
+namespace viewer
+
+// File names and contents are untrusted. Only chrome emits control bytes.
+fn cells(text: str, width: u64, fill: str) -> str {
+    let out = std.text.Builder.new()
+    let used = 0u64
+    for c in text.chars() {
+        if used >= width { break }
+        if c < 32 || (c >= 127 && c < 160) {
+            out.push_str(" ")
+            used += 1
+            continue
+        }
+        used += std.text.char_width(c)
+        if used > width { used -= std.text.char_width(c); break }
+        out.push_char(c)
+    }
+    while used < width { out.push_str(fill); used += 1 }
+    std.text.Builder.finish(move out)
+}
+
+fn edge(left: str, right: str, width: u64, top: bool) -> str {
+    let n = std.text.str_width(right)
+    let line = if n <= width { cells(left, width - n, "─") } else { cells(left, width, "─") }
+    if n <= width { line.push(right) }
+    if top { "┌$line┐" } else { "└$line┘" }
+}
+
+fn pane(x: u64, w: u64, h: u64, title: str, footer: str, lines: Vec<str>, offset: u64, tree: bool, selected: u64, left: u64, selection: Selection) -> str {
+    if w < 3 || h < 2 { return "" }
+    let width = w - 2
+    let top = edge(title, "", width, true)
+    let out = "\x1b[1;${x}H$top"
+    for i in 0..(h - 2) {
+        let index = offset + i
+        let line = if index < lines.len() { lines[index].clone() } else { "" }
+        let style = if tree && index == selected { "\x1b[7m" }
+            else if line.starts_with("+") { "\x1b[32m" } else if line.starts_with("-") { "\x1b[31m" } else { "" }
+        let visible = line[byte_at(line, left)..line.len()].clone()
+        let text = cells(if tree { visible } else { " $visible" }, width, " ")
+        if selection.active && !tree {
+            let range = bounds(selection, index, left+width-1)
+            if range.1 > left && range.1 > range.0 {
+                let a = byte_at(text, clamp_pct(range.0, left, left+width-1)+1-left)
+                let b = byte_at(text, range.1+1-left)
+                text = "${text[0..a]}\x1b[7m${text[a..b]}\x1b[27m${text[b..text.len()]}"
+            }
+        }
+        let bar = if lines.len() > h-2 && i == track(offset, lines.len()+3-h, h-3) { "█" } else { "│" }
+        out.push("\x1b[${i+2};${x}H│$style$text\x1b[0m$bar")
+    }
+    let bottom = if tree { edge(footer, "", width, false) } else { edge("", footer, width, false) }
+    out.push("\x1b[${h};${x}H$bottom")
+    out
+}
+
+fn popup(w: u64, h: u64, title: str, hint: str, lines: Vec<str>, selected: u64) -> str {
+    if w < 8 || h < 7 { return "" }
+    let width = std.text.str_width(hint)
+    if width < std.text.str_width(title)+8 { width = std.text.str_width(title)+8 }
+    for line in lines { if std.text.str_width(line) > width { width = std.text.str_width(line) } }
+    width = clamp_pct(width + 2, 2, w - 4)
+    let height = clamp_pct(lines.len() + 4, 5, h - 2)
+    let x = (w - width - 2) / 2 + 1
+    let y = (h - height) / 2 + 1
+    let top = edge(title, "esc close", width, true)
+    let out = "\x1b[${y};${x}H$top"
+    let start = if selected + 5 > height { selected + 5 - height } else { 0u64 }
+    for i in 1..(height-1) {
+        let text = ""
+        if i > 1 && i < height-2 && start+i-2 < lines.len() { text = lines[start+i-2].clone() }
+        let row = cells(" $text", width, " ")
+        out.push("\x1b[${y+i};${x}H│$row│")
+    }
+    let n = std.text.str_width(hint)
+    let pad = if n < width { (width-n)/2 } else { 0u64 }
+    let centered = cells("", pad, "─")
+    centered.push(hint)
+    let bottom = edge(centered, "", width, false)
+    out.push("\x1b[${y+height-1};${x}H$bottom")
+    out
+}
+
+fn picker(w: u64, h: u64, root: str, rows: Vec<Tree>, cursor: u64) -> str {
+    let labels: Vec<str> = []
+    for i in 0..rows.len() {
+        let row = rows[i].clone()
+        let mark = if i == cursor { "●" } else { " " }
+        let label = "$mark ${row.path} [${row.branch}]"
+        if row.path == root { label.push(" (current)") }
+        if !row.badge.is_empty() { label.push("  ● ${row.badge}") }
+        labels.push(label)
+    }
+    popup(w, h, "Switch worktree", "↑↓ move · ←→ scroll · ⏎ switch · esc cancel", labels, cursor)
+}

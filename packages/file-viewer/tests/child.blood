@@ -1,0 +1,25 @@
+namespace faults
+
+extern service Fault {
+    fn pid() -> i32 = "getpid";
+    fn exit(code: i32) = "_exit";
+    fn abort() = "abort";
+}
+
+// Only installed in the test harness. Never restore here: even a clean
+// return must exercise the supervisor, not an automatic child cleanup.
+pub fn main() -> u8 {
+    provide { std.sys.Tty.Live, std.sys.SystemStdio, Fault } {
+        let fd = std.os.from_raw(0i32)
+        defer { let _ = std.os.into_raw(move fd) }
+        let _ = std.sys.Tty.raw_mode(fd) ?? return 3
+        let pid = Fault.pid()
+        std.sys.Stdio.write_out("$pid\n") ?? return 4
+        let keys = std.bytes.Bytes.new()
+        let n = std.sys.Stdio.read_in(mut keys) ?? return 5
+        if keys.byte(0) == 't' { return keys.byte(n) }
+        if keys.byte(0) == 'e' { Fault.exit(101) }
+        if keys.byte(0) == 'a' { Fault.abort() }
+        0
+    }
+}

@@ -1,0 +1,93 @@
+namespace viewer
+
+fn open_at(path: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let info = std.sys.Fs.stat(path) ?? return false
+    let file = info.kind is std.sys.FileKind.File
+    if !file && !(info.kind is std.sys.FileKind.Dir) { return false }
+    let root = if file { std.path.parent(path) ?? return false } else { path.clone() }
+    let tab = (std.sys.Env.var_non_empty("FILE_VIEWER_PICK_PLACEMENT") ?? env("HERDR_FILE_VIEWER_PICK_PLACEMENT")) == "tab"
+    let split = direction()
+    let args: Vec<str> = []
+    if host() == 2 {
+        if tab { args = ["run", "--shell=none"] } else {
+            args = ["split", "--shell=none", "--split", if split == "down" { "below" } else { "right" }]
+            let anchor = std.sys.Env.var_non_empty("FILE_VIEWER_REX_ANCHOR") ?? env("HERDR_FILE_VIEWER_REX_ANCHOR")
+            if is_flag_safe(anchor) { args.push("-b"); args.push(anchor) }
+        }
+        let home = env("HOME")
+        if std.path.is_abs(home) { args.push("--cwd"); args.push(home) }
+        args.push("--label"); args.push("Files")
+    } else if host() == 1 {
+        args = ["plugin", "pane", "open", "--plugin", "herdr-file-viewer", "--entrypoint", "file-viewer", "--placement"]
+        if tab { args.push("tab") } else { args.push("split"); args.push("--direction"); args.push(split) }
+        args.push("--focus")
+    } else { return false }
+    args.push("--env"); args.push("FILE_VIEWER_ROOT=$root")
+    if file { args.push("--env"); args.push("FILE_VIEWER_OPEN=$path") }
+    if host() == 2 {
+        let worker = std.sys.Process.self_path() ?? return false
+        let dir = std.path.parent(worker) ?? return false
+        args.push("--"); args.push(canonical("$dir/../bin/file-viewer") ?? return false)
+        return rex_call(args).is_some()
+    }
+    let cmd = std.sys.command(std.sys.Env.var_non_empty("HERDR_BIN_PATH") ?? "herdr")
+    for word in args { std.sys.arg(mut cmd, word) }
+    let result = std.sys.Process.run_status(cmd) ?? return false
+    result.status is std.sys.Exit.Code { code: 0 }
+}
+
+fn expanded(text: str) -> str needs { std.sys.Env } {
+    let suffix = std.text.strip_prefix(text, "~/") ?? return text.clone()
+    std.path.join(env("HOME"), suffix)
+}
+
+fn pick_root(fd: std.os.Fd) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Tty, std.sys.Process, std.sys.Stdio } {
+    let text = "~/"
+    let message = "Tab complete · ⏎ open · esc cancel"
+    loop {
+        let size = std.sys.Tty.winsize(fd) ?? return 1
+        let frame = popup(size.cols.to_u64(), size.rows.to_u64(), "Open file viewer at", message, ["$text▏"], 0)
+        std.sys.Stdio.write_out("\x1b[2J$frame") ?? return 1
+        let input = std.bytes.Bytes.new()
+        if (std.sys.Stdio.read_in(mut input) ?? return 1) == 0 { return 0 }
+        let keys = std.bytes.Bytes.into_str_lossy(move input)
+        for c in keys.chars() {
+            if c == 27 || c == 3 { return 0 }
+            if c == 13 || c == 10 {
+                message = "Path not found · esc cancel"
+                let path = canonical(expanded(text)) ?? continue
+                message = "Could not open path · esc cancel"
+                if open_at(path) { return 0 }
+            } else if c == 9 {
+                let path = expanded(text)
+                let dir = if text.ends_with("/") { path.clone() } else { std.path.parent(path) ?? continue }
+                let prefix = if text.ends_with("/") { "" } else { std.path.file_name(path) ?? continue }
+                let entries = std.sys.Fs.list(dir) ?? continue
+                let matches: Vec<str> = []
+                for item in entries {
+                    if item.name.starts_with(prefix) { matches.push(if item.kind is std.sys.FileKind.Dir { "${item.name}/" } else { item.name.clone() }) }
+                }
+                if matches.len() == 1 {
+                    let start = text.len() - prefix.len()
+                    text = text[0..start].clone()
+                    text.push(matches[0])
+                }
+            } else { edit_input(mut text, c) }
+        }
+    }
+}
+
+fn edit_input(mut text: str, c: std.text.Char) {
+    if c == 21 { text = "" }
+    else if c == 127 || c == 8 {
+        if !text.is_empty() {
+            let end = text.len()-1
+            while end > 0 && !text.is_char_boundary(end) { end -= 1 }
+            text = text[0..end].clone()
+        }
+    } else if c >= 32 {
+        let part = std.text.Builder.new()
+        part.push_char(c)
+        text.push(std.text.Builder.finish(move part))
+    }
+}

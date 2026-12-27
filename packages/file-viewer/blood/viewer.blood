@@ -1,0 +1,73 @@
+namespace viewer
+
+// One step per argument. Index zero means absent; values stay in the host's
+// argv. Return how many arguments to consume. The caller zeroes state once.
+// Slots: action, target, check, uninstall, no-reload, four chords, error index,
+// missing-value indicator. Indices above count denote inline values after '='.
+@export("viewer_arg")
+pub fn viewer_arg(bytes: [u8], following: [u8], index: u64, count: u64, mut state: [u64]) -> u64 {
+    let arg = std.text.from_utf8_slice(bytes) ?? return 1
+    let next = std.text.from_utf8_slice(following) ?? return 1
+    if index == 1 && arg == "setup" && next == "rex" {
+        state[0] = 6
+        return 2
+    }
+    if state[0] == 6 {
+        if arg == "--check" { state[2] = 1 }
+        else if arg == "--uninstall" { state[3] = 1 }
+        else if arg == "--no-reload" { state[4] = 1 }
+        else {
+            let keys: Vec<str> = ["--split-key", "--tab-key", "--at-key", "--at-tab-key"]
+            for k in 0..keys.len() {
+                let key = keys[k].clone()
+                if arg.starts_with("$key=") {
+                    state[5 + k] = count + index
+                    return 1
+                }
+                if arg == key {
+                    if index < count {
+                        state[5 + k] = index + 1
+                        return 2
+                    }
+                    state[10] = 1
+                }
+            }
+            state[9] = index
+            return count - index + 1
+        }
+        return 1
+    }
+    // Later launch requests override earlier ones. A root can consume a
+    // flag-shaped directory even if a higher priority action already won.
+    if arg == "--launch-decision" { state[0] = 4 }
+    else if arg == "--launch-decision-tab" { state[0] = 5 }
+    else if arg == "--open-direction" && state[0] < 3 { state[0] = 3 }
+    else if arg == "--print-root" || arg.starts_with("--print-root=") {
+        let separate = arg == "--print-root" && !next.is_empty()
+        if state[0] <= 2 {
+            state[0] = 2
+            state[1] = if separate { index + 1 } else if arg.len() > 13 { count + index } else { 0 }
+        }
+        if separate { return 2 }
+    } else if arg == "--pick-root" && state[0] == 0 { state[0] = 1 }
+    else if state[0] == 0 {
+        if arg == "--open" && !next.is_empty() && !next.starts_with("-") {
+            state[1] = index + 1
+            return 2
+        }
+        if arg.starts_with("--open=") && arg.len() > 7 { state[1] = count + index }
+    }
+    1
+}
+
+// Prefer the immediate pane manager in a nested herdr / Rex session.
+@export("viewer_host")
+pub fn viewer_host(herdr: u64, rex: u64) -> u64 {
+    if herdr != 0 { 1 } else if rex != 0 { 2 } else { 0 }
+}
+
+@export("viewer_mode")
+pub fn viewer_mode(markdown: u64, changed: u64, deleted: u64, prefer_diff: u64) -> u64 {
+    if changed != 0 && (deleted != 0 || prefer_diff != 0) { 2 }
+    else if markdown != 0 { 1 } else { 0 }
+}

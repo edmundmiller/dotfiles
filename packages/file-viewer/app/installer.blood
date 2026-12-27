@@ -1,0 +1,196 @@
+namespace viewer
+
+@derive(std.Json)
+struct RexBinding { keys: Vec<str> = [], action: str = "", source: Option<str> }
+@derive(std.Json)
+struct Keymap { bindings: Vec<RexBinding> = [] }
+@derive(std.Json)
+struct Diagnostic { severity: Option<str> }
+@derive(std.Json)
+struct Check { diagnostics: Vec<Diagnostic> = [] }
+
+fn quote(value: str) -> str {
+    let cap = value.len() * 4 + 2
+    let buf = std.bytes.Bytes.zeroed(cap)
+    let dst = buf.slice_mut(0, cap)
+    let n = viewer_lua_quote(value, mut dst)
+    buf.to_str_range(0, n) ?? ""
+}
+
+fn edited(body: str, name: str, action: u64) -> str {
+    let cap = body.len() + 128
+    let buf = std.bytes.Bytes.zeroed(cap)
+    let dst = buf.slice_mut(0, cap)
+    let n = viewer_edit_init(body, name, action, mut dst)
+    buf.to_str_range(0, n - 1) ?? body.clone()
+}
+
+fn key_name(raw: str) -> str {
+    let parts: Vec<str> = []
+    for chord in std.text.split(raw.trim(), ">") {
+        for c in chord.chars() {
+            if c <= ' ' || c == '"' || c == '\'' || c == '\\' || c == '\x7f' { return "" }
+        }
+        let key = canonicalize_chord(chord)
+        if key.is_empty() { return "" }
+        parts.push(key)
+    }
+    std.text.join(parts, ">")
+}
+
+fn write_config(path: str, text: str) -> bool needs { std.sys.Fs, std.os.Libc } {
+    let dest = std.path.resolve(path) ?? return false
+    try { std.os.replace_file_bytes(dest, text, std.os.Durability.RenameOnly)?; true } catch { _ => false }
+}
+
+fn backup_config(path: str, text: str) -> bool needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 0o600u32) ?? return false
+    let wrote = try std.sys.Fs.write_all(fd, text)
+    std.sys.Fs.close(move fd) ?? return false
+    wrote is Result.Ok(_)
+}
+
+fn read_optional(path: str) -> Option<str> needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists(path) ?? return .None) { return .Some("") }
+    .Some(std.sys.Fs.read_text(path) ?? return .None)
+}
+
+fn valid_config() -> bool needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let raw = rex_call(["config", "check"]) ?? return false
+    let check = std.json.decode_bytes<Check>(raw) ?? return true
+    for d in check.diagnostics {
+        if std.text.ascii_lower_str(d.severity ?? "error") == "error" { return false }
+    }
+    true
+}
+
+fn setup_rex(args: Vec<str>, state: [u64]) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.os.Libc } {
+    if state[9] != 0 {
+        let flag = args[state[9]].clone()
+        if state[10] != 0 { return error_line("$flag requires a value (e.g. `alt+f` or `none`)") }
+        return error_line("unknown `setup rex` flag `$flag`; supported: --check, --uninstall, --no-reload, --split-key, --tab-key, --at-key, --at-tab-key")
+    }
+    let cwd = std.path.resolve(".") ?? return 1
+    let init = std.sys.Env.var_non_empty("REX_CONFIG") ?? std.path.join(config_home(), "rex/init.lua")
+    if !std.path.is_abs(init) { init = std.path.join(cwd, init) }
+    let dir = std.path.parent(init) ?? return 1
+    let module = std.path.join(dir, "file-viewer.lua")
+    let old = std.path.join(dir, "herdr-file-viewer.lua")
+    let body = read_optional(init) ?? return error_line("cannot read $init")
+    let existing = read_optional(module) ?? return error_line("cannot read $module")
+    let legacy = read_optional(old) ?? return error_line("cannot read $old")
+    let marker = "-- Managed by file-viewer setup rex."
+    let ours = existing.starts_with(marker)
+    let migrate = legacy.starts_with("-- Managed by herdr-file-viewer setup rex.")
+    let has = viewer_requires(body, "file-viewer") == 2
+    if state[2] != 0 {
+        let bound = (has && ours) || (migrate && viewer_requires(body, "herdr-file-viewer") == 2)
+        std.sys.Stdio.write_out(if bound { "bound\n" } else { "unbound\n" }) ?? return 1
+        return 0
+    }
+    let uninstall = state[3] != 0
+    if !ours && (std.sys.Fs.exists(module) ?? return 1) {
+        return error_line("$module exists but is not managed by `file-viewer setup rex`; move or remove it first")
+    }
+    let updated = body.clone()
+    let generated = ""
+    let report = ""
+    if uninstall {
+        if ours { updated = edited(body, "file-viewer", 3) }
+        if migrate { updated = edited(updated, "herdr-file-viewer", 3) }
+        report = "Removed Rex integration from $init\n"
+    } else {
+        let version = rex_call(["version"]) ?? return error_line("rex version failed")
+        let revision = 0u64
+        for line in std.text.split(version, "\n") {
+            let num = std.text.strip_prefix(line.trim(), "api: revision ") ?? continue
+            revision = std.text.parse_u64(std.text.split(num, " ")[0]) ?? 0u64
+        }
+        if revision < 10 { return error_line("Rex API revision $revision found; file-viewer needs revision 10 or newer. Update Rex, then rerun `file-viewer setup rex`") }
+        let names: Vec<str> = ["split", "tab", "at", "at-tab"]
+        let actions: Vec<str> = ["split", "tab", "at", "at_tab"]
+        let labels: Vec<str> = ["split", "window", "open at", "open at (window)"]
+        let defaults: Vec<str> = ["alt+f", "alt+shift+f", "alt+d", "alt+shift+d"]
+        let keys: Vec<str> = []
+        let shortcuts: Vec<str> = []
+        let binds = ""
+        generated = "$marker Rerun `file-viewer setup rex` to update it; edits here are overwritten.\n"
+        for i in 0..4 {
+            let header = "-- ${names[i]}-key: "
+            let flag = "--${names[i]}-key"
+            let raw = defaults[i].clone()
+            if state[5+i] != 0 { raw = argument(args, state[5+i]) }
+            else if ours || migrate {
+                for line in std.text.split(if ours { existing.clone() } else { legacy.clone() }, "\n") {
+                    if line.starts_with(header) { raw = std.text.strip_prefix(line, header) ?? continue; break }
+                }
+            }
+            let key = key_name(raw)
+            if key.is_empty() { return error_line("$flag ${quote(raw)}: expected a Rex key such as alt+f, alt+shift+f, or none") }
+            generated.push("$header$key\n")
+            if key != "none" {
+                for seen in keys {
+                    if seen == key { return error_line("duplicate key `$key` assigned via $flag; give each action a distinct key or `none`") }
+                }
+                binds.push("rex.bind(${quote(key)}, \"file_viewer_${actions[i]}\")\n")
+                shortcuts.push("$key ${labels[i]}")
+            }
+            keys.push(key)
+        }
+        let json = rex_call(["keymap", "--json"]) ?? return error_line("rex keymap failed")
+        let map = std.json.decode_bytes<Keymap>(json) ?? return error_line("could not parse `rex keymap --json`")
+        for binding in map.bindings {
+            let source = binding.source ?? ""
+            if (ours && source == module) || (migrate && source == old) { continue }
+            let bound = key_name(std.text.join(binding.keys, ">"))
+            for i in 0..keys.len() {
+                if keys[i] == "none" || keys[i] != bound { continue }
+                let flag = "--${names[i]}-key"
+                let loc = if source.is_empty() { "" } else { " ($source)" }
+                return error_line("$bound is already bound in the Rex config: $bound -> ${binding.action}$loc. Pass `$flag <other-key>` or `$flag none` to choose another shortcut")
+            }
+        }
+        let worker = std.sys.Process.self_path() ?? return 1
+        let folder = std.path.parent(worker) ?? return 1
+        let template = std.sys.Fs.read_text("$folder/rex.lua") ?? return error_line("cannot read Rex module template")
+        let binary = args[0].clone()
+        if !binary.contains("/") { binary = std.sys.which(binary, .BinaryOnly) ?? return 1 }
+        if !std.path.is_abs(binary) { binary = std.path.join(cwd, binary) }
+        generated.push("\n-- Absolute path: Rex's login shell may not have the install directory on PATH.\nlocal FV_BIN = ${quote(binary)}\n$template$binds")
+        if (std.sys.Fs.exists(old) ?? return 1) && !migrate {
+            if !has { updated = edited(body, "file-viewer", 1) }
+        } else { updated = edited(body, "herdr-file-viewer", 2) }
+        report = "Rex config:     $init\nManaged module: $module\nBinary:         $binary\n"
+        let summary = if shortcuts.is_empty() { "none (actions available in Rex command palette)" } else { std.text.join(shortcuts, ", ") }
+        report.push("Shortcuts:      $summary\n")
+    }
+    let had_init = std.sys.Fs.exists(init) ?? return 1
+    if !uninstall { std.sys.Fs.make_dir_all(dir) ?? return error_line("cannot create $dir") }
+    let stamp = std.sys.Clock.wall().ns
+    if updated != body && had_init {
+        let backup = "$init.hfv-backup-$stamp"
+        if !backup_config(backup, body) { return error_line("cannot back up $init") }
+        report.push("Backup:         $backup\n")
+    }
+    let stash = "$old.hfv-backup-$stamp"
+    if migrate { std.sys.Fs.rename(old, stash) ?? return error_line("cannot stage $old") }
+    let module_ok = if uninstall {
+        !ours || (try std.sys.Fs.remove(module)).ok().is_some()
+    } else { generated == existing || write_config(module, generated) }
+    let init_ok = module_ok && (updated == body || write_config(init, updated))
+    if !init_ok || !valid_config() {
+        if init_ok && updated != body {
+            if had_init { let _ = write_config(init, body) } else { let _ = try std.sys.Fs.remove(init) }
+        }
+        if module_ok && ours { let _ = write_config(module, existing) }
+        else if module_ok && !uninstall { let _ = try std.sys.Fs.remove(module) }
+        if migrate { let _ = try std.sys.Fs.rename(stash, old) }
+        return error_line("Rex configuration update failed; check $init and its backup")
+    }
+    if migrate { std.sys.Fs.remove(stash) ?? return error_line("cannot remove $stash") }
+    if state[4] == 0 { let _ = rex_call(["config", "reload"]) ?? return error_line("rex config reload failed") }
+    if !uninstall { report.push(if state[4] == 0 { "Reloaded:       yes\n" } else { "Reloaded:       skipped (--no-reload)\n" }) }
+    std.sys.Stdio.write_out(report) ?? return 1
+    0
+}

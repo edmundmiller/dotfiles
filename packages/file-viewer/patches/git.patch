@@ -1,0 +1,476 @@
+--- a/src/git.rs
++++ b/src/git.rs
+@@ -24,12 +24,10 @@ use crate::root::Resolved;
+ use std::cell::Cell;
+ use std::collections::{BTreeMap, BTreeSet};
+ use std::ffi::OsString;
+-use std::io::Read;
+ use std::path::{Component, Path, PathBuf};
+-use std::process::{Command, Stdio};
++use std::process::Command;
+ use std::sync::OnceLock;
+-use std::sync::mpsc;
+-use std::time::{Duration, Instant};
++use std::time::Duration;
+
+ /// git's well-known empty-tree object — the baseline for an unborn repo's first files.
+ const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+@@ -116,61 +114,53 @@ fn path_from_git_bytes(bytes: &[u8]) -> Option<PathBuf> {
+     std::str::from_utf8(bytes).ok().map(PathBuf::from)
+ }
+
+-/// Parse `git status --porcelain=v1 -z -uall` output into a per-path status map.
+-///
+-/// Extracted from [`status`] so the parser's defensive branches (truncated records,
+-/// unknown XY codes, rename/copy `old -> new` form, empty input) are unit-testable
+-/// without a live git repo. Pure: bytes in, map out.
+-fn parse_porcelain_status(out: &[u8]) -> BTreeMap<PathBuf, Status> {
+-    let mut map = BTreeMap::new();
+-    let mut fields = out.split(|&b| b == 0).filter(|f| !f.is_empty());
+-    while let Some(rec) = fields.next() {
+-        // Porcelain v1 record: two status chars, a space, then the path.
+-        if rec.len() < 3 {
+-            continue;
+-        }
+-        let code = std::str::from_utf8(&rec[..2]).unwrap_or("");
+-        let path = &rec[3..];
+-        // A rename/copy is followed by a separate NUL field with the original path.
+-        if code.contains('R') || code.contains('C') {
+-            fields.next();
+-        }
+-        if let Some(s) = classify(code)
+-            && let Some(p) = path_from_git_bytes(path)
+-        {
+-            map.insert(p, s);
+-        }
++fn status_tag(tag: u64) -> Option<Status> {
++    match tag {
++        1 => Some(Status::Modified),
++        2 => Some(Status::Added),
++        3 => Some(Status::Deleted),
++        4 => Some(Status::Untracked),
++        _ => None,
+     }
+-    map
+ }
+
+-/// Parse `git diff --name-status -z` output into a per-path status map.
+-///
+-/// Extracted from [`changed_set`] so the parser's defensive branches (rename/copy
+-/// `code, old, new` triples, truncated records, unknown codes, empty input) are
+-/// unit-testable without a live git repo. Pure: bytes in, map out.
+-fn parse_name_status(out: &[u8]) -> BTreeMap<PathBuf, Status> {
++fn parse_records(out: &[u8], porcelain: bool) -> BTreeMap<PathBuf, Status> {
++    unsafe extern "C" {
++        fn viewer_git_records(
++            data: *const u8, len: usize, porcelain: u64, at: u64, batch: *mut u64, slots: usize,
++        ) -> u64;
++    }
+     let mut map = BTreeMap::new();
+-    let mut fields = out.split(|&b| b == 0).filter(|f| !f.is_empty());
+-    while let Some(code_f) = fields.next() {
+-        let code = std::str::from_utf8(code_f).unwrap_or("");
+-        // Rename/copy emits code, old, new; everything else code, path.
+-        let path = if matches!(code.chars().next(), Some('R' | 'C')) {
+-            fields.next(); // old
+-            fields.next() // new
+-        } else {
+-            fields.next()
++    let mut batch = [0u64; 1 + 3 * 128];
++    let mut at = 0;
++    while at < out.len() as u64 {
++        // SAFETY: immutable git output and exclusive stack buffer live through the call.
++        let next = unsafe {
++            viewer_git_records(out.as_ptr(), out.len(), porcelain.into(), at, batch.as_mut_ptr(), batch.len())
+         };
+-        let Some(path) = path else { break };
+-        if let Some(s) = classify_name_status(code)
+-            && let Some(p) = path_from_git_bytes(path)
+-        {
+-            map.insert(p, s);
++        if next <= at {
++            return BTreeMap::new();
+         }
++        for record in batch[1..][..batch[0] as usize].chunks_exact(3) {
++            if let Some(path) = path_from_git_bytes(&out[record[0] as usize..record[1] as usize])
++                && let Some(status) = status_tag(record[2])
++            {
++                map.insert(path, status);
++            }
++        }
++        at = next;
+     }
+     map
+ }
+
++fn parse_porcelain_status(out: &[u8]) -> BTreeMap<PathBuf, Status> {
++    parse_records(out, true)
++}
++
++fn parse_name_status(out: &[u8]) -> BTreeMap<PathBuf, Status> {
++    parse_records(out, false)
++}
++
+ /// The context-smart default baseline: base branch on a feature branch / worktree
+ /// (AC-14), else HEAD on the base/default branch (AC-15).
+ pub fn default_baseline(resolved: &Resolved) -> Baseline {
+@@ -483,14 +473,11 @@ fn attr_source_supported() -> bool {
+ /// Probe: `git --attr-source=<empty-tree> --version`. Success means the flag is known; any
+ /// failure (unknown option, git missing) means omit it. `--version` needs no repository.
+ fn probe_attr_source() -> bool {
+-    Command::new("git")
+-        .arg(format!("--attr-source={EMPTY_TREE}"))
+-        .arg("--version")
+-        .stdout(Stdio::null())
+-        .stderr(Stdio::null())
+-        .status()
+-        .map(|s| s.success())
+-        .unwrap_or(false)
++    unsafe extern "C" {
++        fn viewer_attr_source(tree: *const u8, len: usize) -> u64;
++    }
++    // SAFETY: the tree identifier is immutable static storage.
++    unsafe { viewer_attr_source(EMPTY_TREE.as_ptr(), EMPTY_TREE.len()) == 1 }
+ }
+
+ /// Turn git's NUL-delimited config-key bytes into an OS argument without changing the driver
+@@ -508,28 +495,22 @@ fn os_string_from_git_bytes(bytes: Vec<u8>) -> Option<OsString> {
+
+ /// Extract every configured filter driver name from `git config --null --name-only` output.
+ /// A driver subsection may itself contain dots, so split at the final dot, not every dot.
+-fn configured_filter_driver_names(out: &[u8]) -> BTreeSet<Vec<u8>> {
++fn configured_filter_driver_names(out: &[u8]) -> Option<BTreeSet<Vec<u8>>> {
++    unsafe extern "C" {
++        fn viewer_filter_end(key: *const u8, len: usize) -> u64;
++    }
+     let mut drivers = BTreeSet::new();
+     for key in out.split(|byte| *byte == 0).filter(|key| !key.is_empty()) {
+-        let Some(prefix) = key.get(..7) else { continue };
+-        if !prefix.eq_ignore_ascii_case(b"filter.") {
+-            continue;
+-        }
+-        let Some(last_dot) = key.iter().rposition(|byte| *byte == b'.') else {
+-            continue;
+-        };
+-        if last_dot < 7 {
+-            continue;
+-        }
+-        let field = &key[last_dot + 1..];
+-        if [b"clean".as_slice(), b"smudge", b"process", b"required"]
+-            .iter()
+-            .any(|candidate| field.eq_ignore_ascii_case(candidate))
+-        {
+-            drivers.insert(key[7..last_dot].to_vec());
++        // SAFETY: key borrows the immutable config output for this call.
++        match unsafe { viewer_filter_end(key.as_ptr(), key.len()) } {
++            0 => return None,
++            1 => continue,
++            end => {
++                drivers.insert(key.get(7..end as usize)?.to_vec());
++            }
+         }
+     }
+-    drivers
++    Some(drivers)
+ }
+
+ /// How long the filter-name inventory may block. An included config path that never returns
+@@ -562,68 +543,32 @@ fn configured_filter_overrides_within(
+     repo_root: &Path,
+     timeout: Duration,
+ ) -> Result<Vec<OsString>, NoFilters> {
+-    // One deadline covers both the child's exit and the reader thread's hand-off.
+-    let deadline = Instant::now() + timeout;
+-    let mut child = base_git_command(repo_root)
+-        .args([
+-            "config",
+-            "--includes",
+-            "--null",
+-            "--name-only",
+-            "--get-regexp",
+-            r"^filter\.",
+-        ])
+-        .stdin(Stdio::null())
+-        .stdout(Stdio::piped())
+-        .stderr(Stdio::null())
+-        .spawn()
+-        .map_err(|_| NoFilters::Unusable)?;
+-    let Some(stdout) = child.stdout.take() else {
+-        let _ = crate::proc::terminate_and_reap(&mut child);
+-        return Err(NoFilters::Unusable);
++    unsafe extern "C" {
++        fn viewer_inventory(root: *const u8, len: usize, timeout: u64, dst: *mut u8, cap: usize) -> u64;
++    }
++    COMMANDS_BUILT.set(COMMANDS_BUILT.get() + 1);
++    let root = repo_root.as_os_str().as_encoded_bytes();
++    let mut buf = vec![0; MAX_FILTER_INVENTORY_BYTES as usize];
++    // SAFETY: the path and exclusive output allocation stay live throughout the call.
++    let result = unsafe {
++        viewer_inventory(root.as_ptr(), root.len(), timeout.as_nanos() as u64, buf.as_mut_ptr(), buf.len())
+     };
+-    let (sender, receiver) = mpsc::channel();
+-    std::thread::spawn(move || {
+-        let mut buf = Vec::new();
+-        let read = stdout
+-            .take(MAX_FILTER_INVENTORY_BYTES)
+-            .read_to_end(&mut buf)
+-            .ok()
+-            .map(|_| buf);
+-        let _ = sender.send(read);
+-    });
+-    // Read first, then wait: end of output means the child is exiting, so the wait is short. On
+-    // overrun the wait kills and reaps the child. Do not parse a partial listing.
+-    let read = receiver.recv_timeout(deadline.saturating_duration_since(Instant::now()));
+-    let status = crate::proc::wait_until(&mut child, deadline).ok_or(NoFilters::TimedOut)?;
+-    let stdout = read
+-        .map_err(|_| NoFilters::TimedOut)?
+-        .ok_or(NoFilters::Unusable)?;
+-    if stdout.len() as u64 >= MAX_FILTER_INVENTORY_BYTES {
+-        return Err(NoFilters::Unusable);
+-    }
+-    // `git config --get-regexp` returns 1 for no matches. Every other failure is unsafe to
+-    // interpret as "no filters": fail closed rather than running the requested repo query with
+-    // an incomplete inventory.
+-    let no_matches = status.code() == Some(1) && stdout.is_empty();
+-    if !(status.success() || no_matches) {
+-        return Err(NoFilters::Unusable);
+-    }
+-
+-    filter_overrides_from_config(&stdout).ok_or(NoFilters::Unusable)
++    match result {
++        0 => Err(NoFilters::Unusable),
++        1 => Err(NoFilters::TimedOut),
++        n => buf.get(..(n - 2) as usize)
++            .and_then(filter_overrides_from_config)
++            .ok_or(NoFilters::Unusable),
++    }
+ }
+
+ fn filter_overrides_from_config(output: &[u8]) -> Option<Vec<OsString>> {
+-    configured_filter_driver_names(output)
++    configured_filter_driver_names(output)?
+         .into_iter()
+         .flat_map(|driver| {
+             ["clean", "smudge", "process", "required"]
+                 .into_iter()
+                 .map(move |field| {
+-                    // Git splits `-c key=value` at the first equals sign.
+-                    if driver.contains(&b'=') {
+-                        return None;
+-                    }
+                     let mut arg = b"filter.".to_vec();
+                     arg.extend_from_slice(&driver);
+                     arg.push(b'.');
+@@ -782,6 +727,47 @@ fn git_command_with(
+     cmd
+ }
+
++struct GitSink<'a> {
++    cancelled: &'a dyn Fn() -> bool,
++    bytes: Vec<u8>,
++}
++
++#[unsafe(no_mangle)]
++unsafe extern "C" fn viewer_cancelled(context: *const GitSink<'_>) -> u64 {
++    // SAFETY: viewer_capture calls synchronously, with the original sink.
++    unsafe { ((*context).cancelled)().into() }
++}
++
++#[unsafe(no_mangle)]
++unsafe extern "C" fn viewer_append(context: *mut GitSink<'_>, data: *const u8, len: usize) {
++    // SAFETY: Blood borrows its read buffer for this call only. Copy before it is reused.
++    unsafe { (*context).bytes.extend_from_slice(std::slice::from_raw_parts(data, len)) }
++}
++
++fn capture_git(cmd: Command, cap: u64, cancelled: &dyn Fn() -> bool) -> Result<(bool, Vec<u8>), CaptureError> {
++    unsafe extern "C" {
++        fn viewer_capture(argv: *const u8, len: usize, cap: u64, context: usize) -> u64;
++    }
++    let mut argv = Vec::new();
++    for arg in cmd.get_args() {
++        let bytes = arg.as_encoded_bytes();
++        if bytes.contains(&0) {
++            return Err(CaptureError::NotStarted);
++        }
++        argv.extend_from_slice(bytes);
++        argv.push(0);
++    }
++    let mut sink = GitSink { cancelled, bytes: Vec::new() };
++    // SAFETY: argv and sink are disjoint. Blood only passes the opaque handle back
++    // to the synchronous callbacks above and never retains it across calls.
++    let code = unsafe { viewer_capture(argv.as_ptr(), argv.len(), cap, &raw mut sink as usize) };
++    match code {
++        1 => Err(CaptureError::GaveUp),
++        2 | 3 => Ok((code == 3, sink.bytes)),
++        _ => Err(CaptureError::NotStarted),
++    }
++}
++
+ /// Capture a git command's stdout (lossy) regardless of exit code, bounded to
+ /// [`MAX_DIFF_BYTES`]. `git diff` exits 1 under `--no-index` *because* it found differences,
+ /// so we cannot gate on success. `None` once `superseded` says the output is no longer wanted, with
+@@ -793,9 +779,9 @@ fn git_command_with(
+ /// writing to the now-unread pipe). The render layer still truncates the visible diff and
+ /// shows its notice; this bound is comfortably above that display cap, so it only limits the
+ /// transient buffer (and git's work), never what the user sees.
+-fn capture_diff(mut cmd: Command, superseded: &dyn Fn() -> bool) -> Option<String> {
+-    match crate::proc::capture(&mut cmd, MAX_DIFF_BYTES, superseded) {
+-        Ok(captured) => Some(String::from_utf8_lossy(&captured.stdout).into_owned()),
++fn capture_diff(cmd: Command, superseded: &dyn Fn() -> bool) -> Option<String> {
++    match capture_git(cmd, MAX_DIFF_BYTES, superseded) {
++        Ok((_, stdout)) => Some(String::from_utf8_lossy(&stdout).into_owned()),
+         Err(CaptureError::NotStarted) => Some(String::new()),
+         Err(CaptureError::GaveUp) => None,
+     }
+@@ -803,9 +789,8 @@ fn capture_diff(mut cmd: Command, superseded: &dyn Fn() -> bool) -> Option<Strin
+
+ /// Run a read-only `git` command, returning raw stdout bytes (for `-z` parsing).
+ /// `None` if git is missing or exits non-zero (degrade to a plain browser, AC-26).
+-fn run_bytes(repo_root: &Path, args: &[&str]) -> Option<Vec<u8>> {
+-    let out = git_command(repo_root, args).output().ok()?;
+-    out.status.success().then_some(out.stdout)
++pub(crate) fn run_bytes(repo_root: &Path, args: &[&str]) -> Option<Vec<u8>> {
++    run_bytes_unless(repo_root, args, &|| false)
+ }
+
+ /// [`run_bytes`] for a caller that may stop wanting the answer: `None` as well once `superseded` says
+@@ -818,9 +803,8 @@ fn run_bytes_unless(
+     if superseded() {
+         return None;
+     }
+-    let captured =
+-        crate::proc::capture(&mut git_command(repo_root, args), u64::MAX, superseded).ok()?;
+-    captured.success().then_some(captured.stdout)
++    let (success, stdout) = capture_git(git_command(repo_root, args), u64::MAX, superseded).ok()?;
++    success.then_some(stdout)
+ }
+
+ /// Git was not waited for, so nothing is known about the question. Unlike a git that fails, which is
+@@ -838,13 +822,10 @@ fn ask(
+     if give_up() {
+         return Err(NoAnswer);
+     }
+-    let mut command = timely_git_command(repo_root, args)?;
+-    if args.first() == Some(&"diff") {
+-        let out = command.output().ok();
+-        return Ok(out.filter(|out| out.status.success()).map(|out| out.stdout));
+-    }
+-    match crate::proc::capture(&mut command, u64::MAX, give_up) {
+-        Ok(captured) => Ok(captured.success().then_some(captured.stdout)),
++    let command = timely_git_command(repo_root, args)?;
++    let cancel = if args.first() == Some(&"diff") { &|| false } else { give_up };
++    match capture_git(command, u64::MAX, cancel) {
++        Ok((success, stdout)) => Ok(success.then_some(stdout)),
+         Err(crate::proc::CaptureError::NotStarted) => Ok(None),
+         Err(crate::proc::CaptureError::GaveUp) => Err(NoAnswer),
+     }
+@@ -932,8 +913,8 @@ fn is_untracked(repo_root: &Path, path: &Path, superseded: &dyn Fn() -> bool) ->
+     }
+     let mut cmd = git_command(repo_root, &["ls-files", "--error-unmatch", "--"]);
+     cmd.arg(path);
+-    let tracked = match crate::proc::capture(&mut cmd, u64::MAX, superseded) {
+-        Ok(captured) => captured.success(),
++    let tracked = match capture_git(cmd, u64::MAX, superseded) {
++        Ok((success, _)) => success,
+         Err(CaptureError::NotStarted) => false,
+         Err(CaptureError::GaveUp) => return None,
+     };
+@@ -981,30 +962,21 @@ fn base_fork_point(run: Run, hint: Option<&str>) -> Option<String> {
+     run(&["merge-base", &base, "HEAD"]).map(trimmed)
+ }
+
+-/// Map a 2-char porcelain code to one of the four tree statuses (AC-7).
+-/// Precedence: untracked, then deleted, then added, then any other change → modified.
++#[cfg(test)]
++unsafe extern "C" {
++    fn viewer_classify(bytes: *const u8, len: usize, porcelain: u64) -> u64;
++}
++
++#[cfg(test)]
+ fn classify(code: &str) -> Option<Status> {
+-    if code == "??" {
+-        Some(Status::Untracked)
+-    } else if code.contains('D') {
+-        Some(Status::Deleted)
+-    } else if code.contains('A') {
+-        Some(Status::Added)
+-    } else if code.trim().is_empty() {
+-        None // unmodified / ignored
+-    } else {
+-        Some(Status::Modified) // M, R, C, T, …
+-    }
++    // SAFETY: the input is borrowed for the duration of the call.
++    status_tag(unsafe { viewer_classify(code.as_ptr(), code.len(), 1) })
+ }
+
+-/// Map a `git diff --name-status` code letter to a tree status.
++#[cfg(test)]
+ fn classify_name_status(code: &str) -> Option<Status> {
+-    match code.chars().next() {
+-        Some('A') => Some(Status::Added),
+-        Some('D') => Some(Status::Deleted),
+-        Some('M' | 'T' | 'R' | 'C') => Some(Status::Modified),
+-        _ => None,
+-    }
++    // SAFETY: the input is borrowed for the duration of the call.
++    status_tag(unsafe { viewer_classify(code.as_ptr(), code.len(), 0) })
+ }
+
+ #[cfg(test)]
+@@ -1201,7 +1173,8 @@ mod tests {
+         let names = configured_filter_driver_names(
+             b"filter.simple.clean\0filter.with.dots.process\0filter.Case.smudge\0\
+               filter.required-only.required\0diff.not-a-filter.command\0filter.no-command.delay\0",
+-        );
++        )
++        .unwrap();
+         assert_eq!(
+             names,
+             BTreeSet::from([
+--- a/src/root.rs
++++ b/src/root.rs
+@@ -110,13 +110,9 @@ fn gitfile_target(dir: &Path, gitfile: &Path) -> Option<PathBuf> {
+ /// 2.39.x) omits the flag so root resolution still sees a real repo instead of degrading to a
+ /// plain browser (#160).
+ fn git_output(dir: &Path, args: &[&str]) -> Option<String> {
+-    let out = crate::git::git_command(dir, args).output().ok()?;
+-    if out.status.success() {
+-        let stdout = String::from_utf8_lossy(&out.stdout);
+-        Some(stdout.strip_suffix('\n').unwrap_or(&stdout).to_string())
+-    } else {
+-        None
+-    }
++    let out = crate::git::run_bytes(dir, args)?;
++    let stdout = String::from_utf8_lossy(&out);
++    Some(stdout.strip_suffix('\n').unwrap_or(&stdout).to_string())
+ }
+
+ /// What git says about the repository containing a directory, exactly as printed.
+--- a/src/worktree.rs
++++ b/src/worktree.rs
+@@ -8,7 +8,7 @@
+ //! [`agent_active`] resolves the pre-selected worktree when a herdr agent is running (AC-3,
+ //! AC-4, AC-15).
+
+-use crate::git::git_command;
++use crate::git::run_bytes;
+ use serde::Deserialize;
+ use std::collections::HashSet;
+ use std::path::{Path, PathBuf};
+@@ -45,13 +45,11 @@ pub fn list(repo_root: &Path, current_root: &Path) -> Vec<Worktree> {
+         .canonicalize()
+         .unwrap_or_else(|_| current_root.to_path_buf());
+
+-    let out = git_command(repo_root, &["worktree", "list", "--porcelain", "-z"])
+-        .output()
+-        .ok();
++    let out = run_bytes(repo_root, &["worktree", "list", "--porcelain", "-z"]);
+
+     match out {
+-        Some(o) if o.status.success() => {
+-            let mut wts = parse_porcelain(&o.stdout, &canonical_current);
++        Some(stdout) => {
++            let mut wts = parse_porcelain(&stdout, &canonical_current);
+             // `parse_porcelain` flags `is_current` by comparing git's RAW emitted path against
+             // `canonical_current`. git can emit a path that differs textually from the canonical
+             // current root (a symlinked worktree dir; macOS `/tmp` vs `/private/tmp`), which

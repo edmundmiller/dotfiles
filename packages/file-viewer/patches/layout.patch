@@ -1,0 +1,189 @@
+--- a/src/preview_layout.rs
++++ b/src/preview_layout.rs
+@@ -4,7 +4,7 @@
+ //! deliberately left to the Presenter because they depend on the displayed content.
+
+ use crate::config::TreePosition;
+-use ratatui::layout::{Constraint, Layout, Rect};
++use ratatui::layout::Rect;
+
+ /// Inputs to the responsive, structural layout policy.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+@@ -74,139 +74,53 @@ pub struct PreviewLayout {
+     pub pinned_hidden_for_space: bool,
+ }
+
+-/// The existing fixed no-pin breakpoint. A pinned layout uses the structural preview floor below.
+-const NARROW_SPLIT: u16 = 80;
+-const PREVIEW_INTERIOR_FLOOR: u16 = 40;
+-const PREVIEW_BORDER_COLUMNS: u16 = 2;
++unsafe extern "C" {
++    safe fn viewer_min_tree_pct(width: u64, minimum: u64) -> u64;
++    fn viewer_layout(
++        width: u64, height: u64, prompt: u64, status: u64, pinned: u64, narrow_tree: u64,
++        hidden: u64, pin_pct: u64, tree_pct: u64, right: u64, cap: u64, manual: u64,
++        minimum: u64, sizes: *mut u64, slots: usize,
++    ) -> u64;
++}
+
+-/// The smallest tree percentage that can provide the configured minimum number of tree columns.
+-/// Re-exported by `presenter` for its existing controller callers.
+ pub fn min_tree_split_pct(pane_width: u16) -> u16 {
+-    if pane_width == 0 {
+-        return crate::config::MIN_TREE_MAX_COLS;
+-    }
+-    let pct = (crate::config::MIN_TREE_MAX_COLS as u32 * 100).div_ceil(pane_width as u32) as u16;
+-    pct.clamp(1, 40)
++    viewer_min_tree_pct(pane_width.into(), crate::config::MIN_TREE_MAX_COLS.into()) as u16
+ }
+
+-/// Carve every structural region from `input.area`, saturating safely for tiny frames.
+ pub fn layout(input: LayoutInput) -> PreviewLayout {
+-    let (body, remote_status, prompt) =
+-        carve_chrome(input.area, input.has_prompt, input.has_remote_status);
+-    let mut result = PreviewLayout {
+-        body,
+-        prompt,
+-        remote_status,
+-        ..PreviewLayout::default()
+-    };
+-    if body.width == 0 || body.height == 0 {
+-        return result;
+-    }
+-
+-    if !input.has_pin {
+-        carve_unpinned(&mut result, input);
+-        return result;
+-    }
+-    let (tree, preview_area, tree_divider) = if input.tree_hidden {
+-        (None, body, None)
+-    } else {
+-        let (tree, preview, divider) = tree_and_preview(body, input);
+-        (Some(tree), preview, Some(divider))
+-    };
+-    let ratio = input.preview_split_pct.clamp(20, 80);
+-    // The session ratio continues to name the pinned share, now measured from the right edge.
+-    let previews = Layout::horizontal([
+-        Constraint::Percentage(100 - ratio),
+-        Constraint::Percentage(ratio),
+-    ])
+-    .split(preview_area);
+-
+-    if preview_is_wide_enough(previews[0]) && preview_is_wide_enough(previews[1]) {
+-        result.tree = tree;
+-        result.active = Some(previews[0]);
+-        result.pinned = Some(previews[1]);
+-        result.tree_divider = tree_divider.map(|x| divider_region(body, x));
+-        result.preview_divider = Some(divider_region(body, previews[1].x));
+-    } else {
+-        // A hidden pin must never reflow or collapse the existing tree/active geometry. Reuse the
+-        // no-pin carve exactly, including its established 80-column fallback behaviour.
+-        carve_unpinned(&mut result, input);
+-        result.pinned_hidden_for_space = true;
+-    }
+-    result
+-}
+-
+-fn carve_chrome(
+-    area: Rect,
+-    has_prompt: bool,
+-    has_remote_status: bool,
+-) -> (Rect, Option<Rect>, Option<Rect>) {
+-    let (above_prompt, prompt) = if has_prompt && area.height >= 2 {
+-        let parts = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).split(area);
+-        (parts[0], Some(parts[1]))
+-    } else {
+-        (area, None)
+-    };
+-    if !has_remote_status || above_prompt.height < 2 {
+-        return (above_prompt, None, prompt);
+-    }
+-    let parts = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).split(above_prompt);
+-    (parts[0], Some(parts[1]), prompt)
+-}
+-
+-fn carve_unpinned(result: &mut PreviewLayout, input: LayoutInput) {
+-    if input.tree_hidden {
+-        result.active = Some(result.body);
+-        return;
+-    }
+-    if result.body.width < NARROW_SPLIT {
+-        if input.narrow_shows_tree {
+-            result.tree = Some(result.body);
+-        } else {
+-            result.active = Some(result.body);
+-        }
+-        return;
+-    }
+-    let (tree, active, divider) = tree_and_preview(result.body, input);
+-    result.tree = Some(tree);
+-    result.active = Some(active);
+-    result.tree_divider = Some(divider_region(result.body, divider));
+-}
+-
+-fn tree_and_preview(area: Rect, input: LayoutInput) -> (Rect, Rect, u16) {
+-    let tree_pct = input
+-        .tree_split_pct
+-        .clamp(min_tree_split_pct(area.width), 90);
+-    let pct_cols = (area.width as u32 * tree_pct as u32 / 100) as u16;
+-    let cap_bites = !input.tree_split_manual && pct_cols > input.tree_max_cols;
+-    let (tree_constraint, preview_constraint) = if cap_bites {
+-        (Constraint::Length(input.tree_max_cols), Constraint::Min(0))
+-    } else {
+-        (
+-            Constraint::Percentage(tree_pct),
+-            Constraint::Percentage(100 - tree_pct),
++    let area = input.area;
++    let right = input.tree_position == TreePosition::Right;
++    let mut sizes = [0u64; 7];
++    // SAFETY: Blood receives only scalars and an exclusive stack array for this call.
++    let ok = unsafe {
++        viewer_layout(
++            area.width.into(), area.height.into(), input.has_prompt.into(),
++            input.has_remote_status.into(), input.has_pin.into(), input.narrow_shows_tree.into(),
++            input.tree_hidden.into(), input.preview_split_pct.into(), input.tree_split_pct.into(),
++            right.into(), input.tree_max_cols.into(), input.tree_split_manual.into(),
++            crate::config::MIN_TREE_MAX_COLS.into(), sizes.as_mut_ptr(), sizes.len(),
+         )
+     };
+-    let columns = match input.tree_position {
+-        TreePosition::Left => Layout::horizontal([tree_constraint, preview_constraint]).split(area),
+-        TreePosition::Right => {
+-            Layout::horizontal([preview_constraint, tree_constraint]).split(area)
+-        }
+-    };
+-    match input.tree_position {
+-        TreePosition::Left => (columns[0], columns[1], columns[1].x),
+-        TreePosition::Right => (columns[1], columns[0], columns[1].x),
++    assert_eq!(ok, 1, "preview layout failed");
++    let [height, status, prompt, tree, active, pin, hidden] = sizes.map(|size| size as u16);
++    let body = Rect { height, ..area };
++    let pane = |x, width| Rect { x, width, ..body };
++    let line = |y| Rect { y, height: 1, ..area };
++    let tree_x = if right { body.right().saturating_sub(tree) } else { body.x };
++    let active_x = if right { body.x } else { body.x.saturating_add(tree) };
++    let pin_x = active_x.saturating_add(active);
++    PreviewLayout {
++        body,
++        prompt: (prompt != 0).then(|| line(body.bottom().saturating_add(status))),
++        remote_status: (status != 0).then(|| line(body.bottom())),
++        tree: (tree != 0).then(|| pane(tree_x, tree)),
++        active: (active != 0).then(|| pane(active_x, active)),
++        pinned: (pin != 0).then(|| pane(pin_x, pin)),
++        tree_divider: (tree != 0 && active != 0).then(|| pane(tree_x.max(active_x), 1)),
++        preview_divider: (pin != 0).then(|| pane(pin_x, 1)),
++        pinned_hidden_for_space: hidden != 0,
+     }
+ }
+-
+-fn preview_is_wide_enough(area: Rect) -> bool {
+-    area.width.saturating_sub(PREVIEW_BORDER_COLUMNS) >= PREVIEW_INTERIOR_FLOOR
+-}
+-
+-fn divider_region(body: Rect, x: u16) -> Rect {
+-    Rect::new(x, body.y, 1, body.height)
+-}
+-
+ #[cfg(test)]
+ mod tests {
+     use super::*;

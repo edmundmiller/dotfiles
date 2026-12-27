@@ -1,0 +1,145 @@
+namespace viewer
+
+@derive(std.Json)
+struct Block { block_id: str = "", flavor: str = "", placement: str = "placed" }
+@derive(std.Json)
+struct Foreground { cwd: str = "" }
+@derive(std.Json)
+struct ProcessInfo { foreground: Option<Foreground> }
+@derive(std.Json)
+struct Blocks { blocks: Vec<Block> = [] }
+@derive(std.Json)
+struct Record { state: str = "" }
+@derive(std.Json)
+struct Programs { records: Vec<Record> = [] }
+@derive(std.Json)
+struct Location { pwd: str }
+
+struct Tree { path: str, branch: str, badge: str = "", workspace: str = "" }
+
+@derive(std.Json)
+struct Workspace { path: Option<str>, open_workspace_id: Option<str> }
+@derive(std.Json)
+struct Agent { workspace_id: Option<str>, agent: Option<str>, agent_status: Option<str> }
+@derive(std.Json)
+struct Overlay { worktrees: Vec<Workspace> = [], agents: Vec<Agent> = [] }
+@derive(std.Json)
+struct Response { result: Overlay }
+
+fn herdr_list(kind: str) -> Option<Overlay> needs { std.sys.Env, std.sys.Process } {
+    let cmd = std.sys.command(std.sys.Env.var_non_empty("HERDR_BIN_PATH") ?? "herdr")
+    cmd.timeout_ns = 750_000_000
+    std.sys.arg(mut cmd, kind)
+    std.sys.arg(mut cmd, "list")
+    let output = std.sys.Process.run_status(cmd) ?? return .None
+    if !(output.status is .Code { code: 0 }) { return .None }
+    let response = std.json.decode_bytes<Response>(output.stdout) ?? return .None
+    .Some(response.result)
+}
+
+fn host() -> u64 needs { std.sys.Env } {
+    let herdr = env("HERDR_ENV") == "1" || !env("HERDR_PLUGIN_CONFIG_DIR").is_empty() ||
+        !env("HERDR_PLUGIN_CONTEXT_JSON").is_empty() || !env("HERDR_PANE_ID").is_empty()
+    viewer_host(if herdr { 1 } else { 0 }, if env("REX_SESSION").is_empty() && env("REX_BLOCK").is_empty() { 0 } else { 1 })
+}
+
+fn zoom(on: bool) needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let flag = if on { "--on" } else { "--off" }
+    if host() == 2 { let _ = rex_call(["zoom", flag]) }
+    else if host() == 1 {
+        let cmd = std.sys.command(std.sys.Env.var_non_empty("HERDR_BIN_PATH") ?? "herdr")
+        cmd.timeout_ns = 5_000_000_000
+        for arg in ["pane", "zoom", "--current", flag] { std.sys.arg(mut cmd, arg) }
+        let _ = try std.sys.Process.run_status(cmd)
+    }
+}
+
+fn block_info(id: str, session: str, method: str, timer: std.time.Timer) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Clock } {
+    let elapsed = timer.elapsed_ns()
+    if elapsed >= 1_500_000_000 { return "" }
+    let args: Vec<str> = ["block", "call", "-b", id.clone()]
+    if is_flag_safe(session) { args.push("-s"); args.push(session.clone()) }
+    args.push(method.clone())
+    rex_with_timeout(args, 1_500_000_000 - elapsed) ?? ""
+}
+
+fn local_path(url: str) -> str {
+    let rest = std.text.strip_prefix(url, "file://") ?? return url.clone()
+    let split = std.text.split_once(rest, "/") ?? return ""
+    let path = "/${split.after}"
+    let bytes = std.bytes.Bytes.zeroed(path.len())
+    let out = bytes.slice_mut(0, path.len())
+    let count = viewer_decode(path, mut out)
+    bytes.to_str_range(0, count) ?? ""
+}
+
+fn worktrees(root: str) -> Vec<Tree> needs { std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let rows: Vec<Tree> = []
+    let raw = git_query(root, ["worktree", "list", "--porcelain", "-z"], 3_000_000_000) ?? return rows
+    for group in std.text.split(raw, "\x00\x00") {
+        let path = ""
+        let branch = "detached"
+        for line in std.text.split(group, "\x00") {
+            if line.starts_with("worktree ") { path = line[9..line.len()].clone() }
+            if line.starts_with("branch refs/heads/") { branch = line[18..line.len()].clone() }
+        }
+        if !path.is_empty() { rows.push(Tree { path: path, branch: branch }) }
+    }
+    let session = env("REX_SESSION")
+    if host() == 1 {
+        let trees = herdr_list("worktree") ?? return rows
+        let agents = herdr_list("agent") ?? return rows
+        for tree in trees.worktrees {
+            let workspace = tree.open_workspace_id ?? continue
+            if workspace.is_empty() { continue }
+            let path = canonical(tree.path ?? continue) ?? continue
+            for i in 0..rows.len() {
+                if rows[i].path != path { continue }
+                for agent in agents.agents {
+                    if agent.agent.is_none() || (agent.workspace_id ?? "") != workspace { continue }
+                    rows[i].workspace = workspace.clone()
+                    rows[i].badge = (agent.agent_status ?? "unknown").clone()
+                }
+            }
+        }
+        return rows
+    }
+    if host() != 2 { return rows }
+    let timer = std.time.Timer.start()
+    let args: Vec<str> = ["block", "ls", "--json"]
+    if is_flag_safe(session) { args.push("-s"); args.push(session.clone()) }
+    let list = rex_with_timeout(args, 1_500_000_000) ?? return rows
+    let blocks = std.json.decode_bytes<Blocks>(list) ?? return rows
+    let count = 0u64
+    for block in blocks.blocks {
+        if count >= 32 || timer.elapsed_ns() >= 1_500_000_000 { break }
+        let id = block.block_id.clone()
+        if block.placement != "placed" || block.flavor != "com.superlogical.terminal.shell" { continue }
+        count += 1
+        if id == env("REX_BLOCK") || !is_flag_safe(id) { continue }
+        let status = block_info(id, session, "program_status", timer)
+        let programs = std.json.decode_bytes<Programs>(status) ?? continue
+        let badge = ""
+        for record in programs.records {
+            if record.state.is_empty() { continue }
+            let state = if viewer_priority(record.state) == 0 { "idle" } else { record.state.clone() }
+            if viewer_priority(state) > viewer_priority(badge) { badge = state.clone() }
+        }
+        if badge.is_empty() { continue }
+        let process = block_info(id, session, "process", timer)
+        let path = ""
+        if (try std.json.decode_bytes<ProcessInfo>(process)).ok() is Option.Some(info) {
+            if info.foreground is Option.Some(fg) { path = fg.cwd.clone() }
+        }
+        if path.is_empty() {
+            let location = std.json.decode_bytes<Location>(block_info(id, session, "pwd", timer)) ?? continue
+            path = local_path(location.pwd)
+        }
+        let cwd = resolve_root(path) ?? continue
+        for i in 0..rows.len() {
+            if rows[i].path != cwd { continue }
+            if viewer_priority(badge) > viewer_priority(rows[i].badge) { rows[i].badge = badge.clone() }
+        }
+    }
+    rows
+}

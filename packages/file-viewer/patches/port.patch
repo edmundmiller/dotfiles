@@ -1,0 +1,617 @@
+diff --git a/src/launch.rs b/src/launch.rs
+index 3a0be1c..fc997be 100644
+--- a/src/launch.rs
++++ b/src/launch.rs
+@@ -1,181 +1,57 @@
+-//! Launcher decision — the "launch-or-focus-or-toggle" logic behind
+-//! `scripts/open-file-viewer.sh`, kept in Rust (not inline shell) so it is hermetically
+-//! testable and so pane ids extracted from the host's `pane list` JSON are validated before
+-//! they reach an argv (option-injection guard).
+-
+-use serde::Deserialize;
++//! Launcher decisions use the host's pane list and an optional lazy root resolver.
+ use std::path::{Path, PathBuf};
+
+-#[derive(Deserialize)]
+-struct PaneList {
+-    result: PaneListResult,
+-}
+-#[derive(Deserialize)]
+-struct PaneListResult {
+-    #[serde(default)]
+-    panes: Vec<Pane>,
++struct Roots<'a> {
++    resolve: &'a dyn Fn(&Path) -> Option<PathBuf>,
++    focused: Option<PathBuf>,
+ }
+-#[derive(Deserialize)]
+-struct Pane {
+-    pane_id: Option<String>,
+-    label: Option<String>,
+-    #[serde(default)]
+-    focused: bool,
+-    tab_id: Option<String>,
+-    /// The pane process's live working directory. A viewer keeps its cwd on its tree root
+-    /// (`app::follow_root`), so for a `"Files"` pane this names the root it is showing.
+-    cwd: Option<String>,
++
++// SAFETY: Blood calls these synchronously with the exclusive Roots token passed
++// by decide and a UTF-8 path borrowed from the decoded pane list.
++#[unsafe(no_mangle)]
++unsafe extern "C" fn viewer_focused_root(token: u64, bytes: *const u8, len: usize) -> u64 {
++    let roots = unsafe { &mut *(token as *mut Roots<'_>) };
++    let path = unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(bytes, len)) };
++    roots.focused = (roots.resolve)(Path::new(path));
++    roots.focused.is_some() as u64
+ }
+
+-/// Decide the launcher action from a herdr `pane list` JSON, returning one line: `OPEN`,
+-/// `FOCUS <pane_id>`, or `CLOSE <pane_id>`.
+-///
+-/// - Unparseable JSON, or **no focused pane** (we cannot know which tab is current) → `OPEN`:
+-///   the safe default is to spawn a fresh viewer, never to act on a pane in an unknown tab.
+-/// - A `"Files"` pane **in the focused pane's tab**: `CLOSE` it when it *is* the focused pane
+-///   ("toggle off"), otherwise `FOCUS` it. A Files pane in any other tab is ignored.
+-/// - A pane id that is not flag-safe is never emitted (→ `OPEN`), so a host-supplied id can
+-///   never option-inject when the launcher passes it to `herdr pane zoom|close`.
+-pub fn launch_decision(pane_list_json: &str) -> String {
+-    let Ok(list) = serde_json::from_str::<PaneList>(pane_list_json) else {
+-        return "OPEN".to_string();
+-    };
+-    let panes = &list.result.panes;
+-    // No focused pane → we cannot tell which tab is current, so open a fresh viewer rather
+-    // than risk focusing/closing a Files pane in some other tab.
+-    let Some(focused) = panes.iter().find(|p| p.focused) else {
+-        return "OPEN".to_string();
+-    };
+-    let tab = focused.tab_id.as_deref();
+-    let files = panes
+-        .iter()
+-        .find(|p| p.label.as_deref() == Some("Files") && p.tab_id.as_deref() == tab);
+-    let Some(files) = files else {
+-        return "OPEN".to_string();
+-    };
+-    // Never emit a pane id that could option-inject `herdr pane zoom|close <id>`.
+-    let Some(id) = files.pane_id.as_deref().filter(|id| is_flag_safe(id)) else {
+-        return "OPEN".to_string();
+-    };
+-    if Some(id) == focused.pane_id.as_deref() {
+-        format!("CLOSE {id}")
+-    } else {
+-        format!("FOCUS {id}")
+-    }
++#[unsafe(no_mangle)]
++unsafe extern "C" fn viewer_matches_root(token: u64, bytes: *const u8, len: usize) -> u64 {
++    let roots = unsafe { &*(token as *const Roots<'_>) };
++    let path = unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(bytes, len)) };
++    ((roots.resolve)(Path::new(path)) == roots.focused) as u64
+ }
+
+-/// Decide the launcher action for the **tab** variant (`scripts/open-file-viewer-tab.sh`),
+-/// returning one line: `OPEN`, `SWITCHTAB <tab_id>`, `FOCUS <pane_id>`, or `CLOSE <pane_id>`.
+-///
+-/// Like [`launch_decision`] but tab-scoped: a `"Files"` pane in *another tab of the same
+-/// workspace* is **switched to** (`herdr tab focus <tab_id>`) rather than duplicated — the
+-/// idempotency that makes a single keystroke reach the one viewer in this workspace.
+-///
+-/// **Root-aware.** `resolve_root` maps a pane cwd to its tree root (worktree top level, else the
+-/// directory itself), canonicalized so both sides compare equal. Only a viewer showing the
+-/// **focused pane's root** is switched to, so a viewer opened elsewhere by the root picker
+-/// (`--pick-root`) is not mistaken for this repo's viewer. When the focused pane's root cannot be
+-/// resolved (no `cwd` reported, or a path that no longer exists) the decision stays root-agnostic,
+-/// as it was before roots were tracked.
+-///
+-/// - Unparseable JSON, or no focused pane (current tab unknown) → `OPEN`.
+-/// - A `"Files"` pane in the **focused** tab: `CLOSE` it when it *is* the focused pane (toggle
+-///   off — herdr auto-closes the emptied tab), otherwise `FOCUS` it in place. This is the toggle,
+-///   so it is deliberately not root-scoped: a viewer tab holds only that viewer.
+-/// - Else a `"Files"` pane **showing the focused root** in **another tab of the focused pane's
+-///   workspace**: `SWITCHTAB` to it. A viewer there showing some other root does not count.
+-/// - Else `OPEN`. In particular a viewer that lives only in a **different workspace** is left
+-///   alone and a fresh viewer is opened here — switching to it would yank the user across
+-///   workspaces (the launcher is meant to reach *this* workspace's viewer, not teleport away).
+-/// - A pane/tab id that is not flag-safe is never emitted (→ `OPEN`), so a host-supplied id can
+-///   never option-inject when the launcher passes it to `herdr pane`/`herdr tab`.
+-pub fn launch_decision_tab(
+-    pane_list_json: &str,
+-    resolve_root: impl Fn(&Path) -> Option<PathBuf>,
+-) -> String {
+-    let Ok(list) = serde_json::from_str::<PaneList>(pane_list_json) else {
+-        return "OPEN".to_string();
+-    };
+-    let panes = &list.result.panes;
+-    let Some(focused) = panes.iter().find(|p| p.focused) else {
+-        return "OPEN".to_string();
+-    };
+-    let is_viewer = |p: &&Pane| p.label.as_deref() == Some("Files");
+-    let root_of = |p: &Pane| {
+-        p.cwd
+-            .as_deref()
+-            .filter(|c| !c.is_empty())
+-            .and_then(|c| resolve_root(Path::new(c)))
+-    };
+-
+-    // Prefer a viewer in the focused tab (toggle/focus in place) over one elsewhere.
+-    if let Some(here) = panes
+-        .iter()
+-        .find(|p| is_viewer(p) && p.tab_id.as_deref() == focused.tab_id.as_deref())
+-    {
+-        let Some(id) = here.pane_id.as_deref().filter(|id| is_flag_safe(id)) else {
+-            return "OPEN".to_string();
+-        };
+-        return if Some(id) == focused.pane_id.as_deref() {
+-            format!("CLOSE {id}")
+-        } else {
+-            format!("FOCUS {id}")
+-        };
+-    }
+-
+-    // Otherwise switch to a viewer living in another tab OF THE SAME WORKSPACE, by its
+-    // (validated) tab id. A viewer in a different workspace is deliberately ignored: switching
+-    // to it would pull the user out of their current workspace, so we OPEN a fresh viewer here
+-    // instead. If the focused pane's workspace is unknown, we can't scope safely → OPEN.
+-    let focused_ws = workspace_of(focused);
+-    let mut candidates = panes
+-        .iter()
+-        .filter(|p| focused_ws.is_some() && is_viewer(p) && workspace_of(p) == focused_ws)
+-        .peekable();
+-    // Resolving a root asks git, and delays the keypress. With no viewer to compare against (every
+-    // first summon in a workspace) the answer cannot matter.
+-    if candidates.peek().is_none() {
+-        return "OPEN".to_string();
+-    }
+-    let focused_root = root_of(focused);
+-    let shows_focused_root = |p: &Pane| match &focused_root {
+-        Some(want) => root_of(p).as_ref() == Some(want),
+-        None => true,
+-    };
+-    if let Some(elsewhere) = candidates.find(|p| shows_focused_root(p))
+-        && let Some(tab) = elsewhere.tab_id.as_deref().filter(|t| is_flag_safe(t))
+-    {
+-        return format!("SWITCHTAB {tab}");
+-    }
+-    "OPEN".to_string()
++fn decide(json: &str, roots: Option<&mut Roots<'_>>) -> String {
++    unsafe extern "C" {
++        fn viewer_launch(src: *const u8, len: usize, token: u64, dst: *mut u8, cap: usize) -> usize;
++    }
++    let token = roots.map_or(0, |r| r as *mut _ as u64);
++    let mut action = vec![0; json.len() + 10];
++    // SAFETY: disjoint live buffers; the longest result adds "SWITCHTAB " to an input id.
++    let len = unsafe { viewer_launch(json.as_ptr(), json.len(), token, action.as_mut_ptr(), action.len()) };
++    if len == 0 { return "OPEN".into(); }
++    action.truncate(len);
++    String::from_utf8(action).expect("ASCII action and validated id")
+ }
+
+-/// The workspace a pane belongs to, taken from the prefix of the id we actually act on — its
+-/// `tab_id` (what `SWITCHTAB` emits), falling back to its `pane_id`. herdr ids are `workspace:…`
+-/// tokens (e.g. `w19:tB`), so the segment before the first `:` is the workspace. Deriving the
+-/// scope from the acted-upon id — rather than the separate `workspace_id` field, which a
+-/// malformed `pane list` could set to a value that disagrees with the tab we would switch to —
+-/// keeps the scope check and the emitted target self-consistent: we compare and switch on the
+-/// same id. `None` when the id carries no `workspace:` prefix (an unqualified id is treated as
+-/// unknown, never as a bare workspace), so the caller degrades to `OPEN` rather than guess.
+-fn workspace_of(p: &Pane) -> Option<&str> {
+-    p.tab_id
+-        .as_deref()
+-        .and_then(|t| t.split_once(':'))
+-        .or_else(|| p.pane_id.as_deref().and_then(|t| t.split_once(':')))
+-        .map(|(ws, _)| ws)
+-        .filter(|w| !w.is_empty())
++pub fn launch_decision(json: &str) -> String {
++    decide(json, None)
+ }
+
++pub fn launch_decision_tab(json: &str, resolve: impl Fn(&Path) -> Option<PathBuf>) -> String {
++    decide(json, Some(&mut Roots { resolve: &resolve, focused: None }))
++}
+ /// A pane id is safe to place in an argv iff it is a non-empty token of `[A-Za-z0-9_:.-]` that
+ /// does not start with `-` (which would option-inject). `:` and `.` are allowed because herdr
+ /// pane ids are `workspace:pane` tokens (e.g. `wE:pD`).
+ pub(crate) fn is_flag_safe(id: &str) -> bool {
+-    !id.is_empty()
+-        && !id.starts_with('-')
+-        && id
+-            .chars()
+-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':' | '.'))
++    unsafe extern "C" {
++        fn viewer_safe_id(bytes: *const u8, len: usize) -> u64;
++    }
++    // SAFETY: the borrowed input remains immutable throughout the call.
++    unsafe { viewer_safe_id(id.as_ptr(), id.len()) == 1 }
+ }
+
+ #[cfg(test)]
+diff --git a/src/open_target.rs b/src/open_target.rs
+index 718198d..bd6a10d 100644
+--- a/src/open_target.rs
++++ b/src/open_target.rs
+@@ -86,145 +86,52 @@ where
+     S: AsRef<str>,
+ {
+     let raw: Vec<String> = args.into_iter().map(|s| s.as_ref().to_string()).collect();
+-    if raw.first().map(String::as_str) == Some("setup")
+-        && raw.get(1).map(String::as_str) == Some("rex")
+-    {
+-        return CliAction::SetupRex(parse_setup_rex_args(&raw[2..]));
+-    }
+-
+-    let mut open_flag: Option<String> = None;
+-    let mut launch_tab = false;
+-    let mut launch = false;
+-    let mut print_direction = false;
+-    let mut print_root: Option<Option<PathBuf>> = None;
+-    let mut pick_root = false;
+-    let mut iter = raw.iter().peekable();
+-    while let Some(arg) = iter.next() {
+-        let arg = arg.as_str();
+-        match arg {
+-            "--launch-decision" => {
+-                launch = true;
+-                launch_tab = false;
+-            }
+-            "--launch-decision-tab" => {
+-                launch = true;
+-                launch_tab = true;
+-            }
+-            "--open-direction" => {
+-                print_direction = true;
+-            }
+-            "--print-root" => {
+-                if let Some(dir) = iter.peek().filter(|s| !s.is_empty()) {
+-                    print_root = Some(Some(PathBuf::from(dir.as_str())));
+-                    iter.next();
+-                } else {
+-                    print_root = Some(None);
+-                }
+-            }
+-            a if let Some(v) = a.strip_prefix("--print-root=") => {
+-                print_root = Some((!v.is_empty()).then(|| PathBuf::from(v)));
+-            }
+-            "--pick-root" => {
+-                pick_root = true;
+-            }
+-            "--open" => {
+-                let take = iter
+-                    .peek()
+-                    .map(|s| !s.is_empty() && !s.starts_with('-'))
+-                    .unwrap_or(false);
+-                if take {
+-                    open_flag = Some(iter.next().unwrap().clone());
+-                }
+-                // else: bare `--open` or `--open -something` → no open target
+-            }
+-            a if let Some(v) = a.strip_prefix("--open=")
+-                && !v.is_empty() =>
+-            {
+-                open_flag = Some(v.to_string());
+-            }
+-            _ => {
+-                // Unknown: ignore (degrade-don't-die).
+-            }
+-        }
+-    }
+-    if launch {
+-        if launch_tab {
+-            CliAction::LaunchDecisionTab
+-        } else {
+-            CliAction::LaunchDecision
+-        }
+-    } else if print_direction {
+-        CliAction::PrintOpenDirection
+-    } else if let Some(dir) = print_root {
+-        CliAction::PrintRoot(dir)
+-    } else if pick_root {
+-        CliAction::PickRoot
+-    } else {
+-        CliAction::Run { open: open_flag }
++    #[link(name = "viewer", kind = "static")]
++    unsafe extern "C" {
++        fn viewer_arg(arg: *const u8, len: usize, next: *const u8, next_len: usize,
++                      index: u64, count: u64, state: *mut u64, slots: usize) -> u64;
+     }
+-}
+-
+-fn parse_setup_rex_args(rest: &[String]) -> crate::setup_rex::SetupRexArgs {
+-    let mut out = crate::setup_rex::SetupRexArgs::default();
++    let mut state = [0u64; 11];
+     let mut i = 0;
+-    while i < rest.len() {
+-        let a = rest[i].as_str();
+-        let take_val = |flag: &str, idx: &mut usize| -> Result<String, String> {
+-            if let Some(v) = rest.get(*idx + 1) {
+-                *idx += 1;
+-                Ok(v.clone())
+-            } else {
+-                Err(format!("{flag} requires a value (e.g. `alt+f` or `none`)"))
+-            }
++    while let Some(arg) = raw.get(i) {
++        let next = raw.get(i + 1).map_or("", String::as_str);
++        // SAFETY: both UTF-8 inputs live through the call, and only Blood writes state.
++        let consumed = unsafe {
++            viewer_arg(arg.as_ptr(), arg.len(), next.as_ptr(), next.len(),
++                       i as u64 + 1, raw.len() as u64, state.as_mut_ptr(), state.len())
+         };
+-        match a {
+-            "--check" => out.check = true,
+-            "--uninstall" => out.uninstall = true,
+-            "--no-reload" => out.no_reload = true,
+-            "--split-key" => match take_val("--split-key", &mut i) {
+-                Ok(v) => out.split_key = Some(v),
+-                Err(e) => {
+-                    out.usage_error = Some(e);
+-                    break;
+-                }
+-            },
+-            "--tab-key" => match take_val("--tab-key", &mut i) {
+-                Ok(v) => out.tab_key = Some(v),
+-                Err(e) => {
+-                    out.usage_error = Some(e);
+-                    break;
+-                }
+-            },
+-            "--at-key" => match take_val("--at-key", &mut i) {
+-                Ok(v) => out.at_key = Some(v),
+-                Err(e) => {
+-                    out.usage_error = Some(e);
+-                    break;
+-                }
+-            },
+-            "--at-tab-key" => match take_val("--at-tab-key", &mut i) {
+-                Ok(v) => out.at_tab_key = Some(v),
+-                Err(e) => {
+-                    out.usage_error = Some(e);
+-                    break;
+-                }
+-            },
+-            s if let Some(v) = s.strip_prefix("--split-key=") => out.split_key = Some(v.into()),
+-            s if let Some(v) = s.strip_prefix("--tab-key=") => out.tab_key = Some(v.into()),
+-            s if let Some(v) = s.strip_prefix("--at-key=") => out.at_key = Some(v.into()),
+-            s if let Some(v) = s.strip_prefix("--at-tab-key=") => out.at_tab_key = Some(v.into()),
+-            other => {
+-                out.usage_error = Some(format!(
+-                    "unknown `setup rex` flag `{other}`; supported: --check, --uninstall, --no-reload, --split-key, --tab-key, --at-key, --at-tab-key"
+-                ));
+-                break;
+-            }
+-        }
+-        i += 1;
++        assert_ne!(consumed, 0, "Blood argument parser trapped");
++        i += consumed as usize;
++    }
++    let value = |slot: usize| match state[slot] as usize {
++        0 => None,
++        n if n > raw.len() => Some(raw[n - raw.len() - 1].split_once('=').unwrap().1.to_owned()),
++        n => Some(raw[n - 1].clone()),
++    };
++    match state[0] {
++        0 => CliAction::Run { open: value(1) },
++        1 => CliAction::PickRoot,
++        2 => CliAction::PrintRoot(value(1).map(PathBuf::from)),
++        3 => CliAction::PrintOpenDirection,
++        4 => CliAction::LaunchDecision,
++        5 => CliAction::LaunchDecisionTab,
++        6 => CliAction::SetupRex(crate::setup_rex::SetupRexArgs {
++            check: state[2] != 0,
++            uninstall: state[3] != 0,
++            no_reload: state[4] != 0,
++            split_key: value(5),
++            tab_key: value(6),
++            at_key: value(7),
++            at_tab_key: value(8),
++            usage_error: value(9).map(|flag| if state[10] != 0 {
++                format!("{flag} requires a value (e.g. `alt+f` or `none`)")
++            } else {
++                format!("unknown `setup rex` flag `{flag}`; supported: --check, --uninstall, --no-reload, --split-key, --tab-key, --at-key, --at-tab-key")
++            }),
++        }),
++        _ => unreachable!("invalid Blood action"),
+     }
+-    out
+ }
+-
+ /// [`parse_open_target`], except that a raw value naming an existing file is taken literally.
+ ///
+ /// A file can be called `notes:12`; read through the line grammar it would open `notes` at line
+diff --git a/src/rex.rs b/src/rex.rs
+index 898cea3..fc6438b 100644
+--- a/src/rex.rs
++++ b/src/rex.rs
+@@ -8,6 +8,7 @@
+ use crate::proc::CaptureError;
+ use crate::worktree::Worktree;
+ use serde::Deserialize;
++#[cfg(test)]
+ use std::collections::HashMap;
+ use std::ffi::OsString;
+ use std::io;
+@@ -68,12 +69,13 @@ pub enum DetectedHost {
+ /// Herdr wins if both environments are somehow nested (e.g. a herdr session opened inside Rex),
+ /// because the immediate parent managing the viewer's split pane is herdr.
+ pub fn detect_host(get: impl Fn(&str) -> Option<String>) -> DetectedHost {
+-    if is_herdr_env(&get) {
+-        DetectedHost::Herdr
+-    } else if is_rex_env(&get) {
+-        DetectedHost::Rex
+-    } else {
+-        DetectedHost::Standalone
++    unsafe extern "C" {
++        safe fn viewer_host(herdr: u64, rex: u64) -> u64;
++    }
++    match viewer_host(is_herdr_env(&get).into(), is_rex_env(&get).into()) {
++        1 => DetectedHost::Herdr,
++        2 => DetectedHost::Rex,
++        _ => DetectedHost::Standalone,
+     }
+ }
+
+@@ -332,15 +334,12 @@ pub struct RexAgentPane {
+ }
+
+ /// Priority rank for combining multiple agent statuses in the same worktree (higher wins).
+-fn status_priority(state: &str) -> u8 {
+-    match state {
+-        "working" => 5,
+-        "blocked" => 4,
+-        "error" => 3,
+-        "done" => 2,
+-        "idle" => 1,
+-        _ => 0,
++fn status_priority(state: &str) -> u64 {
++    unsafe extern "C" {
++        fn viewer_priority(bytes: *const u8, len: usize) -> u64;
+     }
++    // SAFETY: the borrowed input remains immutable throughout the call.
++    unsafe { viewer_priority(state.as_ptr(), state.len()) }
+ }
+
+ /// Extract the highest-priority non-empty program status from `block call program_status` JSON.
+@@ -410,31 +409,13 @@ fn strip_windows_url_slash(path: &str) -> &str {
+ }
+
+ fn percent_decode(s: &str) -> String {
+-    let bytes = s.as_bytes();
+-    let mut out = Vec::with_capacity(bytes.len());
+-    let mut i = 0;
+-    while i < bytes.len() {
+-        if bytes[i] == b'%'
+-            && i + 2 < bytes.len()
+-            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
+-        {
+-            out.push((hi << 4) | lo);
+-            i += 3;
+-            continue;
+-        }
+-        out.push(bytes[i]);
+-        i += 1;
+-    }
+-    String::from_utf8_lossy(&out).into_owned()
+-}
+-
+-fn hex_val(b: u8) -> Option<u8> {
+-    match b {
+-        b'0'..=b'9' => Some(b - b'0'),
+-        b'a'..=b'f' => Some(b - b'a' + 10),
+-        b'A'..=b'F' => Some(b - b'A' + 10),
+-        _ => None,
++    unsafe extern "C" {
++        fn viewer_decode(src: *const u8, len: usize, dst: *mut u8, cap: usize) -> u64;
+     }
++    let mut out = vec![0; s.len()];
++    // SAFETY: decoding cannot expand the input and the output is a separate allocation.
++    let n = unsafe { viewer_decode(s.as_ptr(), s.len(), out.as_mut_ptr(), out.len()) };
++    String::from_utf8_lossy(&out[..n as usize]).into_owned()
+ }
+
+ /// Map Rex agent panes onto `worktrees`, returning `(per_row_statuses, preferred_worktree_path)`.
+@@ -461,7 +442,8 @@ pub fn worktree_overlay(
+         })
+         .collect();
+
+-    let mut best_by_idx: HashMap<usize, String> = HashMap::new();
++    let mut rows = Vec::with_capacity(agents.len());
++    let mut ranks = Vec::with_capacity(agents.len());
+     for agent in agents {
+         let canon_cwd = agent
+             .cwd
+@@ -473,42 +455,23 @@ pub fn worktree_overlay(
+             .filter(|(_, wt)| canon_cwd.starts_with(wt))
+             .max_by_key(|(_, wt)| wt.components().count())
+             .map(|(idx, _)| *idx);
+-        if let Some(idx) = matched {
+-            let replace = best_by_idx
+-                .get(&idx)
+-                .is_none_or(|cur| status_priority(&agent.state) > status_priority(cur));
+-            if replace {
+-                best_by_idx.insert(idx, agent.state.clone());
+-            }
+-        }
+-    }
+-
+-    let statuses: Vec<Option<String>> = (0..worktrees.len())
+-        .map(|i| best_by_idx.get(&i).cloned())
+-        .collect();
+-
+-    // Pre-select: unique worktree with highest status priority if non-empty.
+-    let preferred = if best_by_idx.len() == 1 {
+-        best_by_idx
+-            .keys()
+-            .next()
+-            .map(|&idx| worktrees[idx].path.clone())
+-    } else if let Some(&max_prio) = best_by_idx
+-        .values()
+-        .map(|s| status_priority(s))
+-        .max()
+-        .as_ref()
+-    {
+-        let top: Vec<usize> = best_by_idx
+-            .iter()
+-            .filter(|(_, s)| status_priority(s) == max_prio)
+-            .map(|(&i, _)| i)
+-            .collect();
+-        (top.len() == 1).then(|| worktrees[top[0]].path.clone())
+-    } else {
+-        None
++        rows.push(matched.map_or(0, |idx| idx as u64 + 1));
++        ranks.push(status_priority(&agent.state));
++    }
++    unsafe extern "C" {
++        fn viewer_overlay(rows: *const u64, count: usize, ranks: *const u64, len: usize,
++                          winners: *mut u64, cap: usize) -> u64;
++    }
++    let mut winners = vec![0u64; worktrees.len()];
++    // SAFETY: both inputs have one entry per agent. Only the disjoint output is writable.
++    let row = unsafe {
++        viewer_overlay(rows.as_ptr(), rows.len(), ranks.as_ptr(), ranks.len(),
++                       winners.as_mut_ptr(), winners.len())
+     };
+-
++    let statuses = winners.into_iter()
++        .map(|n| (n != 0).then(|| agents[n as usize - 1].state.clone()))
++        .collect();
++    let preferred = (row != 0).then(|| worktrees[row as usize - 1].path.clone());
+     (statuses, preferred)
+ }
+
+diff --git a/src/view_policy.rs b/src/view_policy.rs
+index 205566e..e4f65f1 100644
+--- a/src/view_policy.rs
++++ b/src/view_policy.rs
+@@ -54,24 +54,22 @@ pub struct FileDescriptor {
+     pub is_deleted: bool,
+ }
+
+-/// The normal non-Git view mode for a file, based only on its type.
+-fn content_mode(fd: &FileDescriptor) -> ViewMode {
+-    if fd.is_markdown {
+-        ViewMode::RenderedMarkdown
+-    } else {
+-        ViewMode::SyntaxContent
+-    }
+-}
+-
+ /// The auto-selected default view mode for a file.
+ pub fn default_mode(fd: &FileDescriptor, changed_file_view: ChangedFileView) -> ViewMode {
+-    if fd.is_changed && (fd.is_deleted || changed_file_view == ChangedFileView::Diff) {
+-        ViewMode::Diff
+-    } else {
+-        content_mode(fd)
++    unsafe extern "C" {
++        safe fn viewer_mode(markdown: u64, changed: u64, deleted: u64, prefer_diff: u64) -> u64;
++    }
++    match viewer_mode(
++        fd.is_markdown.into(),
++        fd.is_changed.into(),
++        fd.is_deleted.into(),
++        (changed_file_view == ChangedFileView::Diff).into(),
++    ) {
++        2 => ViewMode::Diff,
++        1 => ViewMode::RenderedMarkdown,
++        _ => ViewMode::SyntaxContent,
+     }
+ }
+-
+ /// The modes a cycle key steps through for a file, default first (AC-11). A changed file
+ /// also offers a full-context diff (whole file + line numbers + inline diff) right after
+ /// the compact diff; markdown adds its rendered view; every file ends with syntax content.

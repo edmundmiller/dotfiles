@@ -1,0 +1,64 @@
+namespace viewer
+
+fn git_word(value: [u8]) -> std.bytes.Bytes {
+    let word = std.bytes.Bytes.new()
+    word.push_bytes(value)
+    word
+}
+
+fn git_environment() -> std.sys.EnvMap needs { std.sys.Env } fails { std.Malformed } {
+    let env = std.sys.Env.snapshot()
+    let remove: Vec<str> = ["GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_CONFIG"]
+    for key in remove { env = std.sys.EnvMap.unset(move env, key) }
+    env = std.sys.EnvMap.set(move env, "GIT_OPTIONAL_LOCKS", "0")?
+    env = std.sys.EnvMap.set(move env, "GIT_NO_LAZY_FETCH", "1")?
+    env = std.sys.EnvMap.set(move env, "GIT_ALLOW_PROTOCOL", "")?
+    env = std.sys.EnvMap.set(move env, "GIT_TERMINAL_PROMPT", "0")?
+    env = std.sys.EnvMap.set(move env, "GIT_LITERAL_PATHSPECS", "1")?
+    env
+}
+
+// Reserve zero for failure (including an ABI trap), one for a timeout.
+// EOF alone isn't success: a process may close stdout before it exits.
+@export("viewer_inventory")
+pub fn viewer_inventory(root: [u8], timeout: u64, mut dst: [u8]) -> u64 {
+    let timer = provide { std.sys.Clock.Live } { std.time.Timer.start() }
+    let cmd = std.sys.RawCommand.new([git_word("git"), git_word("-C"), git_word(root),
+        git_word("-c"), git_word("core.fsmonitor=false"), git_word("-c"), git_word("core.hooksPath=/dev/null"),
+        git_word("-c"), git_word("diff.submodule=short")])
+    cmd.env = provide { std.sys.SystemEnv } { Option.Some(git_environment() ?? return 0) }
+    let args: Vec<str> = ["config", "--includes", "--null", "--name-only", "--get-regexp", "^filter\\."]
+    for arg in args { cmd.argv.push(git_word(arg)) }
+    let opts = std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Inherit, stderr: .Null, own_group: false, reset_sigpipe: true,
+    }
+    provide { std.sys.SystemProcess, std.sys.ProcSys, std.sys.Clock.Live } {
+        let child = std.sys.spawn_stdout_raw(cmd, opts) ?? return 0
+        let buf = std.bytes.Bytes.new()
+        let result: u64 = try {
+            loop {
+                let elapsed = timer.elapsed_ns()
+                if elapsed >= timeout { break 1u64 }
+                if child.read_within(mut buf, timeout - elapsed)? == 0 {
+                    while std.sys.peek_child_exit(child.pid().to_i32())? is Option.None {
+                        if timer.elapsed_ns() >= timeout { break }
+                        std.time.sleep(std.time.millis(1))
+                    }
+                    break if timer.elapsed_ns() >= timeout { 1u64 } else { 2u64 }
+                }
+                if buf.len() >= dst.len() { break 0u64 }
+            }
+        } catch {
+            e => if e.kind is std.sys.IoKind.TimedOut { 1u64 } else { 0u64 },
+        }
+        if result != 2 {
+            std.sys.ReadPipeChild.abort(move child)
+            return result
+        }
+        let status = std.sys.ReadPipeChild.close(move child) ?? return 0
+        if !(status is std.sys.Exit.Code { code: 0 }) && !(buf.len() == 0 && status is std.sys.Exit.Code { code: 1 }) { return 0 }
+        for i in 0..buf.len() { dst[i] = buf.byte(i) }
+        buf.len() + 2
+    }
+}

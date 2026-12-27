@@ -1,0 +1,126 @@
+namespace viewer
+
+struct Binding { action: u8, name: str, keys: Vec<str> }
+struct Input { key: str = "", button: u64 = 255, x: u64 = 0, y: u64 = 0, up: bool = false }
+
+fn key_token(value: str) -> str {
+    let count = 0u64
+    for c in value.chars() { if c < 32 { return "" }; count += 1 }
+    if count == 1 { return value.clone() }
+    let token = std.text.ascii_lower_str(value)
+    for name in std.text.split("tab enter esc up down left right home end pageup pagedown space backspace delete insert f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12", " ") {
+        if name == token { return if token == "space" { " " } else { token } }
+    }
+    ""
+}
+
+fn bindings(config: Config, mut warnings: Vec<str>) -> Vec<Binding> {
+    let registry = ["nav_up k up", "nav_down j down", "page_up pageup", "page_down pagedown space", "expand l right", "collapse h left", "close_all x", "activate enter", "open_fullscreen Z", "toggle_ignore i", "toggle_hidden .", "toggle_changed_only c", "toggle_status_mode d", "toggle_baseline b", "cycle_diff_render D", "cycle_view v", "open_in_editor e", "open_with_app O", "reveal_in_file_manager R", "copy_repo_path y", "copy_abs_path Y", "add_annotation a", "show_annotations A", "toggle_focus tab", "shrink_tree <", "grow_tree >", "shrink_preview {", "grow_preview }", "toggle_wrap w", "toggle_zoom z", "pin_preview p", "refresh r", "dismiss_update u", "switch_worktree W", "open_finder f", "project_search s", "open_go_to_line :", "open_search /", "next_match n", "prev_match N", "next_changed ]", "prev_changed [", "tree_scroll_left H", "tree_scroll_right L", "show_help ?", "close q esc"]
+    let defaults: Vec<Binding> = []
+    for row in registry {
+        let words = std.text.split(row, " ")
+        let action = if words[1] == "enter" { 13u8 } else if words[1] == "tab" { 9u8 } else if words[1] == "pageup" { 11u8 } else if words[1] == "pagedown" { 12u8 } else { words[1].byte(0) }
+        let keys: Vec<str> = []
+        for i in 1..words.len() { keys.push(key_token(words[i])) }
+        defaults.push(Binding { action: action, name: words[0].clone(), keys: keys })
+    }
+    let claims: Vec<Binding> = []
+    for spec in config.items {
+        let name = std.text.strip_prefix(spec.name, "keys.") ?? continue
+        let action = 0u8
+        for item in defaults { if name == item.name { action = item.action } }
+        let keys: Vec<str> = []
+        for value in spec.values {
+            let key = key_token(value)
+            if key.is_empty() { action = 0; break }
+            let duplicate = false
+            for existing in keys { if existing == key { duplicate = true } }
+            if !duplicate { keys.push(key) }
+        }
+        if action == 0 || keys.is_empty() { warnings.push("Ignored invalid binding: $name"); continue }
+        claims.push(Binding { action: action, name: name, keys: keys })
+    }
+    let result: Vec<Binding> = []
+    for claim in claims {
+        let clash = false
+        for other in claims {
+            if claim.action == other.action { continue }
+            for key in claim.keys { for k in other.keys { if key == k { clash = true } } }
+        }
+        if clash { warnings.push("Conflicting binding: ${claim.name}") } else { result.push(claim.clone()) }
+    }
+    for item in defaults {
+        let replaced = false
+        let keys: Vec<str> = []
+        for k in item.keys {
+            let used = false
+            for other in result {
+                if other.action == item.action { replaced = true }
+                for key in other.keys { if k == key { used = true } }
+            }
+            if !used { keys.push(k.clone()) }
+        }
+        if !replaced { result.push(Binding { action: item.action, name: item.name.clone(), keys: keys }) }
+    }
+    // Reflect the permanent Esc floor in Help as well as in dispatch.
+    for i in 0..result.len() {
+        let keys: Vec<str> = []
+        for k in result[i].keys { if k != "esc" { keys.push(k.clone()) } }
+        if result[i].action == 'q' { keys.push("esc") }
+        result[i].keys = keys
+    }
+    result
+}
+
+fn decode_key(key: str, map: Vec<Binding>, modal: bool) -> u8 {
+    if key == "esc" { return 27 }
+    if key == "focus" { return 'r' }
+    if modal {
+        if key == "enter" { return 13 }
+        if key == "tab" { return 9 }
+        if key == "up" { return 'k' }
+        if key == "down" { return 'j' }
+        if key == "left" || key == "backtab" { return 'h' }
+        if key == "right" { return 'l' }
+        if key == "shiftup" { return 'K' }
+        if key == "shiftdown" { return 'J' }
+        if key.len() == 1 { return key.byte(0) }
+        return 0
+    }
+    for item in map { for k in item.keys { if key == k { return item.action } } }
+    0
+}
+
+// Consume exactly one event, including SGR mouse and SS3/CSI function keys.
+fn event(bytes: std.bytes.Bytes, mut i: u64) -> Input {
+    let start = i
+    let b = bytes.byte(i)
+    i += 1
+    if b == 9 { return Input { key: "tab" } }
+    if b == 13 { return Input { key: "enter" } }
+    if b == 127 || b == 8 { return Input { key: "backspace" } }
+    if b != 27 {
+        if b < 32 { return Input {} }
+        while i < bytes.len() && bytes.byte(i) >= 128 && bytes.byte(i) < 192 { i += 1 }
+        return Input { key: bytes.to_str_range(start, i) ?? "" }
+    }
+    if i == bytes.len() || (bytes.byte(i) != '[' && bytes.byte(i) != 'O') { return Input { key: "esc" } }
+    i += 1
+    while i < bytes.len() && bytes.byte(i) < 64 { i += 1 }
+    if i == bytes.len() { return Input { key: "partial" } }
+    i += 1
+    let seq = bytes.to_str_range(start+2, i) ?? return Input {}
+    if seq.starts_with("<") && (seq.ends_with("M") || seq.ends_with("m")) {
+        let fields = std.text.split(seq[1..seq.len()-1].clone(), ";")
+        if fields.len() != 3 { return Input {} }
+        let x = std.text.parse_u64(fields[1]) ?? return Input {}
+        let y = std.text.parse_u64(fields[2]) ?? return Input {}
+        if x == 0 || y == 0 || x > 65535 || y > 65535 { return Input {} }
+        return Input { button: std.text.parse_u64(fields[0]) ?? 255u64, x: x, y: y, up: seq.ends_with("m") }
+    }
+    for pair in std.text.split("A:up B:down C:right D:left H:home F:end Z:backtab I:focus 1;2A:shiftup 1;2B:shiftdown 1~:home 2~:insert 3~:delete 4~:end 5~:pageup 6~:pagedown 7~:home 8~:end P:f1 Q:f2 R:f3 S:f4 11~:f1 12~:f2 13~:f3 14~:f4 15~:f5 17~:f6 18~:f7 19~:f8 20~:f9 21~:f10 23~:f11 24~:f12", " ") {
+        let parts = std.text.split_once(pair, ":") ?? continue
+        if parts.before == seq { return Input { key: parts.after.clone() } }
+    }
+    Input {}
+}

@@ -1,0 +1,95 @@
+namespace viewer
+
+@derive(std.Json)
+struct PaneList { result: PaneResult }
+
+@derive(std.Json)
+struct PaneResult { panes: Vec<Pane> = [] }
+
+@derive(std.Json)
+struct Pane {
+    pane_id: Option<str>,
+    label: Option<str>,
+    focused: bool = false,
+    tab_id: Option<str>,
+    cwd: Option<str>,
+}
+
+fn workspace(p: Pane) -> str {
+    if p.tab_id is Option.Some(tab) {
+        if tab.contains(":") {
+            let split = std.text.split_once(tab, ":") ?? return ""
+            return split.before
+        }
+    }
+    if p.pane_id is Option.Some(id) {
+        let split = std.text.split_once(id, ":") ?? return ""
+        return split.before
+    }
+    ""
+}
+
+service RootLookup {
+    fn lookup(path: str, first: bool) -> Option<str>;
+}
+
+layer LiveRoots: RootLookup needs { std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env } {
+    fn lookup(path: str, first: bool) -> Option<str> { resolve_root(path) }
+}
+
+fn decide(panes: Vec<Pane>, current: Pane, tabs: bool) -> str needs { RootLookup } {
+    for pane in panes {
+        if pane.label != Option.Some("Files") || pane.tab_id != current.tab_id { continue }
+        if pane.pane_id is Option.Some(id) {
+            if !is_flag_safe(id) { return "OPEN" }
+            if pane.pane_id == current.pane_id { return "CLOSE $id" }
+            return "FOCUS $id"
+        }
+        return "OPEN"
+    }
+    if !tabs { return "OPEN" }
+    let ws = workspace(current)
+    if ws.is_empty() { return "OPEN" }
+    // Resolve roots lazily: launching without another Files tab needs no Git calls.
+    let checked = false
+    let focused: Option<str> = .None
+    for pane in panes {
+        if pane.label != Option.Some("Files") || workspace(pane) != ws { continue }
+        if !checked {
+            if current.cwd is Option.Some(cwd) {
+                if !cwd.is_empty() { focused = RootLookup.lookup(cwd, true) }
+            }
+            checked = true
+        }
+        if focused is Option.Some(_) {
+            let .Some(path) = pane.cwd else { continue }
+            if path.is_empty() || RootLookup.lookup(path, false) != focused { continue }
+        }
+        if pane.tab_id is Option.Some(tab) {
+            if is_flag_safe(tab) { return "SWITCHTAB $tab" }
+        }
+        return "OPEN"
+    }
+    "OPEN"
+}
+
+fn launch(src: [u8], tabs: bool) -> str needs { RootLookup } {
+    let list = std.json.decode_bytes<PaneList>(src) ?? return "OPEN"
+    for pane in list.result.panes {
+        if pane.focused {
+            return decide(list.result.panes, pane, tabs)
+        }
+    }
+    "OPEN"
+}
+
+@export("viewer_launch_native")
+pub fn viewer_launch_native(src: [u8], tabs: u64, mut dst: [u8]) -> u64 {
+    let action = provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.ProcSys, std.sys.Clock.Live, LiveRoots } {
+        launch(src, tabs != 0)
+    }
+    let bytes: [u8] = action
+    if bytes.len() > dst.len() { return 0 }
+    for i in 0..bytes.len() { dst[i] = bytes[i] }
+    bytes.len()
+}

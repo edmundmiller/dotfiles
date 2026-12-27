@@ -1,0 +1,53 @@
+namespace viewer
+
+fn clamp_pct(value: u64, floor: u64, ceiling: u64) -> u64 {
+    if value < floor { floor } else if value > ceiling { ceiling } else { value }
+}
+
+@export("viewer_min_tree_pct")
+pub fn viewer_min_tree_pct(width: u64, minimum: u64) -> u64 {
+    if width == 0 { return minimum }
+    clamp_pct((minimum * 100 + width - 1) / width, 1, 40)
+}
+
+// Ratatui rounds the absolute split coordinate, so half a cell belongs
+// to the left pane even if the tree is on the right.
+fn columns(width: u64, pct: u64) -> u64 { (width * pct + 50) / 100 }
+
+// Return heights for body/status/prompt, widths for tree/active/pin and
+// whether a requested pin was hidden. A zero extent denotes an absent pane.
+@export("viewer_layout")
+pub fn viewer_layout(width: u64, height: u64, prompt: u64, status: u64,
+    pinned: u64, narrow_tree: u64, hidden: u64, pin_pct: u64, tree_pct: u64,
+    right: u64, cap: u64, manual: u64, minimum: u64, mut sizes: [u64]) -> u64 {
+    let rows = height
+    if prompt != 0 && rows >= 2 { sizes[2] = 1; rows -= 1 }
+    if status != 0 && rows >= 2 { sizes[1] = 1; rows -= 1 }
+    sizes[0] = rows
+    if width == 0 || rows == 0 { return 1 }
+    if width < 80 {
+        if hidden == 0 && narrow_tree != 0 { sizes[3] = width }
+        else { sizes[4] = width }
+        sizes[6] = pinned
+        return 1
+    }
+    let tree: u64 = 0
+    if hidden == 0 {
+        let pct = clamp_pct(tree_pct, viewer_min_tree_pct(width, minimum), 90)
+        if manual == 0 && width * pct / 100 > cap { tree = cap }
+        else if right != 0 { tree = width - columns(width, 100 - pct) }
+        else { tree = columns(width, pct) }
+    }
+    sizes[3] = tree
+    let preview = width - tree
+    sizes[4] = preview
+    if pinned != 0 {
+        let active = columns(preview, 100 - clamp_pct(pin_pct, 20, 80))
+        // Each pane needs a 40-column interior plus both borders.
+        if active >= 42 && preview - active >= 42 {
+            sizes[4] = active
+            sizes[5] = preview - active
+        } else { sizes[6] = 1 }
+    }
+    1
+}

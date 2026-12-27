@@ -1,0 +1,109 @@
+namespace viewer
+
+// Status tags: absent, modified, added, deleted, untracked. Only the code
+// is text. Unix path bytes must survive even when they are not UTF-8.
+fn git_status_code(code: str, porcelain: bool) -> u64 {
+    if porcelain {
+        if code == "??" { return 4 }
+        if code.contains("D") { return 3 }
+        if code.contains("A") { return 2 }
+        if code.trim().is_empty() { return 0 }
+        return 1
+    }
+    if code.starts_with("A") { return 2 }
+    if code.starts_with("D") { return 3 }
+    if code.starts_with("M") || code.starts_with("T") || code.starts_with("R") || code.starts_with("C") { return 1 }
+    0
+}
+
+@export("viewer_classify")
+pub fn viewer_classify(bytes: [u8], porcelain: u64) -> u64 {
+    let code = std.text.from_utf8_slice(bytes) ?? return 0
+    git_status_code(code, porcelain != 0)
+}
+
+fn field_start(data: [u8], at: u64) -> u64 {
+    let i = at
+    while i < data.len() && data[i] == 0 { i += 1 }
+    i
+}
+
+fn field_end(data: [u8], at: u64) -> u64 {
+    let i = at
+    while i < data.len() && data[i] != 0 { i += 1 }
+    i
+}
+
+// Return the next input position and fill a bounded batch of (start,end,tag)
+// triples. A renamed destination precedes its source in status, follows it
+// in diff. Never interpret a source filename as the next status code.
+@export("viewer_git_records")
+pub fn viewer_git_records(data: [u8], porcelain: u64, at: u64, mut batch: [u64]) -> u64 {
+    let pos = at
+    let used: u64 = 0
+    while pos < data.len() && used + 3 < batch.len() {
+        let start = field_start(data, pos)
+        let end = field_end(data, start)
+        pos = end
+        if start == end { break }
+        if porcelain != 0 && end - start < 3 { continue }
+        let stop = if porcelain != 0 { start + 2 } else { end }
+        let code = std.text.from_utf8_slice(data[start..stop]) ?? ""
+        let first = field_start(data, end)
+        let path = start + 3
+        let limit = end
+        if porcelain != 0 {
+            if code.contains("R") || code.contains("C") { pos = field_end(data, first) }
+        } else {
+            path = first
+            if code.starts_with("R") || code.starts_with("C") {
+                path = field_start(data, field_end(data, first))
+            }
+            limit = field_end(data, path)
+            pos = limit
+            if path == limit { break }
+        }
+        let tag = git_status_code(code, porcelain != 0)
+        if tag == 0 { continue }
+        batch[used + 1] = path
+        batch[used + 2] = limit
+        batch[used + 3] = tag
+        used += 3
+    }
+    batch[0] = used
+    pos
+}
+
+// Apple Git may lack --attr-source. Probe without reading the repository.
+@export("viewer_attr_source")
+pub fn viewer_attr_source(tree: [u8]) -> u64 {
+    let id = std.text.from_utf8_slice(tree) ?? return 0
+    let cmd = std.sys.command("git")
+    std.sys.arg(mut cmd, "--attr-source=$id")
+    std.sys.arg(mut cmd, "--version")
+    cmd.stdout = std.sys.Stream.Null
+    cmd.stderr = std.sys.Stream.Null
+    let out = provide { std.sys.SystemProcess } { std.sys.Process.run_status(cmd) ?? return 0 }
+    if out.status is std.sys.Exit.Code { code: 0 } { 1 } else { 0 }
+}
+
+// Preserve arbitrary bytes, case and dots in the subsection. Zero means
+// refusal (also the ABI trap sentinel), one means unrelated config key.
+@export("viewer_filter_end")
+pub fn viewer_filter_end(key: [u8]) -> u64 {
+    if key.len() < 8 || !std.bytes.eq_ignore_ascii_case(key, 0, 7, "filter.") { return 1 }
+    let dot = key.len()
+    while dot > 7 {
+        dot -= 1
+        if key[dot] != 46 { continue }
+        let fields: Vec<str> = ["clean", "smudge", "process", "required"]
+        for field in fields {
+            if std.bytes.eq_ignore_ascii_case(key, dot + 1, key.len(), field) {
+                for i in 7..dot { if key[i] == 61 { return 0 } }
+                return dot
+            }
+        }
+        break
+    }
+    1
+}

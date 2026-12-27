@@ -1,0 +1,78 @@
+namespace viewer
+
+fn modifier_rank(key: str) -> u64 {
+    if key == "ctrl" { 0 } else if key == "alt" { 1 } else if key == "shift" { 2 }
+    else if key == "super" { 3 } else { 4 }
+}
+
+// Do not alias the final key, even when its name is also a modifier.
+fn canonicalize_chord(chord: str) -> str {
+    let parts = std.text.split(std.text.ascii_lower_str(chord), "+")
+    if parts.is_empty() { return "" }
+    let mods: Vec<str> = []
+    for i in 0..parts.len() {
+        let key = parts[i].clone()
+        if key.is_empty() { return "" }
+        if i == parts.len() - 1 { break }
+        if key == "control" { mods.push("ctrl") }
+        else if key == "opt" || key == "option" { mods.push("alt") }
+        else if key == "cmd" || key == "command" || key == "meta" || key == "win" { mods.push("super") }
+        else { mods.push(key) }
+    }
+    mods.sort_by(|a: str, b: str| -> Ordering {
+        let x = modifier_rank(a)
+        let y = modifier_rank(b)
+        if x == y { std.text.cmp(a, b) } else { x.cmp(y) }
+    })
+    mods.push(parts[parts.len() - 1].clone())
+    std.text.join(mods, "+")
+}
+
+@export("viewer_chord")
+pub fn viewer_chord(src: [u8], mut dst: [u8]) -> u64 {
+    let chord = std.text.from_utf8_slice(src) ?? return 0
+    let text = canonicalize_chord(chord)
+    let bytes: [u8] = text
+    for i in 0..bytes.len() { dst[i] = bytes[i] }
+    bytes.len()
+}
+
+// Lua consumes up to three decimal digits after a backslash. Always pad
+// controls so a digit in the path cannot become part of the escape.
+@export("viewer_lua_quote")
+pub fn viewer_lua_quote(src: [u8], mut dst: [u8]) -> u64 {
+    dst[0] = 34
+    let n: u64 = 1
+    for b in src {
+        if b == 92 || b == 34 || b == 10 || b == 13 || b == 9 {
+            dst[n] = 92
+            dst[n + 1] = if b == 10 { 110 } else if b == 13 { 114 } else if b == 9 { 116 } else { b }
+            n += 2
+        } else if b < 32 || b == 127 {
+            dst[n] = 92
+            dst[n + 1] = 48 + b / 100
+            dst[n + 2] = 48 + (b / 10) % 10
+            dst[n + 3] = 48 + b % 10
+            n += 4
+        } else {
+            dst[n] = b
+            n += 1
+        }
+    }
+    dst[n] = 34
+    n + 1
+}
+
+// The caller resolves dotfile symlinks before this rename. Stage with
+// exclusive creation and 0600; retain existing file permissions on replacement.
+@export("viewer_write_atomic")
+pub fn viewer_write_atomic(target: [u8], content: [u8]) -> i32 {
+    provide { std.os.Libc } {
+        try {
+            std.os.replace_file_bytes(target, content, std.os.Durability.RenameOnly)?
+            -1i32
+        } catch {
+            std.os.Errno { code } => code,
+        }
+    }
+}

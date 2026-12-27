@@ -1,0 +1,72 @@
+namespace viewer
+
+struct Selection { active: bool = false, row: u64 = 0, col: u64 = 0, last: u64 = 0, end: u64 = 0 }
+struct Pointer { drag: str = "", previous: u64 = 0, when: u64 = 0, selection: Selection = Selection {} }
+
+fn step_by(pos: u64, amount: u64, forward: bool, length: u64) -> u64 {
+    if length == 0 { return 0 }
+    if forward { return clamp_pct(pos+amount, 0, length-1) }
+    if amount > pos { 0 } else { pos-amount }
+}
+
+fn byte_at(text: str, column: u64) -> u64 {
+    let used = 0u64
+    for (at, c) in text.char_indices() {
+        used += std.text.char_width(c)
+        if used > column { return at }
+    }
+    text.len()
+}
+
+fn bounds(selection: Selection, row: u64, width: u64) -> (u64, u64) {
+    let s = selection.clone()
+    if s.row > s.last || (s.row == s.last && s.col > s.end) {
+        s.row = selection.last; s.last = selection.row; s.col = selection.end; s.end = selection.col
+    }
+    if !s.active || row < s.row || row > s.last { return (0, 0) }
+    let start = if row == s.row { s.col } else { 0u64 }
+    let end = if row == s.last && s.end < width { s.end+1 } else { width }
+    (clamp_pct(start, 0, end), end)
+}
+
+fn selected_text(lines: Vec<str>, selection: Selection, soft: Vec<bool>) -> str {
+    let text = std.text.Builder.new()
+    for i in 0..lines.len() {
+        if (i < selection.row && i < selection.last) || (i > selection.row && i > selection.last) { continue }
+        let line = lines[i].clone()
+        let range = bounds(selection, i, std.text.str_width(line))
+        if (i > selection.row || i > selection.last) && (i >= soft.len() || !soft[i]) { text.push_str("\n") }
+        text.push_str(line[byte_at(line, range.0)..byte_at(line, range.1)])
+    }
+    std.text.Builder.finish(move text)
+}
+
+fn wrap_lines(lines: Vec<str>, width: u64, mut soft: Vec<bool>) -> Vec<str> {
+    let rows: Vec<str> = []
+    soft = []
+    for line in lines {
+        let start = 0u64
+        let used = 0u64
+        for (at, c) in line.char_indices() {
+            let size = std.text.char_width(c)
+            if used+size > width && at > start {
+                rows.push(line[start..at].clone()); soft.push(start != 0)
+                start = at; used = 0
+            }
+            used += size
+        }
+        rows.push(line[start..line.len()].clone()); soft.push(start != 0)
+    }
+    rows
+}
+
+fn horizontal_limit(lines: Vec<str>, width: u64) -> u64 {
+    let longest = width
+    for line in lines { let length = std.text.str_width(line); if length > longest { longest = length } }
+    longest-width
+}
+
+fn track(pos: u64, length: u64, maximum: u64) -> u64 {
+    if length <= 1 { return 0 }
+    clamp_pct(pos, 0, length-1)*maximum/(length-1)
+}

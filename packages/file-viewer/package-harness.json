@@ -1,0 +1,11 @@
+{
+  "source": "https://github.com/smarzban/file-viewer.git",
+  "ref": "c7dc98b95f1741c1a54a7a09e6dc1d8ad3cfe263",
+  "patches": [
+    "patches/port.patch",
+    "patches/git.patch",
+    "patches/setup.patch",
+    "patches/layout.patch"
+  ],
+  "checks": [["cargo", "check", "--locked", "--tests"]]
+}

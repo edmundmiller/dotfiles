@@ -1,0 +1,109 @@
+namespace viewer
+
+struct Hit { path: str, line: u64, label: str }
+
+fn matches_text(text: str, query: str) -> bool {
+    if query == std.text.ascii_lower_str(query) { std.text.ascii_lower_str(text).contains(query) }
+    else { text.contains(query) }
+}
+
+fn fuzzy(path: str, pattern: str) -> bool {
+    let bytes: [u8] = pattern
+    let pos = 0u64
+    let lower = std.text.ascii_lower_str(path)
+    let name: [u8] = lower
+    for b in name {
+        if pos == bytes.len() { break }
+        if b == bytes[pos] { pos += 1 }
+    }
+    pos == bytes.len()
+}
+
+fn search_hits(root: str, query: str, content: bool, ignored: bool) -> Vec<Hit>
+    needs { std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env } {
+    let hits: Vec<Hit> = []
+    if content {
+        if query.is_empty() { return hits }
+        let args: Vec<str> = ["grep", "--no-color", "-I", "-n", "-z", "-F", "--untracked", "--no-textconv"]
+        if ignored { args.push("--no-exclude-standard") }
+        if std.text.ascii_lower_str(query) == query { args.push("-i") }
+        args.push("-e"); args.push(query.clone()); args.push("--")
+        let text = guarded(root, args) ?? return hits
+        for row in std.text.split(text, "\n") {
+            let fields = std.text.split(row, "\x00")
+            if fields.len() != 3 { continue }
+            let line = std.text.parse_u64(fields[1]) ?? continue
+            hits.push(Hit { path: fields[0].clone(), line: line, label: "${fields[0]}:$line  ${fields[2]}" })
+            if hits.len() == 500 { break }
+        }
+    } else {
+        let args: Vec<str> = ["ls-files", "-z", "--cached", "--others"]
+        if !ignored { args.push("--exclude-standard") }
+        let names = guarded(root, args) ?? return hits
+        let pattern = std.text.ascii_lower_str(query)
+        for path in std.text.split(names, "\x00") {
+            if path.is_empty() || !fuzzy(path, pattern) { continue }
+            hits.push(Hit { path: path.clone(), line: 0, label: path.clone() })
+            if hits.len() == 500 { break }
+        }
+    }
+    hits
+}
+
+fn prompt(fd: std.os.Fd, title: str, root: str, ignored: bool, lines: Vec<str>, mut pending: std.bytes.Bytes) -> Option<Hit>
+    needs { std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env, std.sys.Tty, std.sys.Stdio } {
+    let query = ""
+    let cursor = 0u64
+    let content = title == "Search contents"
+    let find = title == "Go to file" || content
+    loop {
+        let size = std.sys.Tty.winsize(fd) ?? return .None
+        let hits: Vec<Hit> = if find { search_hits(root, query, content, ignored) } else { [] }
+        if cursor >= hits.len() { cursor = 0 }
+        let rows: Vec<str> = ["$query▏"]
+        if title == "Add annotation" { rows.push("Target: $root") }
+        for i in 0..hits.len() {
+            let mark = if i == cursor { "●" } else { " " }
+            rows.push("$mark ${hits[i].label}")
+        }
+        let caption = title.clone()
+        if !query.is_empty() && title == "Search:" {
+            let count = 0u64
+            for line in lines { if matches_text(line, query) { count += 1 } }
+            caption.push(if count == 0 { " (0/0)" } else { " (1/$count)" })
+        }
+        let screen = popup(size.cols.to_u64(), size.rows.to_u64(), caption, "⏎ accept · esc cancel", rows, if hits.is_empty() { 0 } else { cursor+1 })
+        std.sys.Stdio.write_out("\x1b[2J$screen") ?? return .None
+        if pending.len() == 0 && (std.sys.Stdio.read_in(mut pending) ?? return .None) == 0 { return .None }
+        let keys = pending.to_str_range(0, pending.len()) ?? return .None
+        pending.clear()
+        for (at, c) in keys.char_indices() {
+            if c == 27 {
+                let end = at
+                let ev = event(git_word(keys), mut end)
+                if ev.button != 255 || ev.key == "up" || ev.key == "down" {
+                    if ev.button == 64 || ev.key == "up" { cursor = step_by(cursor, 1, false, hits.len()) }
+                    if ev.button == 65 || ev.key == "down" { cursor = step_by(cursor, 1, true, hits.len()) }
+                    pending.push_str(keys[end..keys.len()])
+                    break
+                }
+            }
+            if c == 27 || c == 3 || c == 13 || c == 10 { pending.push_str(keys[at+1..keys.len()]) }
+            if c == 27 || c == 3 { return .None }
+            if c == 13 || c == 10 {
+                if !find { return .Some(Hit { path: "", line: 0, label: query }) }
+                let results = search_hits(root, query, content, ignored)
+                if cursor < results.len() { return .Some(results[cursor].clone()) }
+                break
+            }
+            cursor = 0
+            if title == "Go to line:" && c >= 32 && c != 127 && (c < 48 || c > 57) { continue }
+            edit_input(mut query, c)
+        }
+    }
+}
+
+fn copy_text(text: str) needs { std.sys.Stdio } {
+    let encoded = std.enc.base64_str(text, .Standard)
+    let _ = try std.sys.Stdio.write_out("\x1b]52;c;$encoded\x07")
+}

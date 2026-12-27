@@ -1,0 +1,115 @@
+namespace supervisor
+
+// Snapshot without entering raw mode. This preserves the child's original
+// settings for editor handoff, and keeps redirected CLI invocations untouched.
+extern service Terminal {
+    fn get(fd: i32, mut mode: std.sys.TtyMode) -> i32 fails { std.os.Errno } = "tcgetattr";
+    fn set(fd: i32, action: i32, mode: std.sys.TtyMode) -> i32 fails { std.os.Errno } = "tcsetattr";
+    fn ioctl(fd: i32, request: u64, mut mode: std.sys.TtyMode) -> i32 fails { std.os.Errno } = "ioctl";
+    fn isatty(fd: i32) -> i32 = "isatty";
+    fn follow(path: std.ffi.CStr) -> i32 fails { std.os.Errno } = "chdir";
+}
+
+// Linux libc can normalize CIBAUD when copying termios. Round-trip the
+// kernel structure directly with TCGETS/TCSETS, without flushing input.
+fn transfer(mut mode: std.sys.TtyMode, restore: bool) -> bool needs { Terminal } {
+    loop {
+        try {
+            if std.os.linux() {
+                let _ = Terminal.ioctl(0, if restore { 0x5402u64 } else { 0x5401u64 }, mut mode)?
+            } else if restore { let _ = Terminal.set(0, 0, mode)? }
+            else { let _ = Terminal.get(0, mut mode)? }
+            return true
+        } catch {
+            std.os.Errno { code } => if code != std.os.EINTR { return false },
+        }
+    }
+}
+
+// The pane manager observes the parent's cwd. A NUL-delimited absolute path
+// precedes the first frame of a new root. Neither Unix paths nor sanitized
+// cells can contain NUL. The worker retains the original renderer cwd.
+fn relay(mut child: std.sys.ReadPipeChild) needs { Terminal, std.sys.Process, std.sys.ProcSys, std.sys.Stdio } fails { std.sys.IoError } {
+    let bytes = std.bytes.Bytes.new()
+    let path = std.bytes.Bytes.new()
+    let control = false
+    loop {
+        bytes.clear()
+        let n = try { child.read_within(mut bytes, 250_000_000)? } catch {
+            e => if e.kind is std.sys.IoKind.TimedOut { std.u64.MAX } else { fail e },
+        }
+        if n == 0 { break }
+        if n == std.u64.MAX {
+            if std.sys.peek_child_exit(child.pid().to_i32())? is Option.Some(_) { break }
+            continue
+        }
+        let start = 0u64
+        for i in 0..(n+1) {
+            if i != n && bytes.byte(i) != 0 { continue }
+            if control {
+                if path.len() < 65536 { path.push_bytes(bytes.view_range(start, i)) }
+                if i != n {
+                    let root = path.to_str_range(0, path.len()) ?? ""
+                    if std.path.is_abs(root) {
+                        provide { std.mem.Arena } {
+                            if (try std.ffi.CStr.from_str(root)).ok() is Option.Some(cpath) {
+                                let _ = try Terminal.follow(cpath)
+                            }
+                        }
+                    }
+                    path.clear()
+                }
+            } else if i > start { std.sys.Stdio.write_out(bytes.view_range(start, i))? }
+            if i != n { control = !control }
+            start = i+1
+        }
+    }
+}
+
+fn supervise(cmd: std.sys.RawCommand) -> u8 needs { Terminal, std.sys.Process, std.sys.ProcSys, std.sys.Stdio } {
+    let tty = Terminal.isatty(0) == 1
+    let saved = std.sys.TtyMode { words: [0u64; 9] }
+    if tty && !transfer(mut saved, false) { return 125 }
+    let opts = std.sys.SpawnOptions {
+        stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true,
+    }
+    let result = try {
+        if tty {
+            let child = std.sys.spawn_stdout_raw(cmd, opts)?
+            if (try relay(mut child)).ok().is_some() { std.sys.ReadPipeChild.close(move child)? }
+            else { std.sys.ReadPipeChild.abort(move child); std.sys.Exit.Unknown }
+        } else { std.sys.run_raw_inherit(cmd, opts)? }
+    }
+    if tty && !transfer(mut saved, true) { return 125 }
+    let status = result.ok() ?? return 127
+    if tty && Terminal.isatty(1) == 1 && !(status is std.sys.Exit.Code { code: 0 }) {
+        // A trap skips the child's alternate-screen, mouse and cursor cleanup.
+        let _ = try std.sys.Stdio.write_out("\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1006l\x1b[?2004l\x1b[0m\x1b[?25h\x1b[?1049l")
+    }
+    match status {
+        .Code { code } => code,
+        .Signal { number } => 128u8 + number,
+        .Unknown => 125,
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemProcess, std.sys.ProcSys, std.sys.SystemEnv, std.sys.SystemStdio, Terminal } {
+        let path = std.sys.Process.self_path() ?? return 127
+        let dir = std.path.parent(path) ?? return 127
+        let program = std.bytes.Bytes.new()
+        program.push_str("$dir/../libexec/file-viewer")
+        let cmd = std.sys.RawCommand.new([program])
+        // Rex should invoke the stable symlink used by the caller, not the
+        // private worker or the resolved, versioned Nix store path.
+        let invoked = std.sys.Env.arg0_bytes() ?? return 127
+        cmd.argv.push(invoked)
+        let i: u64 = 0
+        loop {
+            let .Some(arg) = std.sys.Env.arg_bytes(i) else { break }
+            cmd.argv.push(arg)
+            i += 1
+        }
+        supervise(cmd)
+    }
+}

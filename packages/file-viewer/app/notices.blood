@@ -1,0 +1,111 @@
+namespace viewer
+
+@derive(std.Json)
+struct Release { release: str, details: str }
+@derive(std.Json)
+struct Cache {
+    schema_version: u64 = 1, last_check_unix: u64 = 0, latest_seen: Option<str>, release_details: Option<Release>,
+    spotlight: Option<Vec<u8>>, spotlight_retrieved_at_unix: Option<u64>
+}
+@derive(std.Json)
+struct Spotlight { title: str, body: Vec<u8> }
+@derive(std.Json)
+struct Dismissal { schema_version: u64, spotlight: Spotlight }
+struct Notices { status: str = "", update: str = "", page: Vec<str> = [], path: str = "", record: str = "" }
+
+// Cached remote text never goes to a renderer. Drop OSC payloads and CSI
+// commands as units so neither their bytes nor their arguments are shown.
+fn display_only(text: str) -> str {
+    let out = std.text.Builder.new()
+    let state = 0u8
+    for c in text.chars() {
+        if state == 1 { state = if c == 93 { 2 } else if c == 91 { 3 } else { 0 }; continue }
+        if state == 2 {
+            if c == 7 || c == 156 { state = 0 } else if c == 27 { state = 4 }
+            continue
+        }
+        if state == 4 { state = if c == 92 { 0 } else { 2 }; continue }
+        if state == 3 { if c >= 64 && c <= 126 { state = 0 }; continue }
+        if c == 27 { state = 1 }
+        else if c == 10 || (c >= 32 && (c < 127 || c >= 160)) { out.push_char(c) }
+    }
+    std.text.Builder.finish(move out)
+}
+
+fn updates_enabled(config: Config) -> bool needs { std.sys.Env } {
+    let value = setting(config, "update_check")
+    if !value.is_empty() { return value == "true" }
+    std.sys.Env.var("FILE_VIEWER_NO_UPDATE_CHECK").is_none() && std.sys.Env.var("HERDR_FILE_VIEWER_NO_UPDATE_CHECK").is_none()
+}
+
+fn notice_dir() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var_non_empty("XDG_CACHE_HOME") ?? std.path.join(env("HOME"), ".cache")
+    if std.path.is_abs(home) { "$home/file-viewer" } else { "" }
+}
+
+fn read_cache(dir: str) -> Option<Cache> needs { std.sys.Fs } {
+    if dir.is_empty() { return .None }
+    let path = "$dir/update-check.json"
+    let info = std.sys.Fs.stat(path) ?? return .None
+    if !(info.kind is .File) || info.len > 20_971_520 { return .None }
+    let cache = std.json.decode_bytes<Cache>(std.sys.Fs.read_text(path) ?? return .None) ?? return .None
+    if cache.schema_version != 1 { return .None }
+    .Some(cache)
+}
+
+fn spotlight_item(text: str) -> Option<Spotlight> {
+    let start = 0u64
+    while start < text.len() {
+        let end = start
+        while end < text.len() && text.byte(end) != 10 { end += 1 }
+        let line = text[start..end].clone()
+        start = if end < text.len() { end+1 } else { end }
+        if line.trim().is_empty() { continue }
+        if line.len() > 4096 || text.len()-start > 65536 { return .None }
+        let raw = display_only(std.text.strip_prefix(line, "# ") ?? return .None)
+        let clean = std.text.Builder.new()
+        for c in raw.chars() {
+            if c == 1564 || (c >= 8203 && c <= 8207) || (c >= 8232 && c <= 8238) || c == 8288 || (c >= 8294 && c <= 8297) || c == 65279 { continue }
+            clean.push_char(c)
+        }
+        let title = std.text.Builder.finish(move clean).trim()
+        let count = 0u64
+        for (at, c) in title.char_indices() {
+            if count == 160 { return .Some(Spotlight { title: title[0..at].trim_end(), body: std.bytes.of_str(text[start..text.len()]) }) }
+            count += 1
+        }
+        if title.is_empty() { return .None }
+        return .Some(Spotlight { title: title, body: std.bytes.of_str(text[start..text.len()]) })
+    }
+    .None
+}
+
+fn cached_notices(cache: Cache) -> Notices needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let result = Notices {}
+    let dir = notice_dir()
+    let version = cache.latest_seen ?? ""
+    if stable(version) is Option.Some(v) && newer(v, Version { major: 2 }) {
+        result.update = "Update v$version available"
+        result.status = result.update.clone()
+        if cache.release_details is Option.Some(release) && release.release == version && release.details.len() <= 1_048_576 {
+            result.page = std.text.split(display_only(release_notes(release.details, v)), "\n")
+        }
+    }
+    let time = cache.spotlight_retrieved_at_unix ?? return result
+    let now = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000
+    if time > now || now-time >= 86400 { return result }
+    let raw = cache.spotlight ?? return result
+    let text = std.text.from_utf8(raw) ?? return result
+    let item = spotlight_item(text) ?? return result
+    result.page.push(item.title.clone())
+    for line in std.text.split(display_only(std.text.from_utf8(item.body) ?? ""), "\n") { result.page.push(line.clone()) }
+    result.status = "Spotlight: ${item.title}"
+    if dir.is_empty() { return result }
+    result.path = "$dir/spotlight-dismissal.json"
+    result.record = std.json.encode(Dismissal { schema_version: 1, spotlight: item })
+    if (try std.sys.Fs.stat(result.path)).ok() is Option.Some(saved) && saved.kind is .File && saved.len <= 263232 {
+        let data = std.sys.Fs.read_text(result.path) ?? ""
+        if (try std.json.decode_bytes<Dismissal>(data)).ok() is Option.Some(record) && std.json.encode(record) == result.record { result.status = result.update.clone() }
+    }
+    result
+}

@@ -1,0 +1,117 @@
+namespace viewer
+
+struct Setting { name: str, values: Vec<str> }
+struct Config { items: Vec<Setting> = [], invalid: bool = false }
+
+fn setting(config: Config, key: str) -> str {
+    for item in config.items {
+        if item.name == key && !item.values.is_empty() { return item.values[0].clone() }
+    }
+    ""
+}
+
+fn number(config: Config, key: str, fallback: u64, low: u64, high: u64) -> u64 {
+    clamp_pct(std.text.parse_u64(setting(config, key)) ?? fallback, low, high)
+}
+
+fn load_config() -> Config needs { std.sys.Fs, std.sys.Env } {
+    let path = config_path()
+    if !std.path.is_abs(path) { return Config { invalid: true } }
+    let text = std.sys.Fs.read_text(path) ?? return Config {}
+    parse_config(text) ?? Config { invalid: true }
+}
+
+// Split only outside TOML strings: a command can contain a literal #, comma,
+// equals sign or escaped quote. Key arrays can span lines and end in a comma.
+fn outside(text: str, delimiter: u8) -> u64 {
+    let quote = 0u8
+    let i = 0u64
+    while i < text.len() {
+        let b = text.byte(i)
+        if quote == 34 && b == 92 { i += 2; continue }
+        if quote != 0 { if b == quote { quote = 0 } }
+        else if b == 34 || b == 39 { quote = b }
+        else if b == delimiter { return i }
+        i += 1
+    }
+    text.len()
+}
+
+fn quoted_value(value: str) -> Option<str> {
+    if value.starts_with("\"") { return (try std.json.decode_bytes<str>(value)).ok() }
+    if value.len() < 2 || !value.starts_with("'") || !value.ends_with("'") { return .None }
+    let inner = value[1..value.len()-1].clone()
+    if inner.contains("'") { return .None }
+    .Some(inner)
+}
+
+fn parse_config(text: str) -> Option<Config> {
+    let config = Config {}
+    let table = ""
+    let keys_seen = false
+    let pending = ""
+    for raw in std.text.split(text, "\n") {
+        let line = raw[0..outside(raw, 35)].trim()
+        if line.is_empty() { continue }
+        if pending.is_empty() && line.starts_with("[") {
+            if line.len() < 3 || !line.ends_with("]") { return .None }
+            table = line[1..line.len()-1].trim()
+            if table == "keys" {
+                if keys_seen { return .None }
+                keys_seen = true
+            }
+            continue
+        }
+        pending.push(line)
+        let pair = std.text.split_once(pending, "=") ?? return .None
+        let key = pair.before.trim()
+        let value = pair.after.trim()
+        if key.is_empty() || value.is_empty() { return .None }
+        if key.starts_with("\"") || key.starts_with("'") { key = quoted_value(key) ?? return .None }
+        if value.starts_with("[") && !value.ends_with("]") { continue }
+        let name = if table.is_empty() { key.clone() } else { "$table.$key" }
+        for old in config.items { if old.name == name { return .None } }
+        let values: Vec<str> = []
+        if name.starts_with("keys.") && value.starts_with("[") {
+            let rest = value[1..value.len()-1].trim()
+            while !rest.is_empty() {
+                let end = outside(rest, 44)
+                values.push(quoted_value(rest[0..end].trim()) ?? return .None)
+                if end == rest.len() { break }
+                rest = rest[end+1..rest.len()].trim()
+            }
+        } else if "|hide_dotfiles|show_ignored|compact_dirs|expand_changed|changed_only|update_check|confirm_discard|".contains("|$name|") {
+            if value != "true" && value != "false" { return .None }
+            values.push(value.clone())
+        } else if "|scroll_lines|tree_width|tree_max_cols|preview_max_lines|preview_max_kib|".contains("|$name|") {
+            let unsigned = std.text.strip_prefix(value, "+") ?? value.clone()
+            let digits = std.text.join(std.text.split(unsigned, "_"), "")
+            if (digits.len() > 1 && digits.starts_with("0")) || unsigned.starts_with("_") { return .None }
+            let n = std.text.parse_u64(digits) ?? return .None
+            if n > 4294967295 || value.starts_with("_") || value.ends_with("_") || value.contains("__") { return .None }
+            values.push(digits)
+        } else if name.starts_with("keys.") || "|editor|markdown|diff|syntax|open|reveal|".contains("|$name|") {
+            values.push(quoted_value(value) ?? return .None)
+        } else if "|changed_file_view|baseline|double_click_file|tree_position|open_direction|".contains("|$name|") {
+            values.push(std.text.ascii_lower_str((quoted_value(value) ?? return .None).trim()))
+        }
+        config.items.push(Setting { name: name, values: values })
+        pending = ""
+    }
+    if !pending.is_empty() { return .None }
+    .Some(config)
+}
+
+fn command_words(command: str, name: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let word = ""
+    let quoted = false
+    for c in command.chars() {
+        if c == 34 { quoted = !quoted }
+        else if !quoted && c <= 32 {
+            if !word.is_empty() { words.push(std.text.join(std.text.split(word, "{name}"), name)); word = "" }
+        } else { edit_input(mut word, c) }
+    }
+    if !word.is_empty() { words.push(std.text.join(std.text.split(word, "{name}"), name)) }
+    words
+}

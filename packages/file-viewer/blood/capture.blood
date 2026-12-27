@@ -1,0 +1,92 @@
+namespace viewer
+
+service Cancellation {
+    fn cancelled() -> bool;
+}
+
+layer Deadline(move start: std.time.Timer, move timeout: u64): Cancellation needs { std.sys.Clock } {
+    fn cancelled() -> bool { start.elapsed_ns() >= timeout }
+}
+
+// Poll only while waiting for output. A dead child may leave a pipe open
+// in a descendant; conversely a child can close stdout without exiting.
+fn drain_git(mut child: std.sys.ReadPipeChild, cap: u64, mut output: std.bytes.Bytes) -> u64
+    needs { Cancellation, std.sys.Process, std.sys.ProcSys, std.sys.Clock } fails { std.sys.IoError } {
+    let buf = std.bytes.Bytes.new()
+    let remaining = cap
+    let exited = false
+    let grace = std.time.Timer.start()
+    while remaining > 0 {
+        if Cancellation.cancelled() { return 1 }
+        let n: u64 = try {
+            child.read_within(mut buf, 10_000_000)?
+        } catch {
+            e => if e.kind is std.sys.IoKind.TimedOut { std.u64.MAX } else { fail e },
+        }
+        if n == 0 { break }
+        if n != std.u64.MAX {
+            let used = if n < remaining { n } else { remaining }
+            output.push_bytes(buf.view_range(0, used))
+            remaining -= used
+            buf.clear()
+        }
+        if !exited && std.sys.peek_child_exit(child.pid().to_i32())? is Option.Some(_) {
+            grace = std.time.Timer.start()
+            exited = true
+        }
+        if exited && grace.elapsed_ns() >= 1_000_000_000 { return 3 }
+    }
+    if remaining == 0 { return 2 }
+    grace = std.time.Timer.start()
+    while std.sys.peek_child_exit(child.pid().to_i32())? is Option.None {
+        if Cancellation.cancelled() { return 1 }
+        if grace.elapsed_ns() >= 5_000_000_000 { return 2 }
+        std.time.sleep(std.time.millis(1))
+    }
+    3
+}
+
+// argv carries the ordered Git arguments, including the -C and -c guards.
+// Zero: unavailable. One: abandoned. Two: partial/nonzero. Three: success.
+fn capture_git(argv: [u8], cap: u64, mut output: std.bytes.Bytes) -> u64
+    needs { Cancellation, std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env } {
+    let cmd = std.sys.RawCommand.new([git_word("git")])
+    cmd.env = Option.Some(git_environment() ?? return 0)
+    let pos: u64 = 0
+    while pos < argv.len() {
+        let end = field_end(argv, pos)
+        cmd.argv.push(git_word(argv[pos..end]))
+        pos = end + 1
+    }
+    let opts = std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Inherit, stderr: .Null, own_group: false, reset_sigpipe: true,
+    }
+    if Cancellation.cancelled() { return 1 }
+    let child = std.sys.spawn_stdout_raw(cmd, opts) ?? return 0
+    let result = drain_git(mut child, cap, mut output) ?? 2u64
+    if result != 3 {
+        std.sys.ReadPipeChild.abort(move child)
+        return result
+    }
+    let status = std.sys.ReadPipeChild.close(move child) ?? return 2
+    if Cancellation.cancelled() { return 1 }
+    if status is std.sys.Exit.Code { code: 0 } { 3 } else { 2 }
+}
+
+fn git_query(root: str, args: Vec<str>, timeout: u64) -> Option<str>
+    needs { std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env } {
+    let start = std.time.Timer.start()
+    provide { Deadline(start, timeout) } { query_until_cancelled(root, args) }
+}
+
+fn query_until_cancelled(root: str, args: Vec<str>) -> Option<str>
+    needs { Cancellation, std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env } {
+    let words: Vec<str> = ["-C", root.clone(), "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "diff.submodule=short"]
+    for word in args { words.push(word.clone()) }
+    let argv = std.text.join(words, "\x00")
+    let output = std.bytes.Bytes.new()
+    let code = capture_git(argv, 16_777_216, mut output)
+    if code != 3 { return .None }
+    let text = std.bytes.Bytes.into_str_lossy(move output)
+    .Some(std.text.strip_suffix(text, "\n") ?? text)
+}

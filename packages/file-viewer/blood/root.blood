@@ -1,0 +1,49 @@
+namespace viewer
+
+fn canonical(path: str) -> Option<str> needs { std.sys.Fs } {
+    let value = std.path.resolve(path) ?? return .None
+    let _ = std.sys.Fs.stat(value) ?? return .None
+    .Some(value)
+}
+
+fn git_target(dir: str) -> Option<str> needs { std.sys.Fs } {
+    let entry = canonical(std.path.join(dir, ".git")) ?? return .None
+    let info = std.sys.Fs.stat(entry) ?? return .None
+    if info.kind is std.sys.FileKind.Dir { return .Some(entry) }
+    if !(info.kind is std.sys.FileKind.File) || info.len > 1_048_576 { return .None }
+    let file = std.sys.Fs.read_text(entry) ?? return .None
+    let path = std.text.strip_prefix(file, "gitdir: ") ?? return .None
+    while path.ends_with("\n") || path.ends_with("\r") {
+        path = path[0..path.len() - 1].clone()
+    }
+    canonical(if std.path.is_abs(path) { path } else { std.path.join(dir, path) })
+}
+
+// Trust Git only when the nearest matching .git entry belongs to the
+// reported worktree. A repository's core.worktree must not redirect reads.
+fn trusted_root(cwd: str) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env } {
+    let timeout = 2_000_000_000u64
+    let answer = git_query(cwd, ["rev-parse", "--show-toplevel", "--path-format=absolute", "--git-dir", "--git-common-dir"], timeout) ?? return .None
+    let paths = std.text.split(answer, "\n")
+    let top = if paths.len() == 3 { paths[0].clone() } else {
+        git_query(cwd, ["rev-parse", "--show-toplevel"], timeout) ?? return .None
+    }
+    let git = if paths.len() == 3 { paths[1].clone() } else {
+        git_query(cwd, ["rev-parse", "--path-format=absolute", "--git-dir"], timeout) ?? return .None
+    }
+    let target = canonical(git) ?? return .None
+    let dir = cwd.clone()
+    loop {
+        if git_target(dir) == Option.Some(target.clone()) {
+            if canonical(top) == Option.Some(dir.clone()) { return .Some(dir) }
+            return .None
+        }
+        if std.path.is_root(dir) { return .None }
+        dir = std.path.parent(dir) ?? return .None
+    }
+}
+
+fn resolve_root(path: str) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env } {
+    let cwd = canonical(path) ?? return .None
+    .Some(trusted_root(cwd) ?? cwd)
+}

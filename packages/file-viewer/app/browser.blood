@@ -1,0 +1,226 @@
+namespace viewer
+
+@derive(std.Json)
+struct Context { focused_pane_cwd: Option<str>, workspace_cwd: Option<str>, cwd: Option<str>, workspace_id: Option<str> }
+
+fn start_path() -> str needs { std.sys.Env, std.sys.Fs } {
+    for name in ["FILE_VIEWER_ROOT", "HERDR_FILE_VIEWER_ROOT"] {
+        let path = env(name)
+        if !std.path.is_abs(path) { continue }
+        let info = std.sys.Fs.stat(path) ?? continue
+        if info.kind is std.sys.FileKind.Dir { return path.clone() }
+    }
+    let ctx = std.json.decode_bytes<Context>(env("HERDR_PLUGIN_CONTEXT_JSON")) ?? return "."
+    ctx.focused_pane_cwd ?? (ctx.workspace_cwd ?? (ctx.cwd ?? "."))
+}
+
+struct Entry { path: str, tag: u64, dir: bool, label: str = "" }
+
+// Never run clean/smudge helpers from the repository when inspecting a file.
+fn guarded(root: str, args: Vec<str>) -> Option<str>
+    needs { std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env } {
+    let start = std.time.Timer.start()
+    provide { Deadline(start, 5_000_000_000) } { guarded_query(root, args) }
+}
+
+fn guarded_query(root: str, args: Vec<str>) -> Option<str>
+    needs { Cancellation, std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env } {
+    let keys = git_query(root, ["config", "--includes", "--null", "--name-only", "--list"], 2_000_000_000) ?? return .None
+    let words: Vec<str> = []
+    for key in std.text.split(keys, "\x00") {
+        let end = viewer_filter_end(key)
+        if end == 0 { return .None }
+        if end == 1 { continue }
+        if key.contains("�") { return .None }
+        words.push("-c")
+        words.push(if key.ends_with(".required") { "$key=false" } else { "$key=" })
+    }
+    for arg in args { words.push(arg.clone()) }
+    query_until_cancelled(root, words)
+}
+
+fn baseline(root: str) -> str needs { std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env } {
+    for branch in ["main", "master", "origin/main", "origin/master"] {
+        let commit = git_query(root, ["merge-base", branch.clone(), "HEAD"], 2_000_000_000) ?? continue
+        return commit
+    }
+    "HEAD"
+}
+
+fn changes(root: str, base: str) -> Vec<Entry> needs { Cancellation, std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env } {
+    let files: Vec<Entry> = []
+    let data = guarded_query(root, ["status", "--porcelain=v1", "-z", "-uall", "--ignore-submodules=all"]) ?? return files
+    if base != "HEAD" {
+        let delta = guarded(root, ["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "--name-status", "-z", base.clone(), "--"]) ?? return records(data, 1)
+        files = records(delta, 0)
+        for item in records(data, 1) { if item.tag == 4 { files.push(item.clone()) } }
+        return files
+    }
+    records(data, 1)
+}
+
+fn records(data: str, porcelain: u64) -> Vec<Entry> {
+    let files: Vec<Entry> = []
+    let bytes: [u8] = data
+    let pos = 0u64
+    let batch = [0u64; 193]
+    while pos < bytes.len() {
+        pos = viewer_git_records(bytes, porcelain, pos, mut batch)
+        let i = 1u64
+        while i <= batch[0] {
+            let path = data[batch[i]..batch[i+1]].clone()
+            files.push(Entry { path: path, tag: batch[i+2], dir: false })
+            i += 3
+        }
+    }
+    files
+}
+
+fn listing(root: str, folder: str, changed: Vec<Entry>, only: bool, ignored: bool, hidden: bool, config: Config, expand: bool) -> Vec<Entry>
+    needs { std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env } {
+    let files = directory(root, folder, changed, only, ignored, hidden)
+    let compact = setting(config, "compact_dirs") == "true"
+    if only || (!compact && !expand) { return files }
+    let i = 0u64
+    while i < files.len() {
+        if files[i].dir {
+            let path = files[i].path.clone()
+            let label = std.path.file_name(path) ?? path.clone()
+            while compact {
+                let children = directory(root, path, changed, false, ignored, hidden)
+                if children.len() != 1 || !children[0].dir { break }
+                path = children[0].path.clone()
+                label.push("/${std.path.file_name(path) ?? path}")
+            }
+            files[i].path = path.clone()
+            files[i].label = label
+            if expand && files[i].tag != 0 {
+                let children = directory(root, path, changed, false, ignored, hidden)
+                for j in 0..children.len() { files.insert(i+j+1, children[j].clone()) ?? break }
+            }
+        }
+        i += 1
+    }
+    files
+}
+
+fn directory(root: str, folder: str, changed: Vec<Entry>, only: bool, ignored: bool, hidden: bool) -> Vec<Entry>
+    needs { std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env } {
+    let files: Vec<Entry> = []
+    if only {
+        for file in changed {
+            if hidden || (!file.path.starts_with(".") && !file.path.contains("/.")) { files.push(file.clone()) }
+        }
+        return files
+    }
+    let dir = canonical(std.path.join(root, folder)) ?? return files
+    if dir != root && root != "/" && !dir.starts_with("$root/") { return files }
+    if dir.contains("/.git/") || dir.ends_with("/.git") { return files }
+    let excluded: Vec<str> = []
+    if !ignored && git_target(root).is_some() {
+        let raw = guarded(root, ["ls-files", "-z", "--others", "--ignored", "--directory", "--exclude-standard"]) ?? return files
+        excluded = std.text.split(raw, "\x00")
+    }
+    let items = std.sys.Fs.list(dir) ?? return files
+    for item in items {
+        if item.name == ".git" || (!hidden && item.name.starts_with(".")) { continue }
+        let path = if folder.is_empty() { item.name.clone() } else { std.path.join(folder, item.name) }
+        let skip = false
+        for omit in excluded {
+            if omit == path || (omit.ends_with("/") && (omit == "$path/" || path.starts_with(omit))) { skip = true; break }
+        }
+        if skip { continue }
+        let tag = 0u64
+        for file in changed {
+            if file.path == path { tag = file.tag; break }
+            if file.path.starts_with("$path/") { tag = 1 }
+        }
+        files.push(Entry { path: path, tag: tag, dir: item.kind is std.sys.FileKind.Dir })
+    }
+    for file in changed {
+        if file.tag != 3 || (!hidden && (file.path.starts_with(".") || file.path.contains("/."))) { continue }
+        let parent = std.path.parent(file.path) ?? ""
+        if parent == folder || (parent == "." && folder.is_empty()) { files.push(file.clone()) }
+    }
+    files.sort_by(|a: Entry, b: Entry| -> Ordering {
+        if a.dir == b.dir { std.text.cmp(a.path, b.path) } else { b.dir.cmp(a.dir) }
+    })
+    files
+}
+
+// Keep renderer output inside the same cell boundary as the plain preview.
+// In particular a renderer cannot pass terminal control sequences through.
+fn render(command: str, name: str, text: str) -> Option<Vec<str>> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let args = command_words(command, name)
+    if args.is_empty() { return .None }
+    let binary = if std.path.is_abs(args[0]) { args[0].clone() } else { std.sys.which(args[0], .BinaryOnly) ?? return .None }
+    let cmd = std.sys.command(binary)
+    cmd.timeout_ns = 3_000_000_000
+    // The worker never chdirs to the followed worktree. Keep the original
+    // launch directory for renderer configuration and relative commands.
+    for i in 1..args.len() { std.sys.arg(mut cmd, args[i]) }
+    std.sys.Process.ignore_sigpipe()
+    let child = std.sys.spawn_stdin(cmd) ?? return .None
+    if !(try child.write_all(text)).ok().is_some() {
+        std.sys.PipeChild.abort(move child)
+        return .None
+    }
+    let result = std.sys.PipeChild.close(move child) ?? return .None
+    if !(result.status is std.sys.Exit.Code { code: 0 }) || result.stdout.is_empty() { return .None }
+    .Some(std.text.split(display_only(result.stdout), "\n"))
+}
+
+fn limited(text: str, config: Config, mut truncated: bool) -> str {
+    let max_lines = number(config, "preview_max_lines", 10000, 100, 100000)
+    let end = number(config, "preview_max_kib", 1024, 64, 65536)*1024
+    if end > text.len() { end = text.len() }
+    while !text.is_char_boundary(end) { end -= 1 }
+    let lines = 0u64
+    for i in 0..end {
+        if text.byte(i) == 10 { lines += 1 }
+        if lines == max_lines { end = i+1; break }
+    }
+    truncated = truncated || end < text.len()
+    text[0..end].clone()
+}
+
+fn preview(root: str, file: Entry, diff: bool, base: str, config: Config, style: u8, source: bool, mut truncated: bool) -> Vec<str>
+    needs { std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    if file.dir { return [] }
+    let name = file.path.clone()
+    if (diff || file.tag == 3) && file.tag > 0 && file.tag < 4 {
+        let patch = limited(guarded(root, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", base.clone(), "--", name.clone()]) ?? "", config, mut truncated)
+        if !patch.is_empty() {
+            if style == 2 { return std.text.split(patch, "\n") }
+            let command = setting(config, "diff")
+            if command.is_empty() { command = if style == 1 { "delta --paging=never --side-by-side" } else { "delta --paging=never" } }
+            if render(command, name, "$patch\n") is Option.Some(output) { return output }
+            let lines: Vec<str> = ["Diff renderer (delta) not found; showing plain text. Install it or see docs/renderers.md."]
+            for line in std.text.split(patch, "\n") { lines.push(line.clone()) }
+            return lines
+        }
+    }
+    let path = canonical(std.path.join(root, name)) ?? return ["File unavailable"]
+    if root != "/" && !path.starts_with("$root/") { return ["Outside worktree"] }
+    let info = std.sys.Fs.stat(path) ?? return ["File unavailable"]
+    if !(info.kind is std.sys.FileKind.File) { return ["Preview unavailable"] }
+    let cap = number(config, "preview_max_kib", 1024, 64, 65536)*1024
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow) ?? return ["File unavailable"]
+    let data = std.bytes.Bytes.new()
+    let read = try std.sys.Fs.read_at(fd, 0, cap+4, mut data)
+    let _ = try std.sys.Fs.close(move fd)
+    let length = read.ok() ?? return ["Binary or unreadable file"]
+    if length > cap { truncated = true; length = cap }
+    while truncated && length > 0 && length < data.len() && data.byte(length) >= 128 && data.byte(length) < 192 { length -= 1 }
+    let text = limited(data.to_str_range(0, length) ?? return ["Binary or unreadable file"], config, mut truncated)
+    if text.contains("\x00") { return ["Binary file"] }
+    if !source && (name.ends_with(".md") || name.ends_with(".markdown")) {
+        let command = setting(config, "markdown")
+        if command.is_empty() { command = "glow -s dark -w 0 -" }
+        if render(command, name, text) is Option.Some(output) { return output }
+    }
+    let syntax = setting(config, "syntax")
+    if syntax.is_empty() { syntax = "bat --color=always --style=numbers --paging=never --file-name={name} -" }
+    if render(syntax, name, text) is Option.Some(output) { return output }
+    std.text.split(text, "\n")
+}
