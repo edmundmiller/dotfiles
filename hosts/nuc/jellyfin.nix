@@ -5,7 +5,6 @@ let
     "/data/media/video/shows"
   ];
   live = "/var/lib/jellyfin-12/live";
-  setup = "${pkgs.python3.interpreter} -I ${./jellyfin-setup.py}";
 in
 {
   # The i5-10210U has Gen9.5 graphics. Newer OpenCL runtimes dropped it.
@@ -101,103 +100,6 @@ in
         fi
       '') libraries
     );
-  };
-
-  # Keep the vault token with root. systemd copies just the login into the
-  # setup unit, then removes both runtime directories when the job exits.
-  systemd.services.jellyfin-moni-vault = {
-    after = [ "jellyfin-playback-check.service" ];
-    requires = [ "jellyfin-playback-check.service" ];
-    unitConfig.ConditionPathExists = "!${live}/.moni-verified";
-    unitConfig.StopWhenUnneeded = true;
-    path = [
-      pkgs._1password-cli
-      pkgs.jq
-    ];
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-      TimeoutStartSec = "3min";
-      LoadCredential = "op:/etc/opnix-token";
-      RuntimeDirectory = "jellyfin-moni";
-      RuntimeDirectoryMode = "0700";
-      LimitCORE = 0;
-      UMask = "0077";
-      StandardOutput = "null";
-      StandardError = "journal";
-    };
-    script = ''
-      set -euo pipefail
-      exec 3>&2 2>/dev/null
-      export HOME="$RUNTIME_DIRECTORY" OP_CACHE=false
-      OP_SERVICE_ACCOUNT_TOKEN=$(cat "$CREDENTIALS_DIRECTORY/op")
-      export OP_SERVICE_ACCOUNT_TOKEN
-      title='Jellyfin moni'
-      # Only fixed messages may reach the journal. Never print CLI errors,
-      # item contents or the vault token, even on failed writes.
-      # No command substitutions or pipes around op: a background child
-      # holding a pipe open can block the shell even after op has exited.
-      vault() {
-        local step=$1 error status
-        shift
-        echo "Jellyfin login: $step" >&3
-        timeout -k 3s 30s op "$@" 3>&- 2>"$RUNTIME_DIRECTORY/error" || {
-          status=$?
-          error=$(<"$RUNTIME_DIRECTORY/error")
-          if [ "$status" = 124 ]; then echo '1Password request timed out' >&3; fi
-          case "''${error,,}" in
-            *permission*|*forbidden*|*denied*|*not\ authorized*|*403*) echo '1Password denied access' >&3 ;;
-            *rate\ limit*|*429*) echo '1Password rate limit' >&3 ;;
-            *unauthorized*|*401*|*invalid\ token*) echo '1Password authentication failed' >&3 ;;
-          esac
-          return 1
-        }
-      }
-      vault list item list --vault Agents --format json > "$RUNTIME_DIRECTORY/items"
-      count=$(jq -e --arg title "$title" '[.[] | select(.title == $title)] | length' "$RUNTIME_DIRECTORY/items")
-      if [ "$count" = 0 ]; then
-        vault create item create --vault Agents --category login --title "$title" \
-          --url https://jellyfin.cinnamon-rooster.ts.net --generate-password=32,letters,digits username=monimiller >/dev/null || {
-          echo 'Cannot create Jellyfin moni in Agents' >&3
-          exit 1
-        }
-      elif [ "$count" != 1 ]; then
-        echo 'Multiple Jellyfin moni items in Agents' >&3
-        exit 1
-      fi
-      vault username read 'op://Agents/Jellyfin moni/username' > "$RUNTIME_DIRECTORY/username"
-      if [ "$(<"$RUNTIME_DIRECTORY/username")" != monimiller ]; then
-        echo 'Cannot verify Jellyfin moni username' >&3
-        exit 1
-      fi
-      if ! vault password read --no-newline 'op://Agents/Jellyfin moni/password' > "$RUNTIME_DIRECTORY/password" ||
-          [ "$(wc -c < "$RUNTIME_DIRECTORY/password")" -lt 24 ]; then
-        echo 'Cannot read a Jellyfin moni password of at least 24 characters' >&3
-        exit 1
-      fi
-    '';
-  };
-
-  systemd.services.jellyfin-moni = {
-    wantedBy = [ "multi-user.target" ];
-    after = [ "jellyfin-moni-vault.service" ];
-    requires = [ "jellyfin-moni-vault.service" ];
-    unitConfig.ConditionPathExists = "!${live}/.moni-verified";
-    serviceConfig = {
-      Type = "oneshot";
-      User = "jellyfin";
-      Group = "jellyfin";
-      TimeoutStartSec = "3min";
-      LoadCredential = "password:/run/jellyfin-moni/password";
-      WorkingDirectory = live;
-      ExecStopPost = "${setup} cleanup";
-      LimitCORE = 0;
-      UMask = "0077";
-    };
-    script = ''
-      ${setup} < "$CREDENTIALS_DIRECTORY/password"
-      touch .moni-verified
-    '';
   };
 
   systemd.services.jellyfin-network-check = {
