@@ -39,15 +39,15 @@ def provision(token, password):
     users = api('/Users', token)
     if not any(u['Name'] == 'emiller' and u['Policy']['IsAdministrator'] for u in users):
         raise RuntimeError('Unexpected administrator')
-    user = next((u for u in users if u['Name'].casefold() == 'moni'), None)
+    user = next((u for u in users if u['Name'].casefold() == 'monimiller'), None)
     if user is None:
-        user = api('/Users/New', token, {'Name': 'moni', 'Password': password})
+        user = api('/Users/New', token, {'Name': 'monimiller', 'Password': password})
         policy = user['Policy']
         policy.update(IsAdministrator=False, EnableAllFolders=False, EnabledFolders=sorted(ids))
         api('/Users/' + user['Id'] + '/Policy', token, policy)
     if user['Policy']['IsAdministrator']:
         raise RuntimeError('Refusing to change an administrator')
-    session = api('/Users/AuthenticateByName', body={'Username': 'moni', 'Pw': password})
+    session = api('/Users/AuthenticateByName', body={'Username': 'monimiller', 'Pw': password})
     try:
         account = session['User']
         views = api('/UserViews', session['AccessToken'])['Items']

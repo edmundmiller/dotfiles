@@ -157,7 +157,7 @@ in
       count=$(jq -e --arg title "$title" '[.[] | select(.title == $title)] | length' "$RUNTIME_DIRECTORY/items")
       if [ "$count" = 0 ]; then
         vault create item create --vault Agents --category login --title "$title" \
-          --url https://jellyfin.cinnamon-rooster.ts.net --generate-password=32,letters,digits username=moni >/dev/null || {
+          --url https://jellyfin.cinnamon-rooster.ts.net --generate-password=32,letters,digits username=monimiller >/dev/null || {
           echo 'Cannot create Jellyfin moni in Agents' >&3
           exit 1
         }
@@ -166,7 +166,7 @@ in
         exit 1
       fi
       vault username read 'op://Agents/Jellyfin moni/username' > "$RUNTIME_DIRECTORY/username"
-      if [ "$(<"$RUNTIME_DIRECTORY/username")" != moni ]; then
+      if [ "$(<"$RUNTIME_DIRECTORY/username")" != monimiller ]; then
         echo 'Cannot verify Jellyfin moni username' >&3
         exit 1
       fi
