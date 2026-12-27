@@ -138,7 +138,7 @@ class ServiceExposureTests(unittest.TestCase):
 
     def test_no_module_opens_443_outside_tailscale0(self):
         offenders = []
-        pattern = re.compile(r"allowedTCPPorts[^;]*\b443\b", re.S)
+        pattern = re.compile(r"allowedTCPPorts\s*=(?!=)[^;]*\b443\b", re.S)
         for path in [*ROOT.glob("modules/**/*.nix"), *ROOT.glob("hosts/**/*.nix")]:
             text = path.read_text(errors="ignore")
             for match in pattern.finditer(text):

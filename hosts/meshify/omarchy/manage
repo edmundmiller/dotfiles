@@ -465,6 +465,7 @@ restore_keyring_secrets() {
   local id reference adapter config_target credentials_target config_path credentials_path
   local origin temp account client_id
   (( NO_SECRETS )) && return 0
+  jq -e '.keyringSecrets == []' "$MANIFEST" >/dev/null && return 0
   if ! command -v op >/dev/null 2>&1 || ! command -v secret-tool >/dev/null 2>&1; then
     report_warning "keyring restore unavailable; existing keyring entries were preserved"
     return 0
@@ -1008,6 +1009,7 @@ check_keyring_secrets() {
   local id adapter config_target credentials_target config_path credentials_path
   local origin account client_id
   (( NO_SECRETS )) && return 0
+  jq -e '.keyringSecrets == []' "$MANIFEST" >/dev/null && return 0
   if ! command -v secret-tool >/dev/null 2>&1; then
     report_error "missing command for keyring verification: secret-tool"
     return 0

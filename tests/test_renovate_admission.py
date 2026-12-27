@@ -157,6 +157,7 @@ print(json.dumps(result))
         # tools() expects <returned store path>/bin; fake tools live here.
         (self.temp / "bin").symlink_to(tools)
         self.env = os.environ | {"PATH": str(tools) + os.pathsep + os.environ["PATH"],
+                                  "PYTHONDONTWRITEBYTECODE": "1",
                                   "TYPES_FIXTURE": str(self.temp / "github.json"),
                                   "GH_TOKEN": "write-credential-fixture", "GITHUB_RUN_ID": "7",
                                   "GITHUB_RUN_ATTEMPT": "1"}

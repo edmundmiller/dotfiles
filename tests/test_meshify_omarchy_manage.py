@@ -202,6 +202,7 @@ class ManageCliTest(unittest.TestCase):
     def test_pi_restore_uses_target_home_not_callers_agent(self) -> None:
         self.write_minimal_module()
         env = self.locked_install_environment()
+        (self.root / "bin" / "systemctl").symlink_to("/usr/bin/true")
         env["PI_CODING_AGENT_DIR"] = str(self.root / "caller-agent")
         setup = self.module / "setup-pi"
         setup.write_text(

@@ -323,6 +323,7 @@ esac""",
                 # Select the fixture profile even after setup links ~/.local/bin/nix.
                 "PATH": f"{profile / 'bin'}:{home / '.local/bin'}:{tools}:{os.environ['PATH']}",
                 "AMP_ORB": "1",
+                "DOTFILES_ORB_GATUS": "0",
                 "XDG_STATE_HOME": str(home / ".local/state"),
                 "MISE_DATA_DIR": str(root / "mise-data"),
                 "MISE_STATE_DIR": str(root / "mise-state"),

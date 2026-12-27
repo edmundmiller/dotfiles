@@ -129,6 +129,7 @@ class CandidateCiTests(unittest.TestCase):
     def test_bypassed_push_is_published_but_not_reported_as_compliant(self):
         self.assertEqual(self.cli("submit").returncode, 0)
         hook = self.remote / "hooks" / "post-receive"
+        self.git("--git-dir", str(self.remote), "config", "core.hooksPath", str(hook.parent))
         hook.write_text("#!/bin/sh\necho 'Bypassed rule violations for main' >&2\n")
         hook.chmod(0o755)
         result = self.cli("land")

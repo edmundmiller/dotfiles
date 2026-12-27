@@ -22,6 +22,10 @@ NCOL=12
 # shlock owns the file: never pre-open it, since a redirect would truncate the
 # live owner's PID and let a contender steal the lock.
 LOCK="${HOME}/.local/state/loadwatch/.lock"
+if ! command -v shlock >/dev/null; then
+  echo "loadwatch requires shlock" >&2
+  exit 127
+fi
 if ! shlock -f "$LOCK" -p $$; then
   echo "loadwatch already running (see $LOCK); exiting" >&2
   exit 0
