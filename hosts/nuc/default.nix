@@ -423,6 +423,7 @@ in
   home-manager.users.${config.user.name} = {
     # Disable dconf on headless server - no dbus session available
     dconf.enable = false;
+    xdg.configFile."pi/server/default/pi.json".source = ../../config/pi/roam.json;
   };
 
   system.build.nix-private-github = nixPrivateGithub;
@@ -457,6 +458,7 @@ in
     qmd # thin wrapper around llm-agents.nix qmd forcing CPU mode on this NUC
     my.buzz
     my.codex-acp
+    my.pi-roam-server
     my.zele # packaged upstream+patches zele CLI
     factoryProductPassDroid # isolated Factory device-login environment for Edmund
     factoryProductPassCanary # no-tools ACP authentication check for that environment
@@ -499,6 +501,32 @@ in
       "${lib.getExe config.services.tailscale.package} serve --bg --service=svc:${name} --https=443 ${service.endpoints."tcp:443"}"
     ) config.services.tailscale.serve.services
   );
+
+  # Keep Roam available without an interactive login. Radius relays remote sessions.
+  systemd.services.pi-roam = {
+    description = "Pi Roam workspace server";
+    wantedBy = [ "multi-user.target" ];
+    after = [
+      "network-online.target"
+      "home-manager-emiller.service"
+    ];
+    wants = [ "network-online.target" ];
+    environment = {
+      HOME = "/home/emiller";
+      PATH = lib.mkForce "/etc/profiles/per-user/emiller/bin:/run/current-system/sw/bin";
+    };
+    serviceConfig = {
+      User = "emiller";
+      WorkingDirectory = "/home/emiller";
+      ExecStart = "${lib.getExe pkgs.my.pi-roam-server} server --host 127.0.0.1 --port 8799";
+      Restart = "always";
+      RestartSec = "10s";
+      UMask = "0077";
+      # Startup can print a one-time owner sign-in link.
+      StandardOutput = "null";
+      StandardError = "null";
+    };
+  };
 
   # Amp owns its mutable, self-updating CLI binary and login state. Nix owns
   # the boot-persistent runner process and the directories it serves.
