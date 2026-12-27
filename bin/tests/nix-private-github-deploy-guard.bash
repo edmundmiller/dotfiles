@@ -394,6 +394,41 @@ $newer 0 1 rejected
 $newer 128 0 rejected
 not-a-sha 0 0 rejected
 EOF
+# Only the thermostat capture's exact log filter, or its empty directory, may override HA.
+filter='[Service]
+LogFilterPatterns=~(DEBUG|INFO) .*\[(aiohomekit|homeassistant\.components\.homekit_controller)(\.|\])'
+while read -r case expected; do
+  fixture
+  export NIXOS_DEPLOY_SYSTEMD_ROOT=$FIXTURE_ROOT/systemd
+  run=$NIXOS_DEPLOY_SYSTEMD_ROOT/run/systemd/system
+  dropins=$run/home-assistant.service.d
+  case $case in
+    control) dropins=$NIXOS_DEPLOY_SYSTEMD_ROOT/run/systemd/system.control/home-assistant.service.d ;;
+    gatus) dropins=$run/gatus.service.d ;;
+  esac
+  mkdir -p "$dropins"
+  if [[ $case != empty ]]; then printf '%s\n' "$filter" >"$dropins/91-ecobee-capture.conf"; fi
+  case $case in
+    changed) echo 'ExecStart=/other' >>"$dropins/91-ecobee-capture.conf" ;;
+    extra) touch "$dropins/.other.conf" ;;
+    renamed) mv "$dropins/91-ecobee-capture.conf" "$dropins/other.conf" ;;
+    symlink) mv "$dropins/91-ecobee-capture.conf" "$run/filter"; ln -s "$run/filter" "$dropins/91-ecobee-capture.conf" ;;
+    unit) touch "$run/home-assistant.service" ;;
+  esac
+  invoke "$expected" "${published[@]}"
+  if [[ $expected != 0 ]]; then grep -q 'has a runtime override' "$tmp/error"; fi
+done <<EOF
+exact 0
+empty 0
+changed 65
+extra 65
+renamed 65
+symlink 65
+unit 65
+control 65
+gatus 65
+EOF
+unset NIXOS_DEPLOY_SYSTEMD_ROOT
 # Main moves between the lookup under the lock and the recheck after the build.
 while read -r mode moved fetch ancestor expected message; do
   fixture

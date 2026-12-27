@@ -102,6 +102,9 @@ Under the host lock it builds the pinned generation, compares HA and receiver
 units and checks the dry activation plan. It still rejects changed Gatus or
 receiver units, protected runtime overrides, pending HA daemon reloads and
 failed plans. It rechecks main and the running generation before switching.
+The one accepted runtime override is the thermostat capture's exact log filter,
+`/run/systemd/system/home-assistant.service.d/91-ecobee-capture.conf`, or the
+empty directory it leaves behind.
 Unpinned worktree activation remains unavailable.
 
 For a full deployment that must keep HA running, use `--preserve-ha`, the workflow input `preserve_ha=true`

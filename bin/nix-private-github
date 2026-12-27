@@ -436,6 +436,16 @@ EOF
   then
     qb_probe=1
   fi
+  # The thermostat capture on the NUC keeps HomeKit pairing data out of the journal
+  # with this one drop-in. Stopping the capture leaves its directory empty.
+  ha_log_filter=$'[Service]\nLogFilterPatterns=~(DEBUG|INFO) .*\\[(aiohomekit|homeassistant\\.components\\.homekit_controller)(\\.|\\])\n'
+  harmless_ha_dropins() {
+    local entries file="$1/91-ecobee-capture.conf"
+    [[ "$1" == "${NIXOS_DEPLOY_SYSTEMD_ROOT:-}/run/systemd/system/home-assistant.service.d" && -d "$1" && ! -L "$1" ]] || return 1
+    entries=$(ls -A "$1") || return 1
+    [[ -z "$entries" ]] ||
+      { [[ "$entries" == "${file##*/}" && -f "$file" && ! -L "$file" ]] && cmp -s "$file" <(printf %s "$ha_log_filter"); }
+  }
   for service in home-assistant.service gatus.service gatus-email.service gatus-notion.service; do
     for directory in "$service" "$service.d" "multi-user.target.wants/$service"; do
       old="$old_system/etc/systemd/system/$directory"
@@ -454,7 +464,8 @@ EOF
       fi
     done
     for prefix in /run/systemd/system /run/systemd/system.control /etc/systemd/system.control; do
-      if [[ -e "$prefix/$service" || -e "$prefix/$service.d" ]]; then
+      prefix="${NIXOS_DEPLOY_SYSTEMD_ROOT:-}$prefix"
+      if [[ -e "$prefix/$service" ]] || { [[ -e "$prefix/$service.d" ]] && ! harmless_ha_dropins "$prefix/$service.d"; }; then
         echo "nix-private-github: protected unit $service has a runtime override; refusing activation" >&2
         exit 65
       fi
