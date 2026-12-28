@@ -97,6 +97,13 @@ bundle_id = "com.ampcode.amp.macos"
 action = "route"
 workspace = 2
 
+# TODO: When Pi Roam ships a native Linux app, route it to workspace 2
+# alongside Amp in hosts/meshify/omarchy/config/hypr/autostart.lua.
+[[rules]]
+bundle_id = "com.earendil.pi-roam"
+action = "route"
+workspace = 2
+
 [[rules]]
 bundle_id = "com.tinyspeck.slackmacgap"
 action = "route"
