@@ -35,3 +35,4 @@ Operational runbooks for the dotfiles infrastructure.
 | [meeting-busylight.md](meeting-busylight.md)                                 | The Busylight/Luxafor status light does not follow meetings                         |
 | [skillkit-amp-pi.md](skillkit-amp-pi.md)                                     | Skillkit loses its Amp/Pi patch after a reinstall                                   |
 | [spaceman.md](spaceman.md)                                                   | Installing or operating Spaceman workspaces on the Macs                             |
+| [pi-roam-seqera-studios.md](pi-roam-seqera-studios.md)                       | Running Pi Roam sessions inside a Seqera Studio over SSH                            |
