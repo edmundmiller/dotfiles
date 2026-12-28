@@ -270,6 +270,36 @@ in
                 echo "Hex signing: installed $app; restart Hex to use this build"
               )
             '';
+            # macOS keeps Hex's grants against the old signature's requirement, so
+            # a new signer leaves stale entries the new app cannot use or replace.
+            # Reset them only when the designated requirement changes.
+            hexPermissions = lib.hm.dag.entryBetween [ "hexSigning" ] [ "copyApps" "hexSettings" ] ''
+              (
+                set -e
+                app=${lib.escapeShellArg signedApp}
+                state="$HOME/.local/state/hex/designated-requirement"
+                requirement() {
+                  /usr/bin/codesign -d -r- "$1" 2>/dev/null | /usr/bin/sed -n 's/^designated => //p'
+                }
+                current=$(requirement ${lib.escapeShellArg sourceApp})
+                [ -n "$current" ] || exit 0
+                previous=$(/bin/cat "$state" 2>/dev/null || true)
+                [ -n "$previous" ] || [ ! -e "$app" ] || previous=$(requirement "$app" || true)
+                if [ -n "$previous" ] && [ "$previous" != "$current" ]; then
+                  if [[ -v DRY_RUN ]]; then
+                    echo "Hex: would reset Microphone, Accessibility and Input Monitoring for anomaly.hex"
+                    exit 0
+                  fi
+                  for service in Microphone Accessibility ListenEvent PostEvent; do
+                    /usr/bin/tccutil reset "$service" anomaly.hex >/dev/null
+                  done
+                  echo "Hex: new signature, permissions reset; open Hex and click each Open Settings button"
+                fi
+                [[ -v DRY_RUN ]] && exit 0
+                /bin/mkdir -p "$(/usr/bin/dirname "$state")"
+                printf '%s\n' "$current" >"$state"
+              )
+            '';
           };
         };
     }

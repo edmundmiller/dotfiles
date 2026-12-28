@@ -44,6 +44,27 @@ Both Macs pin the [vendor-signed beta.7 build 2325](https://github.com/anomalyco
 with #4520. Quit Hex before switching. Run `hey check --platform darwin` and
 `hey re`, then open `~/Applications/Hex.app`. Update through Nix only.
 
+Run `hey re` from a terminal with App Management (System Settings, Privacy &
+Security). Without it darwin-rebuild aborts after the sudo prompt, so `hey re`
+now probes first and names the app to allow.
+
+### Permissions
+
+Hex asks for Microphone, Input Monitoring and Accessibility; Accessibility is
+only for pasting. Click each **Open Settings** button in Hex so macOS lists the
+app. On macOS 27 the Accessibility grant appears as a System & App Protection
+Override sheet for Hex.app ("Your Mac will not be able to protect your data
+from Hex.app"); confirm each section with OK.
+
+Grants follow the signature. When it changes (Rust Hex to Blood), Settings keeps
+stale entries with the old icon and `+` cannot add the new app. The
+`hexPermissions` activation step resets them when the designated requirement
+changes and says so. By hand, then relaunch Hex and use the buttons again:
+
+```sh
+for s in Microphone Accessibility ListenEvent PostEvent; do tccutil reset $s anomaly.hex; done
+```
+
 Blood activation verifies seven-day dictation retention before importing
 anything. It leaves Rust dictations in place and copies meetings (including
 audio) once to `~/.blood-hex/meetings`, the release MCP archive. It writes
