@@ -403,11 +403,14 @@
                 hostName: hostModule:
                 nixpkgs.lib.nixosSystem {
                   system = linuxSystem;
+                  specialArgs.productionConfig = self.nixosConfigurations.nuc.config;
+                  specialArgs.productionPackages = self.nixosConfigurations.nuc.pkgs;
                   modules = [
                     inputs.disko.nixosModules.disko
                     inputs.agenix.nixosModules.age
                     ./hosts/shared/disk-health
                     ./hosts/spares/system.nix
+                    ./hosts/spares/production.nix
                     { networking.hostName = hostName; }
                     hostModule
                   ];

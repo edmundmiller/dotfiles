@@ -7,7 +7,7 @@
     content = {
       type = "gpt";
       partitions.orbs = {
-        size = "80G";
+        size = "100%";
         label = "nuc-spare-2-orbs";
         content = {
           type = "btrfs";

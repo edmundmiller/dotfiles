@@ -1,5 +1,43 @@
-{ pkgs, ... }:
 {
+  pkgs,
+  lib,
+  productionPackages,
+  ...
+}:
+let
+  lan = builtins.fromJSON (builtins.readFile ../home-network.json);
+in
+{
+  imports = [
+    ./household.nix
+    ../nuc/ups.nix
+  ];
+  nixpkgs.overlays = [ (_: _: { inherit (productionPackages) unstable; }) ];
+  networking.hosts.${lan.unas.lan} = [ "unas.home" ];
+  fileSystems =
+    lib.genAttrs
+      [ "/audiobooks" "/data/media/video/movies" "/data/media/video/shows" "/data/media/downloads" ]
+      (mount: {
+        device = "unas.home:" + (if mount == "/audiobooks" then "/data/media/books/audiobooks" else mount);
+        fsType = "nfs4";
+        options = [
+          "nfsvers=4.2"
+          "hard"
+          "_netdev"
+          "nofail"
+          "x-systemd.mount-timeout=30s"
+        ];
+      });
+  age.secrets.hass-secrets = {
+    file = ./secrets/hass-secrets.age;
+    owner = "hass";
+    group = "hass";
+    mode = "0400";
+  };
+  age.secrets.nut-monitor-password.file = ./secrets/nut-monitor-password.age;
+  systemd.services = lib.genAttrs [ "upsdrv" "upsd" "upsmon" ] (_: {
+    unitConfig.ConditionPathExists = "/var/lib/nuc-cutover/home-live";
+  });
   disko.devices.disk.system.device = "/dev/disk/by-id/ata-SATA_SSD_21101925600099";
   disko.devices.disk.production = {
     type = "disk";
