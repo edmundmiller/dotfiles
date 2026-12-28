@@ -160,4 +160,18 @@ touch "$HOME/online"
 run --publish
 [[ $(git -C "$work/remote" rev-list --count HEAD) == 2 ]] || fail "publication retry"
 [[ $(wc -l <"$HOME/transcriptions") -eq 2 ]] || fail "publication repeated transcription"
+# Backups copy recordings and keep them, with their metadata, after the memo
+# is deleted from Voice Memos.
+echo audio >"$work/rec/backup memo.m4a"
+sqlite3 "$work/rec/CloudRecordings.db" \
+  "INSERT INTO ZCLOUDRECORDING VALUES ('BAK-1', 'backup memo.m4a', 1772355600 - 978307200, 3.0)"
+run --backup "$work/backup" >/dev/null
+[[ $(cat "$work/backup/recordings/backup memo.m4a") == audio ]] || fail "backup copies recordings"
+[[ ! -e "$work/backup/recordings/new memo.wav" ]] || fail "backup copies only Voice Memos audio"
+rm "$work/rec/backup memo.m4a"
+sqlite3 "$work/rec/CloudRecordings.db" "DELETE FROM ZCLOUDRECORDING WHERE ZUNIQUEID = 'BAK-1'"
+run --backup "$work/backup" >/dev/null
+[[ -f "$work/backup/recordings/backup memo.m4a" ]] || fail "backup must keep deleted memos"
+grep -qx $'backup memo.m4a\tBAK-1\t2026-03-01 09:00:00\t3.0' "$work/backup/manifest.tsv" ||
+  fail "manifest must keep deleted memos' metadata"
 echo "voice-memos-to-vault tests passed"

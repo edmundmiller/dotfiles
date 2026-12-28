@@ -58,6 +58,10 @@ in
           "--sync-wait"
           "60"
           "--publish"
+          # Private copy of every recording, kept after memos leave the phone.
+          # Outside the NUC's quota-limited BorgBase paths.
+          "--backup"
+          "nuc:backups/voice-memos"
         ];
         StartCalendarInterval = [
           {

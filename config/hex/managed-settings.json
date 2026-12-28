@@ -19,6 +19,7 @@
     "meetings_enabled": "1",
     "meetings_indicator": "1",
     "meetings_policy": "ask",
+    "meetings_retention": "forever",
     "meetings_speaker_names": "1",
     "meetings_stop_on_end": "1",
     "middle_mouse_dictation": "1",
@@ -45,26 +46,18 @@
     {
       "id": "mode-1798469833161-1",
       "name": "Chat",
-      "apps": [
-        "Slack"
-      ]
+      "apps": ["Slack"]
     },
     {
       "id": "mode-1798469852161-2",
       "name": "texting",
-      "apps": [
-        "Messages"
-      ],
+      "apps": ["Messages"],
       "style": "casual"
     },
     {
       "id": "mode-1798469885902-3",
       "name": "Coding",
-      "apps": [
-        "Pi Roam",
-        "Rex",
-        "Zed"
-      ]
+      "apps": ["Pi Roam", "Rex", "Zed"]
     }
   ]
 }

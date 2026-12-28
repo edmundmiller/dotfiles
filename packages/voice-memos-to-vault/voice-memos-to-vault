@@ -32,6 +32,8 @@ Options:
   --recordings DIR    Voice Memos recordings folder.
   --hex PATH          Hex executable (default: hex on PATH).
   --meetings-dir DIR  Hex meetings folder (default: Hex's own).
+  --backup DEST       Copy new recordings and a memo manifest to DEST
+                      (rsync path, such as host:dir); never deletes there.
   --transcriber PATH  Bash only: run PATH WAV OUT.json instead of mlx-audio.
 EOF
 }
@@ -49,7 +51,7 @@ die() {
 }
 shift
 
-vault="" since="" clone_url="" publish=false sync_wait=0 hex="hex" transcriber=""
+vault="" since="" clone_url="" publish=false sync_wait=0 hex="hex" transcriber="" backup=""
 state="${HOME}/.local/state/voice-memos/processed"
 recordings="${HOME}/Library/Group Containers/group.com.apple.VoiceMemos.shared/Recordings"
 meetings_args=()
@@ -65,6 +67,7 @@ while (($#)); do
     --hex) hex="${2:?}"; shift 2 ;;
     --meetings-dir) meetings_args=(--meetings-dir "${2:?}"); shift 2 ;;
     --transcriber) transcriber="${2:?}"; shift 2 ;;
+    --backup) backup="${2:?}"; shift 2 ;;
     *) die "unknown option: $1" ;;
   esac
 done
@@ -94,6 +97,26 @@ exec 9>"$state.lock"
 if ! flock -n 9; then
   log "another run is still working; exiting"
   exit 0
+fi
+
+if [[ -n "$backup" ]]; then
+  # Copy new recordings and never delete, so clearing memos off the phone
+  # keeps the backup. Filenames don't carry reliable dates, so keep an
+  # append-only manifest of every memo ever seen.
+  manifest="$(dirname "$state")/manifest.tsv"
+  touch "$manifest"
+  if sqlite3 -readonly -separator $'\t' "file:${recordings}/CloudRecordings.db?mode=ro" "
+      SELECT ZPATH, ZUNIQUEID, datetime(ZDATE + 978307200, 'unixepoch'), ROUND(ZDURATION, 1)
+      FROM ZCLOUDRECORDING WHERE ZPATH IS NOT NULL" >"$work/manifest.new" &&
+    sort -u "$manifest" "$work/manifest.new" >"$work/manifest.tsv" &&
+    mv "$work/manifest.tsv" "$manifest" &&
+    rsync -a --mkpath --ignore-existing --chmod=D700,F600 --include='*.m4a' --include='*.qta' --exclude='*' \
+      "$recordings/" "$backup/recordings/" &&
+    rsync -a --chmod=F600 "$manifest" "$backup/manifest.tsv"; then
+    :
+  else
+    log "backup to $backup failed; transcribing anyway"
+  fi
 fi
 
 if [[ -n "${blood_runner:-}" ]]; then

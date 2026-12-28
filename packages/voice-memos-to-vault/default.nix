@@ -8,6 +8,7 @@
   gnused,
   jq,
   pkgs,
+  rsync,
   sqlite,
   uv,
   writeShellApplication,
@@ -37,6 +38,7 @@ writeShellApplication {
     gnugrep
     gnused
     jq
+    rsync
     sqlite
   ];
   text = ''
