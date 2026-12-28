@@ -915,8 +915,10 @@ Roam client. The launcher starts `pi-roam.service` and waits for HTTP before
 opening the page. The service follows the graphical session; only loopback is
 listening. It does not enroll Meshify in Radius or replace `/usr/bin/pi`.
 
-Roam 1.12+ loads Voice, Computer Use and Browser from `pi.json`. Keep the pins
-in sync with `hosts/nuc/default.nix`. After a fresh restore, open **+ → Browser**
+Roam 1.12+ loads Voice, Computer Use, Browser and Projects from `pi.json`. Keep
+the pins in sync with `config/pi/roam.json` and `hosts/nuc/default.nix`.
+To start a project, press **+** next to **Projects** in the sidebar.
+After a fresh restore, open **+ → Browser**
 and choose **Install Chromium** if prompted. The first microphone tap asks you
 to accept the voice license and download 1.1 GB of local models.
 

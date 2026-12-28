@@ -509,6 +509,7 @@ in
       "git:github.com/badlogic/pi-roam-voice@3f6ba0f8657dcfe75f9c5135968b4db49070acfe"
       "git:github.com/badlogic/pi-roam-computer-use@d4c3ba3c25ff8dd1acafc8a7fb3418f6d212bd98"
       "git:github.com/badlogic/pi-roam-browser@f040fe8bdffbe760af37e66709c480111f3964e2"
+      "git:github.com/benvinegar/pi-roam-projects@e6ef9af8630fcd27847aba2cc058b993dc6118cc"
     ];
   };
 
