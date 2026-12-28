@@ -1,4 +1,9 @@
 { config, lib, ... }:
+let
+  lan = builtins.fromJSON (builtins.readFile ../home-network.json);
+  # GPT labels belong to the installed disk, even when the host changes roles.
+  inherit (lan.${config.networking.hostName}) installationId;
+in
 {
   disko.devices.disk.system = {
     type = "disk";
@@ -6,7 +11,7 @@
       type = "gpt";
       partitions = {
         ESP = {
-          label = "${config.networking.hostName}-efi";
+          label = "${installationId}-efi";
           size = "2G";
           type = "EF00";
           content = {
@@ -17,7 +22,7 @@
           };
         };
         system = {
-          label = "${config.networking.hostName}-system";
+          label = "${installationId}-system";
           size = "100%";
           content = {
             type = "btrfs";

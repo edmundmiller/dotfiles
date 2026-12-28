@@ -413,7 +413,8 @@
                 }
               )
               {
-                nuc-spare-1 = ./hosts/nuc-spare-1;
+                nuc-home = ./hosts/nuc-home;
+                nuc-compute = ./hosts/nuc-compute;
               };
 
         templates = {

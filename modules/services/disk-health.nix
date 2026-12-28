@@ -12,6 +12,8 @@ let
   inventory = lib.filterAttrs (name: _: lan ? ${name}) (
     builtins.fromJSON (builtins.readFile (source + "/inventory.json"))
   );
+  collectorId = host: lan.${host}.installationId or host;
+  collectors = lib.mapAttrs' (host: disks: lib.nameValuePair (collectorId host) disks) inventory;
   address = host: if host == "nuc" then "127.0.0.1" else lan.${host}.lan;
   # Only the collector protocol crosses the LAN. Neither dashboard nor admin API does.
   ingest = pkgs.writeText "disk-ingest.conf" ''
@@ -44,7 +46,7 @@ let
           proxy_pass http://127.0.0.1:18080$uri;
         }
         ${lib.concatMapStringsSep "\n" (host: ''
-          location = /${host}.json {
+          location = /${collectorId host}.json {
             root /run/disk-ingest;
             allow ${address host}; deny all;
             limit_except PUT { deny all; }
@@ -150,7 +152,7 @@ in
         };
         script = ''
           cd /run/disk-fleet
-          ${pkgs.python3}/bin/python3 -I ${source + "/fleet.py"} ${pkgs.writeText "disk-inventory.json" (builtins.toJSON inventory)} /run/disk-ingest > report.tmp
+          ${pkgs.python3}/bin/python3 -I ${source + "/fleet.py"} ${pkgs.writeText "disk-inventory.json" (builtins.toJSON collectors)} /run/disk-ingest > report.tmp
           mv report.tmp report.json
         '';
       };

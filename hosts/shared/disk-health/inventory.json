@@ -10,11 +10,11 @@
     "3FH06MJT": "preservation",
     "WD-WX21D39DZLK1": "legacy ZFS"
   },
-  "nuc-spare-1": {
+  "nuc-home": {
     "21101925600099": "system",
     "22012510000266": "production"
   },
-  "nuc-spare-2": {
+  "nuc-compute": {
     "21082525600239": "system",
     "21050610241091": "orb storage"
   }

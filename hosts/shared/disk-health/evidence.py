@@ -95,7 +95,13 @@ def collect_evidence():
     host = socket.gethostname()
     issues = []
     filesystems = {}
-    report = dict(host=host, timestamp=int(time.time()), issues=issues, filesystems=filesystems, serials=[])
+    report = dict(
+        host=os.getenv("DISK_COLLECTOR_ID", host),
+        timestamp=int(time.time()),
+        issues=issues,
+        filesystems=filesystems,
+        serials=[],
+    )
     report["heartbeat_configured"] = os.path.isfile("/run/agenix/disk-health-ping-url")
     with probe(issues, "disk serials"):
         disks = json.loads(command("lsblk", "-Jdn", "-o", "TYPE,SERIAL"))["blockdevices"]
@@ -139,8 +145,8 @@ def collect_evidence():
     expected = "zfs" if host == "nuc" else "btrfs"
     mounts = {
         "unas": ("/", "/data", "/preservation"),
-        "nuc-spare-1": ("/", "/srv/production"),
-        "nuc-spare-2": ("/", "/var/lib/amp-orbs"),
+        "nuc-home": ("/", "/srv/production"),
+        "nuc-compute": ("/", "/var/lib/amp-orbs"),
     }.get(host, ("/",))
     for path in mounts:
         fs = filesystems[path] = {}

@@ -9,6 +9,7 @@ with lib;
 with lib.my;
 let
   cfg = config.modules.services.ssh;
+  lan = builtins.fromJSON (builtins.readFile ../../hosts/home-network.json);
   # macOS: 1Password only exposes the agent under Group Containers (spaces
   # require quoting). Linux: ~/.1password/agent.sock is the 1P convention.
   onePassPath =
@@ -71,6 +72,14 @@ in
 
           Host promoter
               HostName promoter.utdallas.edu
+              User emiller
+
+          Host nuc-home
+              HostName ${lan.nuc-home.lan}
+              User emiller
+
+          Host nuc-compute
+              HostName ${lan.nuc-compute.lan}
               User emiller
 
           # NUC server (Tailscale/MagicDNS)

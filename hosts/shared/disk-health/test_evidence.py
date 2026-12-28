@@ -52,8 +52,13 @@ class DiskEvidenceTest(unittest.TestCase):
                 "scrub /var/lib/amp-orbs": "Status: finished\nError summary: no errors found",
             }
         )
-        for host, mount in (("nuc-spare-1", "/srv/production"), ("nuc-spare-2", "/var/lib/amp-orbs")):
-            report = self.collect(host)
+        for host, collector, mount in (
+            ("nuc-home", "nuc-spare-1", "/srv/production"),
+            ("nuc-compute", "nuc-spare-2", "/var/lib/amp-orbs"),
+        ):
+            with patch.dict("os.environ", DISK_COLLECTOR_ID=collector):
+                report = self.collect(host)
+            self.assertEqual(report["host"], collector)
             self.assertEqual(report["issues"], [])
             self.assertEqual(report["serials"], ["ABC"])
             self.assertEqual(list(report["filesystems"]), ["/", mount])
@@ -110,7 +115,7 @@ class DiskEvidenceTest(unittest.TestCase):
                 "scrub /": (1, "secret"),
             }
         )
-        report = self.collect("nuc-spare-1")
+        report = self.collect("nuc-home")
         self.assertNotIn("secret", json.dumps(report))
         self.assertEqual(report["kernel_disk_errors"], 3)
         issues = "\n".join(report["issues"])

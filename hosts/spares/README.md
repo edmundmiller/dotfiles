@@ -1,6 +1,16 @@
-# Boot a spare NUC without changing its disk
+# NUC host names
 
-Identify `nuc-spare-1` by chassis serial `G6BE83900E4X`. Its minimal NixOS
+Use the same name for SSH, `hosts/<name>` and `nixosConfigurations.<name>`.
+`nuc-home` is the NUC8 i3 for home services. `nuc-compute` is the NUC8 i7 for
+agents and the opt-in `nuc-compute-orbs` provider. `nuc` still names production;
+reserve `nuc-lab` for the original NUC10 after its rebuild.
+
+`hosts/home-network.json` supplies the LAN addresses. Its `installationId` values
+keep GPT labels and Scrutiny collector IDs stable. Never relabel disks for a rename.
+
+## Boot a spare NUC without changing its disk
+
+Identify `nuc-home` by chassis serial `G6BE83900E4X`. Its minimal NixOS
 configuration excludes the production NUC's identities, NAS mounts and services.
 
 1. With the spare off, connect wired Ethernet, a display, keyboard and the
@@ -34,12 +44,12 @@ configuration excludes the production NUC's identities, NAS mounts and services.
 ## Keep the installed disks separate
 
 **Dead SSD, do not reuse:** On 2026-12-27, the Inland Professional 240 GB
-SATA SSD (P/N `240GBM`, S/N `21113024000059`) was removed from `nuc-spare-1`.
+SATA SSD (P/N `240GBM`, S/N `21113024000059`) was removed from `nuc-home`.
 It failed SMART attribute 170 and hit 100 write errors at 0.08% of the
 destructive test. The replacement 256 GB SATA SSD (`21101925600099`)
 passed SMART.
 
-Spare 1's NVMe (`22012510000266`) holds a separate whole-device Btrfs
+`nuc-home`'s NVMe (`22012510000266`) holds a separate whole-device Btrfs
 filesystem at `/srv/production`, UUID `41aaed4b-02ae-438f-b3e3-2066ba43992d`.
 Before restoring data, verify that UUID with `findmnt -M /srv/production -no UUID`.
 Stop if it differs or the mount is absent. Otherwise writes could fill the SATA root.
@@ -52,10 +62,10 @@ the discard. The production disk opts out of disko's destroy stage.
 
 The installed system uses `192.168.1.61` on `eno1`, below the DHCP pool. The live
 installer uses DHCP. Power off and remove the Lexar before checking normal
-boot: spare 1 can select USB even with Linux Boot Manager listed first.
+boot: `nuc-home` can select USB even with Linux Boot Manager listed first.
 
 Never run disk scripts on the controller or for a normal system update.
-Spare 1's `diskoScript` erases the SATA system disk.
+The `nuc-home` `diskoScript` erases the SATA system disk.
 
 For an approved fresh install, build the host's `system.build.toplevel`
 and review the approved disk scripts. Copy the closures over the pinned SSH
@@ -72,7 +82,7 @@ report at `/.snapshots/drift-latest` and check service success before trusting i
 ## Place services per host
 
 Set native NixOS service options or import workload modules in
-`hosts/nuc-spare-1/default.nix`. Start with no app
+`hosts/nuc-home/default.nix`. Start with no app
 workloads. Assign each stateful service to one machine unless it explicitly
 supports multiple writers. This distributes work by configuration, without
 automatic failover or a traffic proxy.
