@@ -669,6 +669,16 @@ identity trusts only `workflow_dispatch`. It deduplicates by green SHA and
 never displaces a pending run. The shared `deploy-nuc` concurrency group
 serializes runs without cancelling an active switch.
 
+Before dispatch, `bin/nuc-rollout` compares the last successful deployment
+target or no-op readback with the green commit. The workflow checkout SHA
+can differ from the deployed target. A missing receipt or an intervening
+failure sends selection back to the live host. Selection repeats the comparison
+against the active generation before building. Both checks use the full Git
+diff, so a docs push cannot hide a pending service change. Changes confined to
+known unrelated paths (such as Mac hosts, docs and CI) return
+`nothing_to_activate`. Shared modules, lock files and unknown paths remain
+eligible. An exact manual deployment bypasses this optimization.
+
 **Selection** (`nuc-rollout select`). The target is the newest
 first-parent commit, at or before live main, that meets all of these:
 

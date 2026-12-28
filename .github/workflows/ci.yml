@@ -150,13 +150,32 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: python3 -m scripts.ci_check_cache restore-main "$RUNNER_TEMP/empty-check-cache"
+      # Cache only the public standalone runner, never a plan or check result.
+      - name: Identify Blood validation runner
+        id: blood
+        continue-on-error: true
+        run: |
+          out=$(nix eval --impure --raw --file scripts/validation-blood/default.nix package.outPath)
+          printf 'out=%s\nkey=validation-v1-%s\n' "$out" "${out##*/}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: blood-cache
+        if: steps.blood.outputs.key != ''
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/validation-cache
+          key: ${{ steps.blood.outputs.key }}
       - name: Shadow Blood validation plans
+        id: shadow
         continue-on-error: true
         timeout-minutes: 10
         env:
+          CACHED_RUNNER: ${{ steps.blood-cache.outputs.cache-hit == 'true' && steps.blood.outputs.out || '' }}
           VALIDATION_PACKAGE_BUILDS: ${{ github.event_name == 'workflow_dispatch' && inputs.package_builds }}
         run: |
           set -euo pipefail
+          if [[ -n "$CACHED_RUNNER" ]]; then
+            nix copy --no-check-sigs --from "file://$RUNNER_TEMP/validation-cache" "$CACHED_RUNNER" || echo 'Rebuilding validation runner'
+          fi
           out=$(nix build --impure --no-link --print-out-paths --file scripts/validation-blood/default.nix package)
           export DOTFILES_VALIDATION_ROOT="$GITHUB_WORKSPACE"
           flags=(--ci --plan)
@@ -166,6 +185,19 @@ jobs:
           python3 scripts/validation.py "${flags[@]}" | jq -S . > "$RUNNER_TEMP/validation-python-plan.json"
           "$out/bin/validation-blood" "${flags[@]}" | jq -S . > "$RUNNER_TEMP/validation-blood-plan.json"
           diff -u "$RUNNER_TEMP/validation-python-plan.json" "$RUNNER_TEMP/validation-blood-plan.json"
+      - name: Export Blood validation runner
+        id: blood-export
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.shadow.outcome == 'success' && steps.blood.outputs.key != '' && steps.blood-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        env:
+          RUNNER_OUT: ${{ steps.blood.outputs.out }}
+        run: nix copy --to "file://$RUNNER_TEMP/validation-cache?compression=zstd" "$RUNNER_OUT"
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.blood-export.outcome == 'success'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/validation-cache
+          key: ${{ steps.blood.outputs.key }}
       # Python remains the required CI gate; the shadow only compares plans.
       - name: Validate (same runner as hey check)
         env:

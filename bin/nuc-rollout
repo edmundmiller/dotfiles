@@ -45,6 +45,22 @@ rollout_tags() {
     then error("Unknown NUC-Rollout trailer") else . end'
 }
 
+# Compare the whole outstanding tree, including deletions and both sides of
+# moves. Unknown paths, shared modules, packages and lock files stay eligible.
+unchanged_inputs() {
+  git diff --quiet --no-renames "$1" "$2" -- . \
+    ':!docs/' ':!tests/' ':!.github/' ':!.amp/plugins/' ':!.agents/skills/' ':!.gitignore' \
+    ':!scripts/renovate_admission.py' ':!scripts/report_nuc_failure.py' ':!hosts/AGENTS.md' \
+    ':!hosts/mactraitorpro/' ':!hosts/seqeratop/' ':!hosts/meshify/' ':!hosts/unas/' \
+    ':!hosts/nuc-home/' ':!hosts/nuc-compute/' ':!hosts/spares/' ':!hosts/nuc-spare-*/**' \
+    ':!hosts/nuc/_tests/' ':!modules/desktop/apps/_tests/' ':!bin/tests/' \
+    ':!config/hex/' ':!config/spaceman/' ':!modules/desktop/macos/' ':!bin/hey.d/login-items' \
+    ':!config/rex/' ':!config/zed/' ':!modules/editors/zed/' \
+    ':!modules/desktop/apps/hex.nix' ':!modules/desktop/apps/spaceman.nix' ':!modules/desktop/apps/pedal-meet.nix' \
+    ':!prototypes/nuc-shipping-blood/' ':!prototypes/renovate-blood/' \
+    ':!bin/nuc-rollout' ':!packages/nuc-rollout/' ':!README.md' ':!AGENTS.md'
+}
+
 select_target() {
   local main=$1 active=$2 blocked deployed line tags states commits held=null skipped='[]' position=0 state count failed
   [[ $main =~ $sha_pattern ]] || die 'Live main must be an exact SHA'
@@ -96,7 +112,8 @@ select_target() {
         failed=$(artifacts "nuc-rollout-failed-$candidate" | jq length)
         if [[ $failed != 0 ]]; then
           reason=earlier_rollout_failed
-        elif jq -en --argjson tags "$tags" --argjson commits "$commits" '$commits | all(.[]; $tags[.] | index("publication-only"))' >/dev/null; then
+        elif unchanged_inputs "$active" "$candidate" ||
+          jq -en --argjson tags "$tags" --argjson commits "$commits" '$commits | all(.[]; $tags[.] | index("publication-only"))' >/dev/null; then
           jq -n --arg active "$active" --arg head "$candidate" --argjson skipped "$skipped" --argjson held "$held" \
             '{outcome:"nothing_to_activate",$active,$head,$skipped,$held}'
           return
@@ -143,6 +160,29 @@ dispatch() {
     names=$(github "actions/runs/$(jq -er .id <<<"$run")/artifacts")
     if [[ $sweep != true ]] || ! jq -e 'any(.artifacts[]; .name == "nuc-rollout-deferred")' <<<"$names" >/dev/null; then
       jq -n --arg main "$main" --arg run "$(jq -er .html_url <<<"$run")" '{state:"already_evaluated",$main,$run}'; return
+    fi
+  fi
+  # The workflow's head_sha can be a newer, red revision. Use the receipt's
+  # actual target or live readback, never an older receipt past a failure.
+  local last dir active receipt
+  last=$(jq -r '[.workflow_runs[] | select(.head_branch == "main" and (.display_title | test("^(Roll out|Deploy) NUC ")))][0] |
+    select(.conclusion == "success") | .id // empty' <<<"$deploys")
+  if [[ $last =~ ^[0-9]+$ ]]; then
+    receipt=nuc-rollout-deployed
+    if jq -e --argjson id "$last" 'any(.workflow_runs[]; .id == $id and (.display_title | startswith("Roll out NUC ")))' <<<"$deploys" >/dev/null; then
+      receipt=nuc-rollout-report
+    fi
+    dir=$(mktemp -d)
+    active=''
+    if timeout 30 "$BASH" -c 'gh run download "$@"' -- "$last" --repo "$repository" --name "$receipt" --dir "$dir"; then
+      active=$(jq -r 'if .outcome == "deployed" then .target elif .outcome == "nothing_to_activate" or .outcome == "current" then .active else empty end' "$dir/report.json")
+    fi
+    rm -rf -- "$dir"
+    if [[ $active =~ $sha_pattern ]] && git merge-base --is-ancestor "$active" "$main"; then
+      tags=$(rollout_tags "$active..$main")
+      if unchanged_inputs "$active" "$main" || jq -e 'all(.[]; index("publication-only"))' <<<"$tags" >/dev/null; then
+        jq -n --arg main "$main" --arg active "$active" '{state:"nothing_to_activate",$main,$active}'; return
+      fi
     fi
   fi
   payload=$(jq -n --arg main "$main" --argjson sweep "$sweep" '{ref:"main",inputs:{expected_sha:$main,operation:(if $sweep then "rollout" else "rollout-fix" end)}}')

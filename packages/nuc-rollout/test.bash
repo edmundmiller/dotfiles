@@ -16,6 +16,10 @@ grep -q 'dispatch' "$tmp/help"
 
 # Only the GitHub boundary is simulated. Every assertion uses the CLI and real Git.
 gh() {
+  if [[ $1 == run && $2 == download && $3 == 42 && $6 == --name && $7 == nuc-rollout-report ]]; then
+    jq '{outcome:"deployed",target:.active}' "$ROLLOUT_FIXTURE" >"$9/report.json"
+    return
+  fi
   [[ $1 == api && $2 == --hostname && $3 == github.com ]] || return 90
   local endpoint=${4#repos/edmundmiller/dotfiles/} result failure
   failure=$(jq -r '.apiFailure // ""' "$ROLLOUT_FIXTURE")
@@ -45,6 +49,11 @@ ci() {
 }
 commit() {
   local message=$1 sha
+  if [[ -z ${4:-} ]]; then
+    # Give synthetic changes distinct inputs, even across merged branches.
+    touch "$tmp/repo/change-$message"
+    git -C "$tmp/repo" add 'change-*'
+  fi
   if [[ -n ${3:-} ]]; then message+=$'\n\nNUC-Rollout: '"$3"; fi
   git -C "$tmp/repo" commit --quiet --allow-empty -m "$message"
   sha=$(git -C "$tmp/repo" rev-parse HEAD)
@@ -122,6 +131,25 @@ if [[ ${1:-} == --workflows ]]; then
   grep -Fxq "marker=nuc-rollout-failed-$main" "$GITHUB_OUTPUT"
   exit 0
 fi
+
+for input in hosts/nuc/default.nix modules/services/example.nix flake.lock unknown; do
+  fixture
+  mkdir -p "$tmp/repo/hosts/meshify" "$tmp/repo/$(dirname "$input")"
+  touch "$tmp/repo/hosts/meshify/default.nix"
+  git -C "$tmp/repo" add .
+  main=$(commit meshify success '' staged)
+  update --arg main "$main" --arg active "$active" '.main=$main | .active=$active | .deploys=[{id:42,head_branch:"main",display_title:("Roll out NUC " + $active),conclusion:"success"}]'
+  run dispatch --sweep; assert_json '.state == "nothing_to_activate"'
+  select_target; assert_json '.outcome == "nothing_to_activate"'
+  git -C "$tmp/repo" mv hosts/meshify/default.nix "$input"
+  commit input failure '' staged >/dev/null
+  touch "$tmp/repo/README.md"
+  git -C "$tmp/repo" add .
+  main=$(commit docs success '' staged)
+  update --arg main "$main" '.main=$main'
+  run dispatch --sweep; assert_json '.state == "rollout_requested"'
+  select_target; assert_json --arg target "$main" '.target == $target'
+done
 
 fixture
 b=$(commit b success); c=$(commit c success); red=$(commit red failure); pending=$(commit pending pending)
@@ -212,7 +240,9 @@ if select_target 2>"$tmp/error"; then exit 1; fi
 grep -q 'NUC rollout blocked:' "$tmp/error"
 # Both sides of the catch-up window, without creating 100 separate shell processes.
 fixture
-tree=$(git -C "$tmp/repo" rev-parse 'HEAD^{tree}'); tip=$active
+touch "$tmp/repo/input"
+git -C "$tmp/repo" add input
+tree=$(git -C "$tmp/repo" write-tree); tip=$active
 for ((i=0; i<100; i++)); do tip=$(git -C "$tmp/repo" commit-tree "$tree" -p "$tip" -m "change $i"); done
 git -C "$tmp/repo" update-ref refs/heads/main "$tip"
 ci "$tip" success
