@@ -1,5 +1,8 @@
 # Seqeratop
 
+The machine reports hostname `L19W56QXR4`; that is this host. Call it
+Seqeratop to the user and count it once when listing Darwin hosts.
+
 Work Mac: 1Password/work SSO, no Tailscale access to NUC. `hey re` needs
 interactive sudo, so give the user an attached terminal. Unlock 1Password
 before rebuilding (agento11y config uses `op inject`).

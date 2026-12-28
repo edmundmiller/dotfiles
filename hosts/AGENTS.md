@@ -1,5 +1,9 @@
 # Hosts
 
+There are two Darwin hosts: MacTraitor-Pro and Seqeratop. Seqeratop's macOS
+hostname is `L19W56QXR4`; `darwinConfigurations."L19W56QXR4"` is an alias so
+`hey re` resolves it, not a third Mac. Call it Seqeratop to the user.
+
 Usernames are deliberately different per host (`emiller` on `mactraitorpro`
 and `nuc`, `edmundmiller` on `seqeratop`). Do not unify them; that breaks home
 paths, permissions, and secret wiring.

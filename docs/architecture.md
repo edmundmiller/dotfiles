@@ -101,6 +101,8 @@ Application dotfiles live in `config/`, including Ghostty, native Herdr, Git, zs
 | **mactraitorpro** | Personal MacBook Pro | `emiller`      | Full desktop: emacs, ghostty, homebrew casks        |
 | **seqeratop**     | Work MacBook Pro     | `edmundmiller` | Similar to mactraitorpro + conda for bioinformatics |
 
+Seqeratop's macOS hostname is `L19W56QXR4`; the flake aliases that name to `Seqeratop`.
+
 Darwin hosts are built with `nix-darwin` and configured inline in `flake.nix` (not via `lib/nixos.nix`).
 
 ### NixOS Hosts (x86_64-linux)
