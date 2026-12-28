@@ -435,6 +435,7 @@ in
       tmux # Amp runner Terminal tab dependency; no personal configuration.
       my.airband
       my.betteraudio
+      my.bloodify
       my.critique
       my.crypt
       my.discrawl-backup
