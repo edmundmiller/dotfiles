@@ -523,6 +523,17 @@ in
   systemd.services.jellyfin-network-check.unitConfig.ConditionPathExists =
     "!/var/lib/nuc-cutover/jellyfin-moved";
 
+  # Preserve Gatus's local probe while the library runs on nuc-home.
+  systemd.sockets.jellyfin-loopback = {
+    wantedBy = [ "sockets.target" ];
+    unitConfig.ConditionPathExists = "/var/lib/nuc-cutover/jellyfin-moved";
+    listenStreams = [ "127.0.0.1:8096" ];
+  };
+  systemd.services.jellyfin-loopback.serviceConfig = {
+    DynamicUser = true;
+    ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd nuc-home.cinnamon-rooster.ts.net:8096";
+  };
+
   # Roam reads device plugin sources at startup, separately from the owner's pi.json.
   environment.etc."pi/pi.json".text = builtins.toJSON {
     plugins.sources = [

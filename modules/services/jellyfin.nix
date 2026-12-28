@@ -32,7 +32,7 @@ in
       name = "Jellyfin";
       order = 40;
       group = "Media";
-      url = "https://jellyfin.cinnamon-rooster.ts.net/health";
+      url = "http://localhost:8096/health";
       conditions = [ "[STATUS] == 200" ];
       alerts = true;
     };
