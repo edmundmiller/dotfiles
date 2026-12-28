@@ -10,7 +10,11 @@ from pathlib import Path
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="hey disks", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="hey disks",
+        description=__doc__,
+        epilog="Use hey disks --jev [HOST] [--since 7d] [--json] for an opt-in TypeSafe review.",
+    )
     parser.add_argument("target", nargs="?", help="host name or 'explain'")
     parser.add_argument("serial", nargs="?", help="disk serial for explain")
     parser.add_argument("--json", action="store_true")
@@ -70,6 +74,8 @@ def main():
             disks.append(disk)
         if disks or (not args.serial and evidence["issues"]):
             selected[host] = dict(evidence, disks=disks)
+            if args.since and evidence.get("log_history"):
+                selected[host]["log_history"] = evidence["log_history"][: int(args.since[:-1])]
     report["hosts"] = selected
     report["healthy"] = not any(
         h["issues"] or any(d["issues"] for d in h["disks"]) for h in selected.values()
@@ -79,6 +85,16 @@ def main():
     else:
         for host, evidence in selected.items():
             print(host, *evidence["issues"], sep=": ")
+            if cutoff:
+                logs = evidence.get("log_history")
+                if not logs:
+                    print("  journal history unavailable")
+                for row in logs or []:
+                    start = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(row["start"]))
+                    print(
+                        f"  24h from {start}: kernel disk error entries: {row['kernel_disk_errors']}, "
+                        f"smartd warning entries: {row['smartd_warnings']}" + (" (partial)" if row["partial"] else "")
+                    )
             for disk in evidence["disks"]:
                 state = "; ".join(disk["issues"]) or disk.get("advisory", "OK")
                 print(f"  {disk['serial']:<18} {disk['role']:<15} {disk.get('temp', '?')}°C  {state}")

@@ -8,6 +8,30 @@ host's filesystem, backup job and SMART evidence. Exit codes: 0 for no actionabl
 issues (including advisories), 1 for issues, 2 for unavailable or stale reports
 and usage errors.
 
+## Ask Jev what to investigate
+
+Use the `review_disks` Amp tool on the NUC, or `hey disks --jev unas --since 7d --json`
+with Node 24.2+ and `TYPESAFE_API_KEY`. Omit the host for the fleet. The Amp tool
+uses Amp credentials and the same seven-day default. Each review sends one Jev
+request with host names, drive roles, models, temperatures, SMART readings and
+recent error counts. Serial numbers, raw journals and thread text stay local.
+
+For a weekly review, compare the findings with the previous report and check
+`hey disks explain SERIAL` before recommending action. `--since` includes up to
+seven rolling 24-hour buckets of kernel disk errors and smartd warnings per host,
+newest first. Counts measure journal entries. One incident can produce several.
+Each collection rereads the local journal across boots and omits days before
+the earliest retained entry. A partial
+bucket means the journal starts later or the scan hit its 20,000-entry limit
+per source. Missing history is unavailable, not a zero count. Journal retention
+doesn't prove continuous uptime. Only the separate ten-minute counts affect
+log alerts. They overlap the newest bucket, so don't add them to the totals.
+Jev can suggest cooling checks (including HDDs at 55°C or above), media checks,
+link checks when CRC counts rise, or missing coverage. Its labels never change
+health, exit status or alerts. A failed review exits 2; plain `hey disks` stays
+available without Jev. Run `node --test hosts/shared/disk-health/review.test.mjs`
+for offline review checks.
+
 ## Interpret the evidence
 
 The host checks kernel errors, smartd and mounted filesystems every five minutes.

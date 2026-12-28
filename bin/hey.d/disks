@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-#MISE description="Read disk health, SMART history and filesystem evidence from nuc"
+#MISE description="Read disk health and history, or use --jev for advisory triage"
 #MISE raw=true
 #MISE raw_args=true
 set -euo pipefail
-exec python3 -I "$(dirname "$0")/../../hosts/shared/disk-health/disks.py" "$@"
+source_dir="$(dirname "$0")/../../hosts/shared/disk-health"
+if [[ ${1:-} == --jev ]]; then
+  shift
+  exec node "$source_dir/review.mjs" "$@"
+fi
+exec python3 -I "$source_dir/disks.py" "$@"

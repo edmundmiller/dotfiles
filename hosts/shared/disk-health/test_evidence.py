@@ -14,6 +14,8 @@ class DiskEvidenceTest(unittest.TestCase):
             "systemctl": "active",
             "kernel": "nvme nvme0: 8/0/0 default/read/poll queues",
             "smartd": "",
+            "kernel history": "",
+            "smartd history": "",
             "findmnt /": "btrfs",
             "device /": "[/dev/nvme0n1p2].write_io_errs    0",
             "scrub /": "Status:           finished\nError summary:    no errors found",
@@ -26,9 +28,11 @@ class DiskEvidenceTest(unittest.TestCase):
         self.assertGreater(kwargs["timeout"], 0)
         key = args[0]
         if key == "journalctl":
-            if "json" in args:
+            if "json" in args and "-u" not in args and "_TRANSPORT=kernel" not in args:
                 return subprocess.CompletedProcess(args, 0, '{"__REALTIME_TIMESTAMP":"1700000000999000"}', "")
             key = "kernel" if "_TRANSPORT=kernel" in args else "smartd"
+            if "json" in args:
+                key += " history"
         elif key == "findmnt":
             key += " " + args[args.index("-M") + 1]
         elif key == "btrfs":
@@ -43,6 +47,36 @@ class DiskEvidenceTest(unittest.TestCase):
     def collect(self, host):
         with patch("socket.gethostname", return_value=host), patch("subprocess.run", self.run_command):
             return evidence.collect_evidence()
+
+    def test_retained_journal_events_are_counted_once_without_reopening_alerts(self):
+        now = 1700000000 + 6 * 86400 + 3600
+
+        def event(age, message):
+            return json.dumps({"__REALTIME_TIMESTAMP": str((now - age) * 1000000), "MESSAGE": message})
+
+        self.outputs["kernel history"] = "\n".join(
+            [event(86401, "I/O error secret"), event(86400, "nvme0: timeout"), event(3600, "wifi timeout")]
+        )
+        self.outputs["smartd history"] = event(6 * 86400 + 10, "secret warning\nsecond line")
+        with patch("time.time", return_value=now):
+            report = self.collect("nuc-home")
+        self.assertEqual(report["issues"], [])
+        self.assertNotIn("secret", json.dumps(report))
+        rows = report["log_history"]
+        self.assertEqual([r["kernel_disk_errors"] for r in rows], [1, 1, 0, 0, 0, 0, 0])
+        self.assertEqual([r["smartd_warnings"] for r in rows], [0, 0, 0, 0, 0, 0, 1])
+        self.assertEqual([r["partial"] for r in rows], [False] * 6 + [True])
+
+    def test_new_host_omits_days_before_journal_retention(self):
+        with patch("time.time", return_value=1700000000 + 7 * 3600):
+            rows = self.collect("nuc-home")["log_history"]
+        self.assertEqual([r["partial"] for r in rows], [True])
+
+    def test_unavailable_history_does_not_claim_zero_events_or_break_heartbeat(self):
+        self.outputs["smartd history"] = subprocess.TimeoutExpired("journalctl", 10)
+        report = self.collect("nuc-home")
+        self.assertIsNone(report["log_history"])
+        self.assertEqual(report["issues"], [])
 
     def test_healthy_spares_check_installed_filesystems_and_report_physical_serials(self):
         self.outputs.update(

@@ -90,6 +90,41 @@ def collect_btrfs(path, fs, issues):
             issues.append(f"{path} scrub: errors or missing summary")
 
 
+def journal_history(now):
+    """Count entries once in rolling 24-hour buckets, newest first, across boots."""
+    journal = ("journalctl", "-q", "--no-pager", "-o", "json")
+    oldest = command(*journal, "-n", "+1", "--output-fields=__REALTIME_TIMESTAMP")
+    retained = int(json.loads(oldest)["__REALTIME_TIMESTAMP"]) // 1000000
+    day = 86400
+    rows = [dict(start=now - n * day, kernel_disk_errors=0, smartd_warnings=0) for n in range(1, 8)]
+    # Bound memory during an error storm. A truncated scan only covers its retained tail.
+    limit = 20000
+    for key, filters in (
+        ("kernel_disk_errors", ("_TRANSPORT=kernel", "--output-fields=MESSAGE")),
+        ("smartd_warnings", ("-u", "smartd.service", "-p", "warning", "--output-fields=__REALTIME_TIMESTAMP")),
+    ):
+        records = command(
+            *journal, f"--since=@{now - 7 * day}", f"--until=@{now}", "-n", str(limit), *filters
+        ).splitlines()
+        for i, line in enumerate(records):
+            entry = json.loads(line)
+            stamp = int(entry["__REALTIME_TIMESTAMP"]) // 1000000
+            if i == 0 and len(records) == limit:
+                retained = max(retained, stamp + 1)
+            if not now - 7 * day <= stamp < now:
+                continue
+            if key == "kernel_disk_errors" and not DISK_ERROR.search(entry["MESSAGE"]):
+                continue
+            rows[(now - stamp - 1) // day][key] += 1
+    for row in rows:
+        row["partial"] = row["start"] < retained
+    return [
+        row
+        for row in rows
+        if row["start"] + day > retained or row["kernel_disk_errors"] or row["smartd_warnings"]
+    ]
+
+
 def collect_evidence():
     """Overlap five-minute invocations so timer jitter does not lose journal events."""
     host = socket.gethostname()
@@ -160,6 +195,10 @@ def collect_evidence():
                     collect_zfs(fs, issues)
             else:
                 collect_btrfs(path, fs, issues)
+    # History is advisory. A failed scan must not change the live heartbeat.
+    report["log_history"] = None
+    with probe([], "journal history"):
+        report["log_history"] = journal_history(report["timestamp"])
     return report
 
 
