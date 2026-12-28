@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# Transcribe new Apple Voice Memos locally with Cohere Transcribe 2, import
+# them into Hex meetings, and write one transcript note per memo into an
+# Obsidian vault checkout.
+set -euo pipefail
+
+notes_subdir="00_Inbox/Voice Memos"
+
+usage() {
+  cat <<'EOF'
+Usage: voice-memos-to-vault run --vault DIR --since YYYY-MM-DD [options]
+
+Transcribes Voice Memos recorded on or after --since that are not yet in the
+state file. Hex transcribes each memo on this Mac with Cohere Transcribe 2
+(Q8_0, microphone track). The transcript is available to search through
+`hex mcp` and written to <vault>/00_Inbox/Voice Memos/.
+Memos that fail are retried on the next run.
+
+The Nix package defaults to VOICE_MEMOS_ENGINE=blood. Set it to bash for
+the previous MLX/import path. Bash skips pending Blood work.
+
+Options:
+  --vault DIR         Vault checkout to write into (required).
+  --since DATE        Skip memos recorded before this local date (required).
+  --clone URL         Create DIR as a sparse clone of URL when it is missing.
+  --publish           Commit new notes, then push them with the vault's
+                      scripts/publish-vault-mutation.sh.
+  --sync-wait SEC     Open Voice Memos in the background and wait SEC seconds
+                      so iCloud can download new recordings first.
+  --state FILE        Processed memo IDs
+                      (default: ~/.local/state/voice-memos/processed).
+  --recordings DIR    Voice Memos recordings folder.
+  --hex PATH          Hex executable (default: hex on PATH).
+  --meetings-dir DIR  Hex meetings folder (default: Hex's own).
+  --transcriber PATH  Bash only: run PATH WAV OUT.json instead of mlx-audio.
+EOF
+}
+
+log() { printf 'voice-memos-to-vault: %s\n' "$*"; }
+die() {
+  printf 'voice-memos-to-vault: %s\n' "$*" >&2
+  exit 64
+}
+
+[[ "${1:-}" == "run" ]] || {
+  usage
+  [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]] && exit 0
+  exit 64
+}
+shift
+
+vault="" since="" clone_url="" publish=false sync_wait=0 hex="hex" transcriber=""
+state="${HOME}/.local/state/voice-memos/processed"
+recordings="${HOME}/Library/Group Containers/group.com.apple.VoiceMemos.shared/Recordings"
+meetings_args=()
+while (($#)); do
+  case "$1" in
+    --vault) vault="${2:?}"; shift 2 ;;
+    --since) since="${2:?}"; shift 2 ;;
+    --clone) clone_url="${2:?}"; shift 2 ;;
+    --publish) publish=true; shift ;;
+    --sync-wait) sync_wait="${2:?}"; shift 2 ;;
+    --state) state="${2:?}"; shift 2 ;;
+    --recordings) recordings="${2:?}"; shift 2 ;;
+    --hex) hex="${2:?}"; shift 2 ;;
+    --meetings-dir) meetings_args=(--meetings-dir "${2:?}"); shift 2 ;;
+    --transcriber) transcriber="${2:?}"; shift 2 ;;
+    *) die "unknown option: $1" ;;
+  esac
+done
+[[ -n "$vault" ]] || die "--vault is required"
+[[ "$since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "--since must be YYYY-MM-DD"
+[[ "$sync_wait" =~ ^[0-9]+$ ]] || die "--sync-wait must be whole seconds"
+
+if [[ ! -d "$vault" ]]; then
+  [[ -n "$clone_url" ]] || die "vault $vault does not exist; pass --clone URL"
+  mkdir -p "$(dirname "$vault")"
+  git clone --quiet --filter=blob:none --sparse "$clone_url" "$vault"
+  git -C "$vault" sparse-checkout set "$notes_subdir" scripts
+fi
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+if ((sync_wait > 0)); then
+  open -g -j -b com.apple.VoiceMemos || log "could not open Voice Memos; using recordings already on disk"
+  sleep "$sync_wait"
+fi
+
+mkdir -p "$(dirname "$state")" "$vault/$notes_subdir"
+touch "$state"
+# A backfill can outlast the gap between scheduled runs.
+exec 9>"$state.lock"
+if ! flock -n 9; then
+  log "another run is still working; exiting"
+  exit 0
+fi
+
+if [[ -n "${blood_runner:-}" ]]; then
+  [[ -z "$transcriber" ]] || die "--transcriber requires VOICE_MEMOS_ENGINE=bash"
+  umask 077
+  "$blood_runner" "$state" "$recordings" "$since" "$vault" "$notes_subdir" \
+    "$publish" "$hex" "${meetings_args[1]:-$HOME/.blood-hex/meetings}" "${hex_model:?missing packaged Cohere model}" "$work"
+  exit 0
+fi
+
+# Rollback only. Keep the old MLX/import behavior for unstarted memos.
+model="cohere-transcribe-2.0"
+transcribe() {
+  if [[ -n "$transcriber" ]]; then
+    "$transcriber" "$1" "$2"
+    return
+  fi
+  uvx --quiet --python 3.12 --from 'mlx-audio[stt]==0.6.13' mlx_audio.stt.generate \
+    --model "mlx-community/$model-bf16" --audio "$1" --output-path "${2%.json}" \
+    --format json --language en --gen-kwargs '{"transcript_mode": "verbatim"}'
+}
+
+# ZDATE is Core Data time: seconds since 2001-01-01 UTC.
+if ! memos="$(sqlite3 -readonly -json "file:${recordings}/CloudRecordings.db?mode=ro" "
+  SELECT ZUNIQUEID AS id, ZPATH AS path, CAST(ZDATE + 978307200 AS INTEGER) AS epoch,
+         CAST(ROUND(ZDURATION) AS INTEGER) AS duration
+  FROM ZCLOUDRECORDING
+  WHERE ZPATH IS NOT NULL AND ZUNIQUEID IS NOT NULL
+    AND date(ZDATE + 978307200, 'unixepoch', 'localtime') >= '${since}'
+  ORDER BY ZDATE")"; then
+  printf 'voice-memos-to-vault: cannot read the Voice Memos database; under launchd, grant Full Disk Access to the program launchd starts\n' >&2
+  exit 77
+fi
+
+added=0
+while IFS=$'\t' read -r id path epoch duration; do
+  [[ -n "$id" ]] || continue
+  grep -Fxq -- "$id" "$state" && continue
+  if [[ -d "$state.pending/$id" ]]; then
+    log "skipping a pending Blood transcript; resume with VOICE_MEMOS_ENGINE=blood"
+    continue
+  fi
+  audio="$recordings/$path"
+  if [[ ! -f "$audio" ]]; then
+    log "skipping $id: $path is not downloaded yet"
+    continue
+  fi
+
+  stamp="$(date -d "@$epoch" '+%Y-%m-%d %H:%M')"
+  title="Voice memo $stamp"
+  rm -f "$work/memo.wav" "$work/memo.json" "$work/transcribe.log"
+  # Voice Memos keeps aborted recordings with no MP4 index; ffmpeg says so.
+  if ! ffmpeg -nostdin -loglevel error -y -i "$audio" -ac 1 -ar 16000 "$work/memo.wav" 2>"$work/transcribe.log" ||
+    ! transcribe "$work/memo.wav" "$work/memo.json" >"$work/transcribe.log" 2>&1 ||
+    [[ ! -s "$work/memo.json" ]]; then
+    log "could not transcribe $path: $(tail -n 1 "$work/transcribe.log" 2>/dev/null)"
+    continue
+  fi
+  if ! output="$("$hex" --meetings import "$audio" --title "$title" "${meetings_args[@]}" 2>&1)"; then
+    log "Hex could not import $path: ${output##*$'\n'}"
+    continue
+  fi
+  meeting_dir="$(sed -n 's/^saved [0-9]* (.*): //p' <<<"$output" | tail -n 1)"
+  if [[ ! -f "$meeting_dir/manifest.json" ]]; then
+    log "Hex did not report where it imported $path"
+    continue
+  fi
+
+  # Hex transcribed with Parakeet; serve the Cohere transcript instead. Hex's
+  # search and transcript tools read these files, and its Markdown export
+  # would keep the Parakeet text, so drop it.
+  jq -c '.segments[] | (.text | gsub("^\\s+|\\s+$"; "")) as $text | select($text != "")
+    | {source: "system", start_ms: (.start * 1000 | round), end_ms: (.end * 1000 | round), text: $text}' \
+    "$work/memo.json" >"$meeting_dir/transcript.ndjson"
+  jq -rs --arg title "$title" '"\n# \($title)\n", (.[]
+    | "**\(.start_ms / 60000 | floor | tostring | if length < 2 then "0" + . else . end):\(.start_ms / 1000 % 60 | floor | tostring | if length < 2 then "0" + . else . end) Speaker**  \(.text)")' \
+    "$meeting_dir/transcript.ndjson" >"$meeting_dir/transcript.md"
+  export_path="$(jq -r '.export_path // empty' "$meeting_dir/manifest.json")"
+  [[ -z "$export_path" ]] || rm -f -- "$export_path"
+
+  # The transcriber splits long audio at quiet points, about every 30 seconds.
+  body="$(jq -rs 'map(.text) | join("\n\n")' "$meeting_dir/transcript.ndjson")"
+  [[ -n "$body" ]] || body="_No speech detected._"
+
+  day="${stamp%% *}"
+  note="$vault/$notes_subdir/$(date -d "@$epoch" '+%Y-%m-%d %H%M%S') Voice memo.md"
+  {
+    printf -- '---\n'
+    printf 'title: "%s"\n' "$title"
+    printf 'type: transcript\nstatus: unread\n'
+    printf 'created: %s\nupdated: %s\n' "$day" "$day"
+    printf 'tags: [voice-memo]\nnow: false\nsource: voice-memos\n'
+    printf 'recorded_at: "%s"\n' "$(date -d "@$epoch" --iso-8601=seconds)"
+    printf 'duration_seconds: %s\n' "$duration"
+    printf 'voice_memo_id: "%s"\n' "$id"
+    printf 'hex_meeting_id: "%s"\n' "$(basename "$meeting_dir")"
+    printf 'transcriber: %s\n' "$model"
+    printf -- '---\n\n# %s\n\n%s\n' "$title" "$body"
+  } >"$note.tmp"
+  mv "$note.tmp" "$note"
+  printf '%s\n' "$id" >>"$state"
+  added=$((added + 1))
+  log "wrote ${note#"$vault/"}"
+done < <(jq -r '.[]? | [.id, .path, .epoch, .duration] | @tsv' <<<"${memos:-[]}")
+
+log "added $added note(s)"
+$publish || exit 0
+
+cd "$vault"
+git add -- "$notes_subdir"
+if ! git diff --cached --quiet; then
+  git commit --quiet -m "Add $added voice memo transcript(s)"
+fi
+# Also retries commits a previous run could not push.
+if [[ "$(git rev-list --count '@{upstream}..HEAD')" != 0 ]]; then
+  bash scripts/publish-vault-mutation.sh
+fi

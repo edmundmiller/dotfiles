@@ -1,0 +1,182 @@
+namespace memos
+
+@derive(std.Json)
+struct Memo { id: str, path: str, epoch: i64, duration: i64 }
+
+struct Run {
+    state: str, recordings: str, vault: str, notes: str, hex: str,
+    meetings: str, model: str, work: str,
+}
+
+struct Failed { step: str }
+
+// Child output can contain speech or recording paths. Only report the stage.
+fn checked(program: str, args: Vec<str>, cwd: str = "") -> str
+    needs { std.sys.Process } fails { Failed, std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.cwd = cwd.clone()
+    let result = std.sys.Process.run_status(cmd)?
+    if !(result.status is .Code { code: 0 }) {
+        fail Failed { step: if program.contains("/") { "external command" } else { program.clone() } }
+    }
+    result.stdout.trim()
+}
+
+fn save(path: str, value: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_os(std.path.OsPath.from_str(path), std.bytes.of_str(value))?
+}
+
+// Hex chooses its own ID. A private meetings root per memo survives a kill
+// between Hex finishing and Blood receiving its output, without title matching.
+fn staged_id(root: str) -> str needs { std.sys.Fs } fails { Failed, std.sys.IoError } {
+    let id = ""
+    for entry in std.sys.Fs.list(root)? {
+        if !(entry.kind is .Dir) { continue }
+        let _ = std.num.parse_u64(entry.name) ?? fail Failed { step: "unexpected Hex directory" }
+        if !id.is_empty() { fail Failed { step: "ambiguous Hex staging" } }
+        id = entry.name.clone()
+    }
+    move id
+}
+
+fn native_meeting(run: Run, memo: Memo, pending: str, title: str) -> str
+    needs { std.sys.Process, std.sys.Fs } fails { Failed, std.sys.IoError, std.Malformed } {
+    if std.sys.Fs.exists("$pending/memo.json")? || std.sys.Fs.exists("$pending/meeting-id")? {
+        fail Failed { step: "legacy MLX checkpoint (resume with previous Blood package)" }
+    }
+    let stage = "$pending/native"
+    let receipt = "$pending/hex-id"
+    let exports = "${run.state}.exports/${memo.id}"
+    std.sys.Fs.make_dir_all(stage)?
+    // An orphaned Hex process can outlive the wrapper's state lock.
+    let lock = "$pending/hex.lock"
+    let _ = checked("flock", ["-n", lock.clone(), "true"])?
+    let id = staged_id(stage)?
+    if std.sys.Fs.exists(receipt)? {
+        let saved = std.sys.Fs.read_text(receipt)?
+        let _ = std.num.parse_u64(saved) ?? fail Failed { step: "invalid Hex receipt" }
+        if id.is_empty() { return saved.clone() }
+        if id != saved { fail Failed { step: "Hex receipt mismatch" } }
+    }
+    if id.is_empty() {
+        if !std.sys.Fs.exists(run.model)? { fail Failed { step: "missing Cohere Q8_0 model" } }
+        let wav = "${run.work}/memo.wav"
+        let _ = checked("ffmpeg", ["-nostdin", "-loglevel", "error", "-xerror", "-y", "-i", "${run.recordings}/${memo.path}", "-ac", "1", "-ar", "16000", wav.clone()])?
+        let _ = checked("flock", ["-n", lock, run.hex.clone(), "--meetings", "transcribe-tracks", "--mic", wav,
+            "--model", run.model.clone(), "--db", "${run.work}/hex.db", "--meetings-dir", stage.clone(),
+            "--export-dir", exports.clone(), "--title", title.clone()]) ?? fail Failed { step: "Hex Cohere transcription" }
+        id = staged_id(stage)?
+        if id.is_empty() { fail Failed { step: "missing Hex meeting" } }
+    }
+    let src = "$stage/$id"
+    let manifest = "$src/manifest.json"
+    if !std.sys.Fs.exists(manifest)? && std.sys.Fs.list(src)?.is_empty() {
+        let _ = checked("rmdir", [src.clone()])?
+        fail Failed { step: "interrupted Hex reservation" }
+    }
+    // Hex can return zero and status=complete with skipped chunks. Retry
+    // only incomplete decodes, never a valid meeting on a downstream error.
+    let status = checked("jq", ["-er", "--arg", "id", id.clone(),
+        "select(.id == $$id) | if .error or .live_transcription_error then \"failed\" else .status end", manifest])?
+    if status == "failed" || status == "transcribing" || std.sys.Fs.exists("$src/transcript.error")? {
+        let _ = checked("rm", ["-rf", "--", src.clone(), exports])?
+        fail Failed { step: "incomplete Hex decode" }
+    }
+    if status != "complete" { fail Failed { step: "Hex finalization" } }
+    move id
+}
+
+fn process_memo(run: Run, memo: Memo, pending: str) needs { std.sys.Process, std.sys.Fs }
+    fails { Failed, std.sys.IoError, std.Malformed } {
+    let stamp = checked("date", ["-d", "@${memo.epoch}", "+%Y-%m-%d %H:%M:%S"])?
+    let day = stamp[0..10].clone()
+    let title = "Voice memo ${stamp[0..16]}"
+    let recorded = checked("date", ["-d", "@${memo.epoch}", "--iso-8601=seconds"])?
+    let id = native_meeting(run, memo, pending, title)?
+    let src = "$pending/native/$id"
+    let staged = std.sys.Fs.exists(src)?
+    let dir = if staged { src.clone() } else { "${run.meetings}/$id" }
+    let _ = checked("jq", ["-e", "--arg", "id", id.clone(), "--arg", "title", title.clone(),
+        ".id == $$id and .title == $$title and .status == \"complete\" and .error == null and .live_transcription_error == null and .microphone.samples > 0", "$dir/manifest.json"])?
+    let body = checked("jq", ["-rs", "map(if .source != \"microphone\" then error(\"unexpected track\") else .text | gsub(\"^\\\\s+|\\\\s+$$\"; \"\") end) | map(select(length > 0)) | join(\"\\n\\n\")", "$dir/transcript.ndjson"])?
+    if body.is_empty() { body = "_No speech detected._" }
+    if staged {
+        std.sys.Fs.make_dir_all(run.meetings)?
+        save("$pending/hex-id", id)?
+        // Never merge with or replace another Hex meeting. After rename the
+        // empty stage plus receipt identifies the meeting on vault-only retries.
+        let _ = checked("mv", ["--no-copy", "-Tn", src.clone(), "${run.meetings}/$id"])?
+        if std.sys.Fs.exists(src)? { fail Failed { step: "Hex meeting ID collision" } }
+    }
+    let base = "${run.vault}/${run.notes}/${stamp.replace(":", "")} Voice memo"
+    let note = "$base.md"
+    let identity = "\nvoice_memo_id: \"${memo.id}\"\n"
+    if std.sys.Fs.exists(note)? && !std.sys.Fs.read_text(note)?.contains(identity) { note = "$base ${memo.id}.md" }
+    if std.sys.Fs.exists(note)? {
+        if std.sys.Fs.read_text(note)?.contains("${identity}hex_meeting_id: \"$id\"\n") { return }
+        fail Failed { step: "note conflict" }
+    }
+    let text = "---\ntitle: \"$title\"\ntype: transcript\nstatus: unread\ncreated: $day\nupdated: $day\ntags: [voice-memo]\nnow: false\nsource: voice-memos\n"
+    text.push("recorded_at: \"$recorded\"\nduration_seconds: ${memo.duration}${identity}hex_meeting_id: \"$id\"\ntranscriber: cohere-transcribe-2.0\n---\n\n# $title\n\n$body\n")
+    save(note, text)?
+}
+
+fn publish(run: Run, added: u64) needs { std.sys.Process } fails { Failed, std.sys.IoError } {
+    let _ = checked("git", ["add", "--", run.notes.clone()], run.vault)?
+    if !checked("git", ["diff", "--cached", "--name-only", "--", run.notes.clone()], run.vault)?.is_empty() {
+        let _ = checked("git", ["commit", "--quiet", "-m", "Add $added voice memo transcript(s)", "--", run.notes.clone()], run.vault)?
+    }
+    if checked("git", ["rev-list", "--count", "@{upstream}..HEAD"], run.vault)? != "0" {
+        let _ = checked("bash", ["scripts/publish-vault-mutation.sh"], run.vault)?
+    }
+}
+
+fn execute() -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { Failed, std.sys.IoError, std.Malformed, std.json.Bad } {
+    let a = std.os.args()
+    if a.len() != 10 { return 64 }
+    let run = Run { state: a[0].clone(), recordings: a[1].clone(), vault: a[3].clone(), notes: a[4].clone(), hex: a[6].clone(), meetings: a[7].clone(), model: a[8].clone(), work: a[9].clone() }
+    let sql = "SELECT ZUNIQUEID AS id, ZPATH AS path, CAST(ZDATE + 978307200 AS INTEGER) AS epoch, CAST(ROUND(ZDURATION) AS INTEGER) AS duration FROM ZCLOUDRECORDING WHERE ZPATH IS NOT NULL AND ZUNIQUEID IS NOT NULL AND date(ZDATE + 978307200, 'unixepoch', 'localtime') >= '${a[2]}' ORDER BY ZDATE"
+    let rows = checked("sqlite3", ["-readonly", "-json", "${run.recordings}/CloudRecordings.db", sql]) ?? {
+        std.sys.Stdio.eprintln("voice-memos-to-vault: cannot read the Voice Memos database; check Full Disk Access")
+        return 77
+    }
+    let memos = std.json.decode<Vec<Memo>>(if rows.is_empty() { "[]" } else { rows.clone() })?
+    let done = std.sys.Fs.read_text(run.state)?.lines()
+    let added = 0u64
+    let failed = false
+    for memo in memos {
+        if memo.id.is_empty() || memo.id.contains("/") || memo.id.contains(".") || memo.id.contains("\n") || memo.id.contains("\"") { continue }
+        let pending = "${run.state}.pending/${memo.id}"
+        if done.contains(memo.id) { continue }
+        if !std.sys.Fs.exists("${run.recordings}/${memo.path}")? && !std.sys.Fs.exists(pending)? { continue }
+        let error = try { process_memo(run, memo, pending)?; "" } catch {
+            Failed { step } => step.clone(),
+            std.sys.IoError { .. } => "file access",
+            std.Malformed { .. } => "UTF-8",
+        }
+        if !error.is_empty() {
+            std.sys.Stdio.eprintln("voice-memos-to-vault: $error failed; will retry")
+            failed = true
+            continue
+        }
+        done.push(memo.id.clone())
+        save(run.state, "${std.text.join(done, "\n")}\n")?
+        let _ = checked("rm", ["-rf", "--", pending.clone()])?
+        added += 1
+    }
+    std.sys.Stdio.write_out("voice-memos-to-vault: added $added note(s)\n")?
+    if a[5] == "true" { publish(run, added)? }
+    if failed { 1 } else { 0 }
+}
+
+fn main() {
+    provide { std.sys.Host } {
+        let code = execute() ?? {
+            std.sys.Stdio.eprintln("voice-memos-to-vault: run failed; check state, database and vault publication")
+            1u8
+        }
+        std.sys.Process.exit(code)
+    }
+}

@@ -7,6 +7,8 @@
 }:
 let
   obsidianVault = "${config.user.home}/obsidian-vault";
+  # Keychain identity for locally signed helpers (Hex Shortcuts, voice memos).
+  signingIdentity = "FB1CF09F1E90E0A462FDB94ACB2CF9894D760EED";
   clin = inputs.clin.packages.${pkgs.stdenv.hostPlatform.system}.default;
   clinWithVaultEnv = pkgs.writeShellScriptBin "clin" ''
     for arg in "$@"; do
@@ -236,9 +238,14 @@ in
         apps.rexVoice.enable = true;
         apps.hex = {
           enable = true;
-          signingIdentity = "FB1CF09F1E90E0A462FDB94ACB2CF9894D760EED";
+          inherit signingIdentity;
           vocabularySecrets = [ "personal" ];
           inherit (lib.importJSON ../../config/hex/managed-settings.json) settings modes;
+        };
+        apps.voiceMemosToVault = {
+          enable = true;
+          since = "2026-12-28";
+          inherit signingIdentity;
         };
         apps.tldraw.enable = true;
         apps.neovide.enable = true;

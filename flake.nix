@@ -1728,6 +1728,25 @@
                     touch "$out"
                   '';
 
+              voice-memos-to-vault-cli-tests =
+                pkgs.runCommand "voice-memos-to-vault-cli-tests"
+                  {
+                    nativeBuildInputs = [
+                      pkgs.coreutils
+                      pkgs.ffmpeg-headless
+                      pkgs.findutils
+                      pkgs.git
+                      pkgs.gnugrep
+                      pkgs.jq
+                      pkgs.sqlite
+                    ];
+                  }
+                  ''
+                    ${pkgs.bash}/bin/bash ${./packages/voice-memos-to-vault/voice-memos-to-vault.test.sh} \
+                      ${self.packages.${system}.voice-memos-to-vault}/bin/voice-memos-to-vault
+                    touch "$out"
+                  '';
+
               discrawl-backup-darwin-assertions = import ./hosts/mactraitorpro/_tests/discrawl-backup.nix {
                 darwinConfig = self.darwinConfigurations."MacTraitor-Pro";
                 inherit pkgs;
