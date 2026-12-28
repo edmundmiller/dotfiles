@@ -140,8 +140,8 @@ let
         msg = "MacTraitor-Pro must install Pi Roam through Home Manager copyApps";
       }
       {
-        test = !work.modules.agents.pi.roam.enable;
-        msg = "Pi Roam must remain opt-in on Seqeratop";
+        test = work.modules.agents.pi.roam.enable;
+        msg = "Seqeratop must enable Pi Roam";
       }
       {
         test = hasCask "steipete/tap/codexbar" personal;

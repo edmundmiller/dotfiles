@@ -171,6 +171,7 @@
             "anthropic/claude-fable-5-2"
             "anthropic/claude-opus-5-5"
           ];
+          roam.enable = true;
         };
         agentsview.enable = true;
         traces.localArchive = true;
