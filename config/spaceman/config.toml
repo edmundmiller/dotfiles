@@ -87,10 +87,54 @@ action = "float"
 bundle_id = "com.google.Chrome.app.kjgfgldnnfoeklkmfkjfagphfepbbdan"
 action = "float"
 
+# Utilities shouldn't split the current working pair.
 [[rules]]
-bundle_id = "com.apple.MobileSMS"
+bundle_id = "com.apple.finder"
+action = "float"
+
+[[rules]]
+bundle_id = "com.apple.dt.Devices"
+action = "float"
+
+[[rules]]
+bundle_id = "com.apple.TestFlight"
+action = "float"
+
+[[rules]]
+bundle_id = "org.pqrs.Karabiner-Elements.Settings"
+action = "float"
+
+[[rules]]
+bundle_id = "anomaly.hex"
+action = "float"
+
+[[rules]]
+bundle_id = "com.1password.1password"
+action = "float"
+
+[[rules]]
+bundle_id = "com.apple.ProblemReporter"
+action = "float"
+
+[[rules]]
+bundle_id = "dev.edmundmiller.rex-voice"
+action = "float"
+
+# Route the first window unless the app belongs on its workspace every time.
+[[rules]]
+bundle_id = "net.imput.helium"
 action = "route"
-workspace = 4
+workspace = 1
+
+[[rules]]
+bundle_id = "org.ladybird.Ladybird"
+action = "route"
+workspace = 1
+
+[[rules]]
+bundle_id = "com.google.Chrome"
+action = "route"
+workspace = 1
 
 [[rules]]
 bundle_id = "com.ampcode.amp.macos"
@@ -105,9 +149,9 @@ action = "route"
 workspace = 2
 
 [[rules]]
-bundle_id = "com.tinyspeck.slackmacgap"
+bundle_id = "com.t3tools.t3code"
 action = "route"
-workspace = 4
+workspace = 2
 
 [[rules]]
 bundle_id = "com.superlogical.rex"
@@ -115,19 +159,105 @@ action = "route"
 workspace = 3
 
 [[rules]]
-bundle_id = "com.t3tools.t3code"
+bundle_id = "dev.zed.Zed"
 action = "route"
-workspace = 2
+workspace = 3
 
 [[rules]]
-bundle_id = "net.imput.helium"
+bundle_id = "com.tinyspeck.slackmacgap"
 action = "route"
-workspace = 1
+workspace = 4
+windows = "all"
 
 [[rules]]
-bundle_id = "org.ladybird.Ladybird"
+bundle_id = "com.apple.MobileSMS"
 action = "route"
-workspace = 1
+workspace = 4
+windows = "all"
+
+[[rules]]
+bundle_id = "app.legcord.Legcord"
+action = "route"
+workspace = 4
+windows = "all"
+
+[[rules]]
+bundle_id = "com.culturedcode.ThingsMac"
+action = "route"
+workspace = 5
+windows = "all"
+
+[[rules]]
+bundle_id = "com.electron.griply"
+action = "route"
+workspace = 5
+windows = "all"
+
+[[rules]]
+bundle_id = "com.linear"
+action = "route"
+workspace = 5
+windows = "all"
+
+[[rules]]
+bundle_id = "notion.id"
+action = "route"
+workspace = 6
+
+[[rules]]
+bundle_id = "com.apple.Notes"
+action = "route"
+workspace = 6
+
+[[rules]]
+bundle_id = "com.granola.app"
+action = "route"
+workspace = 6
+
+[[rules]]
+bundle_id = "ly.anoma.inbox"
+action = "route"
+workspace = 7
+windows = "all"
+
+[[rules]]
+bundle_id = "ly.anoma.inbox.localtest"
+action = "route"
+workspace = 7
+windows = "all"
+
+[[rules]]
+bundle_id = "inc.net.avec.desktop"
+action = "route"
+workspace = 7
+windows = "all"
+
+[[rules]]
+bundle_id = "com.spotify.client"
+action = "route"
+workspace = 8
+windows = "all"
+
+[[rules]]
+bundle_id = "com.awesamarth.bloodify"
+action = "route"
+workspace = 8
+windows = "all"
+
+[[rules]]
+bundle_id = "com.apple.Photos"
+action = "route"
+workspace = 8
+
+[[rules]]
+bundle_id = "com.anysphere.sand"
+action = "route"
+workspace = 9
+
+[[rules]]
+bundle_id = "xyz.block.buzz.desktop"
+action = "route"
+workspace = 9
 
 [labs]
 scratchpad = true

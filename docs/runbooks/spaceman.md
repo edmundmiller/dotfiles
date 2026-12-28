@@ -55,12 +55,28 @@ sets `pause_on_builtin_display = false`, so the built-in display does not
 automatically pause Spaceman. Keep the running app paused until configuration
 is complete; workspace gestures do not act while paused.
 
-All ten workspaces belong to the main display, extending the old BSPWM
-primary-display convention. Helium and Ladybird start on 1, Amp Desktop,
-Pi Roam and T3 Code on 2, Rex on 3, and Slack and Messages on 4.
+All ten workspaces use the main display with 8-point gaps. By default, only
+the first window goes to its assigned workspace. Later windows open where
+you're working. Rules with `windows = "all"` route every new window via
+`labs.route_all_windows`.
+
+| Hyper + | Workspace    | First window only             | Every window             |
+| ------- | ------------ | ----------------------------- | ------------------------ |
+| 1       | Browse       | Helium, Chrome, Ladybird      |                          |
+| 2       | Agents       | Amp Desktop, Pi Roam, T3 Code |                          |
+| 3       | Develop      | Rex, Zed                      |                          |
+| 4       | Communicate  |                               | Slack, Messages, Legcord |
+| 5       | Plan         |                               | Things, Griply, Linear   |
+| 6       | Write        | Notion, Notes, Granola        |                          |
+| 7       | Inbox        |                               | Crypt, Crypt Test, Avec  |
+| 8       | Media        | Photos                        | Spotify, Bloodify        |
+| 9       | Other agents | Grok Bot, Buzz                |                          |
+| 0       | Spare        |                               |                          |
+
+Finder, Device Hub, TestFlight, Karabiner-Elements Settings, Hex, 1Password,
+Problem Reporter and Rex Voice float so they don't split the current tiles.
 System Settings, mpv, VLC, Cloudflare WARP, Zoom and the Google Meet web app
-float. Gaps are 8 points. Bundle-only routes affect the initial app window;
-secondary windows stay on the active workspace.
+also float.
 
 This is not exact BSPWM parity. The pinned dev build supports the configurable
 shortcut modifier above. Fullscreen Layout applies to the workspace, not a single
