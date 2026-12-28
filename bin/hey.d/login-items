@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+#MISE description="Audit or reconcile macOS Login Items against modules.desktop.macos.loginItems"
+#MISE raw=true
+#MISE raw_args=true
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: hey login-items [--apply]
+
+Compares System Settings Login Items with the host's
+modules.desktop.macos.loginItems.apps (written to
+~/.config/login-items/apps.json by `hey re`). Without --apply nothing changes.
+
+  --apply   remove unlisted Login Items and add listed apps that are missing
+            (`hey re` runs this on every activation)
+
+Third-party LaunchAgents in ~/Library/LaunchAgents are listed for review only;
+silence one with: launchctl disable "gui/$(id -u)/LABEL"
+EOF
+}
+
+[[ $(uname) == Darwin ]] || { echo "hey login-items: macOS only" >&2; exit 2; }
+
+policy=${LOGIN_ITEMS_POLICY:-${XDG_CONFIG_HOME:-$HOME/.config}/login-items/apps.json}
+apply=0
+case ${1-} in
+  -h | --help) usage; exit 0 ;;
+  --apply) apply=1 ;;
+  "") ;;
+  *) usage >&2; exit 2 ;;
+esac
+[[ -r $policy ]] || {
+  echo "hey login-items: no policy at $policy; enable modules.desktop.macos.loginItems and run hey re" >&2
+  exit 2
+}
+
+# System Events owns the Login Items list; Nix cannot write it directly.
+APPLY=$apply POLICY=$policy /usr/bin/osascript -l JavaScript <<'JXA'
+ObjC.import('Foundation');
+const env = $.NSProcessInfo.processInfo.environment;
+const apply = env.objectForKey('APPLY').js === '1';
+const fm = $.NSFileManager.defaultManager;
+const keep = JSON.parse($.NSString.stringWithContentsOfFileEncodingError(
+  env.objectForKey('POLICY').js, $.NSUTF8StringEncoding, null).js);
+const events = Application('System Events');
+const items = events.loginItems();
+const present = items.map(item => ({name: item.name(), path: item.path() || ''}));
+const lines = [];
+const doomed = [];
+for (const {name, path} of present) {
+  const exists = path !== '' && fm.fileExistsAtPath(path);
+  const wanted = exists && keep.includes(path);
+  lines.push(`  ${wanted ? 'keep  ' : exists ? 'remove' : 'stale '} ${name}${exists ? '' : ' (app missing)'}`);
+  if (!wanted) doomed.push(name);
+}
+const toAdd = keep.filter(path => !present.some(item => item.path === path));
+for (const path of toAdd) {
+  const installed = fm.fileExistsAtPath(path);
+  lines.push(`  ${installed ? 'add   ' : 'skip  '} ${path}${installed ? '' : ' (not installed)'}`);
+}
+let out = 'Login Items:\n' + lines.join('\n');
+if (apply) {
+  // Delete by name: index specifiers shift as System Events drops items.
+  for (const name of doomed) {
+    try { events.loginItems.byName(name).delete(); } catch (e) {}
+  }
+  for (const path of toAdd) {
+    if (fm.fileExistsAtPath(path)) events.loginItems.push(events.LoginItem({path, hidden: false}));
+  }
+  // Apps registered through SMAppService ignore the delete; report what stuck.
+  const left = events.loginItems.name();
+  const failed = doomed.filter(name => left.includes(name));
+  if (failed.length) out += `\nCould not remove: ${failed.join(', ')}. Turn off the app's own "open at login" setting, or System Settings → General → Login Items.`;
+  out += `\nRemoved ${doomed.length - failed.length}.`;
+} else {
+  out += '\nDry run. Run `hey login-items --apply` (or `hey re`) to reconcile.';
+}
+out;
+JXA
+
+[[ $apply == 1 ]] && exit 0
+
+# Login Items are not the only way apps start. Show third-party agents we do not own.
+echo
+echo "Third-party LaunchAgents in ~/Library/LaunchAgents (review only):"
+disabled=$(launchctl print-disabled "gui/$(id -u)" 2>/dev/null || true)
+shopt -s nullglob
+for plist in "$HOME"/Library/LaunchAgents/*.plist; do
+  label=$(/usr/libexec/PlistBuddy -c 'Print :Label' "$plist" 2>/dev/null || basename "$plist" .plist)
+  # Nix-declared agents (org.nixos.* or a /nix/store program) are owned by dotfiles.
+  case $label in org.nixos.*) continue ;; esac
+  grep -q /nix/store "$plist" && continue
+  state=loaded
+  grep -qF "\"$label\" => disabled" <<<"$disabled" && state=disabled
+  launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1 || [[ $state == disabled ]] || state="not loaded"
+  printf '  %-10s %s\n' "$state" "$label"
+done

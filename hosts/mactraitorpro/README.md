@@ -12,8 +12,8 @@ Human-facing setup and troubleshooting for the personal Mac.
 
 ## Login items and background helpers
 
-Home Manager reconciles native login items after Homebrew installs stable
-Raycast and Home Manager installs vendor-signed Hex. It removes unlisted items and skips
+Home Manager reconciles native login items (`modules.desktop.macos.loginItems`)
+after Homebrew installs stable Raycast and Home Manager installs vendor-signed Hex. It removes unlisted items and skips
 missing apps. Without a graphical login, Home Manager skips both login items
 and background helpers. Run `hey re` again after signing in to the desktop or
 installing a missing app.

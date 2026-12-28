@@ -11,15 +11,17 @@ logout/restart even after `activateSettings -u`.
 
 ## Starting things at login
 
-Nix cannot manage System Settings → Login Items; macOS keeps them in a private
-database only the app or System Events AppleScript can change.
+macOS keeps System Settings → Login Items in a private database only the app
+or System Events can change. `loginItems.apps` (`login-items.nix`) is an
+allowlist that activation reconciles; `hey login-items` shows drift. Apps that
+register through SMAppService (Google Drive) ignore the delete; turn those off
+in the app.
 
 - **Scripts and services we own:** declare a `launchd.user.agents` entry
   (versioned, removed with its config, gives schedules, restarts and logs).
   Example: `prune-agent-data` in `modules/shell/mo/default.nix`.
-- **Third-party GUI apps:** use the app's own "Launch at login" toggle. Do
+- **Third-party GUI apps:** list them in `loginItems.apps`. Do
   **not** start them from a launchd agent with `open -a`: it can double-launch,
-  hides from Login Items, and app updates can reset it. A fresh Mac needs the
-  toggles set by hand.
+  hides from Login Items, and app updates can reset it.
 
 Audit entries with `sfltool dumpbtm`.

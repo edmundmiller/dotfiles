@@ -6,14 +6,6 @@
   ...
 }:
 let
-  loginApps = [
-    "/Applications/Amp.app"
-    "/Applications/Raycast.app"
-    "/Applications/1Password.app"
-    "/Applications/CleanShot X.app"
-    "/Applications/LookAway.app"
-    "${config.user.home}/Applications/Hex.app"
-  ];
   obsidianVault = "${config.user.home}/obsidian-vault";
   clin = inputs.clin.packages.${pkgs.stdenv.hostPlatform.system}.default;
   clinWithVaultEnv = pkgs.writeShellScriptBin "clin" ''
@@ -223,6 +215,17 @@ in
       };
 
       desktop.macos.enable = true;
+      desktop.macos.loginItems = {
+        enable = true;
+        apps = [
+          "/Applications/Amp.app"
+          "/Applications/Raycast.app"
+          "/Applications/1Password.app"
+          "/Applications/CleanShot X.app"
+          "/Applications/LookAway.app"
+          "${config.user.home}/Applications/Hex.app"
+        ];
+      };
 
       desktop = {
         apps.raycast.enable = true;
@@ -469,25 +472,6 @@ in
           "Library/Application Support/com.clin.clin/config.toml".source =
             "${config.dotfiles.configDir}/clin/config.toml";
         };
-
-        # nix-darwin's environment.loginItems runs before Homebrew and Hex signing.
-        home.activation.loginItems = guiActivationAfter [ "hexSigning" ] "login items" ''
-          run /usr/bin/osascript -l JavaScript <<'JXA'
-          const events = Application('System Events');
-          const wanted = ${builtins.toJSON loginApps};
-          const items = events.loginItems();
-          const paths = items.map(item => item.path());
-          for (let i = items.length - 1; i >= 0; i--) {
-            if (!wanted.includes(paths[i])) events.delete(items[i]);
-          }
-          for (const path of wanted) {
-            if (!paths.includes(path) && $.NSFileManager.defaultManager.fileExistsAtPath(path)) {
-              events.loginItems.push(events.LoginItem({path, hidden: false}));
-            }
-          }
-          void 0;
-          JXA
-        '';
 
         # App helpers and old LaunchAgents bypass native login items. Disable
         # future loads without stopping a service in the current session.
