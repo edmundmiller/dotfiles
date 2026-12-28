@@ -1,6 +1,6 @@
 -- Run from the repo root with lua config/rex/test_git_changes.lua.
 -- Replay the Git and terminal inputs from packages/file-viewer/compare-terminal.py.
-local block, root = { methods = {} }, "/tmp/work tree"
+local block, root = { methods = {}, keys = {} }, "/tmp/work tree"
 local instance = { id = "block:self", options = { path = root }, state = {}, cache = {} }
 local shell = "com.superlogical.terminal.shell"
 local blocks = { { block_id = instance.id, flavor = shell }, { block_id = "block:other", flavor = shell } }
@@ -15,11 +15,11 @@ local agents = {
   },
 }
 local function identity(x) return x end
+local attached = false
 rex = {
   block_type = function() return block end,
   tui = { style = function() return identity end },
   text = { width = string.len, truncate = identity, truncate_left = identity },
-  fs = { realpath = identity },
   session = {
     view = function() return { session_id = "session:test" } end,
     list_blocks = function() return { blocks = blocks } end,
@@ -27,6 +27,8 @@ rex = {
   },
   call = function(method, target)
     assert(target.session_id == "session:test" and target.block_id ~= instance.id)
+    if method == "session.attach" then attached = true; return {} end
+    if not attached then return nil, "stream not attached" end
     return assert(agents[target.block_id][method:match("[^.]+$")])
   end,
   exec = function(argv)
@@ -45,8 +47,8 @@ local function screen()
 end
 block.create(instance)
 assert(screen():find("› M  example.txt", 1, true) and screen():find(patch, 1, true))
-assert(run("select").path == root .. "/example.txt")
-run("worktrees")
+assert(block.keys.enter(instance).path == root .. "/example.txt")
+block.keys.W(instance)
 assert(screen():find("› working  main", 1, true))
 run("worktrees")
 table.insert(blocks, { block_id = "nested", flavor = shell, placement = "placed" })
@@ -63,9 +65,9 @@ status = "R  new name\0old\0D  gone\0?? :*.txt\0"
 delta = "R100\0old\0new name\0D\0gone\0A\0committed\0"
 run("refresh")
 assert(screen():find("M  new name\n  D  gone\n  A  committed\n  ?  :*.txt", 1, true))
-run("baseline")
+block.keys.b(instance)
 assert(not screen():find("committed") and run("select").path == root .. "/new name")
-run("next_file")
+block.keys.j(instance)
 assert(run("select") == nil and screen():find("› D  gone", 1, true))
 run("next_file")
 assert(run("select").path == root .. "/:*.txt" and not screen():find("before_marker"))

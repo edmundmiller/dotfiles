@@ -19,7 +19,7 @@ Regular `nvim` keeps Telescope.
 
 ## Git changes
 
-On Rex Server 1.1.0-preview.4 or newer, press `Ctrl+C`, then `g` in a
+On Rex Server 1.1.0-preview.2 or newer, press `Ctrl+C`, then `g` in a
 terminal to open Git changes on the right. To choose a checkout explicitly,
 run `rex do git_changes path=/absolute/path` inside a Rex terminal.
 

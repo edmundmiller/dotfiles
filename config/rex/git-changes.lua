@@ -102,6 +102,11 @@ local function refresh(self)
   preview(self)
 end
 
+-- Preview.2 exposes rex.fs to scripts but not to block plugins.
+local function realpath(path)
+  return (rex.fs and rex.fs.realpath and rex.fs.realpath(path)) or path
+end
+
 local function agent(session, id)
   local function call(method)
     return rex.call("com.superlogical.terminal." .. method, { session_id = session, block_id = id, args = {} }) or {}
@@ -121,7 +126,7 @@ local function agent(session, id)
     if not cwd then return end
     cwd = cwd:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
   end
-  return rex.fs.realpath(cwd) or cwd, best
+  return realpath(cwd), best
 end
 
 local function worktrees(self)
@@ -133,12 +138,14 @@ local function worktrees(self)
   for entry in data:gmatch("(.-)%z%z") do
     local path = entry:match("^worktree ([^%z]+)")
     if path and not entry:find("%zbare") and not entry:find("%zprunable") then
-      path = rex.fs.realpath(path) or path
+      path = realpath(path)
       table.insert(trees, { path = path, branch = entry:match("%zbranch refs/heads/([^%z]+)") or "detached" })
       if path == s.root then current = #trees end
     end
   end
   local view = rex.session.view({})
+  -- Preview.2 rejects terminal methods on an unattached control stream.
+  if view then rex.call("session.attach", { session_id = view.session_id }) end
   local blocks = rex.session.list_blocks({})
   for _, block in ipairs(view and blocks and blocks.blocks or {}) do
     if block.block_id ~= self.id and block.flavor == "com.superlogical.terminal.shell"
@@ -162,7 +169,7 @@ local function worktrees(self)
 end
 
 function Changes:create()
-  self.state.root = self.options.path or rex.fs.home_dir()
+  self.state.root = self.options.path or (rex.fs and rex.fs.home_dir()) or os.getenv("HOME")
   self.state.files, self.state.row = {}, 1
   refresh(self)
 end
@@ -175,7 +182,9 @@ local function move(self, step)
 end
 
 local function method(name, title, keys, run)
-  Changes.methods[name] = { title = title, keys = keys, args = {}, run = run }
+  Changes.methods[name] = { title = title, args = {}, run = run }
+  -- Method-level default keys are ignored before preview.4.
+  for _, key in ipairs(type(keys) == "string" and { keys } or keys) do Changes.keys[key] = run end
 end
 method("next_file", "Next", { "j", "down", "]" }, function(self) move(self, 1) end)
 method("previous_file", "Previous", { "k", "up", "[" }, function(self) move(self, -1) end)
