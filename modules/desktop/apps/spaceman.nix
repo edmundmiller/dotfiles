@@ -61,8 +61,8 @@ in
             fi
           '';
         };
-      # Do not enable the login-item reconciler on the work Mac: it deletes
-      # unlisted login items. A one-shot open preserves existing startup apps.
+      # A one-shot open at login. Leave Spaceman out of
+      # modules.desktop.macos.loginItems.apps, or it starts twice.
       launchd.user.agents.spaceman.serviceConfig = {
         ProgramArguments = [
           "/usr/bin/open"

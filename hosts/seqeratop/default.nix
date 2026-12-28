@@ -198,6 +198,28 @@
 
       desktop.macos.enable = true;
       desktop.macos.loadwatch.enable = true;
+      # Everything else is removed on `hey re`; `hey login-items` shows drift.
+      # Spaceman starts from its own launchd agent (modules/desktop/apps/spaceman.nix).
+      desktop.macos.loginItems = {
+        enable = true;
+        apps = [
+          "/Applications/Cloudflare WARP.app"
+          "/Applications/Okta Verify.app"
+          "/Applications/Nextflow Desktop.app"
+          "/Applications/Avoma.app"
+          # Registers itself through SMAppService; listed so the config matches reality.
+          "/Applications/Google Drive.app"
+          "/Applications/Claude.app"
+          "/Applications/Raycast.app"
+          "${config.user.home}/Applications/Hex.app"
+          "/Applications/CleanShot X.app"
+          "/Applications/LookAway.app"
+          "/Applications/BetterDisplay.app"
+          "/Applications/Amphetamine.app"
+          "/Applications/BUSY.app"
+          "/Applications/Rex.app"
+        ];
+      };
 
       desktop = {
         apps.audioPriorityBar.enable = true;
