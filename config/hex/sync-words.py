@@ -1,4 +1,4 @@
-"""Merge private words through classic Hex's API or prepare the Blood release profile."""
+"""Merge private words through classic Hex's API, or apply and export the Blood profile."""
 
 import argparse
 import http.client
@@ -147,45 +147,117 @@ class Hex:
             )
 
 
-def blood_settings(settings):
-    # Only map preferences with a Blood equivalent. Unknown retention must
-    # never fall through to Blood's fresh-profile default (forever).
-    keys = {
-        "avoid_bluetooth_microphone": "avoid_bt_hfp",
-        "clean_up_what_i_say": "cleanup_enabled",
-        "screen_vocabulary": "screen_vocab_enabled",
-        "show_dock_icon": "show_dock_icon",
-        "labs.live_text": "live_preview",
-        "labs.keep_recordings": "save_audio",
-        "labs.spoken_symbols": "spoken_symbols_enabled",
-        "labs.stop_phrase": "stop_phrase_enabled",
-        "labs.caps_lock_dictation": "caps_lock_dictation",
-        "labs.middle_mouse_dictation": "middle_mouse_dictation",
-        "meetings.enabled": "meetings_enabled",
-        "meetings.show_recording_indicator": "meetings_indicator",
-        "meetings.stop_when_call_ends": "meetings_stop_on_end",
-        "meetings.speaker_names": "meetings_speaker_names",
-        "meetings.export.descriptive_filenames": "meetings_descriptive_filenames",
-    }
-    values = {dest: str(int(settings[src])) for src, dest in keys.items() if src in settings}
-    mode = {
-        ("hold", True, False): "auto:",
-        ("hold", False, False): "",
-    }[settings["shortcut_mode"], settings["double_tap_lock"], settings["double_tap_only"]]
-    values.update(
-        history_retention={"week": "7d"}[settings["history_retention"]],
-        hotkey={"mic": "custom:" + mode + "Mic"}[settings["dictation_hotkey"]],
-        paste_last_hotkey={"option+shift+v": "custom:tap:opt+shift+V"}[
-            settings["paste_last_hotkey"]
-        ],
-        keep_mic_open=str(int(not settings["release_microphone_while_idle"])),
-        while_dictating_media={"pause_media": "pause"}[settings["recording_audio_behavior"]],
-        sfx_preset=settings["sound_theme"] if settings["sound_effects"] else "off",
-        compute_device=settings["transcription_device"],
-        typing_wpm=str(settings["typing_wpm"]),
-        meetings_policy=settings["meetings.default_policy"],
-    )
+# Blood keys that hold app state or private words, never declared preferences.
+BLOOD_STATE_KEYS = {"dictation_modes", "replacements", "updater_rollout_bucket", "vocab_v2_hexwords"}
+# Columns of Blood's dictation_modes TSV (src/dictation_modes.blood) with defaults.
+MODE_FIELDS = {
+    "id": None,
+    "name": None,
+    "global": False,
+    "apps": [],
+    "hosts": [],
+    "style": "polished",
+    "cjk_spacing": True,
+    "cleanup": True,
+    "auto_submit": False,
+    "model": "",
+    "language": "",
+    "replacements": "",
+    "transform": "",
+}
+MODE_STYLES = {"verbatim", "polished", "casual", "notes"}
+MODE_ESCAPES = {"\\": "\\\\", "\t": "\\t", "\n": "\\n", "\r": "\\r", "|": "\\|"}
+
+
+def blood_value(value):
+    if isinstance(value, bool):
+        return str(int(value))
+    if isinstance(value, (int, str)):
+        return str(value)
+    raise TypeError("Blood settings take booleans, integers or strings")
+
+
+def mode_field(text):
+    return "".join(MODE_ESCAPES.get(c, c) for c in text) or "\\e"
+
+
+def mode_unfield(text):
+    codes = {"t": "\t", "n": "\n", "r": "\r", "|": "|", "\\": "\\", "e": ""}
+    return re.sub(r"\\([tnr|\\e])", lambda m: codes[m[1]], text)
+
+
+def mode_list(raw):
+    # Split on unescaped pipes; an empty column is an empty list.
+    items, start, i = [], 0, 0
+    while raw and i <= len(raw):
+        if i + 1 < len(raw) and raw[i] == "\\":
+            i += 2
+            continue
+        if i == len(raw) or raw[i] == "|":
+            items.append(mode_unfield(raw[start:i]))
+            start = i + 1
+        i += 1
+    return items
+
+
+def serialize_modes(modes):
+    if not 0 < len(modes) <= 64 or sum(bool(m.get("global")) for m in modes) != 1:
+        raise ValueError("Blood needs 1-64 dictation modes with exactly one global mode")
+    rows, ids = [], set()
+    for entry in modes:
+        if set(entry) - set(MODE_FIELDS):
+            raise ValueError("unknown dictation mode field")
+        mode = {**MODE_FIELDS, **entry}
+        if not mode["id"] or not mode["name"] or mode["id"] in ids:
+            raise ValueError("dictation modes need unique ids and names")
+        if mode["style"] not in MODE_STYLES:
+            raise ValueError("unknown dictation style")
+        ids.add(mode["id"])
+        row = [mode_field(mode["id"]), mode_field(mode["name"]), blood_value(mode["global"])]
+        row += ["|".join(map(mode_field, mode[key])) for key in ("apps", "hosts")]
+        row.append(mode_field(mode["style"]))
+        row += [blood_value(mode[key]) for key in ("cjk_spacing", "cleanup", "auto_submit")]
+        row += [mode_field(mode[key]) for key in ("model", "language", "replacements")]
+        if mode["transform"]:
+            row.append(mode_field(mode["transform"]))
+        rows.append("\t".join(row))
+    return "\n".join(rows)
+
+
+def parse_modes(raw):
+    modes = []
+    for line in filter(None, raw.splitlines()):
+        fields = line.split("\t")
+        mode = {key: mode_unfield(fields[i]) for i, key in enumerate(MODE_FIELDS) if i < len(fields)}
+        for key in ("apps", "hosts"):
+            mode[key] = mode_list(fields[list(MODE_FIELDS).index(key)])
+        for key in ("global", "cjk_spacing", "cleanup", "auto_submit"):
+            mode[key] = mode[key] == "1"
+        modes.append({k: v for k, v in mode.items() if v != MODE_FIELDS[k]})
+    return modes
+
+
+def blood_settings(config):
+    # The declared preferences and modes, as Blood persists them.
+    values = {key: blood_value(value) for key, value in config["settings"].items()}
+    if BLOOD_STATE_KEYS & values.keys():
+        raise ValueError("Blood state keys are not preferences")
+    if not values.get("history_retention"):
+        # Never fall through to Blood's fresh-profile default (forever).
+        raise ValueError("declare history_retention")
+    values["dictation_modes"] = serialize_modes(config["modes"])
     return values
+
+
+def export_blood(database):
+    # Print the live profile in managed-settings.json's shape, without words.
+    with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as db:
+        values = dict(db.execute("SELECT key,value FROM settings"))
+    config = {
+        "settings": {k: v for k, v in sorted(values.items()) if k not in BLOOD_STATE_KEYS},
+        "modes": parse_modes(values.get("dictation_modes", "")),
+    }
+    print(json.dumps(config, indent=2, ensure_ascii=False))
 
 
 def blood_rules(raw, replacements):
@@ -228,8 +300,9 @@ def apply_blood(executable, settings, vocabulary, replacements):
 
     # Let Hex initialize its schema, then read the policy back before any imports.
     values = blood_settings(settings)
-    cli("--setting", "history_retention", values["history_retention"])
-    if cli("--setting", "history_retention").strip() != b"history_retention=7d":
+    retention = values["history_retention"]
+    cli("--setting", "history_retention", retention)
+    if cli("--setting", "history_retention").decode().strip() != "history_retention=" + retention:
         raise ValueError("Blood retention check failed")
     if vocabulary:
         payload = json.dumps({"version": 1, "terms": vocabulary}, ensure_ascii=False).encode()
@@ -254,8 +327,12 @@ def apply_blood(executable, settings, vocabulary, replacements):
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             values.items(),
         )
-        if not values.items() <= dict(db.execute("SELECT key,value FROM settings")).items():
+        stored = dict(db.execute("SELECT key,value FROM settings"))
+        if not values.items() <= stored.items():
             raise ValueError("Blood settings check failed")
+    local = sorted(stored.keys() - values.keys() - BLOOD_STATE_KEYS)
+    if local:
+        print("Blood Hex: undeclared local settings: " + ", ".join(local), file=sys.stderr)
 
     # One copy, never a shared writable archive. Don't resurrect meetings that
     # the user subsequently removes in Blood on every Home Manager activation.
@@ -289,8 +366,17 @@ def main():
     parser.add_argument("--blood", type=Path, metavar="EXECUTABLE")
     parser.add_argument("--settings", type=Path)
     parser.add_argument("--hosts-dir", type=Path)
+    parser.add_argument(
+        "--export",
+        type=Path,
+        metavar="DATABASE",
+        help="print a Blood profile as managed settings JSON and exit",
+    )
     parser.add_argument("files", type=Path, nargs="*")
     args = parser.parse_args()
+    if args.export:
+        export_blood(args.export)
+        return 0
     if bool(args.blood) != bool(args.settings) or not (args.blood or args.files):
         parser.error("supply --blood with --settings, or classic words files")
     vocabulary, replacements = [], []

@@ -16,7 +16,7 @@ in
   config = optionalAttrs isDarwin (
     mkIf cfg.enable {
       # pedal-meet owns F13, so Hex must not bind it too.
-      modules.desktop.apps.hex.settings.second_dictation_hotkey = mkForce null;
+      modules.desktop.apps.hex.shortcuts.f13 = mkForce false;
 
       launchd.user.agents.pedal-meet.serviceConfig = {
         ProgramArguments = [ (getExe pkgs.my.pedal-meet) ];

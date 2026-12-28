@@ -46,9 +46,9 @@ with #4520. Quit Hex before switching. Run `hey check --platform darwin` and
 
 Blood activation verifies seven-day dictation retention before importing
 anything. It leaves Rust dictations in place and copies meetings (including
-audio) once to `~/.blood-hex/meetings`, the release MCP archive. It applies
-the subset in `blood_settings` rather than importing unrelated classic state.
-Classic-only labs and capture settings do not carry over. The loader pipes
+audio) once to `~/.blood-hex/meetings`, the release MCP archive. It writes
+the Blood profile in `managed-settings.json` (see Preferences) rather than
+importing classic state. The loader pipes
 terms to Blood's importer and merges phone replacements in SQLite. Restart
 Blood to pick up new settings and words.
 
@@ -64,10 +64,10 @@ the separate Meet agent still needs keyboard access for F13 and sends
 
 ## Hotkeys
 
-`managed-settings.json` sets three ways to dictate:
+Three ways to dictate:
 
 - The MacBook's microphone key, F5 without fn (hold, double-tap to lock;
-  `labs.microphone_key`).
+  Blood's `hotkey` setting, `custom:auto:Key176`).
 - F13, which the PCsensor foot pedal sends while held. On Seqeratop, `pedal-meet`
   (`modules.desktop.apps.pedalMeet`) owns F13 instead: in a Google Meet call in
   Helium each press toggles Meet's mute (Command-D), otherwise holding dictates
@@ -82,19 +82,47 @@ the separate Meet agent still needs keyboard access for F13 and sends
   for a destination of `30064771176` (0x700000068, F13).
 - Hyper+M, from either side's modifiers (`config/ergodox/README.md`).
 
+Hex Shortcuts registers F13 and Hyper+M (`apps.hex.shortcuts.f13` and
+`.hyperM`, both on by default).
+
 Hyper is Control+Option+Command without Shift, the chord Spaceman uses. Never
 bind Hyper held alone here: it would start dictation on every Spaceman
 shortcut. On the MacBook keyboard Raycast's Hyper Key turns Right Option into
 Hyper; that setting lives in Raycast's own database and is set by hand
 (Settings, Advanced, Hyper Key: Right Option, "Include Shift" off).
 
-Option+Shift+V pastes the last dictation.
+Option+Shift+V pastes the last dictation (`paste_last_hotkey`).
 
 ## Preferences
 
-Activation maps supported keys from `managed-settings.json` to Blood settings.
-Unmanaged preferences stay local. Never put private terms or credentials in
-the JSON: it goes into the Nix store.
+`managed-settings.json` is the Blood profile both Macs share:
+
+- `settings`: rows of Blood's `settings` table in
+  `~/.blood-hex/history.sqlite`, as Blood stores them (`"1"`/`"0"` for
+  switches). Blood's defaults apply to absent keys. `history_retention` is
+  required.
+- `modes`: per-app dictation modes, replacing Blood's list on every
+  activation. One mode is `global`; the others match `apps` (names or bundle
+  IDs) or website `hosts`, with a `style` of `verbatim`, `polished`,
+  `casual` or `notes`. Other fields and defaults are `MODE_FIELDS` in
+  `sync-words.py`.
+
+Vocabulary, replacements and updater state are not preferences and stay out
+of the file. Activation lists any other local rows it does not declare, by
+name, so drift is visible.
+
+To keep a change made in Hex's window, export the live profile, review the
+diff and rebuild:
+
+```sh
+python3 config/hex/sync-words.py --export ~/.blood-hex/history.sqlite \
+  > config/hex/managed-settings.json
+jj diff config/hex/managed-settings.json
+```
+
+Activation otherwise overwrites declared keys and the whole mode list; restart
+Hex afterwards. Never put private terms or credentials in the JSON: it goes
+into the Nix store.
 
 ## Vocabulary
 

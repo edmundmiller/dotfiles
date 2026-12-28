@@ -233,7 +233,7 @@
             "personal"
             "work"
           ];
-          settings = lib.importJSON ../../config/hex/managed-settings.json;
+          inherit (lib.importJSON ../../config/hex/managed-settings.json) settings modes;
         };
         apps.pedalMeet.enable = true;
         apps.raycast.enable = true;

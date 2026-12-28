@@ -1,4 +1,5 @@
 import copy
+import importlib.util
 import json
 import os
 import sqlite3
@@ -12,6 +13,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SYNC = ROOT / "config/hex/sync-words.py"
+_SPEC = importlib.util.spec_from_file_location("sync_words", SYNC)
+SYNC_MODULE = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(SYNC_MODULE)
 # CONTROL_VERSION of Meshify’s Hex.
 HEX_CONTROL_VERSION = 6
 
@@ -191,8 +195,10 @@ class HexWordsTest(unittest.TestCase):
                 values = dict(db.execute("SELECT * FROM settings"))
                 self.assertEqual(values["history_retention"], "7d")
                 self.assertEqual(values["model_path"], "local.gguf")
-                self.assertEqual(values["hotkey"], "custom:auto:Mic")
+                self.assertEqual(values["hotkey"], "custom:auto:Key176")
                 self.assertEqual(values["meetings_enabled"], "1")
+                self.assertIn("\tChat\t0\tSlack\t", values["dictation_modes"])
+                self.assertIn("model_path", result.stderr)
                 self.assertEqual(
                     json.loads(values["vocab_v2_hexwords"])["terms"],
                     [
@@ -325,6 +331,49 @@ class HexWordsTest(unittest.TestCase):
             self.vocabulary,
             {"LocalTerm": ["local term"], "New-Host": ["new host"], "seqeratop": []},
         )
+
+    def test_blood_export_round_trips_declared_modes(self):
+        declared = [
+            {"id": "global", "name": "Global", "global": True},
+            {"id": "notes", "name": "Notes", "apps": ["Obsidian", "a|b", ""], "style": "notes"},
+            {"id": "web", "name": "Tab\tname\\", "hosts": ["docs.example"], "transform": "x"},
+        ]
+        config = {"settings": {"history_retention": "7d", "save_audio": True}, "modes": declared}
+        values = SYNC_MODULE.blood_settings(config)
+        self.assertEqual(values["save_audio"], "1")
+        self.assertEqual(SYNC_MODULE.parse_modes(values["dictation_modes"]), declared)
+        database = self.home / "history.sqlite"
+        with sqlite3.connect(database) as db:
+            db.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            db.executemany(
+                "INSERT INTO settings VALUES (?,?)",
+                [*values.items(), ("vocab_v2_hexwords", "PrivateTerm"), ("replacements", "a=>b")],
+            )
+        result = subprocess.run(
+            [sys.executable, SYNC, "--export", database], capture_output=True, text=True, check=True
+        )
+        self.assertNotIn("PrivateTerm", result.stdout)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {"settings": {"history_retention": "7d", "save_audio": "1"}, "modes": declared},
+        )
+
+    def test_blood_settings_reject_unsafe_profiles(self):
+        modes = [{"id": "global", "name": "Global", "global": True}]
+        for config in (
+            {"settings": {}, "modes": modes},
+            {"settings": {"history_retention": "7d", "replacements": "a=>b"}, "modes": modes},
+            {"settings": {"history_retention": "7d"}, "modes": []},
+            {"settings": {"history_retention": "7d"}, "modes": modes * 2},
+            {"settings": {"history_retention": "7d"}, "modes": [{**modes[0], "style": "loud"}]},
+            {"settings": {"history_retention": "7d"}, "modes": [{**modes[0], "colour": "red"}]},
+        ):
+            with self.assertRaises(ValueError):
+                SYNC_MODULE.blood_settings(config)
+
+    def test_shared_profile_is_valid(self):
+        config = json.loads(SYNC.with_name("managed-settings.json").read_text())
+        self.assertEqual(SYNC_MODULE.blood_settings(config)["history_retention"], "7d")
 
     def test_meshify_wrapper_selects_only_personal_sources(self):
         dotfiles = self.home / ".config/dotfiles"

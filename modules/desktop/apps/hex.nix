@@ -9,7 +9,9 @@
 }:
 let
   cfg = config.modules.desktop.apps.hex;
-  settingsFile = pkgs.writeText "hex-managed-settings.json" (builtins.toJSON cfg.settings);
+  settingsFile = pkgs.writeText "hex-managed-settings.json" (
+    builtins.toJSON { inherit (cfg) settings modes; }
+  );
   signedApp = "${config.user.home}/Applications/Hex.app";
   shortcutsApp = "${config.user.home}/Applications/Hex Shortcuts.app";
   shortcutsExe = lib.getExe pkgs.my.pedal-meet;
@@ -92,13 +94,41 @@ in
       '';
     };
     settings = lib.mkOption {
-      type = lib.types.attrsOf lib.types.anything;
+      type = lib.types.attrsOf (
+        lib.types.oneOf [
+          lib.types.bool
+          lib.types.int
+          lib.types.str
+        ]
+      );
       default = { };
       description = ''
-        Preferences applied on activation using Hex's dotted settings keys.
-        Unlisted preferences remain local. Do not put credentials here:
+        Blood settings rows (`~/.blood-hex/history.sqlite`) written on
+        activation; booleans become "1"/"0". Must include history_retention.
+        Activation names undeclared local rows; `sync-words.py --export`
+        prints the live profile in this shape. Do not put credentials here:
         these values are readable in the Nix store.
       '';
+    };
+    modes = lib.mkOption {
+      type = lib.types.listOf (lib.types.attrsOf lib.types.anything);
+      default = [
+        {
+          id = "global";
+          name = "Global";
+          global = true;
+        }
+      ];
+      description = ''
+        Dictation modes, replacing Blood's list on activation. Exactly one is
+        `global`; others match `apps` (names or bundle IDs) or `hosts`. Fields
+        and defaults are MODE_FIELDS in config/hex/sync-words.py; `style` is
+        verbatim, polished, casual or notes.
+      '';
+    };
+    shortcuts = {
+      f13 = lib.my.mkBoolOpt true;
+      hyperM = lib.my.mkBoolOpt true;
     };
   };
 
@@ -117,8 +147,8 @@ in
             (if cfg.signingIdentity == null then shortcutsExe else "${shortcutsApp}/Contents/MacOS/pedal-meet")
             "--aliases"
           ]
-          ++ lib.optional (cfg.settings.second_dictation_hotkey == "f13") "--f13"
-          ++ lib.optional (cfg.settings.extra_dictation_hotkeys != [ ]) "--hyper-m";
+          ++ lib.optional cfg.shortcuts.f13 "--f13"
+          ++ lib.optional cfg.shortcuts.hyperM "--hyper-m";
           KeepAlive = true;
           RunAtLoad = true;
           StandardErrorPath = "${config.user.home}/Library/Logs/hex-shortcuts.log";
