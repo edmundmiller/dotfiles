@@ -108,8 +108,12 @@ in
       # BetterDisplay's volume-key control remaps Volume Down to F13, then eats
       # F13 (the pedal) as volume down. Keep it off; brightness keys still work.
       # BetterDisplay reads this at launch.
-      system.defaults.CustomUserPreferences."pro.betterdisplay.BetterDisplay".audioMediaKeyDisabled =
-        true;
+      system.defaults.CustomUserPreferences = {
+        "pro.betterdisplay.BetterDisplay".audioMediaKeyDisabled = true;
+        # Hex owns the mic (F5) key; macOS Dictation grabs it too.
+        "com.apple.assistant.support"."Dictation Enabled" = false;
+        "com.apple.HIToolbox".AppleDictationAutoEnable = 0;
+      };
 
       home-manager.users.${config.user.name} =
         { lib, ... }:
