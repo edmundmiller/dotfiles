@@ -83,9 +83,12 @@ in
       # Add npm global bin to PATH
       env.PATH = [ "$XDG_CACHE_HOME/npm/bin" ];
 
+      # Homebrew's Node trusts only its own CA bundle, which lacks GTS Root R4
+      # (registry.npmjs.org); Pi Roam's plugin installs run that npm.
       home.configFile."npm/config".text = ''
         cache=$XDG_CACHE_HOME/npm
         min-release-age=1
+        cafile=/etc/ssl/certs/ca-certificates.crt
       '';
     }
   ]);
