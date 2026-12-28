@@ -1281,13 +1281,21 @@ class RebuildSourceGuardTests(unittest.TestCase):
             'printf "%b" "${STUB_OUTPUT:-}"\nprintf "%b" "${STUB_ERROR:-}" >&2\nexit "${STUB_EXIT:-0}"\n'
         )
         stub.chmod(0o755)
+        # A signed app the operator owns: where the App Management probe looks.
+        self.home = self.tmp / "home"
+        self.app = self.home / "Applications/Signed.app"
+        (self.app / "Contents").mkdir(parents=True)
 
     def run_task(self, cwd, *args, **env):
         return subprocess.run(
             ["bash", str(ROOT / "bin/hey.d/rebuild"), *args],
             cwd=cwd,
             env=os.environ
-            | {"PATH": f"{self.bin}:{os.environ['PATH']}", "XDG_STATE_HOME": str(self.tmp / "state")}
+            | {
+                "PATH": f"{self.bin}:{os.environ['PATH']}",
+                "HOME": str(self.home),
+                "XDG_STATE_HOME": str(self.tmp / "state"),
+            }
             | env,
             capture_output=True,
             text=True,
@@ -1331,6 +1339,47 @@ class RebuildSourceGuardTests(unittest.TestCase):
         result = self.run_task(self.worktree, HEY_REBUILD_FROM_WORKTREE="1")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), ["rebuild"])
+
+    def deny_app_management(self):
+        """Stand in for TCC: creating anything inside an app bundle gets EPERM."""
+        stub = self.bin / "mkdir"
+        stub.write_text(
+            '#!/bin/sh\ncase "$*" in *.app/*) echo "mkdir: $1: Operation not permitted" >&2; exit 1;; esac\n'
+            'exec /bin/mkdir "$@"\n'
+        )
+        stub.chmod(0o755)
+        session = self.bin / "launchctl"
+        session.write_text('#!/bin/sh\necho "${STUB_SESSION:-Aqua}"\n')
+        session.chmod(0o755)
+
+    @unittest.skipUnless(sys.platform == "darwin", "App Management is macOS-only")
+    def test_permitted_app_update_probe_leaves_the_app_unchanged_and_activates(self):
+        result = self.run_task(self.main)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), ["rebuild"])
+        self.assertEqual(sorted(p.name for p in self.app.iterdir()), ["Contents"])
+
+    @unittest.skipUnless(sys.platform == "darwin", "App Management is macOS-only")
+    def test_activation_without_app_management_stops_before_building(self):
+        self.deny_app_management()
+        result = self.run_task(self.main)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("may not update apps", result.stderr)
+        self.assertIn("System Settings > Privacy & Security > App Management", result.stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.transcripts(), [])
+        over_ssh = self.run_task(self.main, STUB_SESSION="Background")
+        self.assertEqual(over_ssh.returncode, 1)
+        self.assertIn("Remote Login", over_ssh.stderr)
+        self.assertEqual(self.calls(), [])
+
+    @unittest.skipUnless(sys.platform == "darwin", "App Management is macOS-only")
+    def test_app_management_is_not_required_to_build_or_when_skipped(self):
+        self.deny_app_management()
+        self.assertEqual(self.run_task(self.main, "build").returncode, 0)
+        skipped = self.run_task(self.main, HEY_REBUILD_SKIP_APP_MANAGEMENT="1")
+        self.assertEqual(skipped.returncode, 0, skipped.stderr)
+        self.assertEqual(self.calls(), ["rebuild build", "rebuild"])
 
     def test_activation_that_could_not_place_files_fails_the_rebuild(self):
         for line in (
@@ -1416,6 +1465,7 @@ class RebuildSourceGuardTests(unittest.TestCase):
             env=os.environ
             | {
                 "PATH": f"{self.bin}:{os.environ['PATH']}",
+                "HOME": str(self.home),
                 "XDG_STATE_HOME": str(self.tmp / "state"),
                 "HEY_REBUILD_VERBOSE": "",
             }

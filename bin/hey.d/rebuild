@@ -34,6 +34,55 @@ MSG
   fi
 fi
 
+# darwin-rebuild aborts after the build and sudo prompt when this terminal may
+# not update apps (App Management, kTCCServiceSystemPolicyAppBundles). Ask
+# first: macOS answers EPERM when we create a probe in a signed app we own.
+responsible_app() {
+  local pid=$$ comm name=
+  while [[ $pid =~ ^[0-9]+$ && $pid -gt 1 ]]; do
+    comm=$(ps -o comm= -p "$pid" 2>/dev/null) || break
+    case $comm in
+      */Application\ Support/Pi/runtime/*) name='Pi Roam' ;;
+      *.app/Contents/*)
+        name=${comm%%.app/Contents/*}
+        name=${name##*/}
+        ;;
+    esac
+    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+  done
+  printf '%s' "${name:-${TERM_PROGRAM:-your terminal app}}"
+}
+may_update_apps() {
+  local app probe err
+  for app in "$HOME/Applications"/*.app "$HOME/Applications/Home Manager Apps"/*.app; do
+    [[ -d $app && ! -L $app && -O $app ]] || continue
+    probe=$app/.hey-app-management-probe.$$
+    if err=$(LC_ALL=C mkdir "$probe" 2>&1); then
+      rmdir "$probe"
+    elif [[ $err == *'Operation not permitted'* ]]; then
+      return 1
+    fi
+  done
+}
+if activates "$@" && [[ $(uname -s) == Darwin && ${HEY_REBUILD_SKIP_APP_MANAGEMENT:-} != 1 ]] && ! may_update_apps; then
+  app=$(responsible_app)
+  if [[ $(launchctl managername 2>/dev/null) == Aqua ]]; then
+    cat >&2 <<MSG
+hey re: $app may not update apps, so darwin-rebuild would abort activation.
+  Allow it in System Settings > Privacy & Security > App Management, restart
+  $app, and rerun; or run hey re from a terminal that has it.
+MSG
+  else
+    cat >&2 <<MSG
+hey re: this SSH session may not update apps, so darwin-rebuild would abort activation.
+  Run hey re in the Mac's graphical session, or allow full disk access for remote
+  users (System Settings > General > Sharing > Remote Login, i button).
+MSG
+  fi
+  echo '  HEY_REBUILD_SKIP_APP_MANAGEMENT=1 skips this check.' >&2
+  exit 1
+fi
+
 # One heavy hey run per machine: rebuilds and checks from every worktree queue.
 run=(hey-task rebuild)
 lock=$(dirname "${BASH_SOURCE[0]}")/.lib/machine-lock
