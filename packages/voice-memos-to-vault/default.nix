@@ -10,7 +10,6 @@
   pkgs,
   rsync,
   sqlite,
-  uv,
   writeShellApplication,
 }:
 let
@@ -42,12 +41,8 @@ writeShellApplication {
     sqlite
   ];
   text = ''
-    blood_runner=""
-    case "''${VOICE_MEMOS_ENGINE:-blood}" in
-      bash) export PATH="${uv}/bin:$PATH" ;;
-      blood) blood_runner=${runner}; hex_model=${model} ;;
-      *) echo 'VOICE_MEMOS_ENGINE must be bash or blood' >&2; exit 64 ;;
-    esac
+    blood_runner=${runner}
+    hex_model=${model}
   ''
   + builtins.readFile ./voice-memos-to-vault;
 }

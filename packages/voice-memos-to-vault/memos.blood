@@ -42,9 +42,6 @@ fn staged_id(root: str) -> str needs { std.sys.Fs } fails { Failed, std.sys.IoEr
 
 fn native_meeting(run: Run, memo: Memo, pending: str, title: str) -> str
     needs { std.sys.Process, std.sys.Fs } fails { Failed, std.sys.IoError, std.Malformed } {
-    if std.sys.Fs.exists("$pending/memo.json")? || std.sys.Fs.exists("$pending/meeting-id")? {
-        fail Failed { step: "legacy MLX checkpoint (resume with previous Blood package)" }
-    }
     let stage = "$pending/native"
     let receipt = "$pending/hex-id"
     let exports = "${run.state}.exports/${memo.id}"

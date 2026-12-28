@@ -6,7 +6,6 @@ bin="$1"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export TZ=UTC HOME="$work/home"
-export VOICE_MEMOS_ENGINE=bash
 mkdir -p "$work/rec" "$work/vault" "$HOME"
 
 fail() {
@@ -27,65 +26,8 @@ for memo in old new; do
   ffmpeg -nostdin -loglevel error -f lavfi -i anullsrc=r=16000:cl=mono -t 1 "$work/rec/$memo memo.wav"
 done
 
-# Fake transcriber: writes mlx-audio JSON, including an empty (silent) chunk.
-cat >"$work/transcribe" <<'SH'
-#!/usr/bin/env bash
-echo call >>"$HOME/transcriptions"
-cat >"$2" <<'JSON'
-{"text": "unused", "segments": [
-  {"start": 0.0, "end": 31.5, "text": " First chunk, verbatim. "},
-  {"start": 31.5, "end": 64.0, "text": ""},
-  {"start": 64.0, "end": 95.2, "text": "Third chunk."}]}
-JSON
-SH
-
-# Fake Hex: records calls and leaves a Parakeet transcript and export behind.
-cat >"$work/hex" <<SH
-#!/usr/bin/env bash
-echo "\$*" >>"$work/hex-calls"
-dir="$work/meetings/1798000000001"
-mkdir -p "\$dir"
-echo '{"source":"system","start_ms":0,"end_ms":900,"text":"Parakeet guess."}' >"\$dir/transcript.ndjson"
-echo "Parakeet guess." >"$work/export.md"
-echo '{"id":"1798000000001","export_path":"$work/export.md"}' >"\$dir/manifest.json"
-echo "saved 1798000000001 (1 lines, echo_suppressed=0): \$dir"
-SH
-chmod +x "$work/hex" "$work/transcribe"
-
-run() {
-  local args=()
-  if [[ ${VOICE_MEMOS_ENGINE:-} == bash ]]; then args=(--transcriber "$work/transcribe"); fi
-  "$bin" run --vault "$work/vault" --since 2026-12-01 --hex "$work/hex" \
-    "${args[@]}" --recordings "$work/rec" --state "$work/state" "$@"
-}
-
-run >/dev/null
-note="$work/vault/00_Inbox/Voice Memos/2026-12-28 073005 Voice memo.md"
-[[ -f "$note" ]] || fail "expected note $note"
-[[ "$(find "$work/vault" -name '*.md' | wc -l)" -eq 1 ]] || fail "memos before --since or not downloaded must be skipped"
-grep -q -- '--title Voice memo 2026-12-28 07:30' "$work/hex-calls" || fail "Hex import title"
-grep -qx 'duration_seconds: 1200' "$note" || fail "rounded duration"
-grep -qx 'voice_memo_id: "NEW-1"' "$note" || fail "memo id"
-grep -qx 'transcriber: cohere-transcribe-2.0' "$note" || fail "transcriber provenance"
-[[ "$(sed '1,/^# /d' "$note")" == $'\nFirst chunk, verbatim.\n\nThird chunk.' ]] ||
-  fail "one trimmed paragraph per non-empty chunk"
-
-hexdir="$work/meetings/1798000000001"
-[[ "$(jq -c . "$hexdir/transcript.ndjson")" == '{"source":"system","start_ms":0,"end_ms":31500,"text":"First chunk, verbatim."}
-{"source":"system","start_ms":64000,"end_ms":95200,"text":"Third chunk."}' ]] || fail "Hex serves the Cohere transcript"
-grep -qx '\*\*01:04 Speaker\*\*  Third chunk.' "$hexdir/transcript.md" || fail "Hex Markdown transcript timestamps"
-[[ ! -e "$work/export.md" ]] || fail "stale Parakeet export must be removed"
-
-run >/dev/null
-[[ "$(wc -l <"$work/hex-calls")" -eq 1 ]] || fail "second run must not re-import"
-
-# The native engine must use a private mic-only meeting, never rewrite Hex's
-# files, and recover even if no saved ID reached the caller.
-cp "$note" "$work/reference.md"
-rm "$note" "$HOME/transcriptions"
-echo EXISTING >"$work/state"
-unset VOICE_MEMOS_ENGINE
-meetings="$HOME/.blood-hex/meetings"
+# Fake Hex: transcribes the mic track into a private meetings root, and can
+# fail, report a skipped chunk, or be killed after writing its output.
 cat >"$work/hex" <<'SH'
 #!/usr/bin/env bash
 set -eu
@@ -108,20 +50,33 @@ cat >"$dir/transcript.ndjson" <<'JSON'
 JSON
 if [[ -e $HOME/interrupt ]]; then kill -KILL "$$"; fi
 SH
+chmod +x "$work/hex"
+
+run() {
+  "$bin" run --vault "$work/vault" --since 2026-12-01 --hex "$work/hex" \
+    --recordings "$work/rec" --state "$work/state" "$@"
+}
+
+note="$work/vault/00_Inbox/Voice Memos/2026-12-28 073005 Voice memo.md"
+meetings="$HOME/.blood-hex/meetings"
+id=1798000000002
+echo EXISTING >"$work/state"
+
+# Failures leave nothing published and nothing marked done.
 touch "$HOME/missing"
 if run; then fail "expected missing model failure"; fi
-[[ ! -e $HOME/transcriptions && ! -e $note ]] || fail "model fallback"
+[[ ! -e $HOME/transcriptions && ! -e $note ]] || fail "model failure must not transcribe"
 rm "$HOME/missing"
 touch "$HOME/partial"
 if run; then fail "expected skipped segment failure despite Hex success"; fi
 [[ ! -e $note && ! -d $meetings/1798000000003 && $(cat "$work/state") == EXISTING ]] || fail "partial decode published"
 rm "$HOME/partial"
+# A kill after Hex wrote its output is recovered later without a second
+# transcription, even though no saved ID reached the caller.
 touch "$HOME/interrupt"
 if run; then fail "expected interrupted Hex"; fi
 [[ ! -e "$note" && $(cat "$work/state") == EXISTING ]] || fail "interrupted memo marked done"
 rm "$HOME/interrupt"
-VOICE_MEMOS_ENGINE=bash run
-id=1798000000002
 mkdir -p "$meetings/$id"
 touch "$meetings/$id/historical"
 if run; then fail "expected meeting ID collision"; fi
@@ -131,14 +86,22 @@ mkdir "$note"
 if run; then fail "expected blocked note"; fi
 [[ $(cat "$work/state") == EXISTING ]] || fail "vault failure marked done"
 rmdir "$note"
-run
-run
+
+run >/dev/null
+run >/dev/null
 [[ $(cat "$work/state") == $'EXISTING\nNEW-1' ]] || fail "processed ID migration or retry"
 [[ $(cat "$HOME/transcriptions") == $'call\ncall' ]] || fail "expected one partial and one complete transcription"
 [[ $(find "$meetings" -name manifest.json) == "$meetings/$id/manifest.json" ]] || fail "duplicate meeting"
-[[ $(find "$work/vault" -name '*.md') == "$note" ]] || fail "duplicate note"
-sed "s/1798000000001/$id/" "$work/reference.md" | cmp - "$note" || fail "Bash note parity"
-jq -se '.[0].source == "microphone" and .[0].text == " First chunk, verbatim. "' "$meetings/$id/transcript.ndjson" >/dev/null
+[[ $(find "$work/vault" -name '*.md') == "$note" ]] || fail "memos before --since, undownloaded or duplicate"
+grep -qx 'title: "Voice memo 2026-12-28 07:30"' "$note" || fail "note title"
+grep -qx 'duration_seconds: 1200' "$note" || fail "rounded duration"
+grep -qx 'voice_memo_id: "NEW-1"' "$note" || fail "memo id"
+grep -qx "hex_meeting_id: \"$id\"" "$note" || fail "Hex meeting id"
+grep -qx 'transcriber: cohere-transcribe-2.0' "$note" || fail "transcriber provenance"
+[[ "$(sed '1,/^# /d' "$note")" == $'\nFirst chunk, verbatim.\n\nThird chunk.' ]] ||
+  fail "one trimmed paragraph per non-empty chunk"
+jq -se '.[0].source == "microphone" and .[0].text == " First chunk, verbatim. "' "$meetings/$id/transcript.ndjson" >/dev/null ||
+  fail "Hex keeps its own transcript"
 
 # A failed publisher leaves a local commit. Retry even with no new memos.
 export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.invalid
@@ -160,6 +123,7 @@ touch "$HOME/online"
 run --publish
 [[ $(git -C "$work/remote" rev-list --count HEAD) == 2 ]] || fail "publication retry"
 [[ $(wc -l <"$HOME/transcriptions") -eq 2 ]] || fail "publication repeated transcription"
+
 # Backups copy recordings and keep them, with their metadata, after the memo
 # is deleted from Voice Memos.
 echo audio >"$work/rec/backup memo.m4a"

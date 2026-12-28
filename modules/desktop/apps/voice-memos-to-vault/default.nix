@@ -80,9 +80,6 @@ in
           USER = config.user.name;
           GIT_AUTHOR_EMAIL = gitEmail;
           GIT_COMMITTER_EMAIL = gitEmail;
-          # Hex transcribes the mic track with a per-command Cohere model.
-          # Set to "bash" to roll back new memos to MLX and audio import.
-          VOICE_MEMOS_ENGINE = "blood";
         };
       };
 
