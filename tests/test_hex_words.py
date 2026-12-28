@@ -304,6 +304,20 @@ class HexWordsTest(unittest.TestCase):
         self.assertNotIn("private reply", result.stdout + result.stderr)
         self.assertEqual(self.vocabulary, {"LocalTerm": ["local term"]})
 
+    def test_host_directories_supplement_private_terms(self):
+        hosts = self.home / "hosts"
+        hosts.mkdir()
+        for name in ("new-host", "seqeratop", "shared", "spares", ".cache", "_helpers"):
+            (hosts / name).mkdir()
+        (hosts / "home-network.json").touch()
+        source = self.source("personal.age", "New-Host | new host")
+        result = self.run_sync("--hosts-dir", hosts, source)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.vocabulary,
+            {"LocalTerm": ["local term"], "New-Host": ["new host"], "seqeratop": []},
+        )
+
     def test_meshify_wrapper_selects_only_personal_sources(self):
         dotfiles = self.home / ".config/dotfiles"
         (dotfiles / "config/hex").mkdir(parents=True)
@@ -322,6 +336,8 @@ class HexWordsTest(unittest.TestCase):
             [
                 "--identity",
                 str(self.home / ".ssh/hex_words_ed25519"),
+                "--hosts-dir",
+                str(dotfiles / "hosts"),
             ]
             + [
                 str(dotfiles / "hosts/shared/secrets" / name)

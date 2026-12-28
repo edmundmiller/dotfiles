@@ -3,6 +3,8 @@
   lib,
   pkgs,
   isDarwin,
+  hostName,
+  inputs,
   ...
 }:
 let
@@ -163,6 +165,11 @@ in
             hexSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
               run ${pkgs.python3}/bin/python3 ${../../../config/hex/sync-words.py} \
                 --blood ${package}/bin/hex --settings ${settingsFile} \
+                ${
+                  lib.optionalString (
+                    hostName != "seqeratop"
+                  ) "--hosts-dir ${lib.escapeShellArg "${inputs.self}/hosts"}"
+                } \
                 --age ${pkgs.age}/bin/age ${lib.escapeShellArgs vocabularyFiles} || exit 1
             '';
             hexSigning = lib.hm.dag.entryAfter [ "copyApps" "hexSettings" ] ''

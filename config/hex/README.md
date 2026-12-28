@@ -27,6 +27,11 @@ cask until `brew uninstall --cask handy` runs there.
 | Seqeratop      | vendor-signed Blood          | personal, work |
 | Meshify        | Arch/Omarchy service, no Nix | personal       |
 
+MacTraitor-Pro and Meshify also add directory names from `hosts/` on each
+sync, skipping `shared`, `spares` and names starting with `.` or `_`.
+Seqeratop skips discovery. Explicit vocabulary takes precedence over directory
+names, and removing a directory does not delete a word from Hex.
+
 Meshify's personal-only selection is declared in its `hex-sync-words` helper.
 Both personal files are encrypted for the two Macs and Meshify's dedicated
 `~/.ssh/hex_words_ed25519` identity. Its public key is in `host-keys.nix` and

@@ -288,6 +288,7 @@ def main():
     )
     parser.add_argument("--blood", type=Path, metavar="EXECUTABLE")
     parser.add_argument("--settings", type=Path)
+    parser.add_argument("--hosts-dir", type=Path)
     parser.add_argument("files", type=Path, nargs="*")
     args = parser.parse_args()
     if bool(args.blood) != bool(args.settings) or not (args.blood or args.files):
@@ -305,6 +306,13 @@ def main():
             terms, rules = read_words(decrypted.stdout.decode("utf-8-sig"))
             vocabulary.extend(terms)
             replacements.extend(rules)
+        if args.hosts_dir:
+            declared = {word_key(entry["term"]) for entry in vocabulary}
+            for host in sorted(args.hosts_dir.iterdir()):
+                if host.name in {"shared", "spares"} or host.name.startswith((".", "_")):
+                    continue
+                if host.is_dir() and word_key(host.name) not in declared:
+                    vocabulary.append({"term": host.name, "soundsLike": []})
         if args.blood:
             apply_blood(args.blood, json.loads(args.settings.read_text()), vocabulary, replacements)
         else:
