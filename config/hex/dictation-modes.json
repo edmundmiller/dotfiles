@@ -1,0 +1,18 @@
+{
+  "fields": {
+    "id": null,
+    "name": null,
+    "global": false,
+    "apps": [],
+    "hosts": [],
+    "style": "polished",
+    "cjk_spacing": true,
+    "cleanup": true,
+    "auto_submit": false,
+    "model": "",
+    "language": "",
+    "replacements": "",
+    "transform": ""
+  },
+  "styles": ["verbatim", "polished", "casual", "notes"]
+}

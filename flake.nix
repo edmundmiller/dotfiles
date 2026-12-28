@@ -1221,6 +1221,7 @@
                   ''
                     cd ${./.}
                     HEX_WORDS_TEST_AGE=${pkgs.age}/bin/age \
+                      HEX_BLOOD_FIXTURES=${pkgs.writeText "hex-blood-fixtures.json" (builtins.toJSON (import ./tests/hex_blood_fixtures.nix))} \
                       PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v tests.test_hex_words
                     touch $out
                   '';

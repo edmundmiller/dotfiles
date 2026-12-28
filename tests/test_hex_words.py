@@ -2,6 +2,7 @@ import copy
 import importlib.util
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -16,6 +17,23 @@ SYNC = ROOT / "config/hex/sync-words.py"
 _SPEC = importlib.util.spec_from_file_location("sync_words", SYNC)
 SYNC_MODULE = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(SYNC_MODULE)
+
+
+def blood_fixtures(test):
+    # The Nix renderer's output on tests/hex_blood_fixtures.nix. The flake
+    # check passes a prebuilt copy; locally, evaluate it with nix.
+    if path := os.environ.get("HEX_BLOOD_FIXTURES"):
+        return json.loads(Path(path).read_text())
+    if not shutil.which("nix"):
+        test.skipTest("requires nix or HEX_BLOOD_FIXTURES")
+    return json.loads(
+        subprocess.check_output(
+            ["nix", "eval", "--json", "--file", ROOT / "tests/hex_blood_fixtures.nix"],
+            stderr=subprocess.DEVNULL,
+        )
+    )
+
+
 # CONTROL_VERSION of Meshify’s Hex.
 HEX_CONTROL_VERSION = 6
 
@@ -173,10 +191,28 @@ class HexWordsTest(unittest.TestCase):
                 }
             )
         )
-        args = ["--blood", binary, "--settings", SYNC.with_name("managed-settings.json")]
+        rows = blood_fixtures(self)["roundTrip"]["rows"]
+        manifest = self.home / "manifest.json"
+        args = ["--blood", binary, "--manifest", manifest]
+        manifest.write_text(json.dumps({"settings": rows}))
         first = self.run_sync(*args)
         self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertFalse((root / "meetings").exists())
+        imported = self.run_sync("--blood", binary, "--import-meetings")
+        self.assertEqual(imported.returncode, 0, imported.stderr)
         self.assertTrue((root / "meetings" / meeting.name / "manifest.json").is_file())
+        manifest.write_text(
+            json.dumps(
+                {
+                    "settings": rows,
+                    "vocabulary": [
+                        {"term": "buildkit", "soundsLike": ["public spelling"]},
+                        {"term": "Pi Roam", "soundsLike": ["pyroam"]},
+                    ],
+                    "secrets": [str(legacy), str(phone)],
+                }
+            )
+        )
         with sqlite3.connect(root / "history.sqlite") as db:
             self.assertEqual(dict(db.execute("SELECT * FROM settings"))["history_retention"], "7d")
             db.executemany(
@@ -189,20 +225,20 @@ class HexWordsTest(unittest.TestCase):
             )
             db.commit()
             for _ in range(2):
-                result = self.run_sync(*args, legacy, phone)
+                result = self.run_sync(*args)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertNotIn("BuildKit", result.stdout + result.stderr)
                 values = dict(db.execute("SELECT * FROM settings"))
                 self.assertEqual(values["history_retention"], "7d")
                 self.assertEqual(values["model_path"], "local.gguf")
-                self.assertEqual(values["hotkey"], "custom:auto:Key176")
-                self.assertEqual(values["meetings_enabled"], "1")
-                self.assertIn("\tChat\t0\tSlack\t", values["dictation_modes"])
+                self.assertEqual(values["save_audio"], "1")
+                self.assertEqual(values["dictation_modes"], rows["dictation_modes"])
                 self.assertIn("model_path", result.stderr)
                 self.assertEqual(
                     json.loads(values["vocab_v2_hexwords"])["terms"],
                     [
                         {"term": "BuildKit", "soundsLike": ["build kit", "build cat"]},
+                        {"term": "Pi Roam", "soundsLike": ["pyroam"]},
                     ],
                 )
                 self.assertCountEqual(
@@ -213,6 +249,8 @@ class HexWordsTest(unittest.TestCase):
                         "buildkit=>BuildKit",
                         "build kit=>BuildKit",
                         "build cat=>BuildKit",
+                        "pi roam=>Pi Roam",
+                        "pyroam=>Pi Roam",
                     ],
                 )
 
@@ -260,13 +298,23 @@ class HexWordsTest(unittest.TestCase):
             self.assertNotIn("New spelling", result.stdout + result.stderr)
             self.assertNotIn("PhoneTerm", result.stdout + result.stderr)
 
-    def test_public_plaintext_list_merges_without_age(self):
-        public = self.home / "hex-vocabulary.txt"
-        public.write_text("# Public\nPublicTerm | public term\n")
-        result = self.run_sync(public, self.source("legacy.age", "PrivateTerm\n"))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.vocabulary["PublicTerm"], ["public term"])
-        self.assertEqual(self.vocabulary["PrivateTerm"], [])
+    def test_private_spellings_win_over_public_duplicates(self):
+        vocabulary = [{"term": "BuildKit", "soundsLike": ["build kit"]}]
+        SYNC_MODULE.add_missing(
+            vocabulary,
+            [
+                {"term": "buildkit", "soundsLike": ["public spelling"]},
+                {"term": "Pi Roam", "soundsLike": ["pyroam"]},
+                {"term": "PI  ROAM", "soundsLike": []},
+            ],
+        )
+        self.assertEqual(
+            vocabulary,
+            [
+                {"term": "BuildKit", "soundsLike": ["build kit"]},
+                {"term": "Pi Roam", "soundsLike": ["pyroam"]},
+            ],
+        )
 
     def test_bad_later_file_causes_no_hex_changes(self):
         good = self.source("legacy.age", "MustNotBeAdded\n")
@@ -332,14 +380,9 @@ class HexWordsTest(unittest.TestCase):
             {"LocalTerm": ["local term"], "New-Host": ["new host"], "seqeratop": []},
         )
 
-    def test_blood_export_round_trips_declared_modes(self):
-        declared = [
-            {"id": "global", "name": "Global", "global": True},
-            {"id": "notes", "name": "Notes", "apps": ["Obsidian", "a|b", ""], "style": "notes"},
-            {"id": "web", "name": "Tab\tname\\", "hosts": ["docs.example"], "transform": "x"},
-        ]
-        config = {"settings": {"history_retention": "7d", "save_audio": True}, "modes": declared}
-        values = SYNC_MODULE.blood_settings(config)
+    def test_blood_export_round_trips_nix_rendered_modes(self):
+        fixture = blood_fixtures(self)["roundTrip"]
+        declared, values = fixture["declared"], fixture["rows"]
         self.assertEqual(values["save_audio"], "1")
         self.assertEqual(SYNC_MODULE.parse_modes(values["dictation_modes"]), declared)
         database = self.home / "history.sqlite"
@@ -358,7 +401,27 @@ class HexWordsTest(unittest.TestCase):
             {"settings": {"history_retention": "7d", "save_audio": "1"}, "modes": declared},
         )
 
-    def test_blood_settings_reject_unsafe_profiles(self):
+    def test_nix_rejects_unsafe_profiles(self):
+        unsafe = blood_fixtures(self)["unsafe"]
+        self.assertEqual(len(unsafe), 6)
+        for errors in unsafe:
+            self.assertTrue(errors)
+
+    def test_real_profiles_are_valid(self):
+        for name, fixture in blood_fixtures(self)["profiles"].items():
+            with self.subTest(name):
+                self.assertEqual(fixture["errors"], [])
+
+    def test_nix_and_python_render_identical_rows(self):
+        # Nix renders the Macs' rows, Python renders Meshify's; they must agree.
+        fixtures = blood_fixtures(self)
+        cases = {"roundTrip": fixtures["roundTrip"], **fixtures["profiles"]}
+        self.assertEqual(set(cases), {"roundTrip", "mac", "meshify"})
+        for name, fixture in cases.items():
+            with self.subTest(name):
+                self.assertEqual(SYNC_MODULE.blood_settings(fixture["profile"]), fixture["rows"])
+
+    def test_python_rejects_unsafe_profiles(self):
         modes = [{"id": "global", "name": "Global", "global": True}]
         for config in (
             {"settings": {}, "modes": modes},
@@ -371,9 +434,17 @@ class HexWordsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 SYNC_MODULE.blood_settings(config)
 
-    def test_shared_profile_is_valid(self):
-        config = json.loads(SYNC.with_name("managed-settings.json").read_text())
-        self.assertEqual(SYNC_MODULE.blood_settings(config)["history_retention"], "7d")
+    def test_manifest_rejects_unsafe_rows(self):
+        manifest = self.home / "manifest.json"
+        for rows in (
+            {},
+            {"history_retention": ""},
+            {"history_retention": "7d", "replacements": "a=>b"},
+            {"history_retention": "7d", "save_audio": True},
+        ):
+            manifest.write_text(json.dumps({"settings": rows}))
+            with self.assertRaises((ValueError, TypeError)):
+                SYNC_MODULE.read_manifest(manifest)
 
     def test_meshify_profile_is_valid(self):
         path = ROOT / "hosts/meshify/omarchy/config/blood-hex/settings.json"

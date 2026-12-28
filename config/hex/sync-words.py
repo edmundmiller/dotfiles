@@ -1,4 +1,12 @@
-"""Merge private words through classic Hex's API, or apply and export the Blood profile."""
+"""Apply Hex's Nix-rendered profile and private words.
+
+Blood on the Macs: `--manifest` from modules/desktop/apps/hex.nix holds the
+settings rows Nix rendered, public vocabulary and the encrypted lists.
+Blood on Meshify (no Nix): `--settings` JSON is rendered here instead, with
+positional .age files. tests/test_hex_words.py keeps both renderers identical.
+Classic Hex: positional .age files merge over the control API.
+`--export` prints a live Blood profile as config/hex/managed-settings.json.
+"""
 
 import argparse
 import http.client
@@ -42,9 +50,23 @@ def read_words(text):
         or words["version"] != 1
     ):
         raise ValueError("unsupported words format")
-    vocabulary = words.get("vocabulary", [])
     replacements = words.get("replacements", [])
-    if not isinstance(vocabulary, list) or not isinstance(replacements, list):
+    if not isinstance(replacements, list):
+        raise TypeError("invalid words lists")
+    vocabulary = check_vocabulary(words.get("vocabulary", []))
+    for entry in replacements:
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("heard"), str)
+            or not entry["heard"].strip()
+            or not isinstance(entry.get("write"), str)
+        ):
+            raise ValueError("invalid replacement entry")
+    return vocabulary, replacements
+
+
+def check_vocabulary(vocabulary):
+    if not isinstance(vocabulary, list):
         raise TypeError("invalid words lists")
     for entry in vocabulary:
         if (
@@ -55,15 +77,36 @@ def read_words(text):
             or not all(isinstance(s, str) for s in entry.get("soundsLike", []))
         ):
             raise ValueError("invalid vocabulary entry")
-    for entry in replacements:
-        if (
-            not isinstance(entry, dict)
-            or not isinstance(entry.get("heard"), str)
-            or not entry["heard"].strip()
-            or not isinstance(entry.get("write"), str)
-        ):
-            raise ValueError("invalid replacement entry")
-    return vocabulary, replacements
+    return vocabulary
+
+
+def add_missing(vocabulary, extra):
+    # Earlier sources win: a private list's spellings beat a public duplicate.
+    declared = {word_key(entry["term"]) for entry in vocabulary}
+    for entry in extra:
+        if word_key(entry["term"]) not in declared:
+            declared.add(word_key(entry["term"]))
+            vocabulary.append(entry)
+    return vocabulary
+
+
+def host_terms(hosts_dir):
+    return [
+        {"term": host.name, "soundsLike": []}
+        for host in sorted(hosts_dir.iterdir())
+        if host.is_dir()
+        and host.name not in {"shared", "spares"}
+        and not host.name.startswith((".", "_"))
+    ]
+
+
+def decrypt(age, identity, path):
+    return subprocess.run(
+        [age, "--decrypt", "--identity", str(identity), str(path)],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    ).stdout.decode("utf-8-sig")
 
 
 def word_key(text):
@@ -147,25 +190,20 @@ class Hex:
             )
 
 
-# Blood keys that hold app state or private words, never declared preferences.
+# Blood rows that hold app state or private words, never declared preferences.
 BLOOD_STATE_KEYS = {"dictation_modes", "replacements", "updater_rollout_bucket", "vocab_v2_hexwords"}
-# Columns of Blood's dictation_modes TSV (src/dictation_modes.blood) with defaults.
-MODE_FIELDS = {
-    "id": None,
-    "name": None,
-    "global": False,
-    "apps": [],
-    "hosts": [],
-    "style": "polished",
-    "cjk_spacing": True,
-    "cleanup": True,
-    "auto_submit": False,
-    "model": "",
-    "language": "",
-    "replacements": "",
-    "transform": "",
-}
-MODE_STYLES = {"verbatim", "polished", "casual", "notes"}
+
+
+def mode_spec():
+    # Columns of Blood's dictation_modes TSV, their defaults and the styles,
+    # shared with modules/desktop/apps/_hex-blood.nix.
+    return json.loads(Path(__file__).with_name("dictation-modes.json").read_text())
+
+
+def mode_fields():
+    return mode_spec()["fields"]
+
+
 MODE_ESCAPES = {"\\": "\\\\", "\t": "\\t", "\n": "\\n", "\r": "\\r", "|": "\\|"}
 
 
@@ -179,6 +217,45 @@ def blood_value(value):
 
 def mode_field(text):
     return "".join(MODE_ESCAPES.get(c, c) for c in text) or "\\e"
+
+
+def serialize_modes(modes):
+    # Meshify's renderer; the Macs use _hex-blood.nix's `rows`.
+    spec = mode_spec()
+    fields = spec["fields"]
+    if not 0 < len(modes) <= 64 or sum(bool(m.get("global")) for m in modes) != 1:
+        raise ValueError("Blood needs 1-64 dictation modes with exactly one global mode")
+    rows, ids = [], set()
+    for entry in modes:
+        if set(entry) - set(fields):
+            raise ValueError("unknown dictation mode field")
+        mode = {**fields, **entry}
+        if not mode["id"] or not mode["name"] or mode["id"] in ids:
+            raise ValueError("dictation modes need unique ids and names")
+        if mode["style"] not in spec["styles"]:
+            raise ValueError("unknown dictation style")
+        ids.add(mode["id"])
+        row = [mode_field(mode["id"]), mode_field(mode["name"]), blood_value(mode["global"])]
+        row += ["|".join(map(mode_field, mode[key])) for key in ("apps", "hosts")]
+        row.append(mode_field(mode["style"]))
+        row += [blood_value(mode[key]) for key in ("cjk_spacing", "cleanup", "auto_submit")]
+        row += [mode_field(mode[key]) for key in ("model", "language", "replacements")]
+        if mode["transform"]:
+            row.append(mode_field(mode["transform"]))
+        rows.append("\t".join(row))
+    return "\n".join(rows)
+
+
+def blood_settings(config):
+    # A --settings profile ({settings, modes}) as Blood persists it.
+    values = {key: blood_value(value) for key, value in config["settings"].items()}
+    if BLOOD_STATE_KEYS & values.keys():
+        raise ValueError("Blood state keys are not preferences")
+    if not values.get("history_retention"):
+        # Never fall through to Blood's fresh-profile default (forever).
+        raise ValueError("declare history_retention")
+    values["dictation_modes"] = serialize_modes(config["modes"])
+    return values
 
 
 def mode_unfield(text):
@@ -200,53 +277,36 @@ def mode_list(raw):
     return items
 
 
-def serialize_modes(modes):
-    if not 0 < len(modes) <= 64 or sum(bool(m.get("global")) for m in modes) != 1:
-        raise ValueError("Blood needs 1-64 dictation modes with exactly one global mode")
-    rows, ids = [], set()
-    for entry in modes:
-        if set(entry) - set(MODE_FIELDS):
-            raise ValueError("unknown dictation mode field")
-        mode = {**MODE_FIELDS, **entry}
-        if not mode["id"] or not mode["name"] or mode["id"] in ids:
-            raise ValueError("dictation modes need unique ids and names")
-        if mode["style"] not in MODE_STYLES:
-            raise ValueError("unknown dictation style")
-        ids.add(mode["id"])
-        row = [mode_field(mode["id"]), mode_field(mode["name"]), blood_value(mode["global"])]
-        row += ["|".join(map(mode_field, mode[key])) for key in ("apps", "hosts")]
-        row.append(mode_field(mode["style"]))
-        row += [blood_value(mode[key]) for key in ("cjk_spacing", "cleanup", "auto_submit")]
-        row += [mode_field(mode[key]) for key in ("model", "language", "replacements")]
-        if mode["transform"]:
-            row.append(mode_field(mode["transform"]))
-        rows.append("\t".join(row))
-    return "\n".join(rows)
-
-
 def parse_modes(raw):
+    fields = mode_fields()
     modes = []
     for line in filter(None, raw.splitlines()):
-        fields = line.split("\t")
-        mode = {key: mode_unfield(fields[i]) for i, key in enumerate(MODE_FIELDS) if i < len(fields)}
+        columns = line.split("\t")
+        mode = {key: mode_unfield(columns[i]) for i, key in enumerate(fields) if i < len(columns)}
         for key in ("apps", "hosts"):
-            mode[key] = mode_list(fields[list(MODE_FIELDS).index(key)])
+            mode[key] = mode_list(columns[list(fields).index(key)])
         for key in ("global", "cjk_spacing", "cleanup", "auto_submit"):
             mode[key] = mode[key] == "1"
-        modes.append({k: v for k, v in mode.items() if v != MODE_FIELDS[k]})
+        modes.append({k: v for k, v in mode.items() if v != fields[k]})
     return modes
 
 
-def blood_settings(config):
-    # The declared preferences and modes, as Blood persists them.
-    values = {key: blood_value(value) for key, value in config["settings"].items()}
-    if BLOOD_STATE_KEYS & values.keys():
-        raise ValueError("Blood state keys are not preferences")
-    if not values.get("history_retention"):
+def read_manifest(path):
+    manifest = json.loads(path.read_text())
+    rows = manifest["settings"]
+    if not isinstance(rows, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in rows.items()
+    ):
+        raise TypeError("manifest settings must be rendered strings")
+    if not rows.get("history_retention"):
         # Never fall through to Blood's fresh-profile default (forever).
         raise ValueError("declare history_retention")
-    values["dictation_modes"] = serialize_modes(config["modes"])
-    return values
+    if (BLOOD_STATE_KEYS - {"dictation_modes"}) & rows.keys():
+        raise ValueError("Blood state keys are not preferences")
+    secrets = manifest.get("secrets", [])
+    if not isinstance(secrets, list) or not all(isinstance(p, str) for p in secrets):
+        raise TypeError("manifest secrets must be paths")
+    return rows, check_vocabulary(manifest.get("vocabulary", [])), [Path(p) for p in secrets]
 
 
 def export_blood(database):
@@ -284,7 +344,7 @@ def blood_rules(raw, replacements):
     return "\n".join([*kept, *managed.values()])
 
 
-def apply_blood(executable, settings, vocabulary, replacements):
+def blood_cli(executable):
     root = Path.home() / ".blood-hex"
     root.mkdir(mode=0o700, exist_ok=True)
     database = root / "history.sqlite"
@@ -298,8 +358,13 @@ def apply_blood(executable, settings, vocabulary, replacements):
             timeout=timeout,
         ).stdout
 
+    return root, database, cli
+
+
+def apply_blood(executable, rows, vocabulary, replacements):
+    _, database, cli = blood_cli(executable)
     # Let Hex initialize its schema, then read the policy back before any imports.
-    values = blood_settings(settings)
+    values = dict(rows)
     retention = values["history_retention"]
     cli("--setting", "history_retention", retention)
     if cli("--setting", "history_retention").decode().strip() != "history_retention=" + retention:
@@ -334,6 +399,9 @@ def apply_blood(executable, settings, vocabulary, replacements):
     if local:
         print("Blood Hex: undeclared local settings: " + ", ".join(local), file=sys.stderr)
 
+
+def import_meetings(executable):
+    root, _, cli = blood_cli(executable)
     # One copy, never a shared writable archive. Don't resurrect meetings that
     # the user subsequently removes in Blood on every Home Manager activation.
     classic = Path.home() / "Library/Application Support/hex/meetings"
@@ -364,7 +432,11 @@ def main():
         default=Path(os.environ.get("HEX_APPLICATION_SUPPORT_DIR", default_dir)),
     )
     parser.add_argument("--blood", type=Path, metavar="EXECUTABLE")
-    parser.add_argument("--settings", type=Path)
+    parser.add_argument("--manifest", type=Path, help="Blood profile rendered by hex.nix")
+    parser.add_argument("--settings", type=Path, help="Blood profile to render here (Meshify)")
+    parser.add_argument(
+        "--import-meetings", action="store_true", help="copy classic Hex meetings into Blood once"
+    )
     parser.add_argument("--hosts-dir", type=Path)
     parser.add_argument(
         "--export",
@@ -377,34 +449,32 @@ def main():
     if args.export:
         export_blood(args.export)
         return 0
-    if bool(args.blood) != bool(args.settings) or not (args.blood or args.files):
-        parser.error("supply --blood with --settings, or classic words files")
+    blood_modes = [bool(args.manifest), bool(args.settings), args.import_meetings]
+    if args.blood:
+        if sum(blood_modes) != 1 or (args.import_meetings and args.files):
+            parser.error("--blood takes one of --manifest, --settings or --import-meetings")
+    elif any(blood_modes) or not args.files:
+        parser.error("supply --blood with --manifest or --settings, or classic words files")
     vocabulary, replacements = [], []
     try:
-        # Validate every selected file before making any changes to Hex.
-        for path in args.files:
-            if path.suffix == ".age":
-                data = subprocess.run(
-                    [args.age, "--decrypt", "--identity", str(args.identity), str(path)],
-                    check=True,
-                    capture_output=True,
-                    timeout=30,
-                ).stdout
-            else:
-                # Module-declared vocabulary is plaintext from the Nix store.
-                data = path.read_bytes()
-            terms, rules = read_words(data.decode("utf-8-sig"))
+        if args.import_meetings:
+            import_meetings(args.blood)
+            return 0
+        rows, public, secrets = {}, [], []
+        if args.manifest:
+            rows, public, secrets = read_manifest(args.manifest)
+        elif args.settings:
+            rows = blood_settings(json.loads(args.settings.read_text()))
+        # Validate every source before making any changes to Hex.
+        for path in [*secrets, *args.files]:
+            terms, rules = read_words(decrypt(args.age, args.identity, path))
             vocabulary.extend(terms)
             replacements.extend(rules)
+        add_missing(vocabulary, public)
         if args.hosts_dir:
-            declared = {word_key(entry["term"]) for entry in vocabulary}
-            for host in sorted(args.hosts_dir.iterdir()):
-                if host.name in {"shared", "spares"} or host.name.startswith((".", "_")):
-                    continue
-                if host.is_dir() and word_key(host.name) not in declared:
-                    vocabulary.append({"term": host.name, "soundsLike": []})
+            add_missing(vocabulary, host_terms(args.hosts_dir))
         if args.blood:
-            apply_blood(args.blood, json.loads(args.settings.read_text()), vocabulary, replacements)
+            apply_blood(args.blood, rows, vocabulary, replacements)
         else:
             Hex(args.data_dir).merge(vocabulary, replacements)
     except VersionMismatch as error:
@@ -426,7 +496,8 @@ def main():
     ):
         if args.blood:
             print(
-                "Blood Hex: check settings, age identity, words and meeting import", file=sys.stderr
+                "Blood Hex: check the manifest, age identity, words and meeting import",
+                file=sys.stderr,
             )
             return 1
         print(

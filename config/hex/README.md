@@ -13,6 +13,8 @@ cask until `brew uninstall --cask handy` runs there.
 | Signed release       | `packages/blood-hex/`                       |
 | Module               | `modules/desktop/apps/hex.nix`              |
 | Shared preferences   | `config/hex/managed-settings.json`          |
+| Blood row renderer   | `modules/desktop/apps/_hex-blood.nix`       |
+| Dictation mode spec  | `config/hex/dictation-modes.json`           |
 | Vocabulary lists     | `hosts/shared/secrets/hex-vocabulary-*.age` |
 | Phone words exports  | `hosts/shared/secrets/hex-words-*.age`      |
 | Runtime words loader | `config/hex/sync-words.py`                  |
@@ -66,10 +68,10 @@ for s in Microphone Accessibility ListenEvent PostEvent; do tccutil reset $s ano
 ```
 
 Blood activation verifies seven-day dictation retention before importing
-anything. It leaves Rust dictations in place and copies meetings (including
-audio) once to `~/.blood-hex/meetings`, the release MCP archive. It writes
-the Blood profile in `managed-settings.json` (see Preferences) rather than
-importing classic state. The loader pipes
+anything. It leaves Rust dictations in place. A separate `hexMeetings` step
+copies meetings (including audio) once to `~/.blood-hex/meetings`, the
+release MCP archive. It writes the Blood profile in `managed-settings.json`
+(see Preferences) rather than importing classic state. The loader pipes
 terms to Blood's importer and merges phone replacements in SQLite. Restart
 Blood to pick up new settings and words.
 
@@ -125,8 +127,17 @@ Option+Shift+V pastes the last dictation (`paste_last_hotkey`).
 - `modes`: per-app dictation modes, replacing Blood's list on every
   activation. One mode is `global`; the others match `apps` (names or bundle
   IDs) or website `hosts`, with a `style` of `verbatim`, `polished`,
-  `casual` or `notes`. Other fields and defaults are `MODE_FIELDS` in
-  `sync-words.py`.
+  `casual` or `notes`. Other fields and defaults are in
+  `dictation-modes.json`, which Nix and `--export` both read.
+
+The module types these options and renders the exact Blood rows at
+evaluation time (`_hex-blood.nix`). A missing `history_retention`, a Blood
+state key, an unknown mode field or style, duplicate ids, or not exactly one
+global mode fails `hey check`, before activation. Activation receives one
+manifest (rows, public vocabulary, encrypted list paths) and only writes and
+verifies it. Meshify has no Nix, so `sync-words.py --settings` renders its
+`hosts/meshify/omarchy/config/blood-hex/settings.json` in Python; the Hex
+tests require both renderers to produce identical rows for both profiles.
 
 Vocabulary, replacements and updater state are not preferences and stay out
 of the file. Activation lists any other local rows it does not declare, by
@@ -163,7 +174,8 @@ Each selection reads its legacy vocabulary and its words export if present.
 
 Public tool names need no encryption. The module that enables a tool adds
 them to `modules.desktop.apps.hex.vocabulary` (term to spellings), which
-activation loads as plaintext before the encrypted lists; for example
+the manifest carries in plaintext; an encrypted list's entry for the same
+term wins. For example
 `agents.pi.roam` adds "Pi Roam". These values reach the Nix store, so never
 private or work words. Meshify has no Nix modules and gets none of them.
 

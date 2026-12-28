@@ -9,9 +9,37 @@
 }:
 let
   cfg = config.modules.desktop.apps.hex;
-  settingsFile = pkgs.writeText "hex-managed-settings.json" (
-    builtins.toJSON { inherit (cfg) settings modes; }
+  blood = import ./_hex-blood.nix;
+  profile = { inherit (cfg) settings modes; };
+  # Everything activation applies; secrets stay ciphertext until then.
+  manifest = pkgs.writeText "hex-manifest.json" (
+    builtins.toJSON {
+      settings = blood.rows profile;
+      vocabulary = lib.mapAttrsToList (term: soundsLike: { inherit term soundsLike; }) cfg.vocabulary;
+      secrets = secretFiles;
+    }
   );
+  modeType = lib.types.submodule {
+    options = lib.mapAttrs (
+      name: default:
+      lib.mkOption (
+        {
+          type =
+            if name == "style" then
+              lib.types.enum blood.styles
+            else if default == null then
+              lib.types.nonEmptyStr
+            else if builtins.isBool default then
+              lib.types.bool
+            else if builtins.isList default then
+              lib.types.listOf lib.types.str
+            else
+              lib.types.str;
+        }
+        // lib.optionalAttrs (default != null) { inherit default; }
+      )
+    ) blood.modeDefaults;
+  };
   signedApp = "${config.user.home}/Applications/Hex.app";
   shortcutsApp = "${config.user.home}/Applications/Hex Shortcuts.app";
   shortcutsExe = lib.getExe pkgs.my.pedal-meet;
@@ -29,22 +57,15 @@ let
   shortcutsSource = pkgs.writeText "hex-shortcuts-source" "${shortcutsExe}\n${shortcutsInfo}\n${cfg.signingIdentity}\n";
   package = pkgs.my.blood-hex;
   hexExecutable = "${signedApp}/Contents/MacOS/blood-hex";
-  # Public terms other modules declare; never private words (Nix store).
-  moduleVocabulary = pkgs.writeText "hex-vocabulary.txt" (
-    lib.concatMapStrings (term: "${term} | ${lib.concatStringsSep ", " cfg.vocabulary.${term}}\n") (
-      builtins.attrNames cfg.vocabulary
-    )
-  );
-  vocabularyFiles =
-    lib.optional (cfg.vocabulary != { }) "${moduleVocabulary}"
-    ++ lib.concatMap (
-      name:
-      let
-        words = ../../../hosts/shared/secrets + "/hex-words-${name}.age";
-      in
-      [ "${../../../hosts/shared/secrets + "/hex-vocabulary-${name}.age"}" ]
-      ++ lib.optional (builtins.pathExists words) "${words}"
-    ) cfg.vocabularySecrets;
+  secretFiles = lib.concatMap (
+    name:
+    let
+      words = ../../../hosts/shared/secrets + "/hex-words-${name}.age";
+    in
+    [ "${../../../hosts/shared/secrets + "/hex-vocabulary-${name}.age"}" ]
+    ++ lib.optional (builtins.pathExists words) "${words}"
+  ) cfg.vocabularySecrets;
+  syncWords = "${pkgs.python3}/bin/python3 ${../../../config/hex/sync-words.py} --blood ${package}/bin/hex";
   sourceApp = "${package}/Applications/Hex.app";
   requirement = ''identifier "anomaly.hex" and anchor apple generic and certificate leaf[subject.OU] = "5NZ4Q7NXJ4"'';
 in
@@ -89,8 +110,9 @@ in
       };
       description = ''
         Public terms and their "sounds like" spellings, merged on activation
-        like the encrypted lists. Modules add the names of the tools they
-        enable here. Values reach the Nix store, so never private or work words.
+        after the encrypted lists, which win for the same term. Modules add the
+        names of the tools they enable here. Values reach the Nix store, so
+        never private or work words.
       '';
     };
     settings = lib.mkOption {
@@ -103,15 +125,16 @@ in
       );
       default = { };
       description = ''
-        Blood settings rows (`~/.blood-hex/history.sqlite`) written on
-        activation; booleans become "1"/"0". Must include history_retention.
+        Blood settings rows (`~/.blood-hex/history.sqlite`), rendered at
+        evaluation time (booleans become "1"/"0") and written on activation.
+        Must include history_retention.
         Activation names undeclared local rows; `sync-words.py --export`
         prints the live profile in this shape. Do not put credentials here:
         these values are readable in the Nix store.
       '';
     };
     modes = lib.mkOption {
-      type = lib.types.listOf (lib.types.attrsOf lib.types.anything);
+      type = lib.types.listOf modeType;
       default = [
         {
           id = "global";
@@ -122,8 +145,7 @@ in
       description = ''
         Dictation modes, replacing Blood's list on activation. Exactly one is
         `global`; others match `apps` (names or bundle IDs) or `hosts`. Fields
-        and defaults are MODE_FIELDS in config/hex/sync-words.py; `style` is
-        verbatim, polished, casual or notes.
+        and defaults are in config/hex/dictation-modes.json.
       '';
     };
     shortcuts = {
@@ -134,12 +156,16 @@ in
 
   config = lib.optionalAttrs isDarwin (
     lib.mkIf cfg.enable {
+      assertions = map (message: {
+        assertion = false;
+        inherit message;
+      }) (blood.errors profile);
+
       environment.systemPackages = [
         (pkgs.writeShellScriptBin "hex" ''
           exec ${lib.escapeShellArg hexExecutable} "$@"
         '')
       ];
-      home.configFile."hex/managed-settings.json".source = settingsFile;
 
       launchd.user.agents.hex-shortcuts = {
         serviceConfig = {
@@ -217,14 +243,16 @@ in
               ''
             );
             hexSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-              run ${pkgs.python3}/bin/python3 ${../../../config/hex/sync-words.py} \
-                --blood ${package}/bin/hex --settings ${settingsFile} \
+              run ${syncWords} --manifest ${manifest} --age ${pkgs.age}/bin/age \
                 ${
                   lib.optionalString (
                     hostName != "seqeratop"
                   ) "--hosts-dir ${lib.escapeShellArg "${inputs.self}/hosts"}"
-                } \
-                --age ${pkgs.age}/bin/age ${lib.escapeShellArgs vocabularyFiles} || exit 1
+                } || exit 1
+            '';
+            # One-time copy of classic Hex meetings; a marker stops repeats.
+            hexMeetings = lib.hm.dag.entryAfter [ "hexSettings" ] ''
+              run ${syncWords} --import-meetings || exit 1
             '';
             hexSigning = lib.hm.dag.entryAfter [ "copyApps" "hexSettings" ] ''
               (
