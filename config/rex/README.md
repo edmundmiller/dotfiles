@@ -17,6 +17,22 @@ diagnostics (`Space sd`) and LSP references (`grr`). Grep takes the full query
 before showing results. `:checkhealth neorex` checks the Rex connection.
 Regular `nvim` keeps Telescope.
 
+## Git changes
+
+On Rex Server 1.1.0-preview.4 or newer, press `Ctrl+C`, then `g` in a
+terminal to open Git changes on the right. To choose a checkout explicitly,
+run `rex do git_changes path=/absolute/path` inside a Rex terminal.
+
+- `j`/`k` or `]`/`[` select a changed path. `M` includes renames, `A` means
+  added, `D` deleted and `?` untracked. `J`/`K` scroll the patch.
+- `b` switches between the merge base with main or master (including origin
+  fallbacks) and `HEAD`. `r` refreshes the snapshot.
+- Enter opens the selected file through Rex's `open.handlers` (normally the
+  viewer). Deleted files are diff-only. `f` opens Rex's full file browser.
+- `W` lists worktrees and the strongest agent status in each, in priority
+  order: working, blocked, error, done, idle. A unique winner is preselected;
+  ties keep the current checkout. Enter switches this block only. `W` cancels.
+
 ## BYPANE for Pi
 
 The Rex module enables `modules.shell.bypane`; the NUC enables it explicitly

@@ -168,6 +168,7 @@ in
       # The Rex app (currently macOS-only) is installed separately. Nix owns its config
       # and installs neorex on Darwin.
       # The Linux Rex server is configured separately through services.rex.
+      home.configFile."rex/git-changes.lua".source = ../../config/rex/git-changes.lua;
       home.configFile."rex/init.lua".text =
         builtins.replaceStrings
           [ "@rexJj@" "@rexOrchestrate@" "-- @rexUndo@" "-- @rexLeaf@" "-- @rexDurable@" "-- @rexHead@" ]

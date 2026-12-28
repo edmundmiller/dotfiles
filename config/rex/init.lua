@@ -70,6 +70,24 @@ local function focused_cwd(ctx)
   return cwd
 end
 
+if rex.plugin then
+  rex.plugin({ name = "git-changes", module = "git-changes" })
+  rex.action({
+    name = "git_changes", title = "Git changes", args = { path = "string?" },
+    run = function(ctx, args)
+      local split, err = rex.session.new_split({
+        anchor_id = ctx.block_id, direction = "horizontal", side = "after", focus = true,
+        layout = rex.layout.block({
+          flavor = "dev.dotfiles.git.changes", options = { path = args.path or focused_cwd(ctx) },
+        }),
+      })
+      if err then error(err, 0) end
+      return split
+    end,
+  })
+  rex.bind("ctrl+c>g", "git_changes")
+end
+
 local function jj_workspace_command(command, cwd, args, client_id)
   if command == "review" then return { "jj", "--no-pager", "diff", "--git" } end
   -- Resolve the helper inside the launch tab, on the host that owns the checkout.
