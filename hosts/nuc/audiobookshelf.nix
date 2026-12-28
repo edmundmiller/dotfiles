@@ -1,4 +1,9 @@
-{ lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   mediaSource = "unas.home:/data/media/books/audiobooks";
   mediaDependency = {
@@ -31,7 +36,12 @@ in
   users.groups.audiobookshelf.gid = 992;
 
   systemd.services.audiobookshelf = mediaDependency;
-  systemd.services.restic-backups-audiobooks = mediaDependency // {
-    serviceConfig.SupplementaryGroups = [ "audiobookshelf" ];
-  };
+  systemd.services.restic-backups-audiobooks =
+    lib.mkIf (config.services.restic.backups ? audiobooks)
+      (
+        mediaDependency
+        // {
+          serviceConfig.SupplementaryGroups = [ "audiobookshelf" ];
+        }
+      );
 }

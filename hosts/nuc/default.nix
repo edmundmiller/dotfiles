@@ -7,6 +7,7 @@
   ...
 }:
 let
+  householdApps = import ./_lib/household-apps.nix;
   hostSystem = pkgs.stdenv.hostPlatform.system;
   ampRunnerBinary = "/home/emiller/.amp/bin/amp";
   ampRunnerWorkingDirectory = "/home/emiller/src";
@@ -474,6 +475,7 @@ in
     ./backups.nix
     ./audiobookshelf.nix
     ./jellyfin.nix
+    ./household-handoff.nix
     ./radarr.nix
     ./sonarr.nix
     ./arr-serve.nix
@@ -502,11 +504,11 @@ in
       let
         serve = "${lib.getExe config.services.tailscale.package} serve --bg --service=svc:${name} --https=443 ${service.endpoints."tcp:443"}";
       in
-      if name == "jellyfin" then
+      if name == "jellyfin" || builtins.hasAttr name householdApps then
         toString (
-          pkgs.writeShellScript "serve-local-jellyfin" ''
-            test ! -e /var/lib/nuc-cutover/jellyfin-moved || exit 0
-            exec ${lib.getExe config.services.tailscale.package} serve --bg --service=svc:jellyfin --https=443 ${
+          pkgs.writeShellScript "serve-local-${name}" ''
+            test ! -e /var/lib/nuc-cutover/${name}-moved || exit 0
+            exec ${lib.getExe config.services.tailscale.package} "$@" serve --bg --service=svc:${name} --https=443 ${
               lib.escapeShellArg service.endpoints."tcp:443"
             }
           ''

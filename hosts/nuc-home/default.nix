@@ -10,15 +10,15 @@ in
 {
   imports = [
     ./household.nix
+    ./household-apps.nix
     ../nuc/ups.nix
   ];
   nixpkgs.overlays = [ (_: _: { inherit (productionPackages) unstable; }) ];
   networking.hosts.${lan.unas.lan} = [ "unas.home" ];
   fileSystems =
-    lib.genAttrs
-      [ "/audiobooks" "/data/media/video/movies" "/data/media/video/shows" "/data/media/downloads" ]
+    lib.genAttrs [ "/data/media/video/movies" "/data/media/video/shows" "/data/media/downloads" ]
       (mount: {
-        device = "unas.home:" + (if mount == "/audiobooks" then "/data/media/books/audiobooks" else mount);
+        device = "unas.home:${mount}";
         fsType = "nfs4";
         options = [
           "nfsvers=4.2"
