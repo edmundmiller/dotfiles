@@ -502,6 +502,7 @@ in
             homebrew.mxcl.ollama \
             homebrew.mxcl.prise \
             io.robbie.HomeAssistant.Launcher \
+            org.nixos.moshi-hook \
             org.nixos.voxtype-overlay \
             us.zoom.updater.login.check; do
             run /bin/launchctl disable "gui/$UID/$label"

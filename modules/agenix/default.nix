@@ -81,6 +81,9 @@ in
     ${config.user.name} = {
       imports = [ agenix.homeManagerModules.age ];
 
+      # Replace upstream's Crashed=false condition so successful decryption stops.
+      launchd.agents.activate-agenix.config.KeepAlive = mkForce { SuccessfulExit = false; };
+
       age = {
         secretsDir = "${config.user.home}/.local/share/agenix";
         secretsMountPoint = "${config.user.home}/.local/share/agenix.d";
