@@ -37,7 +37,18 @@ configuration excludes the production NUC's identities, NAS mounts and services.
 SATA SSD (P/N `240GBM`, S/N `21113024000059`) was removed from `nuc-spare-1`.
 It failed SMART attribute 170 and hit 100 write errors at 0.08% of the
 destructive test. The replacement 256 GB SATA SSD (`21101925600099`)
-passed SMART. Leave spare 1's NVMe (`22012510000266`) untouched.
+passed SMART.
+
+Spare 1's NVMe (`22012510000266`) holds a separate whole-device Btrfs
+filesystem at `/srv/production`, UUID `41aaed4b-02ae-438f-b3e3-2066ba43992d`.
+Before restoring data, verify that UUID with `findmnt -M /srv/production -no UUID`.
+Stop if it differs or the mount is absent. Otherwise writes could fill the SATA root.
+
+For the one-time approved Ceph removal, disko would have skipped the existing
+BlueStore signature. After checking the chassis, serial, mounts and holders, we ran
+`blkdiscard -v /dev/disk/by-id/nvme-PCIe_SSD_22012510000266_1` and then only
+the generated `disko.devices.disk.production._create` script. Do not repeat
+the discard. The production disk opts out of disko's destroy stage.
 
 The installed system uses `192.168.1.61` on `eno1`, below the DHCP pool. The live
 installer uses DHCP. Power off and remove the Lexar before checking normal
