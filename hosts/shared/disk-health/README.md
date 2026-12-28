@@ -39,8 +39,9 @@ Backup timestamps show successful systemd jobs, not proof of recoverability.
    project (five minutes, ten minutes of grace). Keep the management key there.
    Place each encrypted file under `hosts/shared/disk-health/heartbeats/<host>/disk-health-ping-url.age`
    and track it in Git before building. Agenix supplies the root-only file at
-   `/run/agenix/disk-health-ping-url`. Without it the local Gatus check
-   still works but no external heartbeat is sent. The NUC reports fleet health;
+   `/run/agenix/disk-health-ping-url`. Without it the local health endpoint
+   still works but no external heartbeat is sent. The NUC defers the Gatus
+   dashboard entry because deployment protects that unit. The NUC reports fleet health;
    other hosts report local evidence and collector completion. Check each last
    ping independently. `heartbeat_configured` indicates file presence only.
 4. Verify `systemctl list-timers 'disk-*' 'scrutiny-*'`, `journalctl -u smartd`,

@@ -52,7 +52,7 @@ in
 
   services.smartd = {
     enable = true;
-    defaults.autodetected = "-a -n standby,q -s (S/../../2/02|L/../01/./03)";
+    defaults.autodetected = "-a -n standby,q -s (S/../../3/02|L/../01/./03)";
   };
   systemd.services.smartd.serviceConfig.LogsDirectory = "smartd";
   # Stagger long tests across the mirror, preservation and legacy disks.
@@ -60,7 +60,7 @@ in
     lib.imap0
       (index: id: {
         device = "/dev/disk/by-id/ata-WDC_${id}";
-        options = "-d sat -d removable -a -n standby,q -s (S/../../${toString (index + 1)}/02|L/../${toString (10 + index * 4)}/./03)";
+        options = "-d sat -d removable -a -n standby,q -s (S/../../${toString (index + 3)}/02|L/../${toString (10 + index * 4)}/./03)";
       })
       [
         "WD160EDGZ-11B2DA0_2PHTEHKT"

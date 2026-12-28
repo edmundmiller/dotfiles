@@ -676,7 +676,11 @@ in
       pi.enable = true;
     };
     services = {
-      disk-health.enable = true;
+      disk-health = {
+        enable = true;
+        # Defer the dashboard entry until a guarded Gatus change is supported.
+        registry.gatus = null;
+      };
       audiobookshelf = {
         enable = true;
         tailscaleService.enable = true;
