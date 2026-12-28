@@ -112,6 +112,12 @@ than `managed-settings.json`:
 A Mac picks its lists with `modules.desktop.apps.hex.vocabularySecrets`.
 Each selection reads its legacy vocabulary and its words export if present.
 
+Public tool names need no encryption. The module that enables a tool adds
+them to `modules.desktop.apps.hex.vocabulary` (term to spellings), which
+activation loads as plaintext before the encrypted lists; for example
+`agents.pi.roam` adds "Pi Roam". These values reach the Nix store, so never
+private or work words. Meshify has no Nix modules and gets none of them.
+
 ### File format
 
 One term per line, spellings after a pipe, comma-separated. `#` starts a

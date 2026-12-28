@@ -321,6 +321,17 @@ in
       }
     ];
 
+    # Teach Hex dictation the product name only where Pi Roam is installed.
+    modules.desktop.apps.hex.vocabulary = mkIf cfg.roam.enable {
+      "Pi Roam" = [
+        "pyroam"
+        "pie roam"
+        "pi rome"
+        "pie rome"
+        "pyrome"
+      ];
+    };
+
     # When Ghostty is enabled, add pi-specific keybindings
     # mkAfter ensures pi's shift+enter binding wins over opencode's
     modules.desktop.term.ghostty.keybindingFiles = mkIf ghosttyCfg.enable (mkAfter [

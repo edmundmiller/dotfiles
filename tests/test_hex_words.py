@@ -254,6 +254,14 @@ class HexWordsTest(unittest.TestCase):
             self.assertNotIn("New spelling", result.stdout + result.stderr)
             self.assertNotIn("PhoneTerm", result.stdout + result.stderr)
 
+    def test_public_plaintext_list_merges_without_age(self):
+        public = self.home / "hex-vocabulary.txt"
+        public.write_text("# Public\nPublicTerm | public term\n")
+        result = self.run_sync(public, self.source("legacy.age", "PrivateTerm\n"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.vocabulary["PublicTerm"], ["public term"])
+        self.assertEqual(self.vocabulary["PrivateTerm"], [])
+
     def test_bad_later_file_causes_no_hex_changes(self):
         good = self.source("legacy.age", "MustNotBeAdded\n")
         bad_values = [

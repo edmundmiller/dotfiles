@@ -27,14 +27,22 @@ let
   shortcutsSource = pkgs.writeText "hex-shortcuts-source" "${shortcutsExe}\n${shortcutsInfo}\n${cfg.signingIdentity}\n";
   package = pkgs.my.blood-hex;
   hexExecutable = "${signedApp}/Contents/MacOS/blood-hex";
-  vocabularyFiles = lib.concatMap (
-    name:
-    let
-      words = ../../../hosts/shared/secrets + "/hex-words-${name}.age";
-    in
-    [ "${../../../hosts/shared/secrets + "/hex-vocabulary-${name}.age"}" ]
-    ++ lib.optional (builtins.pathExists words) "${words}"
-  ) cfg.vocabularySecrets;
+  # Public terms other modules declare; never private words (Nix store).
+  moduleVocabulary = pkgs.writeText "hex-vocabulary.txt" (
+    lib.concatMapStrings (term: "${term} | ${lib.concatStringsSep ", " cfg.vocabulary.${term}}\n") (
+      builtins.attrNames cfg.vocabulary
+    )
+  );
+  vocabularyFiles =
+    lib.optional (cfg.vocabulary != { }) "${moduleVocabulary}"
+    ++ lib.concatMap (
+      name:
+      let
+        words = ../../../hosts/shared/secrets + "/hex-words-${name}.age";
+      in
+      [ "${../../../hosts/shared/secrets + "/hex-vocabulary-${name}.age"}" ]
+      ++ lib.optional (builtins.pathExists words) "${words}"
+    ) cfg.vocabularySecrets;
   sourceApp = "${package}/Applications/Hex.app";
   requirement = ''identifier "anomaly.hex" and anchor apple generic and certificate leaf[subject.OU] = "5NZ4Q7NXJ4"'';
 in
@@ -69,6 +77,18 @@ in
         Merging adds vocabulary and sets declared Global replacements, preserving
         other local entries. Removing an entry does not remove it from Hex.
         The host's ~/.ssh/id_ed25519 must be a recipient in secrets.nix.
+      '';
+    };
+    vocabulary = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.listOf lib.types.str);
+      default = { };
+      example = {
+        "Pi Roam" = [ "pyroam" ];
+      };
+      description = ''
+        Public terms and their "sounds like" spellings, merged on activation
+        like the encrypted lists. Modules add the names of the tools they
+        enable here. Values reach the Nix store, so never private or work words.
       '';
     };
     settings = lib.mkOption {

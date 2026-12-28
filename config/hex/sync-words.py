@@ -297,13 +297,17 @@ def main():
     try:
         # Validate every selected file before making any changes to Hex.
         for path in args.files:
-            decrypted = subprocess.run(
-                [args.age, "--decrypt", "--identity", str(args.identity), str(path)],
-                check=True,
-                capture_output=True,
-                timeout=30,
-            )
-            terms, rules = read_words(decrypted.stdout.decode("utf-8-sig"))
+            if path.suffix == ".age":
+                data = subprocess.run(
+                    [args.age, "--decrypt", "--identity", str(args.identity), str(path)],
+                    check=True,
+                    capture_output=True,
+                    timeout=30,
+                ).stdout
+            else:
+                # Module-declared vocabulary is plaintext from the Nix store.
+                data = path.read_bytes()
+            terms, rules = read_words(data.decode("utf-8-sig"))
             vocabulary.extend(terms)
             replacements.extend(rules)
         if args.hosts_dir:

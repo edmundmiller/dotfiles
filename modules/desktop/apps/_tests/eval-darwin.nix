@@ -144,6 +144,10 @@ let
         msg = "Seqeratop must enable Pi Roam";
       }
       {
+        test = personal.modules.desktop.apps.hex.vocabulary ? "Pi Roam";
+        msg = "Pi Roam must add its name to Hex vocabulary";
+      }
+      {
         test = hasCask "steipete/tap/codexbar" personal;
         msg = "MacTraitor-Pro must keep CodexBar installed beside Tinybar";
       }
