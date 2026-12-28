@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+rev=27b26dfe2f18d69ab1355046e3d54a5af0a45c15
+digest=2fcc0bf90694035066fa1a91313f481b1c699ee2dcc625c4175379e5e59fb749
+root=${XDG_DATA_HOME:-$HOME/.local/share}/pi/plugin-sources/tung-orbs
+plugin=$root/$rev
+
+# Ignore extraction timestamps, ownership and umask, but retain executable bits.
+verified() {
+  tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode='a=rX,u+w' -C "$1" -cf - . |
+    sha256sum | grep -q "^$digest "
+}
+
+registered() {
+  pi-roam plugin sources --json | jq -e --arg path "$plugin" '
+    any(.sources[]; .running.path == $path and .state.kind == "ready" and .plugins == ["tung.orbs"])' >/dev/null
+}
+
+case ${1:-} in
+  check) ;;
+  restore)
+    # systemctl enable --now returns before the Roam server accepts commands.
+    deadline=$((SECONDS + 30))
+    until pi-roam plugin sources --json >/dev/null 2>&1; do
+      if (( SECONDS >= deadline )); then echo 'Start pi-roam.service first' >&2; exit 1; fi
+      sleep 1
+    done
+    if [[ ! -e $plugin ]]; then
+      mkdir -p "$root"
+      tmp=$(mktemp -d "$root/.install.XXXXXXXX")
+      trap 'rm -rf -- "$tmp"' EXIT
+      git init -q "$tmp"
+      git -C "$tmp" fetch -q --depth=1 https://github.com/unreallucas/pi-roam-plugins.git "$rev"
+      mkdir "$tmp/orbs"
+      git -C "$tmp" archive "$rev:packages/orbs" | tar -xf - -C "$tmp/orbs"
+      verified "$tmp/orbs" || { echo 'Unexpected Orbs package contents' >&2; exit 1; }
+      mv -T "$tmp/orbs" "$plugin"
+    fi
+    ;;
+  *) echo 'Usage: setup-pi-roam-orbs check|restore' >&2; exit 2 ;;
+esac
+
+verified "$plugin" || { echo "Missing or modified Orbs package: $plugin" >&2; exit 1; }
+if [[ $1 == restore ]] && ! registered; then
+  pi-roam plugin install "$plugin" --yes
+fi
+registered
+pi-roam plugin list --json | jq -e 'any(.plugins[]; .name == "tung.orbs" and .state == "loaded")' >/dev/null

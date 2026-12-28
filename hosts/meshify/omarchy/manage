@@ -630,6 +630,9 @@ check_system_state() {
   if [[ -f $SCRIPT_DIR/setup-hunk ]]; then
     HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-hunk" check || report_error "Hunk Reviewed missing or stale"
   fi
+  if [[ -f $SCRIPT_DIR/setup-pi-roam-orbs ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-pi-roam-orbs" check || report_error "Pi Roam Orbs missing, modified or not loaded"
+  fi
   if [[ -f $SCRIPT_DIR/setup-geist-mono-highlight ]]; then
     HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-geist-mono-highlight" check || report_error "Geist Mono Highlight missing or stale"
   fi
@@ -1329,6 +1332,9 @@ run_restore() {
   restore_files
   restore_epic_preferences
   restore_services
+  if (( ! NO_SYSTEM )) && [[ -f $SCRIPT_DIR/setup-pi-roam-orbs ]]; then
+    HOME="$TARGET_HOME" bash "$SCRIPT_DIR/setup-pi-roam-orbs" restore
+  fi
   restore_private_state
   restore_keyring_secrets
   restore_runtime_state

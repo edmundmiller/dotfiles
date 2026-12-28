@@ -953,6 +953,19 @@ install the four declared files to their manifest targets, run
 `systemctl --user enable --now pi-roam.service`. Stop and disable that service to
 roll back; keep the Pi data directories so sign-ins and sessions are not lost.
 
+`./manage restore` installs [Tung's Orbs plugin](https://github.com/unreallucas/pi-roam-plugins/tree/main/packages/orbs)
+after the service starts, unless you pass `--no-system`. To install just Orbs
+with Roam 1.12 running, run `./setup-pi-roam-orbs restore` here. The script
+verifies the pinned `packages/orbs` directory and registers only that folder
+with the default server. `./setup-pi-roam-orbs check` checks the files and
+loaded plugin without downloading anything. Move modified files aside before
+restoring. If you disabled the plugin, run `pi-roam plugin on tung.orbs`.
+
+Sign in to the Amp CLI and a Roam model provider. Choose **Change folder →
+Amp Orb** for a new session. Only pushed project code follows you. The Orb
+can use your Amp and GitHub accounts and incurs usage charges. Archive the
+session when done. Restoring the plugin starts no Orb.
+
 **Pi Roam Native** is a separate Effect/Rune preview, not a WebView wrapper.
 It shows the actual local server inventory, refreshes it, and opens the web
 workspace. Chat is not implemented natively yet. Its source and npm lockfile
