@@ -499,9 +499,29 @@ in
     lib.mapAttrsToList (
       name: service:
       assert builtins.attrNames service.endpoints == [ "tcp:443" ] && service.advertised != false;
-      "${lib.getExe config.services.tailscale.package} serve --bg --service=svc:${name} --https=443 ${service.endpoints."tcp:443"}"
+      let
+        serve = "${lib.getExe config.services.tailscale.package} serve --bg --service=svc:${name} --https=443 ${service.endpoints."tcp:443"}";
+      in
+      if name == "jellyfin" then
+        toString (
+          pkgs.writeShellScript "serve-local-jellyfin" ''
+            test ! -e /var/lib/nuc-cutover/jellyfin-moved || exit 0
+            exec ${lib.getExe config.services.tailscale.package} serve --bg --service=svc:jellyfin --https=443 ${
+              lib.escapeShellArg service.endpoints."tcp:443"
+            }
+          ''
+        )
+      else
+        serve
     ) config.services.tailscale.serve.services
   );
+
+  # A reboot must not reopen the old library or advertise its stale copy.
+  systemd.services.jellyfin.unitConfig.ConditionPathExists = "!/var/lib/nuc-cutover/jellyfin-moved";
+  systemd.services.jellyfin-playback-check.unitConfig.ConditionPathExists =
+    "!/var/lib/nuc-cutover/jellyfin-moved";
+  systemd.services.jellyfin-network-check.unitConfig.ConditionPathExists =
+    "!/var/lib/nuc-cutover/jellyfin-moved";
 
   # Roam reads device plugin sources at startup, separately from the owner's pi.json.
   environment.etc."pi/pi.json".text = builtins.toJSON {

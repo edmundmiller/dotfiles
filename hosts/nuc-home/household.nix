@@ -8,6 +8,7 @@
 let
   ha = productionConfig.services.home-assistant;
   homeLive = "/var/lib/nuc-cutover/home-live";
+  mediaLive = "/var/lib/nuc-cutover/jellyfin-live";
 in
 {
   imports = [
@@ -46,6 +47,7 @@ in
     21063
   ];
   networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 8096 ];
+  networking.firewall.interfaces.eno1.allowedTCPPorts = [ 8096 ];
 
   # Nabu Casa ZBT-2 (Zigbee + Thread)
   services.udev.extraRules = ''
@@ -53,7 +55,7 @@ in
   '';
   users.users.hass.extraGroups = [ "dialout" ];
 
-  # Only the operator creates home-live, after the final copy and source fencing.
+  # Each marker follows its own final copy and source fencing.
   systemd.tmpfiles.rules = [ "d /var/lib/nuc-cutover 0700 root root -" ];
   systemd.tmpfiles.settings."10-hass-nix-yaml"."${ha.configDir}/secrets.yaml"."L+".argument =
     config.age.secrets.hass-secrets.path;
@@ -74,18 +76,40 @@ in
 
     # Preserve the migration's !live condition: never overwrite a restored 12 tree.
     jellyfin-prepare-12.unitConfig.ConditionPathExists = lib.mkForce [
-      homeLive
+      mediaLive
       productionConfig.systemd.services.jellyfin-prepare-12.unitConfig.ConditionPathExists
     ];
     jellyfin.unitConfig = {
-      ConditionPathExists = homeLive;
+      ConditionPathExists = mediaLive;
       ConditionFileNotEmpty = [
         "/var/lib/jellyfin-12/live/config/system.xml"
         "/var/lib/jellyfin-12/live/data/jellyfin.db"
       ];
     };
     # Wants dependencies can run even when systemd skips Jellyfin itself.
-    jellyfin-playback-check.unitConfig.ConditionPathExists = homeLive;
-    jellyfin-network-check.unitConfig.ConditionPathExists = homeLive;
+    jellyfin-playback-check.unitConfig.ConditionPathExists = mediaLive;
+    jellyfin-network-check.unitConfig.ConditionPathExists = mediaLive;
+    jellyfin-network-check.after = [ "tailscale-jellyfin.service" ];
+    tailscale-jellyfin = {
+      wantedBy = [ "jellyfin.service" ];
+      partOf = [ "jellyfin.service" ];
+      after = [
+        "jellyfin.service"
+        "tailscaled.service"
+      ];
+      wants = [ "tailscaled.service" ];
+      unitConfig.ConditionPathExists = mediaLive;
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        Restart = "on-failure";
+        RestartSec = "5s";
+        ExecStop = "${pkgs.tailscale}/bin/tailscale serve clear svc:jellyfin";
+      };
+      script = ''
+        ${pkgs.curl}/bin/curl -fsS --retry 20 --retry-connrefused --retry-delay 2 --max-time 5 http://127.0.0.1:8096/health | grep -qx Healthy
+        exec ${pkgs.tailscale}/bin/tailscale serve --bg --service=svc:jellyfin --https=443 http://localhost:8096
+      '';
+    };
   };
 }
