@@ -915,9 +915,12 @@ Roam client. The launcher starts `pi-roam.service` and waits for HTTP before
 opening the page. The service follows the graphical session; only loopback is
 listening. It does not enroll Meshify in Radius or replace `/usr/bin/pi`.
 
-Roam 1.11+ loads [Computer use](https://github.com/badlogic/pi-roam-computer-use)
-from `pi.json`. Keep its revision in sync with `config/pi/roam.json` at the repo
-root. Meshify can host the session, but only connected Macs and Windows PCs
+Roam 1.12+ loads Voice, Computer Use and Browser from `pi.json`. Keep the pins
+in sync with `hosts/nuc/default.nix`. After a fresh restore, open **+ → Browser**
+and choose **Install Chromium** if prompted. The first microphone tap asks you
+to accept the voice license and download 1.1 GB of local models.
+
+Meshify can host the session, but only connected Macs and Windows PCs
 can share their desktops. Anyone with shell access to a machine in the session
 can control its screen, and readers can see an open desktop. In a private session,
 choose **+ → Remote desktop**. On a Mac, grant Accessibility and Screen & System
