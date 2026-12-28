@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Read disk health, SMART history and filesystem evidence from nuc"
+#MISE raw=true
+#MISE raw_args=true
+set -euo pipefail
+exec python3 -I "$(dirname "$0")/../../hosts/shared/disk-health/disks.py" "$@"

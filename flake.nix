@@ -404,6 +404,8 @@
                   system = linuxSystem;
                   modules = [
                     inputs.disko.nixosModules.disko
+                    inputs.agenix.nixosModules.age
+                    ./hosts/shared/disk-health
                     ./hosts/spares/system.nix
                     { networking.hostName = hostName; }
                     hostModule

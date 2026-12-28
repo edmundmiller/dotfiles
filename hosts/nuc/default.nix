@@ -467,6 +467,7 @@ in
   imports = [
     ../_server.nix
     ../_home.nix
+    ../shared/disk-health
     inputs.rex.nixosModules.default
     ./hardware-configuration.nix
     ./disko.nix
@@ -675,6 +676,7 @@ in
       pi.enable = true;
     };
     services = {
+      disk-health.enable = true;
       audiobookshelf = {
         enable = true;
         tailscaleService.enable = true;

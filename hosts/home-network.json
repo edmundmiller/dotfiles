@@ -25,6 +25,11 @@
     "mac": "94:c6:91:a4:c1:41",
     "ethernet": "eno1"
   },
+  "nuc-spare-2": {
+    "lan": "192.168.1.62",
+    "mac": "1c:69:7a:6b:e7:e7",
+    "ethernet": "eno1"
+  },
   "unas": {
     "lan": "192.168.1.206",
     "mac": "d4:5d:64:d5:a1:e0",

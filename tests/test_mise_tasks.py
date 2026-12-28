@@ -220,6 +220,7 @@ class MiseTasksTests(unittest.TestCase):
             'deploy:check': ['deploy-check'],
             'deploy:dry': ['deploy-dry'],
             'dev': [],
+            'disks': [],
             'ergodox:build-flash': ['ergodox-build-flash'],
             'ergodox:build': ['ergodox-build'],
             'ergodox:draw': ['ergodox-draw'],

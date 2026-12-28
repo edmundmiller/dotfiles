@@ -1,0 +1,21 @@
+{
+  "nuc": {
+    "21111524000111": "unused SATA",
+    "S59ANM0W302035F": "zroot"
+  },
+  "unas": {
+    "20092410240085": "system",
+    "2PHTEHKT": "bulk mirror",
+    "3HGZMWEN": "bulk mirror",
+    "3FH06MJT": "preservation",
+    "WD-WX21D39DZLK1": "legacy ZFS"
+  },
+  "nuc-spare-1": {
+    "21101925600099": "system",
+    "22012510000266": "production"
+  },
+  "nuc-spare-2": {
+    "21082525600239": "system",
+    "21050610241091": "orb storage"
+  }
+}

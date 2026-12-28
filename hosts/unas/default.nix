@@ -10,6 +10,7 @@
   imports = [
     ../_server.nix
     ../_home.nix
+    ../shared/disk-health
     inputs.rex.nixosModules.default
     ./hardware-configuration.nix
     ./amp-orbs.nix
@@ -95,7 +96,6 @@
   # The public flake must contain this layout before automatic upgrades resume.
   system.autoUpgrade.enable = lib.mkForce false;
 
-  services.smartd.enable = true;
   # FIXME https://discourse.nixos.org/t/logrotate-config-fails-due-to-missing-group-30000/28501/7
   services.logrotate.checkConfig = false;
 }
