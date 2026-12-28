@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+
+set -u
+
+readonly POLL_SECONDS="${BAKKESMOD_POLL_SECONDS:-2}"
+readonly START_DELAY_SECONDS="${BAKKESMOD_START_DELAY_SECONDS:-10}"
+readonly STEAM_ROOT="$HOME/.local/share/Steam"
+readonly COMPAT_ROOT="$STEAM_ROOT/steamapps/compatdata/252950"
+readonly PROTON_ROOT="$STEAM_ROOT/steamapps/common/Proton 10.0"
+readonly WINE="$PROTON_ROOT/files/bin/wine"
+readonly BAKKESMOD_EXE='C:\Program Files\BakkesMod\BakkesMod.exe'
+readonly LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/rocketleague-analysis"
+readonly LAUNCH_LOG="$LOG_DIR/bakkesmod-launcher.log"
+
+rocket_league_is_running() {
+  pgrep -f '[R]ocketLeague[.]exe$' >/dev/null
+}
+
+bakkesmod_is_running() {
+  pgrep -x BakkesMod.exe >/dev/null
+}
+
+stop_bakkesmod() {
+  pkill -TERM -x BakkesMod.exe 2>/dev/null || true
+  for _ in $(seq 1 20); do
+    bakkesmod_is_running || return 0
+    sleep 0.25
+  done
+  pkill -KILL -x BakkesMod.exe 2>/dev/null || true
+}
+
+trap stop_bakkesmod EXIT
+trap 'exit 0' INT TERM
+mkdir -p "$LOG_DIR"
+
+while true; do
+  until rocket_league_is_running; do
+    sleep "$POLL_SECONDS"
+  done
+
+  # RocketLeague.exe appears before Launch.log contains the install directory.
+  # Give the game enough time to publish the path used for build validation.
+  sleep "$START_DELAY_SECONDS"
+  rocket_league_is_running || continue
+
+  if ! bakkesmod_is_running; then
+    if ! timeout 30 "$HOME/.local/bin/rocket-league-bakkesmod-update" >>"$LAUNCH_LOG" 2>&1; then
+      notify-send BakkesMod 'Automatic update failed. Press Super+B to check the injector.'
+    fi
+    rocket_league_is_running || continue
+    printf '%s launching BakkesMod after Rocket League\n' "$(date --iso-8601=seconds)" >>"$LAUNCH_LOG"
+    WINEPREFIX="$COMPAT_ROOT/pfx" \
+    STEAM_COMPAT_DATA_PATH="$COMPAT_ROOT" \
+    STEAM_COMPAT_CLIENT_INSTALL_PATH="$STEAM_ROOT" \
+    STEAM_COMPAT_INSTALL_PATH="$STEAM_ROOT/steamapps/common/rocketleague" \
+    STEAM_COMPAT_LIBRARY_PATHS="$STEAM_ROOT/steamapps" \
+    PROTONPATH="$PROTON_ROOT" \
+    WINEFSYNC=1 \
+      "$WINE" "$BAKKESMOD_EXE" >>"$LAUNCH_LOG" 2>&1 &
+  fi
+
+  while rocket_league_is_running; do
+    sleep "$POLL_SECONDS"
+  done
+
+  # Steam's Proton launcher waits for every process in this prefix. Stop the
+  # injector between game sessions so the next Rocket League launch cannot hang.
+  stop_bakkesmod
+  printf '%s stopped BakkesMod after Rocket League\n' "$(date --iso-8601=seconds)" >>"$LAUNCH_LOG"
+done

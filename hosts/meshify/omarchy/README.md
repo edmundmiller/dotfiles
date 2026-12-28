@@ -1135,6 +1135,16 @@ and the installed Discord web app to 4. Grok Bot opens on 9 (Super+9)
 and Hypr Computer views on 10 (Super+0). BakkesMod's Proton windows open
 silently on `special:bakkesmod`. Press Super+B to show or hide them.
 These are initial placement rules, so windows can still be moved manually.
+
+The BakkesMod watcher checks for a compatible mod release before starting the
+injector in Rocket League's Proton 10 prefix. It verifies the GitHub release
+digest, preserves existing cfg, shots, loadouts and extra plugins, and keeps
+the previous installation beside `bakkesmod` as `backup-<version>-*`. To roll
+back, exit the game and use `mv --exchange -T` on those two directories.
+Check `~/.local/state/rocketleague-analysis/bakkesmod-launcher.log` for failures.
+Steam handles Vulkan shader processing. Leave background processing enabled
+in Steam Downloads and let any launch-time processing finish without Skip.
+
 Amp's existing app-owned login entry starts it in the tray; the workspace rule
 places its window when opened and does not add a second startup entry.
 

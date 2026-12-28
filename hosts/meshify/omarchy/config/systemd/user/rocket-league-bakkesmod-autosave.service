@@ -1,0 +1,13 @@
+[Unit]
+Description=Rocket League BakkesMod replay autosave watcher
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/rocket-league-bakkesmod-autosave
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

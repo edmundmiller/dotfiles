@@ -43,7 +43,7 @@ hl.on("window.open", function(window)
 end)
 
 -- Non-Steam Proton games share this class with the injector and its untitled status window.
-o.window({ class = "^steam_proton$", title = "^(BakkesModInjectorCpp|)$", xwayland = true }, {
+o.window({ class = "^steam_proton$", title = "^(BakkesModInjectorCpp|BakkesMod|)$", xwayland = true }, {
   tag = "-game",
   workspace = "special:bakkesmod silent",
   no_initial_focus = true,

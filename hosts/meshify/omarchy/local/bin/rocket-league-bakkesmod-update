@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Update the Rocket League mod before the watcher starts the injector."""
+
+import hashlib
+import io
+import json
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from zipfile import ZipFile
+
+
+def download(url: str) -> bytes:
+    return subprocess.check_output(
+        ["curl", "-fsSL", "--proto", "=https", "--max-time", "9", url]
+    )
+
+
+steam = Path.home() / ".local/share/Steam/steamapps"
+users = steam / "compatdata/252950/pfx/drive_c/users"
+mod = users / "steamuser/AppData/Roaming/bakkesmod/bakkesmod"
+current = int((mod / "version.txt").read_text())
+info = json.loads(download(f"https://updater.bakkesmod.com/updater/{current}"))
+target = int(info["update_info"]["trainer_version"])
+if target <= current:
+    raise SystemExit(0)
+
+manifest = (steam / "appmanifest_252950.acf").read_text()
+build = re.search(r'"buildid"\s+"(\d+)"', manifest)
+if not build or build[1] not in info["gameinfo"]["buildids"].split(","):
+    raise SystemExit("No compatible BakkesMod release for this Steam build")
+
+repo = "bakkesmodorg/BakkesModInjectorCpp"
+assets = json.loads(download(f"https://api.github.com/repos/{repo}/releases/latest"))[
+    "assets"
+]
+asset = next(item for item in assets if item["name"] == "bakkesmod.zip")
+data = download(f"https://github.com/{repo}/releases/latest/download/bakkesmod.zip")
+if asset["digest"] != "sha256:" + hashlib.sha256(data).hexdigest():
+    raise SystemExit("BakkesMod release checksum mismatch")
+
+with ZipFile(io.BytesIO(data)) as archive:
+    if int(archive.read("version.txt")) != target or not archive.read(
+        "dll/bakkesmod.dll"
+    ):
+        raise SystemExit("BakkesMod release does not match updater metadata")
+    # Exchange whole directories so an interrupted download never leaves mixed DLLs.
+    stage = Path(tempfile.mkdtemp(prefix=f"backup-{current}-", dir=mod.parent))
+    shutil.copytree(mod, stage, dirs_exist_ok=True, symlinks=True)
+    for entry in archive.infolist():
+        path = stage / entry.filename
+        if not path.resolve().is_relative_to(stage) or path.is_symlink():
+            raise SystemExit("Unsafe BakkesMod archive path")
+        if path.exists() and (
+            entry.filename.startswith(("cfg/", "shots/", "loadouts/"))
+            or path.name == "bakkesmod.log"
+        ):
+            continue
+        archive.extract(entry, stage)
+    # The ZIP bundles obsolete build IDs. Use the injector's live compatibility data.
+    (stage / "updaterinfo.txt").write_text(json.dumps(info))
+    subprocess.run(["mv", "--exchange", "-T", stage, mod], check=True)
+    print(f"Updated BakkesMod {current} to {target}; previous installation: {stage}")

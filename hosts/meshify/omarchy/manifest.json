@@ -411,6 +411,12 @@
       "sourceMode": "0644"
     },
     {
+      "source": "config/systemd/user/rocket-league-bakkesmod-autosave.service",
+      "target": ".config/systemd/user/rocket-league-bakkesmod-autosave.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/systemd/user/rocket-league-ready.service",
       "target": ".config/systemd/user/rocket-league-ready.service",
       "mode": "0644",
@@ -449,6 +455,18 @@
     {
       "source": "local/bin/rocket-league-autostart",
       "target": ".local/bin/rocket-league-autostart",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "local/bin/rocket-league-bakkesmod-autosave",
+      "target": ".local/bin/rocket-league-bakkesmod-autosave",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "local/bin/rocket-league-bakkesmod-update",
+      "target": ".local/bin/rocket-league-bakkesmod-update",
       "mode": "0755",
       "sourceMode": "0755"
     },
@@ -1026,6 +1044,11 @@
       "name": "omarchy-plugin-watch.timer",
       "setup": "none",
       "commands": ["pi"]
+    },
+    {
+      "name": "rocket-league-bakkesmod-autosave.service",
+      "setup": "none",
+      "commands": ["python3", "pgrep", "notify-send", "mv", "curl"]
     },
     {
       "name": "rocket-league-memory-sample.timer",
