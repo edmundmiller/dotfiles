@@ -127,6 +127,12 @@ in
           Persistent = true;
         };
       };
+      # DynamicUser puts preserved runtime directories behind root-only /run/private.
+      users.groups.disk-fleet = { };
+      users.users.disk-fleet = {
+        isSystemUser = true;
+        group = "disk-fleet";
+      };
       systemd.services.disk-fleet = {
         after = [
           "scrutiny.service"
@@ -134,7 +140,10 @@ in
         ];
         serviceConfig = {
           Type = "oneshot";
-          DynamicUser = true;
+          User = "disk-fleet";
+          ProtectSystem = "strict";
+          ProtectHome = true;
+          NoNewPrivileges = true;
           RuntimeDirectory = "disk-fleet";
           RuntimeDirectoryPreserve = "yes";
           TimeoutStartSec = "2min";
