@@ -1,8 +1,7 @@
 # DJI receiver mute
 
-The DJI Mic Mini receiver's consumer-volume button runs `toggle` through the
-device-scoped [Karabiner rule](../../config/karabiner/dji-mic-mini-receiver-mute.json).
-Holding the button does not repeat the command.
+This command controls the DJI Mic Mini receiver's input mute through CoreAudio.
+It leaves the button available to other apps.
 
 ## Commands
 
@@ -61,7 +60,5 @@ bash packages/dji-mic-mini-receiver-mute/_tests/test-feedback.sh packages/dji-mi
 hey check packages/dji-mic-mini-receiver-mute
 ```
 
-The host module installs the binary and Karabiner asset through Home Manager.
-Source edits and package builds do not update the installed helper. Use the
-normal authorized `hey re` workflow to activate changes. The existing enabled
-Karabiner rule does not need to change for this version.
+The host module installs the binary through Home Manager. Run `hey re` to
+activate changes to the installed helper.

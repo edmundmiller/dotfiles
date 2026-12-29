@@ -343,6 +343,7 @@
             "crypt"
             "dji-mic-mini-receiver-mute"
             "ergodox-firmware"
+            "hex-remote"
             "lgtm"
             "neorex"
             "pedal-meet"
