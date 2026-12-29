@@ -24,12 +24,12 @@ for minutes in 15 10; do
   unit="rocket-league-checkin-$start-$minutes"
   if ! systemctl --user is-active --quiet "$unit.timer"; then
     systemd-run --user --quiet --collect --unit="$unit" --on-calendar="@$alert" \
-      --timer-property=AccuracySec=1s notify-send -u critical "$title" "$body"
+      --timer-property=AccuracySec=1s notify-send -u low -t 5000 "$title" "$body"
   fi
   echo "Check-in: $(date -d "@$alert" +%H:%M) CT"
 done
 if ((start - now <= 900)); then
-  notify-send -u critical "$title" "$body"
+  notify-send -u low -t 5000 "$title" "$body"
 fi
 echo "$body"
 systemctl --user start rocket-league-ready.service

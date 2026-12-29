@@ -1,0 +1,30 @@
+--- a/Service.qml
++++ b/Service.qml
+@@ -88,4 +88,10 @@
++  readonly property bool gaming: {
++    var window = Hyprland.activeToplevel
++    var tags = window && window.lastIpcObject ? window.lastIpcObject.tags || [] : []
++    return tags.indexOf("game*") >= 0 || tags.indexOf("game") >= 0
++  }
++
+   // Per output, for `probe`: is the canvas mapped, stepping aside, showing cards?
+   function surfaceStates() {
+     var out = []
+     var list = surfaceVariants.instances
+@@ -651,5 +657,5 @@
+     // Quiet (manual Do Not Disturb or a fullscreen window on the target display)
+     // still records it (unless ephemeral), straight to history.
+-    var muted = Delivery.quietReason(row, doNotDisturb, fullscreenOn(targetDisplayName))
++    var muted = Delivery.quietReason(row, doNotDisturb, !gaming && fullscreenOn(targetDisplayName))
+     if (muted) {
+       if (!Delivery.isEphemeral(row)) {
+@@ -1755,2 +1761,9 @@
++              // Bound even sticky cards already visible on focus, regardless of hover or updates.
++              Timer {
++                interval: 5000
++                running: service.gaming && surface.showingNotifications
++                onTriggered: toastCard.expired()
++              }
++
+               sole: toasts.count === 1
+               paused: service.expanded

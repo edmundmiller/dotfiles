@@ -190,12 +190,14 @@
     "position": "top"
   },
   "cloneSourceRestores": [
+    "edmundmiller.notifications",
     "edmundmiller.menu",
     "edmundmiller.dock",
     "io.github.sirjul1337.lock-explorer",
     "nixfred.infomarchy"
   ],
   "disabledPlugins": [
+    "omarchy.notifications",
     "omarchy.menu",
     "omarchy.dock",
     "omarchy.lock",
@@ -211,6 +213,9 @@
     "screensaver": 150
   },
   "plugins": [
+    {
+      "id": "edmundmiller.notifications"
+    },
     {
       "id": "edmundmiller.dock"
     },
