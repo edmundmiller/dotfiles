@@ -1,0 +1,11 @@
+#!/bin/bash
+
+# omarchy:summary=Record dictation using Blood Hex
+# omarchy:args=<start|stop|toggle>
+
+case "${1:-}" in
+  start|stop|toggle)
+    printf '%s\n' "$1" | exec socat -t2 - "UNIX-CONNECT:$HOME/.blood-hex/ctl.sock"
+    ;;
+  *) echo "Usage: omarchy dictation blood-hex <start|stop|toggle>" >&2; exit 1 ;;
+esac

@@ -1,0 +1,30 @@
+{
+  "settings": {
+    "anchor": "top_center",
+    "avoid_bt_hfp": "0",
+    "cleanup_enabled": "1",
+    "compute_device": "auto",
+    "first_launch_done": "1",
+    "hide_menu_bar_icon": "0",
+    "history_retention": "7d",
+    "hotkey": "custom:auto:F13",
+    "hud_visible": "1",
+    "keep_mic_open": "0",
+    "onboarding_done": "1",
+    "onboarding_step": "5",
+    "paste_last_hotkey": "custom:tap:ctrl+opt+V",
+    "save_audio": "0",
+    "screen_vocab_enabled": "0",
+    "sfx_preset": "classic",
+    "show_dock_icon": "1",
+    "typing_wpm": "40",
+    "while_dictating_media": "pause"
+  },
+  "modes": [
+    {
+      "id": "global",
+      "name": "Global",
+      "global": true
+    }
+  ]
+}

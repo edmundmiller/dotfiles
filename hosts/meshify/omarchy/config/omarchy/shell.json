@@ -114,6 +114,7 @@
       ],
       "right": [
         {
+          "hidden": ["blood-hex"],
           "id": "omarchy.tray"
         },
         {
@@ -122,6 +123,9 @@
         {
           "hideWhenDisconnected": false,
           "id": "superwhisper.pods"
+        },
+        {
+          "id": "edmundmiller.hex"
         },
         {
           "id": "omarchy.keyboard-layout"

@@ -6,5 +6,6 @@ dotfiles="$HOME/.config/dotfiles"
 exec python3 "$dotfiles/config/hex/sync-words.py" \
   --identity "$HOME/.ssh/hex_words_ed25519" \
   --hosts-dir "$dotfiles/hosts" \
+  "$@" \
   "$dotfiles/hosts/shared/secrets/hex-vocabulary-personal.age" \
   "$dotfiles/hosts/shared/secrets/hex-words-personal.age"

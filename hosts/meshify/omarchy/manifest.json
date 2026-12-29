@@ -190,6 +190,31 @@
       "format": "json"
     },
     {
+      "source": "config/omarchy/plugins/edmundmiller.hex/manifest.json",
+      "target": ".config/omarchy/plugins/edmundmiller.hex/manifest.json",
+      "mode": "0644",
+      "sourceMode": "0644",
+      "format": "json"
+    },
+    {
+      "source": "config/omarchy/plugins/edmundmiller.hex/BarWidget.qml",
+      "target": ".config/omarchy/plugins/edmundmiller.hex/BarWidget.qml",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/omarchy/plugins/edmundmiller.hex/blood-hex.svg",
+      "target": ".config/omarchy/plugins/edmundmiller.hex/blood-hex.svg",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/omarchy/plugins/edmundmiller.hex/blood-hex-core.svg",
+      "target": ".config/omarchy/plugins/edmundmiller.hex/blood-hex-core.svg",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
       "source": "config/omarchy/plugins/edmundmiller.tinytype/BarWidget.qml",
       "target": ".config/omarchy/plugins/edmundmiller.tinytype/BarWidget.qml",
       "mode": "0644",
@@ -323,6 +348,12 @@
     {
       "source": "config/systemd/user/hex.service",
       "target": ".config/systemd/user/hex.service",
+      "mode": "0644",
+      "sourceMode": "0644"
+    },
+    {
+      "source": "config/systemd/user/blood-hex.service",
+      "target": ".config/systemd/user/blood-hex.service",
       "mode": "0644",
       "sourceMode": "0644"
     },
@@ -527,6 +558,12 @@
     {
       "source": "local/bin/omarchy-dictation-hex",
       "target": ".local/bin/omarchy-dictation-hex",
+      "mode": "0755",
+      "sourceMode": "0755"
+    },
+    {
+      "source": "local/bin/omarchy-dictation-blood-hex",
+      "target": ".local/bin/omarchy-dictation-blood-hex",
       "mode": "0755",
       "sourceMode": "0755"
     },
@@ -1008,7 +1045,12 @@
     {
       "name": "hex.service",
       "setup": "none",
-      "commands": ["hex"]
+      "enabled": false
+    },
+    {
+      "name": "blood-hex.service",
+      "setup": "blood-hex",
+      "commands": ["blood-hex", "socat"]
     },
     {
       "name": "pi-roam.service",
@@ -1150,11 +1192,11 @@
     },
     {
       "id": "hex-install",
-      "message": "Install Hex's signed Linux build and speech model before restore; see README.md#dictation. Voxtype remains installed as a stopped fallback."
+      "message": "Install Rust Hex's signed Linux build and speech model before restore; Blood Hex reuses that model and restore installs the pinned Blood Hex beta. See README.md#dictation. Rust Hex and Voxtype remain installed as stopped fallbacks."
     },
     {
       "id": "hex-personal-words",
-      "message": "Recover ~/.ssh/hex_words_ed25519 privately with mode 0600, or enroll a replacement public key in host-keys.nix and both personal entries in secrets.nix and re-encrypt their ciphertext on an existing recipient Mac. Run hex-sync-words with Hex running; see README.md#encrypted-personal-words. Never put the private key in Git."
+      "message": "Recover ~/.ssh/hex_words_ed25519 privately with mode 0600, or enroll a replacement public key in host-keys.nix and both personal entries in secrets.nix and re-encrypt their ciphertext on an existing recipient Mac. blood-hex.service merges the words on each start, so restart it after updating the ciphertext; see README.md#encrypted-personal-words. Never put the private key in Git."
     },
     {
       "id": "onepassword-bootstrap",

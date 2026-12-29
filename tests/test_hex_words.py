@@ -375,6 +375,12 @@ class HexWordsTest(unittest.TestCase):
         config = json.loads(SYNC.with_name("managed-settings.json").read_text())
         self.assertEqual(SYNC_MODULE.blood_settings(config)["history_retention"], "7d")
 
+    def test_meshify_profile_is_valid(self):
+        path = ROOT / "hosts/meshify/omarchy/config/blood-hex/settings.json"
+        values = SYNC_MODULE.blood_settings(json.loads(path.read_text()))
+        # Pods keeps AirPods on A2DP; Blood must not avoid Bluetooth microphones.
+        self.assertEqual(values["avoid_bt_hfp"], "0")
+
     def test_meshify_wrapper_selects_only_personal_sources(self):
         dotfiles = self.home / ".config/dotfiles"
         (dotfiles / "config/hex").mkdir(parents=True)

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "edmundmiller.hex",
+  "name": "Blood Hex",
+  "version": "1.0.0",
+  "author": "Edmund Miller",
+  "description": "Blood Hex dictation status",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Blood Hex",
+    "category": "System",
+    "allowMultiple": false
+  }
+}

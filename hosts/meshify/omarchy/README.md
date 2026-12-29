@@ -975,65 +975,91 @@ reads only `pi-roam list --json` and stores no owner links or credentials.
 
 ## Dictation
 
-Hex is the default dictation backend. Hold `F13` on the iKKEGOL foot pedal
-to record; release it to transcribe and paste. Omarchy's `Right Alt` hold
-and `Alt+Space` toggle also use Hex. Existing live `F9` and `Super+Ctrl+X`
-bindings continue through the same backend adapter.
+[Blood Hex](https://anoma.ly/hex/blood/), Anomaly's rewrite of Hex in Blood,
+is the default dictation backend. It is a beta. Hold `F13` on the iKKEGOL foot
+pedal or `F9` to record; release to transcribe and paste. `Super+Ctrl+X`
+toggles, and Omarchy's `Right Alt` hold and `Alt+Space` toggle also use it.
+Every binding runs `omarchy-dictation`, which reads the `blood-hex` default
+and sends `start`, `stop` or `toggle` to Blood Hex's control socket through
+`omarchy-dictation-blood-hex`.
 
-Hex's signed direct installer owns the binary, launcher, autostart entry,
-and updates. The recovery manifest owns the service, default selection, and
-`omarchy-dictation-hex` adapter. On a fresh host, inspect and run the official
-installer before restore, then download the model and configure Hex:
+Restore installs the pinned beta with `setup-blood-hex`: it downloads the
+Linux tarball from Anomaly, checks its SHA-256, unpacks it to
+`~/.local/lib/blood-hex/<version>`, and links `~/.local/bin/blood-hex`. To move
+to a newer beta, copy the version and the `linux-x64-tar` digest from
+`https://anoma.ly/release/hex/desktop/beta.json` into the script, then run
+`./setup-blood-hex restore "$HOME"` and restart `blood-hex.service`.
+
+Blood Hex reuses Rust Hex's Parakeet model in `~/.local/share/hex/models`
+and has no model installer of its own. On a fresh host, install Rust Hex and
+its model first, then restore:
 
 ```bash
 curl -fsSL https://anoma.ly/hex/install-linux.sh -o /tmp/install-hex.sh
 less /tmp/install-hex.sh
 HEX_INSTALL_CHANNEL=stable sh /tmp/install-hex.sh
 hex start
-hex settings set transcription_device auto
-hex settings set dictation_hotkey f13
-hex settings set paste_with_shift on
 hex model install parakeet_unified_en
+hex quit
 systemctl --user disable --now voxtype.service
 ./manage restore --no-secrets
 ```
 
-The first model download is about 731 MB. Hex follows the system's default
-input, including Pods' AirPods source when available. Settings and models live under
-`~/.local/share/hex` and are application state, not files to snapshot into Git.
-The `F13` compositor binding starts and stops Hex directly through Omarchy's
-adapter; setting a shortcut only inside Hex is insufficient on Hyprland.
-It binds physical `code:191` because Meshify's XKB map calls that key
-`XF86Tools`, not `F13`.
+The first model download is about 731 MB. `blood-hex.service` sets
+`BLOOD_HEX_HOME=~/.blood-hex`, the Macs' profile path; without it the beta
+writes to `~/.blood-hex-dev`. Before each start the service applies
+`config/blood-hex/settings.json` to that profile's `history.sqlite`, using the
+same `sync-words.py --blood` activation as the Macs (see
+[config/hex/README.md](../../../config/hex/README.md)). Declared keys win over
+changes made in Blood Hex's settings window; restart the service after editing
+the file. History and undeclared settings stay application state, not files to
+snapshot into Git. To carry over Rust Hex history once, stop the service and
+run `BLOOD_HEX_HOME=~/.blood-hex blood-hex --import-hex ~/.local/share/hex`.
 
-Meshify currently uses Auto speech inference, which selects the NVIDIA GPU.
-F13 recording and automatic terminal paste were verified with this setting.
-Terminal paste sends `Ctrl+Shift+V`; turn `paste_with_shift` off for targets
-that require `Ctrl+V` instead.
+The `F13` binding uses physical `code:191` because Meshify's XKB map calls that
+key `XF86Tools`, not `F13`. Blood Hex's own global shortcuts read
+`/dev/input` and stay off because the user is not in the `input` group; the
+Hyprland bindings make that unnecessary. Terminal paste sends `Ctrl+Shift+V`
+through `BLOOD_HEX_PASTE_SHIFT=1` in the service.
 
-The RTX 2070 SUPER has only 256 MiB of BAR1 mapping space, and earlier
-Voxtype GPU transcription nearly exhausted it. If GPU pressure causes trouble,
-use `hex settings set transcription_device cpu`. Hex still uses Vulkan to draw
-its window; CPU inference does not remove that graphics requirement or
-establish that the NVIDIA hang is fixed.
+The beta's Linux build finds no Vulkan speech backend here, so Parakeet runs
+on the CPU. A 6-second clip transcribes in about 1.3 seconds from a cold
+start. It still draws its window and HUD with Vulkan through wgpu.
 
-Verify the active backend and model after the download finishes:
+The bar shows Blood Hex as a red hexagon from the `edmundmiller.hex` widget,
+which pulses with a soft red halo and a brighter pink core while it listens and dims
+when the service is down. Click it
+to toggle dictation; right-click opens Blood Hex settings. Blood Hex's own tray
+item uses a generic microphone icon, so `shell.json` hides it.
+
+Verify the backend after restore:
 
 ```bash
 omarchy default dictation
-hex status --json
-systemctl --user is-enabled hex.service
-systemctl --user is-active hex.service
+./setup-blood-hex check "$HOME" && echo pinned
+systemctl --user is-enabled blood-hex.service
+systemctl --user is-active blood-hex.service
+printf 'state\n' | socat - UNIX-CONNECT:$HOME/.blood-hex/ctl.sock
 hyprctl configerrors
 ```
 
-The backend must be `hex`, the listener enabled, and the model installed.
+The backend must be `blood-hex`, the state must include `asr=ready`, and
+`hex.service` must be inactive.
+
+To roll back to Rust Hex, run `printf 'hex\n' > ~/.config/omarchy/defaults/dictation`,
+then `systemctl --user disable --now blood-hex.service` and
+`systemctl --user enable --now hex.service`. The units conflict, so only one
+runs at a time. Make the same change in `config/omarchy/defaults/dictation`
+and `manifest.json` to keep it across restores. With Rust Hex, Auto speech
+inference selects the NVIDIA GPU; if BAR1 pressure on the RTX 2070 SUPER
+causes trouble, use `hex settings set transcription_device cpu`.
 
 ### Encrypted personal words
 
 Meshify receives personal vocabulary and replacements only. The manifest
-installs `age` and `~/.local/bin/hex-sync-words`. The Hex service invokes the
-helper after startup; a failed sync does not stop dictation. The helper reads
+installs `age` and `~/.local/bin/hex-sync-words`. `blood-hex.service` runs
+the helper with `--blood` before Blood Hex starts; a failed sync does not
+stop dictation. The helper reads
 `hex-vocabulary-personal.age` and `hex-words-personal.age` from
 `~/.config/dotfiles/hosts/shared/secrets`, using the dedicated host-local
 `~/.ssh/hex_words_ed25519` identity. Keep that private key on Meshify with
@@ -1045,24 +1071,27 @@ recipient Mac. Keep work recipients unchanged. Recover the identity privately
 or enroll a replacement after reinstalling Meshify; restore does not generate
 or snapshot it.
 
-Run `hex-sync-words` with Hex running after updating the ciphertext. No app
-restart is needed. Decryption stays in memory; the loader merges vocabulary
-and Global replacements through Hex's authenticated loopback API without
-deleting local entries. Hex persists the result in its own private app state.
-Phone updates require another encrypted export, not automatic phone sync.
+Restart `blood-hex.service` after updating the ciphertext. Decryption stays in
+memory. Vocabulary goes through Blood Hex's own `vocab import-hexwords`, and
+encrypted replacements replace local rules for the same phrase while other
+local rules stay. Phone updates require another encrypted export, not
+automatic phone sync.
+
+Rust Hex keeps its original path: its `ExecStartPost` runs `hex-sync-words`
+without `--blood`, which merges through its authenticated loopback API.
 
 ### Pods integration
 
-Restore installs the Omarchy `pods` package, enables `hex.service` and
+Restore installs the Omarchy `pods` package, enables `blood-hex.service` and
 `podsd.service` at login, and
-disables `voxtype.service` and `librepods.service`. Pods' packaged setup owns
+disables `hex.service`, `voxtype.service` and `librepods.service`. Pods' packaged setup owns
 the `superwhisper.pods` widget and migration of the old AirPods daemon's state.
 The widget follows the package version, not `plugins.lock.json`.
 
-Hold `F9` to dictate with Hex's default Hold shortcut mode, or press
-`Super+Ctrl+X` to toggle. F9 uses Hex's stable `anomaly.hex:dictation` portal
-shortcut, including its release event. A previously saved Tap shortcut mode
-still makes F9 toggle; select Hold in Hex's settings if needed.
+Blood Hex records from the system default input and, by default, releases the
+microphone while idle and does not avoid Bluetooth microphones, which matches
+what the Rust Hex drop-in below enforces. The rest of this section describes
+the Rust Hex rollback.
 
 The Hex service drop-in reapplies three preferences at startup: System default
 microphone, Bluetooth-mic avoidance off, and release

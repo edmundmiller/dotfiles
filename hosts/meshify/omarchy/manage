@@ -189,7 +189,8 @@ validate_metadata() {
         else true end)))
     and (all(.services[];
       (.name | type == "string" and length > 0)
-      and (.setup == "none" or .setup == "omapods" or .setup == "pods" or .setup == "hypr-computer")
+      and (.setup == "none" or .setup == "omapods" or .setup == "pods" or .setup == "hypr-computer"
+        or .setup == "blood-hex")
       and (if has("enabled") then (.enabled | type == "boolean") else true end)
       and ((.commands // []) | type == "array")
       and (all((.commands // [])[]; type == "string" and length > 0))))
@@ -648,6 +649,9 @@ check_system_state() {
   if jq -e '.services[] | select(.setup == "hypr-computer" and .enabled != false)' "$MANIFEST" >/dev/null; then
     bash "$SCRIPT_DIR/setup-hypr-computer" check "$TARGET_HOME" || report_error "Hypr Computer install or MCP registrations missing or stale"
   fi
+  if jq -e '.services[] | select(.setup == "blood-hex" and .enabled != false)' "$MANIFEST" >/dev/null; then
+    bash "$SCRIPT_DIR/setup-blood-hex" check "$TARGET_HOME" || report_error "Blood Hex beta missing or not the pinned release"
+  fi
 
   if ! command -v omarchy >/dev/null 2>&1; then
     report_error "missing command: omarchy"
@@ -806,6 +810,9 @@ run_service_setup_adapters() {
       ;;
     hypr-computer)
       bash "$SCRIPT_DIR/setup-hypr-computer" restore "$TARGET_HOME"
+      ;;
+    blood-hex)
+      bash "$SCRIPT_DIR/setup-blood-hex" restore "$TARGET_HOME"
       ;;
     *)
       fail "unknown service setup adapter: $setup"

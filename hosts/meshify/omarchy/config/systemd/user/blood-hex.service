@@ -1,0 +1,27 @@
+[Unit]
+Description=Blood Hex dictation (beta)
+PartOf=graphical-session.target
+After=graphical-session.target podsd.service
+Wants=podsd.service
+Conflicts=hex.service
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+# The Macs' profile path; the Linux beta otherwise defaults to ~/.blood-hex-dev.
+# Dictation adapters use the control socket at $BLOOD_HEX_HOME/ctl.sock.
+Environment=BLOOD_HEX_HOME=%h/.blood-hex
+# Terminals paste with Ctrl+Shift+V.
+Environment=BLOOD_HEX_PASTE_SHIFT=1
+# Apply declared settings and encrypted words while Blood Hex is stopped.
+# Missing enrollment must not take dictation down.
+ExecStartPre=-%h/.local/bin/hex-sync-words --blood %h/.local/bin/blood-hex --settings %h/.config/dotfiles/hosts/meshify/omarchy/config/blood-hex/settings.json
+ExecStart=%h/.local/bin/blood-hex
+ExecStop=-/usr/bin/sh -c 'printf "quit\\n" | socat -t5 - UNIX-CONNECT:%h/.blood-hex/ctl.sock'
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

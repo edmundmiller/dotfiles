@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Blood Hex beta: Anomaly's rewrite of Hex in Blood. Rust Hex stays installed
+# as the rollback; see README.md#dictation. Bump all three values together from
+# https://anoma.ly/release/hex/desktop/beta.json (.release.targets["linux-x64-tar"]).
+version=4.0.0-beta.12
+digest=4babfd405e35ddc62e50f8f091c253243a2037060e0b6f6d60530a9acadf3196
+url="https://anoma.ly/release/hex/files/$digest/Hex-linux-x64.tar.gz"
+
+export HOME="$2"
+root="$HOME/.local/lib/blood-hex"
+release="$root/$version"
+cli="$HOME/.local/bin/blood-hex"
+
+installed() {
+  [[ -x $release/bin/blood-hex && -L $cli && $cli -ef $release/bin/blood-hex &&
+    $("$cli" --version) == "blood-hex $version" ]]
+}
+
+install_release() (
+  tmp=$(mktemp -d)
+  trap 'rm -rf -- "$tmp"' EXIT
+  curl --fail --location --proto '=https' --proto-redir '=https' -sS "$url" -o "$tmp/release"
+  echo "$digest  $tmp/release" | sha256sum --check --status
+  tar -xzf "$tmp/release" -C "$tmp"
+  install -d "$root" "$HOME/.local/bin"
+  rm -rf -- "$release.new"
+  mv "$tmp/Hex-linux-x64" "$release.new"
+  rm -rf -- "$release"
+  mv "$release.new" "$release"
+  ln -sfn "$release/bin/blood-hex" "$cli"
+)
+
+case ${1:-} in
+  check) installed ;;
+  restore)
+    installed || install_release
+    installed
+    ;;
+  *) echo "Usage: setup-blood-hex check|restore HOME" >&2; exit 2 ;;
+esac
