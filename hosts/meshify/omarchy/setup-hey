@@ -4,9 +4,11 @@ set -euo pipefail
 # Meshify runs Arch without Nix. Use the same compiler and native build as #hey.
 root=$(realpath "$(dirname "$0")/../../..")
 dest="$HOME/.local/libexec/hey"
-digest=$({
-  sha256sum "$(realpath "$0")" "$root"/packages/bend/patches/*.patch
-  find "$root/packages/hey" -type f \( -name '*.bend' -o -name '*.c' -o -name '*.h' -o -name build \) -print0 |
+# Hash repo-relative paths so a worktree or moved checkout gets the same digest.
+self=$(realpath --relative-to="$root" "$0")
+digest=$(cd "$root" && {
+  sha256sum "$self" packages/bend/patches/*.patch
+  find packages/hey -type f \( -name '*.bend' -o -name '*.c' -o -name '*.h' -o -name build \) -print0 |
     sort -z | xargs -0 sha256sum
 } | sha256sum)
 if [[ -x $dest/hey && -x $dest/desktop && -f $dest/source && $(<"$dest/source") == "$digest" ]]; then

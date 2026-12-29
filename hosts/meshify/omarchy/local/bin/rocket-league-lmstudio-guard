@@ -1,10 +1,22 @@
 #!/bin/bash
 
-# Keep LM Studio from competing with Rocket League for GPU memory.
+# Keep local models from competing with Rocket League for GPU memory.
+# Bouncer and Nemotron exit cleanly when killed, so systemd would leave them
+# down; pause their units instead and start them again after the game.
+units=(bouncer-model.service nemotron-decision.service)
+paused=()
 while sleep 2; do
   if pgrep -f '[R]ocketLeague.exe' >/dev/null; then
+    for unit in "${units[@]}"; do
+      if systemctl --user is-active --quiet "$unit"; then
+        systemctl --user stop "$unit" && paused+=("$unit")
+      fi
+    done
     pkill -TERM -x llama-server 2>/dev/null || true
     pkill -TERM -x llmster 2>/dev/null || true
     pkill -TERM -x lm-studio 2>/dev/null || true
+  elif ((${#paused[@]})); then
+    systemctl --user start "${paused[@]}" || true
+    paused=()
   fi
 done
