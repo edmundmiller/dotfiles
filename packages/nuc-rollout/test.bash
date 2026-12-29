@@ -187,6 +187,18 @@ target=$(commit service success)
 select_target; assert_json --arg target "$target" '.target == $target'
 
 fixture
+touch "$tmp/repo/README.md"
+git -C "$tmp/repo" add README.md
+commit unrelated success now staged >/dev/null
+commit published success publication-only >/dev/null
+select_target; assert_json '.outcome == "nothing_to_activate"'
+touch "$tmp/repo/flake.lock"
+git -C "$tmp/repo" add flake.lock
+commit lock success '' staged >/dev/null
+target=$(commit published-again success publication-only)
+select_target; assert_json --arg target "$target" '.target == $target'
+
+fixture
 b=$(commit b success); h=$(commit risky success hold); commit after success >/dev/null
 select_target; assert_json --arg target "$b" --arg held "$h" '.target == $target and .held == $held'
 later=$(commit later success)

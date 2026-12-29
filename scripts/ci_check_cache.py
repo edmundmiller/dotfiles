@@ -8,6 +8,7 @@ This optional optimization does not certify CI or replace the validation runner.
 
 import argparse
 import base64
+import hashlib
 import io
 import json
 import os
@@ -19,7 +20,7 @@ import sys
 import zipfile
 
 from scripts import candidate_ci
-from scripts.validation import CHECKS, LINUX_CHECKS
+from scripts.validation import CHECKS, LINUX_CHECKS, VM_CHECKS
 
 VERSION = "empty-checks-v1"
 LIMIT = 1024 * 1024
@@ -216,6 +217,7 @@ def restore_main(directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("host-vm-key")
     commands.add_parser("restore")
     command = commands.add_parser("restore-main")
     command.add_argument("directory")
@@ -224,7 +226,15 @@ def main():
     command.add_argument("outputs", nargs="*")
     args = parser.parse_args()
     try:
-        if args.command == "restore":
+        if args.command == "host-vm-key":
+            names = json.dumps(VM_CHECKS["hosts-vm"])
+            drvs = subprocess.check_output([
+                "nix", "eval", "--no-write-lock-file", "--json", ".#checks.x86_64-linux",
+                "--apply", f"c: map (name: c.${{name}}.drvPath) (builtins.fromJSON ''{names}'')",
+            ], timeout=120)
+            if json.loads(drvs):
+                print("key=host-vms-v1-" + hashlib.sha256(drvs).hexdigest())
+        elif args.command == "restore":
             restore()
         elif args.command == "restore-main":
             restore_main(args.directory)
@@ -241,7 +251,8 @@ def main():
         # Cache misses never skip or hide validation failures. Avoid logging
         # arbitrary subprocess output, which could contain private information.
         print(
-            f"Check cache unavailable ({type(error).__name__}); normal validation still required."
+            f"Check cache unavailable ({type(error).__name__}); normal validation still required.",
+            file=sys.stderr if args.command == "host-vm-key" else sys.stdout,
         )
     return 0
 

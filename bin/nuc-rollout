@@ -61,6 +61,19 @@ unchanged_inputs() {
     ':!bin/nuc-rollout' ':!packages/nuc-rollout/' ':!README.md' ':!AGENTS.md'
 }
 
+no_pending_inputs() {
+  local active=$1 target=$2 tags pending sha
+  tags=$(rollout_tags "$active..$target") || die 'Cannot read rollout trailers'
+  unchanged_inputs "$active" "$target" && return 0
+  # A CI-only commit must not turn a publication-only change into a trigger.
+  # Check merges against their first parent to include conflict resolutions.
+  pending=$(jq -r 'to_entries[] | select(.value | index("publication-only") == null) | .key' <<<"$tags") || die 'Cannot read pending commits'
+  [[ -n $pending ]] || return 0
+  while read -r sha; do
+    unchanged_inputs "$sha^1" "$sha" || return 1
+  done <<<"$pending"
+}
+
 select_target() {
   local main=$1 active=$2 blocked deployed line tags states commits held=null skipped='[]' position=0 state count failed
   [[ $main =~ $sha_pattern ]] || die 'Live main must be an exact SHA'
@@ -112,8 +125,7 @@ select_target() {
         failed=$(artifacts "nuc-rollout-failed-$candidate" | jq length)
         if [[ $failed != 0 ]]; then
           reason=earlier_rollout_failed
-        elif unchanged_inputs "$active" "$candidate" ||
-          jq -en --argjson tags "$tags" --argjson commits "$commits" '$commits | all(.[]; $tags[.] | index("publication-only"))' >/dev/null; then
+        elif no_pending_inputs "$active" "$candidate"; then
           jq -n --arg active "$active" --arg head "$candidate" --argjson skipped "$skipped" --argjson held "$held" \
             '{outcome:"nothing_to_activate",$active,$head,$skipped,$held}'
           return
@@ -179,8 +191,7 @@ dispatch() {
     fi
     rm -rf -- "$dir"
     if [[ $active =~ $sha_pattern ]] && git merge-base --is-ancestor "$active" "$main"; then
-      tags=$(rollout_tags "$active..$main")
-      if unchanged_inputs "$active" "$main" || jq -e 'all(.[]; index("publication-only"))' <<<"$tags" >/dev/null; then
+      if no_pending_inputs "$active" "$main"; then
         jq -n --arg main "$main" --arg active "$active" '{state:"nothing_to_activate",$main,$active}'; return
       fi
     fi

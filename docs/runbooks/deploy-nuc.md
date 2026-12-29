@@ -662,7 +662,7 @@ paragraph separated from the message by a blank line:
   includes its ancestors, so it can carry earlier ordinary changes with it.
   Combining `now` with either opt-out disables the fast path.
 - `NUC-Rollout: publication-only` stops the commit from triggering activation
-  by itself. If every commit since the active revision carries it, the run
+  by itself. If every commit changing possible NUC inputs since the active revision carries it, the run
   reports `nothing_to_activate`. The commit still rides along with the next
   eligible rollout: a commit on main is never kept off the host. For no-deploy work, add this trailer or `hold` to every task commit before pushing. There is no registered Ship request to enforce or revoke that choice afterward.
 - `NUC-Rollout: hold` stops automatic rollout before that commit. Rollout

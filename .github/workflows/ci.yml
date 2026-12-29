@@ -81,12 +81,31 @@ jobs:
           extra-conf: |
             accept-flake-config = true
             extra-sandbox-paths = /etc/nix/bend-memory-max
+      # Cache only a pass marker. Git tree entries include modes and deletions.
+      - name: Identify NUC workflow test inputs
+        id: nuc-tests
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+        run: |
+          inputs=$(git ls-tree HEAD .github/workflows/{ci,deploy-nuc,nuc-rollout,nuc-failure-report}.yml \
+            flake.lock bin/nuc-rollout packages/nuc-rollout modules/services/hass/monitor-gatus.py \
+            scripts/{nuc_shipping,report_nuc_failure}.py tests/{test_nuc_shipping,test_nuc_failure_reporting}.py | sha256sum)
+          echo "key=nuc-tests-v1-${inputs%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: nuc-pass
+        if: steps.nuc-tests.outputs.key != ''
+        continue-on-error: true
+        with:
+          key: ${{ steps.nuc-tests.outputs.key }}
+          path: ${{ runner.temp }}/nuc-tests-passed
+          lookup-only: true
       - name: Exercise NUC workflow commands and post-activation checks
+        if: steps.nuc-pass.outputs.cache-hit != 'true'
         timeout-minutes: 5
         run: |
           bash packages/nuc-rollout/test.bash --workflows
           python3 -m unittest tests.test_nuc_shipping -k ha_baseline
           python3 -m unittest tests.test_nuc_failure_reporting
+          touch "$RUNNER_TEMP/nuc-tests-passed"
       # Evaluate only public recipes. Never archive the runner's whole store
       # or root-flake checks, host configurations and private inputs.
       - name: Identify public Hey outputs
@@ -319,7 +338,33 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@main
         with:
           extra-conf: accept-flake-config = true
+      # Compare Nix's complete VM recipes, not the host directory names. Only
+      # successful main jobs save a marker; manual runs and retries run fresh.
+      - name: Identify host VM derivations
+        id: vm-inputs
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+        continue-on-error: true
+        env:
+          NIX_GITHUB_TOKEN: ${{ secrets.NIX_PRIVATE_GITHUB_TOKEN }}
+          REX_TOKEN: ${{ secrets.REX_TOKEN }}
+        run: |
+          set -euo pipefail
+          rex_netrc=$(mktemp "$RUNNER_TEMP/rex-netrc.XXXXXX")
+          trap 'rm -f "$rex_netrc"' EXIT
+          printf 'machine pkgs.superlogical.com login rex password %s\n' "$REX_TOKEN" > "$rex_netrc"
+          export NIX_CONFIG="${NIX_CONFIG:-}"$'\n'"netrc-file = $rex_netrc"$'\n'"access-tokens = github.com=$NIX_GITHUB_TOKEN"
+          unset REX_TOKEN NIX_GITHUB_TOKEN
+          python3 -m scripts.ci_check_cache host-vm-key >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: vm-pass
+        if: steps.vm-inputs.outputs.key != ''
+        continue-on-error: true
+        with:
+          key: ${{ steps.vm-inputs.outputs.key }}
+          path: ${{ runner.temp }}/host-vms-passed
+          lookup-only: true
       - name: Validate host regressions
+        if: steps.vm-pass.outputs.cache-hit != 'true'
         env:
           NIX_GITHUB_TOKEN: ${{ secrets.NIX_PRIVATE_GITHUB_TOKEN }}
           REX_TOKEN: ${{ secrets.REX_TOKEN }}
@@ -331,6 +376,7 @@ jobs:
           unset REX_TOKEN
           export NIX_CONFIG="${NIX_CONFIG:-}"$'\n'"netrc-file = $rex_netrc"
           python3 scripts/validation.py --platform hosts-vm
+          touch "$RUNNER_TEMP/host-vms-passed"
 
   # Keep stable result names for reporting, Renovate admission and deployment CI.
   required-checks:
