@@ -9,6 +9,55 @@ if [[ $(hostname -s) != nuc ]]; then
   exit 2
 fi
 
+if (($#)); then
+  if [[ $# != 2 || $1 != --tournament || ! $2 =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    echo 'Usage: meshify:play [--tournament YYYY-MM-DD] (7 pm Central)' >&2
+    exit 2
+  fi
+  export TZ=America/Chicago XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  warmup=$(date -d "$2 18:30" +%s)
+  now=$(date +%s)
+  if ((now >= warmup + 1800)); then
+    echo 'Tournament has already started.' >&2
+    exit 2
+  fi
+  # One line each: organizer, Jackson, Calvin. Keep addresses out of Git.
+  mapfile -t team < "${XDG_CONFIG_HOME:-$HOME/.config}/meshify-play/team"
+  if [[ ${#team[@]} != 3 || $(printf '%s\n' "${team[@]}" | sort -fu | wc -l) != 3 ]]; then
+    echo 'Expected three distinct email addresses.' >&2
+    exit 2
+  fi
+  for email in "${team[@]}"; do
+    [[ $email =~ ^[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]+$ ]] || exit 2
+  done
+  unit="meshify-play-$2"
+  state="${XDG_STATE_HOME:-$HOME/.local/state}/meshify-play"
+  mkdir -p "$state"
+  exec 9>"$state/$2.lock"
+  flock -n 9 || exit 1
+  if ((now < warmup)) && ! systemctl --user is-active --quiet "$unit.timer"; then
+    systemd-run --user --collect --unit="$unit" --on-calendar="@$warmup" \
+      --timer-property=AccuracySec=1s --timer-property=RemainAfterElapse=no \
+      "$(realpath "$0")"
+  fi
+  # Preserve the pending marker on ambiguous transport failures to avoid resending.
+  if [[ ! -e $state/$2.sent && ! -e $state/$2.pending ]]; then
+    touch "$state/$2.pending"
+    zele cal create --account "${team[0]}" --calendar primary \
+      --summary 'Rocket League warm-up + 7 p.m. tournament' \
+      --from "$(date -d "@$warmup" -Is)" --to "$(date -d "$2 20:00" -Is)" \
+      --attendees "${team[1]},${team[2]}" \
+      && mv "$state/$2.pending" "$state/$2.sent"
+  fi
+  if [[ -e $state/$2.pending ]]; then
+    echo "Check Calendar before retrying: $state/$2.pending" >&2
+  fi
+  if ((now < warmup)); then
+    test -e "$state/$2.sent"
+    exit
+  fi
+fi
+
 repo_root=${MISE_PROJECT_ROOT:-$(realpath "$(dirname "$0")/../../..")}
 ssh_options=(-F /dev/null -T -p 2222 -oBatchMode=yes -oIdentityAgent=none
   -oIdentitiesOnly=yes -oConnectTimeout=5 -oStrictHostKeyChecking=yes
