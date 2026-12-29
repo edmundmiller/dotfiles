@@ -24,6 +24,8 @@ on:
           - ha-family-ops-backup
           - ha-family-ops-handoff
           - ha-good-morning-release
+          - ha-home-release
+          - ha-home-rollback
           - ha-diagnostics
           - ha-homekit-retry
           - ha-homebridge-recovery
@@ -315,7 +317,7 @@ jobs:
           echo "HA configuration belongs to Family Ops Alchemy; dotfiles HA reload is retired" >&2
           exit 64
       - name: Validate Family Ops source before host access
-        if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff' || inputs.operation == 'ha-good-morning-release'
+        if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff' || inputs.operation == 'ha-good-morning-release' || inputs.operation == 'ha-home-release' || inputs.operation == 'ha-home-rollback'
         env:
           FAMILY_OPS_SHA: ${{ inputs.family_ops_sha }}
           HA_ADMISSION: ${{ inputs.family_ops_admission }}
@@ -345,7 +347,7 @@ jobs:
           tags: tag:github-nuc-deploy
           ping: ${{ inputs.operation != 'ha-climate-recurrence' && 'nuc.cinnamon-rooster.ts.net' || '' }}
       - name: Run the approved Family Ops operation
-        if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff' || inputs.operation == 'ha-good-morning-release'
+        if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff' || inputs.operation == 'ha-good-morning-release' || inputs.operation == 'ha-home-release' || inputs.operation == 'ha-home-rollback'
         timeout-minutes: 30
         env:
           FAMILY_OPS_SHA: ${{ inputs.family_ops_sha }}
@@ -357,7 +359,7 @@ jobs:
           [[ "$FAMILY_OPS_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ ${#HA_ADMISSION} -le 4096 && "$HA_ADMISSION" =~ ^[A-Za-z0-9+/=]+$ ]]
-          [[ "$HA_OPERATION" == ha-family-ops-capture || "$HA_OPERATION" == ha-family-ops-backup || "$HA_OPERATION" == ha-family-ops-handoff || "$HA_OPERATION" == ha-good-morning-release ]]
+          [[ "$HA_OPERATION" == ha-family-ops-capture || "$HA_OPERATION" == ha-family-ops-backup || "$HA_OPERATION" == ha-family-ops-handoff || "$HA_OPERATION" == ha-good-morning-release || "$HA_OPERATION" == ha-home-release || "$HA_OPERATION" == ha-home-rollback ]]
           # Keep the existing workflow_ref-bound OIDC route and shared host lock.
           # No credentials leave NUC. Only fingerprints and bounded metadata return.
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "bash -s -- '$FAMILY_OPS_SHA' '$DEPLOY_SHA' '$HA_ADMISSION' '$HA_OPERATION'" <<'NUC' | tee "$RUNNER_TEMP/ha-adoption-capture.json"
@@ -368,16 +370,17 @@ jobs:
             ha-family-ops-backup) program=backup.py ;;
             ha-family-ops-handoff) program=handoff.py ;;
             ha-good-morning-release) program=good-morning-guard ;;
+            ha-home-release|ha-home-rollback) program=$4 ;;
             *) exit 64 ;;
           esac
           source_json=$(sudo -n nix-private-github nix flake prefetch --json "github:edmundmiller/family-ops/$1")
           source=$(jq -er .storePath <<< "$source_json")
           [[ "$source" == /nix/store/* && "$source" != *$'\n'* ]]
-          if [[ "$program" == good-morning-guard ]]; then
+          if [[ "$program" == good-morning-guard || "$program" == ha-home-* ]]; then
             # The source pins the exact live release and reviewed bundle, and refuses
             # replay. Unrelated Family Ops commits may move main without changing either.
             sudo -n flock --nonblock /run/lock/nixos-deploy.lock \
-              bash "$source/infra/home-assistant/run-handoff.sh" "$source" "$1" "$2" "$3" good-morning-guard
+              bash "$source/infra/home-assistant/run-handoff.sh" "$source" "$1" "$2" "$3" "$program"
           elif [[ "$program" == handoff.py ]]; then
             sudo -n flock --nonblock /run/lock/nixos-deploy.lock \
               bash "$source/infra/home-assistant/run-handoff.sh" "$source" "$1" "$2" "$3"

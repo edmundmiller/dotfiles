@@ -19,9 +19,24 @@ let
     }
     ${builtins.readFile ./ha-verify.sh}
   '';
+  release = pkgs.writeShellScript "ha-release" ''
+    export PATH=${
+      lib.makeBinPath [
+        pkgs.coreutils
+        pkgs.jq
+        pkgs.nodejs
+        pkgs.util-linux
+      ]
+    }
+    verifier=${verify}
+    ${builtins.readFile ./ha-release.sh}
+  '';
   haCommand = pkgs.writeShellScript "ha-command" ''
-    [[ ''${SSH_ORIGINAL_COMMAND:-} == ha-verify ]] || exit 64
-    exec /run/wrappers/bin/sudo -n ${verify} </dev/null
+    case ''${SSH_ORIGINAL_COMMAND:-} in
+      ha-verify) exec /run/wrappers/bin/sudo -n ${verify} </dev/null ;;
+      ha-release|ha-rollback) exec /run/wrappers/bin/sudo -n ${release} "$SSH_ORIGINAL_COMMAND" ;;
+      *) exit 64 ;;
+    esac
   '';
 in
 {

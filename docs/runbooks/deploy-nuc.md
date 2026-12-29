@@ -298,8 +298,14 @@ deployment authority, so this is privileged host access despite the non-root
 SSH login. Existing member, server, and Amp network access remains unchanged.
 
 `ha-home-custody` reaches `nuc-home` from `nuc` over the LAN. The installed
-host key is pinned. The `nucHaKey` entry accepts only `ha-verify` from
-`192.168.1.222`, without a shell, forwarding or caller-supplied script.
+host key is pinned. The `nucHaKey` entry accepts only `ha-verify`, `ha-release`
+and `ha-rollback` from `192.168.1.222`, without a shell or forwarding.
+`ha-home-release` and `ha-home-rollback` require fresh Family Ops admission.
+The installed `hosts/nuc-home/ha-release.sh` pins the Alchemy engine and the
+two Christmas lighting releases. Rollback reads the retained previous files.
+Run `ha-home-custody` before rollback. If a pending receipt blocks it, inspect
+the activation outcome before recovery. Never clear a receipt to force replay.
+
 To revoke it, remove the `nucHaKey` authorized-keys entry in
 `hosts/nuc-home/default.nix` and switch `nuc-home` from the owner Mac.
 Confirm `ha-home-custody` now fails at public-key authentication. Leave the
