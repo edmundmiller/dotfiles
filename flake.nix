@@ -1924,6 +1924,7 @@
 
               nuc-tailscale-ssh = import ./hosts/nuc/_tests/tailscale-ssh.nix {
                 nixosConfig = self.nixosConfigurations.nuc;
+                homeConfig = self.nixosConfigurations.nuc-home.config;
                 inherit pkgs;
               };
 

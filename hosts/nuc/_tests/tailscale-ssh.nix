@@ -1,4 +1,8 @@
-{ nixosConfig, pkgs }:
+{
+  nixosConfig,
+  homeConfig,
+  pkgs,
+}:
 let
   cfg = nixosConfig.config;
   serveUnit = cfg.systemd.services.tailscale-serve.serviceConfig;
@@ -27,6 +31,21 @@ let
       msg = "Speedtest Tracker must generate links for its HTTPS service hostname.";
     }
   ]
+  ++ pkgs.lib.mapAttrsToList (
+    name: _:
+    let
+      href = cfg.modules.services.${name}.registry.homepage.href;
+      args = pkgs.lib.splitString " " homeConfig.systemd.services."tailscale-${name}".script;
+    in
+    {
+      test =
+        pkgs.lib.removeSuffix "/" href == "https://${name}.cinnamon-rooster.ts.net"
+        && builtins.hasAttr name targets
+        && builtins.elem "--service=svc:${name}" args
+        && builtins.elem "--https=443" args;
+      msg = "${name} must keep the same HTTPS service name in Homepage and on both sides of the handoff.";
+    }
+  ) (import ../_lib/household-apps.nix)
   ++
     map
       (
