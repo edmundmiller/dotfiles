@@ -3,8 +3,8 @@
 # only allowed transition. No source, arguments or paths are evaluated as code.
 set -euo pipefail
 umask 077
-before=399a1710149b735ce7c93cbc7d2d15e6738a47380ccdecea7d8714d30ab7c128
-after=0cf59f9cef8684887a55d3def7cadfb8b437cd160e22ad37aafe3e6c55b6c235
+before=0cf59f9cef8684887a55d3def7cadfb8b437cd160e22ad37aafe3e6c55b6c235
+after=ec14fb769176385cbeb37daa7637d68719bb73b267f5a039543b6941fedea611
 engine=42e3868cccaea43a15f78ee09005e5395094b4cf2c002cd1cfd2f6c3ceb41c91
 case $1 in
   ha-release) export HA_FROM=$before HA_TO=$after ;;
