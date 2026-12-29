@@ -4,8 +4,8 @@ set -euo pipefail
 # Blood Hex beta: Anomaly's rewrite of Hex in Blood. Rust Hex stays installed
 # as the rollback; see README.md#dictation. Bump all three values together from
 # https://anoma.ly/release/hex/desktop/beta.json (.release.targets["linux-x64-tar"]).
-version=4.0.0-beta.12
-digest=4babfd405e35ddc62e50f8f091c253243a2037060e0b6f6d60530a9acadf3196
+version=4.0.0-beta.19
+digest=af303e0a81133d93721ea286ddbb4f08b4c04d2c44b6fab23bba30490c15b52d
 url="https://anoma.ly/release/hex/files/$digest/Hex-linux-x64.tar.gz"
 
 export HOME="$2"
