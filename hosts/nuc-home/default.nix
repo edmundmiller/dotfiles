@@ -6,8 +6,28 @@
 }:
 let
   lan = builtins.fromJSON (builtins.readFile ../home-network.json);
+  verify = pkgs.writeShellScript "ha-verify" ''
+    export PATH=${
+      lib.makeBinPath [
+        pkgs.coreutils
+        pkgs.diffutils
+        pkgs.inetutils
+        pkgs.jq
+        pkgs.systemd
+        pkgs.util-linux
+      ]
+    }
+    ${builtins.readFile ./ha-verify.sh}
+  '';
+  haCommand = pkgs.writeShellScript "ha-command" ''
+    [[ ''${SSH_ORIGINAL_COMMAND:-} == ha-verify ]] || exit 64
+    exec /run/wrappers/bin/sudo -n ${verify} </dev/null
+  '';
 in
 {
+  users.users.emiller.openssh.authorizedKeys.keys = [
+    ((import ../../config/ssh/authorized-keys.nix).nucHaKey haCommand)
+  ];
   imports = [
     ./household.nix
     ./household-apps.nix

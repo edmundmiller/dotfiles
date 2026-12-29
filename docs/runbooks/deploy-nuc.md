@@ -297,6 +297,14 @@ No Tailscale secret or SSH private key is stored in GitHub. `emiller` has sudo
 deployment authority, so this is privileged host access despite the non-root
 SSH login. Existing member, server, and Amp network access remains unchanged.
 
+`ha-home-custody` reaches `nuc-home` from `nuc` over the LAN. The installed
+host key is pinned. The `nucHaKey` entry accepts only `ha-verify` from
+`192.168.1.222`, without a shell, forwarding or caller-supplied script.
+To revoke it, remove the `nucHaKey` authorized-keys entry in
+`hosts/nuc-home/default.nix` and switch `nuc-home` from the owner Mac.
+Confirm `ha-home-custody` now fails at public-key authentication. Leave the
+owner keys and the independent `nuc-compute` grant intact.
+
 The workflow calls `hey nuc revision <SHA>`. That command checks the remote
 hostname, requests a pinned GitHub flake build through `nix-private-github`,
 then verifies both deployed repository revisions, SSH/Tailscale service state,
