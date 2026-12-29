@@ -133,8 +133,9 @@ select_target() {
 dispatch() {
   local main states deploys run names payload tags
   if [[ ${NUC_ROLLOUT:-} != continuous ]]; then jq -n '{state:"rollout_disabled"}'; return; fi
-  main=$(github git/ref/heads/main | jq -er .object.sha)
-  [[ $main =~ $sha_pattern ]] || die 'Live main must be an exact SHA'
+  # A push can move main beyond this checkout. Deployment rechecks live ancestry.
+  main=$(git rev-parse --verify 'HEAD^{commit}')
+  [[ $main =~ $sha_pattern ]] || die 'Checked-out main must be an exact SHA'
   states=$(ci_states)
   # Key the sweep by the green revision, so a pending tip still gets its
   # own evaluation when it passes. The wake workflow checks out main.

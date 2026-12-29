@@ -315,6 +315,10 @@ update --arg main "$pending" '.main = $main'
 run dispatch; assert_json '.state == "waiting_for_sweep"'
 ci "$pending" failure
 run dispatch; assert_json '.state == "waiting_for_sweep"'
+# A push after checkout can put GitHub's green tip outside the local history.
+new_tip=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ci "$new_tip" success
+update --arg main "$new_tip" '.main = $main'
 run dispatch --sweep; assert_json --arg main "$main" '.state == "rollout_requested" and .main == $main'
 jq -e --arg main "$main" '.dispatches == [{ref:"main",inputs:{expected_sha:$main,operation:"rollout"}}]' "$ROLLOUT_FIXTURE" >/dev/null
 revision="dotfiles=$active;agents-workspace=$agents"
