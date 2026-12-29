@@ -11,6 +11,10 @@ in
     owner
     home
   ];
+  "speedtest-tracker-env.age".publicKeys = [
+    owner
+    home
+  ];
   "nuc-r2-env.age".publicKeys = [
     owner
     home

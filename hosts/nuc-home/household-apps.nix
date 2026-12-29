@@ -6,7 +6,24 @@
   ...
 }:
 let
-  apps = import ../nuc/_lib/household-apps.nix;
+  containers = productionConfig.virtualisation.oci-containers.containers;
+  apps = (import ../nuc/_lib/household-apps.nix) // {
+    speedtest-tracker = {
+      unit = "podman-speedtest-tracker";
+      port = productionConfig.modules.services.speedtest-tracker.port;
+      database = "database.sqlite";
+      probe = "/admin/login";
+    };
+    music-assistant = {
+      unit = "podman-music-assistant";
+      port = productionConfig.modules.services.music-assistant.port;
+      database = "library.db";
+      requiredFiles = [
+        "auth.db"
+        "settings.json"
+      ];
+    };
+  };
   lan = builtins.fromJSON (builtins.readFile ../home-network.json);
   live = name: "/var/lib/nuc-cutover/${name}-live";
   backup = name: {
@@ -36,7 +53,26 @@ in
       owner = "lubelogger";
     };
     nuc-r2-env.file = ./secrets/nuc-r2-env.age;
+    speedtest-tracker-env.file = ./secrets/speedtest-tracker-env.age;
   };
+  virtualisation.podman.enable = true;
+  virtualisation.oci-containers = {
+    backend = "podman";
+    # Use only the locally imported production images during the handoff.
+    containers.speedtest-tracker = {
+      inherit (containers.speedtest-tracker) environment volumes;
+      image = "18be259c35fba2d2d0aa2ec91748a59e442378151588bc4bf6fbb72c42e1cafe";
+      pull = "never";
+      ports = [ "127.0.0.1:${toString apps.speedtest-tracker.port}:80" ];
+      environmentFiles = [ config.age.secrets.speedtest-tracker-env.path ];
+    };
+    containers.music-assistant = {
+      inherit (containers.music-assistant) volumes extraOptions;
+      image = "2f3ea555b34c011bee48c90ef5ee44e2a032a70db318fe212b888a62e7d34f04";
+      pull = "never";
+    };
+  };
+  networking.firewall.interfaces.eno1.allowedTCPPorts = [ 8097 ];
   services.audiobookshelf = {
     enable = true;
     host = "127.0.0.1";
@@ -90,6 +126,12 @@ in
     };
     audiobookshelf-state = backup "audiobookshelf-state";
     homebox-state = backup "homebox-state";
+    music-assistant-state = backup "music-assistant-state";
+    speedtest-tracker-state = {
+      environmentFile = config.age.secrets.nuc-r2-env.path;
+      paths = [ "/var/lib/speedtest-tracker" ];
+      timerConfig.OnCalendar = "*-*-* 00:40:00";
+    };
   };
 
   # Only the original NUC may proxy legacy clients to these loopback backends.
@@ -111,19 +153,21 @@ in
   ) apps;
   systemd.services = lib.mkMerge (
     lib.mapAttrsToList (name: app: {
-      ${name}.unitConfig = {
+      ${app.unit or name}.unitConfig = {
         ConditionPathExists = live name;
-        ConditionFileNotEmpty = "/var/lib/${name}/${app.database}";
+        ConditionFileNotEmpty = map (file: "/var/lib/${name}/${file}") (
+          [ app.database ] ++ (app.requiredFiles or [ ])
+        );
       };
       "${name}-legacy".serviceConfig = {
         DynamicUser = true;
         ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd 127.0.0.1:${toString app.port}";
       };
       "tailscale-${name}" = {
-        wantedBy = [ "${name}.service" ];
-        partOf = [ "${name}.service" ];
+        wantedBy = [ "${app.unit or name}.service" ];
+        partOf = [ "${app.unit or name}.service" ];
         after = [
-          "${name}.service"
+          "${app.unit or name}.service"
           "tailscaled.service"
         ];
         unitConfig.ConditionPathExists = live name;
@@ -135,7 +179,7 @@ in
           ExecStop = "${pkgs.tailscale}/bin/tailscale serve clear svc:${name}";
         };
         script = ''
-          ${pkgs.curl}/bin/curl -fsS --retry 20 --retry-connrefused --retry-delay 2 --max-time 5 -o /dev/null http://127.0.0.1:${toString app.port}/
+          ${pkgs.curl}/bin/curl -fsS --retry 20 --retry-connrefused --retry-delay 2 --max-time 5 -o /dev/null http://127.0.0.1:${toString app.port}${app.probe or "/"}
           exec ${pkgs.tailscale}/bin/tailscale serve --bg --service=svc:${name} --https=443 http://127.0.0.1:${toString app.port}
         '';
       };
@@ -143,6 +187,8 @@ in
     ++ [
       {
         homebox.serviceConfig.EnvironmentFile = config.age.secrets.homebox-env.path;
+        restic-backups-music-assistant-state.unitConfig.ConditionPathExists = live "music-assistant";
+        restic-backups-speedtest-tracker-state.unitConfig.ConditionPathExists = live "speedtest-tracker";
         restic-backups-home-controllers.unitConfig.ConditionPathExists = [
           (live "matter")
           (live "homebridge")
