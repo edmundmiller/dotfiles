@@ -6,7 +6,45 @@ import socket
 import subprocess
 import time
 from datetime import datetime
+from itertools import pairwise
 from pathlib import Path
+
+
+def summarize_temperatures(disks, cutoff, now):
+    mirrors = []
+    for disk in disks:
+        samples = [(t, c) for t, c in disk.pop("temperature_samples", []) if t >= cutoff]
+        if not samples:
+            disk["thermal"] = None
+            continue
+        peaks = {}
+        for stamp, temp in samples:
+            hour = time.strftime("%Y-%m-%dT%H:00Z", time.gmtime(stamp))
+            peaks[hour] = max(temp, peaks.get(hour, temp))
+        # Split an interval equally between its endpoints. Never bridge a missed poll.
+        max_gap = 4500 if disk.get("rotational") else 1500
+        covered = hot = high = 0
+        for (start, a), (end, b) in pairwise(samples):
+            elapsed = end - start
+            if 0 < elapsed <= max_gap:
+                covered += elapsed
+                hot += elapsed * ((a >= 50) + (b >= 50)) / 2
+                high += elapsed * ((a >= 55) + (b >= 55)) / 2
+        disk["thermal"] = dict(
+            peak_c=max(peaks.values()),
+            hourly_peaks_c=peaks,
+            samples=len(samples),
+            observed_hours=round(covered / 3600, 2),
+            hours_at_least_50c=round(hot / 3600, 2) if covered else None,
+            hours_at_least_55c=round(high / 3600, 2) if covered else None,
+        )
+        if disk["role"] == "bulk mirror" and now - samples[-1][0] <= max_gap:
+            mirrors.append((disk, *samples[-1]))
+    if len(mirrors) == 2:
+        (left, t1, a), (right, t2, b) = mirrors
+        if left.get("model") and left["model"] == right.get("model") and abs(t1 - t2) <= 300:
+            left["thermal"]["mirror_delta_c"] = a - b
+            right["thermal"]["mirror_delta_c"] = b - a
 
 
 def main():
@@ -18,6 +56,7 @@ def main():
     parser.add_argument("target", nargs="?", help="host name or 'explain'")
     parser.add_argument("serial", nargs="?", help="disk serial for explain")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--thermal", action="store_true", help="show sampled peaks and hot hours (up to 7d)")
     parser.add_argument("--unhealthy", action="store_true", help="include advisories and monitoring gaps")
     parser.add_argument("--since", "--history", metavar="Nd", help="show available daily samples, 1d to 30d")
     args = parser.parse_args()
@@ -59,11 +98,16 @@ def main():
     for host, evidence in report["hosts"].items():
         if args.target and not args.serial and args.target != host:
             continue
+        summarize_temperatures(evidence["disks"], max(cutoff or 0, now - 7 * 86400), now)
         disks = []
         for disk in evidence["disks"]:
             if args.serial and disk["serial"] != args.serial:
                 continue
-            if args.unhealthy and not (disk["issues"] or disk.get("advisory") or evidence["issues"]):
+            if disk.get("rotational") and (disk.get("temp") or 0) >= 55:
+                disk["cooling_advisory"] = "HDD at or above 55°C: check airflow"
+            if args.unhealthy and not (
+                disk["issues"] or disk.get("advisory") or disk.get("cooling_advisory") or evidence["issues"]
+            ):
                 continue
             if cutoff and "history" in disk:
                 disk["history"] = [
@@ -85,7 +129,10 @@ def main():
     else:
         for host, evidence in selected.items():
             print(host, *evidence["issues"], sep=": ")
-            if cutoff:
+            if host == "unas":
+                fans = evidence.get("fan_rpm") or {}
+                print("  fan RPM:", "  ".join(f"{name}={rpm}" for name, rpm in fans.items()) or "unavailable")
+            if cutoff and not args.thermal:
                 logs = evidence.get("log_history")
                 if not logs:
                     print("  journal history unavailable")
@@ -96,9 +143,26 @@ def main():
                         f"smartd warning entries: {row['smartd_warnings']}" + (" (partial)" if row["partial"] else "")
                     )
             for disk in evidence["disks"]:
-                state = "; ".join(disk["issues"]) or disk.get("advisory", "OK")
+                notices = [*disk["issues"], disk.get("advisory"), disk.get("cooling_advisory")]
+                state = "; ".join(filter(None, notices)) or "OK"
                 print(f"  {disk['serial']:<18} {disk['role']:<15} {disk.get('temp', '?')}°C  {state}")
-                if cutoff:
+                if args.thermal:
+                    stats = disk["thermal"]
+                    if not stats:
+                        print("    thermal history unavailable")
+                        continue
+                    detail = f"peak {stats['peak_c']}°C · {stats['samples']} samples"
+                    if stats["observed_hours"]:
+                        detail += (
+                            f" · ~{stats['hours_at_least_50c']}h ≥50°C · ~{stats['hours_at_least_55c']}h ≥55°C"
+                            f" over {stats['observed_hours']}h observed"
+                        )
+                    else:
+                        detail += " · duration unknown"
+                    if "mirror_delta_c" in stats:
+                        detail += f" · {stats['mirror_delta_c']:+d}°C vs mirror"
+                    print("   ", detail)
+                elif cutoff:
                     for row in disk.get("history", []):
                         print("   ", json.dumps(row))
     return 0 if report["healthy"] else 1

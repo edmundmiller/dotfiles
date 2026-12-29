@@ -22,6 +22,9 @@
     ./users.nix
   ];
 
+  # Expose the H470-I's NCT6798 tachometers. Firmware still controls fan speed.
+  boot.kernelModules = [ "nct6775" ];
+
   # Keep Rex state in /var/lib/rex and run terminals as the NAS user.
   services.rex = {
     enable = true;

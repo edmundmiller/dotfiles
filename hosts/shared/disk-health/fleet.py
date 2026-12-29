@@ -1,6 +1,7 @@
 """Join Scrutiny's latest successful sample with local, independently timed evidence."""
 
 import json
+import os
 import sys
 import time
 from datetime import datetime
@@ -25,6 +26,7 @@ def assess(disk, entry, history, now):
     issues = disk["issues"]
     disk.update(
         model=device["model_name"],
+        rotational=bool(device["rotational_speed"]),
         scrutiny_uuid=device["scrutiny_uuid"],
         smart_passed=not status & 1,
         scrutiny_failed=bool(status & 2),
@@ -134,5 +136,46 @@ def fleet(inventory, directory, now):
     return report
 
 
+def record_temperatures(report, path):
+    # Scrutiny's weekly API averages each hour. Retain the original readings instead.
+    now = report["timestamp"]
+    try:
+        previous = json.loads(path.read_text())
+    except (OSError, ValueError):
+        previous = {}
+    current = {}
+    for host in report["hosts"].values():
+        for disk in host["disks"]:
+            samples = disk["temperature_samples"] = []
+            key = disk["serial"]
+            saved = previous.get(key) if isinstance(previous, dict) else None
+            if isinstance(saved, list):
+                for pair in saved:
+                    if (
+                        isinstance(pair, list)
+                        and len(pair) == 2
+                        and all(isinstance(v, int) for v in pair)
+                        and now - 7 * 86400 <= pair[0] <= now
+                    ):
+                        samples.append(pair)
+            current[key] = samples
+            if not isinstance(disk.get("temp"), int) or not disk.get("collector_date"):
+                continue
+            try:
+                stamp = int(datetime.fromisoformat(disk["collector_date"]).timestamp())
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if now - 7 * 86400 <= stamp <= now and (not samples or stamp > samples[-1][0]):
+                samples.append([stamp, disk["temp"]])
+    try:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(current))
+        tmp.replace(path)
+    except OSError:
+        print("Could not persist disk temperature history", file=sys.stderr)
+
+
 if __name__ == "__main__":
-    print(json.dumps(fleet(json.loads(Path(sys.argv[1]).read_text()), Path(sys.argv[2]), int(time.time()))))
+    report = fleet(json.loads(Path(sys.argv[1]).read_text()), Path(sys.argv[2]), int(time.time()))
+    record_temperatures(report, Path(os.environ["STATE_DIRECTORY"]) / "temperatures.json")
+    print(json.dumps(report))

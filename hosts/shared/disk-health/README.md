@@ -8,6 +8,24 @@ host's filesystem, backup job and SMART evidence. Exit codes: 0 for no actionabl
 issues (including advisories), 1 for issues, 2 for unavailable or stale reports
 and usage errors.
 
+## Check cooling
+
+`hey disks unas --thermal` shows fan RPM, peak temperatures and estimated hours
+at or above 50°C and 55°C. Add `--since 1d` to narrow the default seven days.
+JSON and `explain` include hourly sampled maxima keyed by UTC hour. Jev receives
+the summary, not the hourly series. HDD readings of 55°C or more appear in
+`--unhealthy` as airflow advisories without changing alerts or exit codes.
+
+The NUC retains distinct SMART samples in `/var/lib/disk-fleet/temperatures.json`
+starting at activation. No extra disk reads are requested. Each reading accounts
+for half the interval to its neighbor. Gaps over 75 minutes for HDDs or 25 for
+SSDs don't count. One reading has no duration. Mirror deltas compare fresh
+same-model bulk drives sampled within five minutes; positive means warmer.
+
+UNAS reads the NCT6798 tachometers through `nct6775`. Firmware controls speed.
+Channel numbers don't identify physical fans. Zero can mean an unused header;
+missing telemetry is distinct from a stopped fan.
+
 ## Ask Jev what to investigate
 
 Use the `review_disks` Amp tool on the NUC, or `hey disks --jev unas --since 7d --json`

@@ -7,6 +7,7 @@ import socket
 import subprocess
 import time
 from contextlib import contextmanager
+from pathlib import Path
 
 
 DISK_ERROR = re.compile(
@@ -138,6 +139,16 @@ def collect_evidence():
         serials=[],
     )
     report["heartbeat_configured"] = os.path.isfile("/run/agenix/disk-health-ping-url")
+    if host == "unas":
+        report["fan_rpm"] = None
+        with probe([], "fan telemetry"):
+            for chip in Path("/sys/class/hwmon").glob("hwmon*"):
+                if (chip / "name").read_text().strip() == "nct6798":
+                    report["fan_rpm"] = {
+                        path.name.removesuffix("_input"): int(path.read_text())
+                        for path in sorted(chip.glob("fan[0-9]*_input"))
+                    } or None
+                    break
     with probe(issues, "disk serials"):
         disks = json.loads(command("lsblk", "-Jdn", "-o", "TYPE,SERIAL"))["blockdevices"]
         report["serials"] = sorted(

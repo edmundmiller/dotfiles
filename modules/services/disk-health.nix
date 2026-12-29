@@ -146,6 +146,7 @@ in
           ProtectSystem = "strict";
           ProtectHome = true;
           NoNewPrivileges = true;
+          StateDirectory = "disk-fleet";
           RuntimeDirectory = "disk-fleet";
           RuntimeDirectoryPreserve = "yes";
           TimeoutStartSec = "2min";
