@@ -9,6 +9,26 @@ let
   targets = builtins.mapAttrs (
     _: service: service.endpoints."tcp:443"
   ) cfg.services.tailscale.serve.services;
+  cards = pkgs.lib.mergeAttrsList (
+    pkgs.lib.flatten (map builtins.attrValues cfg.services.homepage-dashboard.services)
+  );
+  serviceCards = {
+    AgentsView = "agentsview";
+    Audiobookshelf = "audiobookshelf";
+    Gatus = "gatus";
+    "Home Assistant" = "homeassistant";
+    Homebox = "homebox";
+    Homebridge = "homebridge";
+    Jellyfin = "jellyfin";
+    LubeLogger = "lubelogger";
+    "Mill Docs Agents" = "mill-docs-agents";
+    "Music Assistant" = "music-assistant";
+    "Open Wearables" = "open-wearables";
+    Prowlarr = "prowlarr";
+    Radarr = "radarr";
+    Sonarr = "sonarr";
+    "Speedtest Tracker" = "speedtest-tracker";
+  };
   flags = cfg.services.tailscale.extraSetFlags;
   count = flag: builtins.length (builtins.filter (candidate: candidate == flag) flags);
   assertions = [
@@ -31,19 +51,25 @@ let
       msg = "Speedtest Tracker must generate links for its HTTPS service hostname.";
     }
   ]
+  ++ pkgs.lib.mapAttrsToList (card: name: {
+    test =
+      builtins.hasAttr name targets
+      &&
+        pkgs.lib.removeSuffix "/" (cards.${card}.href or "") == "https://${name}.cinnamon-rooster.ts.net"
+        + pkgs.lib.optionalString (name == "open-wearables") "/docs";
+    msg = "Homepage must link ${card} to its HTTPS service svc:${name}.";
+  }) serviceCards
   ++ pkgs.lib.mapAttrsToList (
     name: _:
     let
-      href = cfg.modules.services.${name}.registry.homepage.href;
       args = pkgs.lib.splitString " " homeConfig.systemd.services."tailscale-${name}".script;
     in
     {
       test =
-        pkgs.lib.removeSuffix "/" href == "https://${name}.cinnamon-rooster.ts.net"
-        && builtins.hasAttr name targets
+        builtins.hasAttr name targets
         && builtins.elem "--service=svc:${name}" args
         && builtins.elem "--https=443" args;
-      msg = "${name} must keep the same HTTPS service name in Homepage and on both sides of the handoff.";
+      msg = "${name} must keep the same HTTPS service name on both sides of the handoff.";
     }
   ) (import ../_lib/household-apps.nix)
   ++
@@ -62,9 +88,6 @@ let
         {
           test =
             endpoints."tcp:443" == "http://127.0.0.1:${route.port}"
-            &&
-              cfg.modules.services.${route.name}.registry.homepage.href
-              == "https://${route.name}.cinnamon-rooster.ts.net"
             && (
               arr
               ->
@@ -72,7 +95,7 @@ let
                 && app.settings.auth.method == "External"
                 && !app.openFirewall
             );
-          msg = "${route.name} must use its private backend and reachable HTTPS URL.";
+          msg = "${route.name} must use its private backend.";
         }
       )
       [

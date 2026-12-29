@@ -277,7 +277,11 @@ in
       order = 60;
       description = "Wearable health API (Apple XML import)";
       icon = "healthchecks.svg";
-      href = "http://nuc.cinnamon-rooster.ts.net:${toString cfg.backendPort}/docs";
+      href =
+        if cfg.tailscaleService.enable then
+          "https://${cfg.tailscaleService.serviceName}.cinnamon-rooster.ts.net/docs"
+        else
+          "http://nuc.cinnamon-rooster.ts.net:${toString cfg.backendPort}/docs";
     };
   };
 

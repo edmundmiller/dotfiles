@@ -57,8 +57,14 @@ let
             svc:
             let
               entry = svc.registry.homepage;
+              url = "https://${svc.tailscaleService.serviceName}.${tailnet}";
             in
-            optional (svc.enable && entry != null && entry.group == group) entry
+            optional (svc.enable && entry != null && entry.group == group) (
+              assert lib.assertMsg (
+                !(svc.tailscaleService.enable or false) || entry.href == url || hasPrefix "${url}/" entry.href
+              ) "Homepage: ${entry.name} must use ${url} or a path under it.";
+              entry
+            )
           ) registryContributors
         )
       );

@@ -291,6 +291,12 @@ fn portable_check_rules() -> Vec<CheckRule> {
 
 fn linux_check_rules() -> Vec<CheckRule> {
     [
+        .{ name: "nuc-tailscale-ssh", paths: [
+            "modules/services/*.nix",
+            "hosts/nuc/*.nix",
+            "hosts/nuc/_tests/serve-cleanup.py",
+            "hosts/nuc-home/*.nix",
+        ] },
         .{ name: "ha-runtime-ownership", paths: [
             "modules/services/hass/*",
             "hosts/nuc/*",

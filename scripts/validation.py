@@ -289,6 +289,12 @@ PACKAGE_BUILD_CHECKS = {
 }
 
 LINUX_CHECKS = {
+    "nuc-tailscale-ssh": [
+        "modules/services/*.nix",
+        "hosts/nuc/*.nix",
+        "hosts/nuc/_tests/serve-cleanup.py",
+        "hosts/nuc-home/*.nix",
+    ],
     "ha-runtime-ownership": [
         "modules/services/hass/*",
         "hosts/nuc/*",
