@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+lib=/usr/local/lib/meshify-gaming
+cmp -s image "$lib/image" || { echo 'Steam image changed. Run ./install-host.' >&2; exit 1; }
+systemctl is-active --quiet meshify-gaming.path
+if systemctl is-active --quiet meshify-gaming.service; then
+  echo 'A gaming session is already running.' >&2
+  exit 1
+fi
+if ! cmp -s session "$lib/session"; then
+  echo 'Updating the installed session launcher. No package or Docker changes.'
+  sudo install -m755 session "$lib/session"
+  cmp session "$lib/session"
+fi
+cd /run/meshify-deck
+exec 9>sign-in.lock
+flock -n 9 || exit 1
+since=$(date --iso-8601=seconds)
+trap 'rm -f setup' EXIT
+touch setup start
+echo 'Waiting for the private desktop. Sign in, enable Remote Play, exit Steam, then close the viewer.'
+for _ in {1..300}; do
+  if [[ -S /run/meshify-gaming/login && -e /run/meshify-gaming/login-ready ]]; then
+    vncviewer -SendClipboard=0 -AcceptClipboard=0 /run/meshify-gaming/login
+    exit 0
+  fi
+  if [[ ! -e start ]] && ! systemctl is-active --quiet meshify-gaming.service; then break; fi
+  sleep 2
+done
+journalctl -b -u meshify-gaming.service --since "$since" --no-pager -n 20 >&2
+exit 1

@@ -4,7 +4,11 @@ Run `./prepare`, `./pair wifi` (or `dock`), then `./install-host` from a
 Meshify desktop terminal. The last step needs sudo. Sign in to Steam in the
 local viewer, enable Remote Play, check Storage for `/mnt/games/GameLibrary/Steam`,
 then exit Steam and close the viewer. The viewer uses a private Unix socket.
-Re-running the installer opens the viewer again without replacing game data.
+After installation use `./sign-in` to reopen the desktop. It needs sudo only
+when the installed launcher differs. It requests a session through the path
+unit and prints the current attempt's journal on failure. Closing the viewer
+ends setup without relying on a cached sudo password. Only the local user
+can request sign-in mode; the Deck key still accepts only `start`.
 
 From Game Mode launch **Wake Meshify**, wait for it to exit, then select
 **meshify-gaming** on PoE2. The shortcut sends a LAN magic packet directly

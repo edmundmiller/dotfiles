@@ -5,7 +5,7 @@ run=/run/$name
 rm -f /run/meshify-deck/start
 arping -D -q -c 3 -I enp5s0 192.168.1.59 || { echo 'Address check failed for .59'; exit 1; }
 ui=none
-if [[ -e /run/meshify-setup ]]; then ui=vnc; fi
+if [[ -e /run/meshify-deck/setup ]]; then ui=vnc; fi
 mkdir -m755 /dev/meshify-gaming
 trap '
   if [[ -n ${id:-} ]]; then docker stop -t 60 "$id" >/dev/null || echo "Check container state"; fi
@@ -16,17 +16,31 @@ trap 'exit 0' TERM INT
 
 # Start no services until the macvlan has its own firewall. Host UFW does
 # not cover this interface. Keep the control password out of Docker inspect.
+# This LAN peer cannot reach Docker's host-only resolver on 172.17.0.1.
 id=$(docker run -d --rm --name "$name" --hostname "$name" --network "$name" --ip 192.168.1.59 \
+  --dns 192.168.1.254 --dns-search . \
   --device nvidia.com/gpu=all --device /dev/fuse --device /dev/uinput --shm-size 2g \
   --cap-drop MKNOD --device-cgroup-rule 'c 13:* rw' -v /dev/meshify-gaming:/dev/input:ro \
   --cap-add SYS_NICE --memory=18g --memory-swap=20g \
   -v /var/lib/meshify-gaming/home:/home/default -v /var/lib/meshify-gaming/games:/mnt/games \
-  -e PUID=1000 -e PGID=1000 -e UMASK=077 -e TZ=America/Chicago -e 'USER_LOCALES=en_US.UTF-8 UTF-8' \
+  -e PUID=1000 -e PGID=1000 -e UMASK=022 -e TZ=America/Chicago -e 'USER_LOCALES=en_US.UTF-8 UTF-8' \
   -e DISPLAY=:55 -e DISPLAY_SIZEW=1920 -e DISPLAY_SIZEH=1080 -e DISPLAY_REFRESH=60 -e DISPLAY_VIDEO_PORT= \
   -e NVIDIA_PATCH_VERSION= -e ENABLE_SUNSHINE=false -e ENABLE_EVDEV_INPUTS=false -e ENABLE_STEAM=true \
   -e STEAM_ARGS= -e WEB_UI_MODE="$ui" -e PORT_VNC=5900 -e ENABLE_VNC_AUDIO=false --entrypoint /bin/bash \
   "$(cat /usr/local/lib/meshify-gaming/image)" -ec '
     until test -e /tmp/firewall-ready; do sleep 1; done
+    # CDI already attached the GPU. The legacy selector triggers a Flatpak /proc remount.
+    unset NVIDIA_VISIBLE_DEVICES
+    # Skip the bundled Firefox and ProtonUp Flatpak downloads on every launch.
+    touch /tmp/.desktop-apps-updated
+    # Host udev owns the filtered, read-only input nodes. Relay events without
+    # the Sunshine node copier. Xorg waits for the control marker in this mode.
+    cat >/usr/bin/start-dumb-udev.sh <<"RELAY"
+#!/bin/sh -e
+mkdir -p /run/udev/data
+touch /run/udev/control
+exec dumb-udev --relay-only
+RELAY
     USER_PASSWORD=$(od -An -N32 -tx1 /dev/urandom | tr -d " \n")
     export USER_PASSWORD
     exec /entrypoint.sh')
@@ -43,6 +57,14 @@ table inet gaming {
   }
 }
 NFT
+# Preserve init progress across --rm without recording Steam or login output.
+if [[ $ui == vnc ]]; then
+  if ! docker exec "$id" timeout 20 getent ahostsv4 download.nvidia.com >/dev/null; then
+    echo 'Gaming container failed to resolve download.nvidia.com through LAN DNS.' >&2
+    exit 1
+  fi
+  docker logs -f "$id" 2>&1 | grep --line-buffered -oE '/etc/cont-init.d/[[:alnum:]_-]+\.sh: executing' &
+fi
 docker exec "$id" touch /tmp/firewall-ready
 if [[ $ui == vnc ]]; then
   "${net[@]}" socat "UNIX-LISTEN:$run/login,user=edmundmiller,mode=0600,fork" TCP4:127.0.0.1:5900 &
@@ -58,8 +80,10 @@ while [[ $(docker inspect -f '{{.State.Running}}' "$id") == true ]]; do
     rm -f "$run/ready"
   fi
   # Steam keeps control sockets and runtime helpers open between games.
-  processes=$(docker top "$id" -eo args)
-  if [[ -e /run/meshify-setup ]] || grep -Eq 'reaper SteamLaunch|SteamLaunch AppId=|PathOfExile' <<<"$processes"; then
+  processes=$(docker top "$id" -eo pid,args)
+  if [[ $ui == vnc ]]; then
+    [[ -e /run/meshify-deck/setup ]] || exit 0
+  elif grep -Eq 'reaper SteamLaunch|SteamLaunch AppId=|PathOfExile' <<<"$processes"; then
     idle=$SECONDS
   elif ((SECONDS - idle >= 900)); then
     docker exec -u default "$id" /usr/games/steam -shutdown

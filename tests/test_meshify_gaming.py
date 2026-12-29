@@ -53,6 +53,44 @@ class GamingTests(unittest.TestCase):
             test -e /run/meshify-deck/start
         """)
 
+    def test_sign_in_reports_failed_start_and_clears_setup_without_sudo(self):
+        self.sandbox("""
+            systemctl() { [[ $3 == meshify-gaming.path ]]; }
+            sudo() { touch /tmp/unexpected-sudo; return 1; }
+            sleep() {
+                test -e /run/meshify-deck/setup
+                mv /run/meshify-deck/start /tmp/requested
+            }
+            journalctl() { echo "attempt: $*"; }
+            export -f systemctl sudo sleep journalctl
+            if ./sign-in >/tmp/output 2>&1; then exit 1; fi
+            test -e /tmp/requested
+            test ! -e /run/meshify-deck/setup
+            test ! -e /tmp/unexpected-sudo
+            grep -q 'attempt: .*meshify-gaming.service --since' /tmp/output
+        """)
+
+    def test_setup_checks_lan_dns_before_releasing_entrypoint(self):
+        self.sandbox("""
+            touch /run/meshify-deck/setup
+            arping() { :; }
+            nsenter() { cat >/tmp/firewall; }
+            docker() {
+                case $1 in
+                    run) [[ " $* " == *' --dns 192.168.1.254 '* ]] || return 1; echo example;;
+                    inspect) echo 123;;
+                    exec) echo "$*" >> /tmp/exec; return 1;;
+                    stop) touch /tmp/stopped;;
+                esac
+            }
+            export -f docker nsenter arping
+            if ./session 2>/tmp/error; then exit 1; fi
+            grep -q 'failed to resolve' /tmp/error
+            grep -q 'getent ahostsv4 download.nvidia.com' /tmp/exec
+            if grep -q firewall-ready /tmp/exec; then exit 1; fi
+            test -e /tmp/stopped
+        """)
+
     def test_game_resets_idle_timeout_and_firewall_precedes_start(self):
         self.sandbox("""
             arping() { :; }
@@ -64,7 +102,11 @@ class GamingTests(unittest.TestCase):
                 case $1 in
                     run) echo example;;
                     inspect) if [[ $3 == *Pid* ]]; then echo 123; else echo true; fi;;
-                    top) if [[ -f /tmp/playing ]]; then echo PathOfExileSteam.exe; fi;;
+                    top)
+                        shift 2
+                        # Docker filters the host ps output by PID before returning rows.
+                        ps "$@" | head -1 | grep -qw PID || return 1
+                        if [[ -f /tmp/playing ]]; then echo '123 PathOfExileSteam.exe'; fi;;
                     exec) test -s /tmp/firewall;;
                     stop) test "$4" = example;;
                 esac
