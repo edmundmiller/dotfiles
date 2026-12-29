@@ -24,7 +24,11 @@ readlink() {
   else command readlink "$@"; fi
 }
 systemctl() {
-  if [[ $1 == --failed ]]; then
+  if [[ $* == 'show home-assistant.service -p ActiveState --value' ]]; then
+    echo "${LOCAL_HA_STATE:-active}"
+  elif [[ $* == 'show home-assistant.service -p DropInPaths --value' ]]; then
+    echo "$NIXOS_DEPLOY_SYSTEMD_ROOT/etc/systemd/system.control/home-assistant.service.d/90-nuc-handoff.conf"
+  elif [[ $1 == --failed ]]; then
     return 0
   elif [[ $1 == is-failed ]]; then
     [[ $HA_AFTER == inactive && -e $COMMAND_MARKER.restored && ${!#} == home-assistant.service ]]
@@ -428,6 +432,35 @@ unit 65
 control 65
 gatus 65
 EOF
+# Only published whole-host rollouts may follow the fenced handoff to nuc-home.
+runuser() {
+  [[ ${!#} == ha-verify && $* == *emiller@192.168.1.61* ]] || return 64
+  if [[ ${OWNER_FAIL:-} == before || ( ${OWNER_FAIL:-} == after && -e $COMMAND_MARKER ) ]]; then return 1; fi
+  printf 'Verified nuc-home home-assistant/household nuc-configuration release=%064d\n' 1
+}
+export -f runuser
+fixture
+export NIXOS_DEPLOY_SYSTEMD_ROOT=$FIXTURE_ROOT/systemd LOCAL_HA_STATE=inactive
+BASELINE_FAILED_UNIT=home-assistant.service
+dropins=$NIXOS_DEPLOY_SYSTEMD_ROOT/etc/systemd/system.control/home-assistant.service.d
+mkdir -p "$dropins" "$NIXOS_DEPLOY_SYSTEMD_ROOT/var/lib/nuc-cutover"
+touch "$NIXOS_DEPLOY_SYSTEMD_ROOT/var/lib/nuc-cutover/home-moved"
+invoke rejected "${published[@]}"
+printf '[Unit]\nConditionPathExists=!/var/lib/nuc-cutover/home-moved\n' >"$dropins/90-nuc-handoff.conf"
+invoke 0 "${published[@]}"
+grep -Fxq ha_continuity=verified_nuc_home_release "$tmp/output"
+invoke rejected "${approved[@]}"
+invoke rejected --nuc-deploy-ha-domains "${published[@]}"
+LOCAL_HA_STATE=active invoke rejected "${published[@]}"
+OWNER_FAIL=before invoke rejected "${published[@]}"
+OWNER_FAIL=after invoke unhealthy "${published[@]}"
+FAKE_ACTIVATION_PLAN='would restart home-assistant.service' invoke rejected "${published[@]}"
+touch "$dropins/another.conf"
+invoke rejected "${published[@]}"
+rm "$dropins/another.conf"
+echo 'ConditionPathExists=' >>"$dropins/90-nuc-handoff.conf"
+invoke rejected "${published[@]}"
+unset LOCAL_HA_STATE
 unset NIXOS_DEPLOY_SYSTEMD_ROOT
 # Main moves between the lookup under the lock and the recheck after the build.
 while read -r mode moved fetch ancestor expected message; do
