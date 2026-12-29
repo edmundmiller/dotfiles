@@ -10,6 +10,22 @@ let
   ha = productionConfig.services.home-assistant;
   homeLive = "/var/lib/nuc-cutover/home-live";
   mediaLive = "/var/lib/nuc-cutover/jellyfin-live";
+  controllerProxy = service: name: port: marker: {
+    wantedBy = [ service ];
+    after = [
+      service
+      "tailscaled.service"
+    ];
+    wants = [ "tailscaled.service" ];
+    unitConfig.ConditionPathExists = marker;
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      Restart = "on-failure";
+      RestartSec = "5s";
+      ExecStart = "${pkgs.tailscale}/bin/tailscale serve --bg --service=svc:${name} --https=443 http://localhost:${toString port}";
+    };
+  };
 in
 {
   imports = [
@@ -45,6 +61,13 @@ in
 
   hardware.firmware = [ pkgs.linux-firmware ];
   hardware.bluetooth.enable = true;
+  boot.kernel.sysctl = {
+    # Thread border routers advertise the mesh prefix as a /64 on the wired LAN.
+    "net.ipv6.conf.eno1.accept_ra_rt_info_max_plen" = 64;
+    # Matter reports can be 60s apart on new flows and 600s on established ones.
+    "net.netfilter.nf_conntrack_udp_timeout" = 90;
+    "net.netfilter.nf_conntrack_udp_timeout_stream" = 660;
+  };
   services.matter-server = {
     enable = true;
     inherit (productionConfig.services.matter-server) package extraArgs;
@@ -85,22 +108,10 @@ in
       ConditionFileNotEmpty = "/var/lib/homebridge/config.json";
       ConditionDirectoryNotEmpty = "/var/lib/homebridge/persist";
     };
-    tailscale-homeassistant = {
-      wantedBy = [ "home-assistant.service" ];
-      after = [
-        "home-assistant.service"
-        "tailscaled.service"
-      ];
-      wants = [ "tailscaled.service" ];
-      unitConfig.ConditionPathExists = homeLive;
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        Restart = "on-failure";
-        RestartSec = "5s";
-        ExecStart = "${pkgs.tailscale}/bin/tailscale serve --bg --service=svc:homeassistant --https=443 http://localhost:8123";
-      };
-    };
+    tailscale-homeassistant = controllerProxy "home-assistant.service" "homeassistant" 8123 homeLive;
+    tailscale-homebridge =
+      controllerProxy "homebridge.service" "homebridge" 8581
+        "/var/lib/nuc-cutover/homebridge-live";
     home-assistant = {
       requires = [ "postgresql.service" ];
       after = [ "postgresql.service" ];
