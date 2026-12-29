@@ -480,6 +480,35 @@ class NucShippingTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1, result.stderr)
             self.assertEqual((self.root / "health-reason").read_text().strip(), "ha_down")
 
+    def test_fenced_rollout_requires_forwarder_and_runtime_monitor(self):
+        self.env.update(RUNNER_TEMP=str(self.root), ROLLOUT="true")
+        (self.root / "activate.log").write_text("ha_continuity=verified_nuc_home_release\n")
+        setup = '''
+            hostname() { echo nuc; }
+            sudo() { [[ $MARKER == present ]]; }
+            systemctl() {
+                if [[ $1 == show ]]; then echo "$LOCAL_STATE"; return; fi
+                [[ $3 != home-assistant.service && $3 != "$DOWN" ]]
+            }
+            curl() { [[ ${!#} == http://127.0.0.1:8123/manifest.json ]]; }
+            export -f hostname sudo systemctl curl
+            tailscale() {
+                if [[ $3 == *" compare "* ]]; then echo '{"passed":true,"unreachable_devices":[]}'; return; fi
+                bash -c "${3%%endpoints=*}"
+            }
+        '''
+        for marker, state, down, success in (
+            ("present", "inactive", "", True),
+            ("missing", "inactive", "", False),
+            ("present", "active", "", False),
+            ("present", "inactive", "nuc-handoff-8123.socket", False),
+            ("present", "inactive", "hass-health.timer", False),
+        ):
+            with self.subTest(marker=marker, state=state, down=down):
+                self.env.update(MARKER=marker, LOCAL_STATE=state, DOWN=down)
+                result = self.workflow_shell("Verify HA-runtime email receiver after activation", setup=setup)
+                self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+
     def test_incident_lookback_is_bounded_before_host_access(self):
         sudo = self.root / "sudo"
         sudo.write_text(f"#!{sys.executable}\n" + textwrap.dedent('''

@@ -658,11 +658,20 @@ jobs:
           remote=0
           # Read only service metadata, a credential-free allowlist and queue health.
           # Do not send synthetic production events or inspect live SQLite files.
+          # Only the published guard verifies the pinned owner across the switch.
+          ha_unit=home-assistant.service
+          if [[ ${ROLLOUT:-false} == true ]] && grep -Fxq 'ha_continuity=verified_nuc_home_release' "$RUNNER_TEMP/activate.log"; then
+            ha_unit=nuc-handoff-8123.socket
+          fi
           # shellcheck disable=SC2016
-          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net '
+          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "ha_unit=$ha_unit;"'
             set -eu
             test "$(hostname)" = nuc
-            for unit in gatus.service gatus-email.service home-assistant.service hass-health.timer; do
+            if [ "$ha_unit" = nuc-handoff-8123.socket ]; then
+              sudo -n test -f /var/lib/nuc-cutover/home-moved
+              test "$(systemctl show home-assistant.service -p ActiveState --value)" = inactive
+            fi
+            for unit in gatus.service gatus-email.service "$ha_unit" hass-health.timer; do
               systemctl is-active --quiet "$unit" || { echo "inactive: $unit"; exit 1; }
             done
             curl -fsS --max-time 5 --retry 60 --retry-all-errors --retry-delay 2 --retry-max-time 120 \
