@@ -53,6 +53,41 @@ in
     environmentFile = config.age.secrets.lubelogger-env.path;
   };
   services.restic.backups = {
+    home-controllers = {
+      environmentFile = config.age.secrets.nuc-r2-env.path;
+      paths = [
+        "/var/lib/private/matter-server"
+        "/var/lib/homebridge"
+      ];
+      extraBackupArgs = [
+        "--tag"
+        "home-controllers"
+      ];
+      timerConfig.OnCalendar = "*-*-* 00:30:00";
+    };
+    home-assistant-state = {
+      environmentFile = config.age.secrets.nuc-r2-env.path;
+      paths = [
+        "/var/lib/hass"
+        "/var/lib/family-ops-home-assistant"
+        "/var/backup/hass/recorder.dump"
+      ];
+      exclude = [ "/var/lib/hass/home-assistant.log*" ];
+      extraBackupArgs = [
+        "--tag"
+        "home-assistant-state"
+      ];
+      timerConfig.OnCalendar = "*-*-* 00:20:00";
+      backupPrepareCommand = ''
+        set -eu
+        umask 077
+        ${pkgs.coreutils}/bin/install -d -m 0700 /var/backup/hass
+        dump=$(${pkgs.coreutils}/bin/mktemp /var/backup/hass/recorder.dump.XXXXXX)
+        trap '${pkgs.coreutils}/bin/rm -f "$dump"' EXIT
+        ${pkgs.util-linux}/bin/runuser -u postgres -- ${config.services.postgresql.package}/bin/pg_dump -Fc hass > "$dump"
+        ${pkgs.coreutils}/bin/mv "$dump" /var/backup/hass/recorder.dump
+      '';
+    };
     audiobookshelf-state = backup "audiobookshelf-state";
     homebox-state = backup "homebox-state";
   };
@@ -108,6 +143,11 @@ in
     ++ [
       {
         homebox.serviceConfig.EnvironmentFile = config.age.secrets.homebox-env.path;
+        restic-backups-home-controllers.unitConfig.ConditionPathExists = [
+          (live "matter")
+          (live "homebridge")
+        ];
+        restic-backups-home-assistant-state.unitConfig.ConditionPathExists = live "home";
         restic-backups-audiobookshelf-state.unitConfig.ConditionPathExists = live "audiobookshelf";
         restic-backups-homebox-state.unitConfig.ConditionPathExists = live "homebox";
       }

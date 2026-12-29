@@ -3,6 +3,7 @@
   lib,
   pkgs,
   productionConfig,
+  productionPackages,
   ...
 }:
 let
@@ -42,6 +43,17 @@ in
   };
   services.jellyfin.enable = true;
 
+  hardware.firmware = [ pkgs.linux-firmware ];
+  hardware.bluetooth.enable = true;
+  services.matter-server = {
+    enable = true;
+    inherit (productionConfig.services.matter-server) package extraArgs;
+  };
+  services.homebridge = {
+    enable = true;
+    inherit (productionConfig.modules.services.hass.homebridge) settings uiSettings openFirewall;
+  };
+
   networking.firewall.allowedTCPPorts = [
     8123
     21063
@@ -61,6 +73,34 @@ in
     config.age.secrets.hass-secrets.path;
 
   systemd.services = {
+    matter-server = {
+      path = [ productionPackages.my.chip-ota-provider-app ];
+      unitConfig = {
+        ConditionPathExists = "/var/lib/nuc-cutover/matter-live";
+        ConditionFileNotEmpty = "/var/lib/private/matter-server/chip.json";
+      };
+    };
+    homebridge.unitConfig = {
+      ConditionPathExists = "/var/lib/nuc-cutover/homebridge-live";
+      ConditionFileNotEmpty = "/var/lib/homebridge/config.json";
+      ConditionDirectoryNotEmpty = "/var/lib/homebridge/persist";
+    };
+    tailscale-homeassistant = {
+      wantedBy = [ "home-assistant.service" ];
+      after = [
+        "home-assistant.service"
+        "tailscaled.service"
+      ];
+      wants = [ "tailscaled.service" ];
+      unitConfig.ConditionPathExists = homeLive;
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        Restart = "on-failure";
+        RestartSec = "5s";
+        ExecStart = "${pkgs.tailscale}/bin/tailscale serve --bg --service=svc:homeassistant --https=443 http://localhost:8123";
+      };
+    };
     home-assistant = {
       requires = [ "postgresql.service" ];
       after = [ "postgresql.service" ];
