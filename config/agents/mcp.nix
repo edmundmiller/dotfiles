@@ -60,6 +60,10 @@
     url = lib.mkDefault "https://mcp.openrouter.ai/mcp";
     excludeAgents = lib.mkDefault [ "amp" ];
   };
+  snipd = {
+    url = lib.mkDefault "https://mcp.snipd.com/mcp";
+    excludeAgents = lib.mkDefault [ "amp" ];
+  };
   # Rex SDK tools for Claude's Code Mode (tools.mcp__rex__rex_search); Pi loads them natively.
   rex = {
     transport = lib.mkDefault "stdio";

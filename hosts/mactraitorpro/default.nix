@@ -170,6 +170,7 @@ in
             github.enable = true;
             notion.enable = true;
             openrouter.enable = true;
+            snipd.enable = true;
             things = {
               enable = true;
               transport = "stdio";

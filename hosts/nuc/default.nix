@@ -700,6 +700,7 @@ in
         servers = {
           github.enable = true;
           notion.enable = true;
+          snipd.enable = true;
         };
       };
       # Claude's CLI is a backend here; keep its existing permissions/settings.
