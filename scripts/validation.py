@@ -153,6 +153,8 @@ CHECKS = {
     ],
     "package-policy-tests": [
         "renovate.json",
+        "config/pi/roam.json",
+        "hosts/meshify/omarchy/config/pi/server/default/pi.json",
         "scripts/renovate_update_nix_hashes.py",
         "packages/*",
         "bin/check-package-layout",

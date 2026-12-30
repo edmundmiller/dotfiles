@@ -369,7 +369,7 @@ class PackagePolicyTest(unittest.TestCase):
         self.assertFalse(hunk["automerge"])
         self.assertEqual(
             {rule["groupSlug"] for rule in config["packageRules"] if rule.get("dependencyDashboardApproval") is False},
-            {"callstack-types-patches", "callstack-tsgolint-patches"},
+            {"callstack-types-patches", "callstack-tsgolint-patches", "pi-roam-plugins"},
         )
         for slug, dependency, updates, label in (
             ("callstack-types-patches", "@types/bun", ["minor", "patch"], "renovate-types-pilot"),
@@ -413,6 +413,21 @@ class PackagePolicyTest(unittest.TestCase):
         self.assertFalse(majors["automerge"])
         self.assertTrue(config["separateMajorMinor"])
         self.assertFalse(config["separateMultipleMajor"])
+
+    def test_roam_plugins_share_reviewed_commit_pins(self):
+        config = json.loads((ROOT / "renovate.json").read_text())
+        rule = next(r for r in config["packageRules"] if r.get("groupSlug") == "pi-roam-plugins")
+        self.assertFalse(rule["automerge"])
+        manager = next(m for m in config["customManagers"] if m["datasourceTemplate"] in rule["matchDatasources"])
+        shared = "config/pi/roam.json"
+        sources = json.loads((ROOT / shared).read_text())["plugins"]["sources"]
+        self.assertTrue(sources)
+        for path in (shared, "hosts/meshify/omarchy/config/pi/server/default/pi.json"):
+            self.assertTrue(any(re.search(p[1:-1], path) for p in manager["managerFilePatterns"]), path)
+            text = (ROOT / path).read_text()
+            self.assertEqual(json.loads(text)["plugins"]["sources"], sources)
+            matches = re.finditer(manager["matchStrings"][0].replace("(?<", "(?P<"), text)
+            self.assertEqual([f"git:github.com/{m['depName']}@{m['currentDigest']}" for m in matches], sources)
 
     def test_renovate_regex_managers_cover_release_packages_and_skip_commit_pins(self):
         config = json.loads((ROOT / "renovate.json").read_text())

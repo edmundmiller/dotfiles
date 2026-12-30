@@ -18,7 +18,7 @@ a second runner would duplicate PRs.
 - Config schedule: Monday 04:00 through 08:59 America/Chicago. The daily Action
   still runs. Routine branches are created and refreshed on Mondays unless
   explicitly requested. Routine proposals need Dependency Dashboard approval
-  except for the two allowlisted callstack-diff updates below.
+  except for Pi Roam plugins and the two allowlisted callstack-diff updates below.
 - Auth: repository secret `RENOVATE_TOKEN` (a fine-grained PAT). Pull requests
   and the Dependency Dashboard issue are authored as that token's user
   (`edmundmiller` today), **not** `app/renovate`.
@@ -65,11 +65,17 @@ a second runner would duplicate PRs.
 
 Only the allowlisted callstack-diff proposals can land automatically.
 
+Pi Roam plugin PRs require manual review. Renovate tracks each upstream `main`
+commit because some plugins only tag driver builds. Check Roam compatibility
+and any driver or Playwright changes before merging. The Macs and NUC share
+`config/pi/roam.json`; Meshify keeps a separate copy with its own port.
+
 | Branch / group                            | Contents                                                |
 | ----------------------------------------- | ------------------------------------------------------- |
 | `renovate/lock-file-maintenance`          | Weekly lock maintenance, including `flake.lock`         |
 | `<manifest directory> dependencies`       | Non-major npm/bun runtime and development updates       |
 | `renovate/pi-workspace-dependencies`      | Pi workspace updates sharing the root `bun.lock`        |
+| `renovate/pi-roam-plugins`                | Pi Roam plugin commit pins for all managed hosts        |
 | `renovate/github-actions`                 | Non-major Actions and digest pins                       |
 | `renovate/nix-flake-inputs`               | Versioned flake inputs                                  |
 | `renovate/repo-local-nix-package-patches` | Regex-managed Nix package patches plus hash refresh     |

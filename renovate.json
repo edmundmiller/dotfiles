@@ -36,6 +36,19 @@
   "customManagers": [
     {
       "customType": "regex",
+      "description": "Track Pi Roam plugins by commit because not all plugins tag releases.",
+      "managerFilePatterns": [
+        "/^config/pi/roam\\.json$/",
+        "/^hosts/meshify/omarchy/config/pi/server/default/pi\\.json$/"
+      ],
+      "matchStrings": [
+        "git:github\\.com/(?<depName>[\\w.-]+/pi-roam-[\\w.-]+)@(?<currentDigest>[a-f0-9]{40})"
+      ],
+      "currentValueTemplate": "main",
+      "datasourceTemplate": "github-digest"
+    },
+    {
+      "customType": "regex",
       "description": "Track OpenCode Dev desktop builds; the Nix post-upgrade task refreshes the ZIP hash.",
       "managerFilePatterns": ["/^packages/opencode-dev/default\\.nix$/"],
       "matchStrings": ["version = \"(?<currentValue>0\\.0\\.0-dev-\\d+)\";"],
@@ -174,10 +187,21 @@
     {
       "description": "Group only repo-local Nix package patches so hash refresh stays small enough to finish.",
       "matchManagers": ["custom.regex"],
+      "matchFileNames": ["packages/**"],
       "matchUpdateTypes": ["patch", "pin", "digest"],
       "groupName": "repo-local Nix package patches",
       "groupSlug": "repo-local-nix-package-patches",
       "labels": ["dependencies", "nix", "packages"]
+    },
+    {
+      "description": "Open one Pi Roam plugin PR for manual review on the Monday schedule.",
+      "matchManagers": ["custom.regex"],
+      "matchDatasources": ["github-digest"],
+      "groupName": "Pi Roam plugins",
+      "groupSlug": "pi-roam-plugins",
+      "dependencyDashboardApproval": false,
+      "automerge": false,
+      "labels": ["dependencies", "pi-roam"]
     },
     {
       "description": "Keep major updates on the Dependency Dashboard until explicitly approved.",
@@ -231,7 +255,7 @@
   "vulnerabilityAlerts": {
     "automerge": false
   },
-  "dependencyDashboard": true,
+  "dependencyDashboard": { "enabled": true },
   "dependencyDashboardApproval": true,
   "prCreation": "immediate",
   "internalChecksFilter": "strict",
