@@ -647,7 +647,8 @@ if [[ "$ha_restart_planned" == 1 ]]; then
 fi
 verify_ha_owner
 if [[ $ha_remote == 1 ]]; then
-  echo ha_continuity=verified_nuc_home_release
+  # nixos-rebuild can leave a partial line in the merged activation log.
+  printf '\nha_continuity=verified_nuc_home_release\n'
   exit "$status"
 fi
 if [[ "$ha_restart_planned" == 0 ]]; then

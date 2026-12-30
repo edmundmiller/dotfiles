@@ -140,6 +140,7 @@ if [[ $COMMAND_HOLD == 1 ]]; then
 fi
 sleep "$COMMAND_SLEEP"
 printf '%s\n' "$*" >>"$COMMAND_MARKER"
+if [[ ${LOCAL_HA_STATE:-} == inactive ]]; then printf 'Done. The new configuration is '; fi
 exit "${COMMAND_STATUS:-0}"
 EOF
   chmod +x "$FIXTURE_ROOT/git" "$FIXTURE_ROOT/nixos-rebuild" "$FIXTURE_ROOT/guard" "$FIXTURE_ROOT/target/bin/switch-to-configuration" "$FIXTURE_ROOT/active/bin/switch-to-configuration"
