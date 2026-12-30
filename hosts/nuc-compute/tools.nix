@@ -56,6 +56,20 @@ in
     prek
   ];
 
+  systemd.services.agent-trace-archive = {
+    inherit (production.agent-trace-archive)
+      description
+      serviceConfig
+      startLimitBurst
+      startLimitIntervalSec
+      ;
+    unitConfig.ConditionPathExists = live;
+  };
+  systemd.timers.agent-trace-archive = {
+    inherit (productionConfig.systemd.timers.agent-trace-archive) wantedBy timerConfig;
+    unitConfig.ConditionPathExists = live;
+  };
+
   # Reuse the enrolled tsnet hostname, socket permissions and notify protocol.
   systemd.services.rex = {
     enableDefaultPath = false;
