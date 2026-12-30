@@ -933,19 +933,21 @@
                   path = "defuddle";
                   transform =
                     { original, ... }:
+                    let
+                      parts = lib.splitString "## Usage" original;
+                    in
+                    assert builtins.length parts == 2;
                     ''
-                      ${original}
+                      ---
+                      name: defuddle
+                      description: Extracts readable Markdown from public articles, blog posts and documentation. Use for page text without interaction. For authenticated or interactive pages use routing-browsers.
+                      ---
 
-                      ## Runtime routing
+                      # Defuddle
 
-                      Prefer a runtime's native page-reading or browsing tool when it already
-                      returns clean main content. Use Defuddle for shell-based URL extraction,
-                      saving a page as Markdown, or when native extraction includes too much page
-                      chrome. Run it ephemerally with `bunx defuddle`; do not install it globally
-                      during a task.
+                      Read raw Markdown directly. For public HTML, run `bunx defuddle` in place of `defuddle` below if the CLI is missing. Use a lower-level converter for full-document fidelity, streaming or offline stdin.
 
-                      Use a lower-level HTML-to-Markdown converter instead when full-document
-                      fidelity, streaming, or offline stdin conversion is required.
+                      ## Usage${builtins.elemAt parts 1}
                     '';
                 };
 
@@ -993,6 +995,19 @@
 
                 browser-control.from = "browser-control";
                 browser-control.path = "browser-control";
+                browser-control.transform =
+                  { original, ... }:
+                  let
+                    parts = lib.splitString "\n---\n" original;
+                  in
+                  assert builtins.length parts == 2;
+                  ''
+                    ---
+                    name: browser-control
+                    description: Drives the legacy browser-control CLI. Use only for an explicit browser-control request or an existing browser-control session. For new browser tasks use routing-browsers.
+                    ---
+                    ${builtins.elemAt parts 1}
+                  '';
 
                 pplx-cli.from = "perplexity";
                 pplx-cli.path = "pplx-cli";
