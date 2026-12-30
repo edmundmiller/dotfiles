@@ -41,7 +41,7 @@ in
 
       # Each run imports new memos into Hex meetings and writes transcript
       # notes through its own sparse vault clone, per the vault's
-      # scheduled-writer rule. Runs after the usual morning dog walk.
+      # scheduled-writer rule. Catch both morning and evening walks.
       launchd.user.agents.voice-memos-to-vault.serviceConfig = {
         Program = launcherPath;
         ProgramArguments = [
@@ -70,6 +70,10 @@ in
           }
           {
             Hour = 12;
+            Minute = 0;
+          }
+          {
+            Hour = 20;
             Minute = 0;
           }
         ];
