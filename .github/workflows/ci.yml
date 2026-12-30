@@ -383,6 +383,8 @@ jobs:
           if [[ "$FULL_FLAKE" == true ]]; then
             export NIX_CONFIG="$NIX_CONFIG"$'\n'"access-tokens = github.com=$NIX_GITHUB_TOKEN"
             unset NIX_GITHUB_TOKEN
+            # Run Django's XML timing test without competing flake builds.
+            nix build --no-link --no-write-lock-file --print-build-logs .#nixosConfigurations.nuc.pkgs.python3Packages.django
             nix flake check --no-write-lock-file --print-build-logs --keep-going
             exit 0
           fi
