@@ -407,22 +407,19 @@ in
       };
 
     # Files new iPhone scans from iCloud Drive/Scans with family-ops'
-    # tools/scan-filing (Darkline OCR, Jev page breaks and classification). The
-    # TypeSafe key comes from the login Keychain at start, so no prompt is needed.
+    # tools/scan-filing (Darkline OCR, Jev page breaks and classification).
+    # scan-filing-watch never holds the TypeSafe key: the Node CLI reads it from
+    # the login Keychain, so it stays out of mise, watchexec and Darkline.
     launchd.user.agents.scan-filing =
       let
         checkout = "${config.user.home}/src/personal/family-ops-scan-filing";
-        watch = pkgs.writeShellScript "scan-filing-watch" ''
-          set -euo pipefail
-          TYPESAFE_API_KEY="$(/usr/bin/security find-generic-password -a "$USER" -s com.emiller.scan-filing.typesafe-api-key -w)"
-          export TYPESAFE_API_KEY
-          cd ${lib.escapeShellArg checkout}
-          exec mise run //tools/scan-filing:watch
-        '';
       in
       {
         serviceConfig = {
-          ProgramArguments = [ "${watch}" ];
+          ProgramArguments = [
+            "${pkgs.my.scan-filing-watch}/bin/scan-filing-watch"
+            checkout
+          ];
           RunAtLoad = true;
           KeepAlive = true;
           ThrottleInterval = 60;

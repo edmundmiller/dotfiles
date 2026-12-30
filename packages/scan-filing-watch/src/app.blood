@@ -1,0 +1,43 @@
+// Starts family-ops' scan-filing watcher for launchd without ever holding the
+// TypeSafe key: the Node CLI reads it from the login Keychain itself, so the
+// key never reaches this process, mise, watchexec, or Darkline.
+
+namespace app
+
+const KEYCHAIN_SERVICE: str = "com.emiller.scan-filing.typesafe-api-key"
+
+// Only these variables pass through from launchd; anything else, including a
+// stray TYPESAFE_API_KEY, is dropped.
+const PASSED: [str; 6] = ["HOME", "USER", "PATH", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"]
+
+fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 1 {
+            std.sys.Stdio.eprintln("usage: scan-filing-watch <family-ops checkout>")
+            return 2
+        }
+        let env: Vec<str> = ["SCAN_FILING_KEYCHAIN_SERVICE=$KEYCHAIN_SERVICE"]
+        for key in PASSED {
+            if std.sys.Env.var(key) is .Some(value) { env.push("$key=$value") }
+        }
+        let command = std.sys.command("mise")
+        // --no-deps: launchd must not run `mise deps` (bun install) on every start.
+        command.args = ["run", "--no-deps", "//tools/scan-filing:watch"]
+        command.cwd = args[0].clone()
+        command.env = .Some(env)
+        command.stdout = .Inherit
+        command.stderr = .Inherit
+        let output = std.sys.Process.run_status(command) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("scan-filing-watch: cannot start mise in ${args[0]}")
+                return 2
+            }
+        }
+        match output.status {
+            .Code { code } => code,
+            .Signal { number } => 128 + number,
+            .Unknown => 1,
+        }
+    }
+}
