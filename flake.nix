@@ -491,9 +491,22 @@
           };
         };
 
-        darwinConfigurations = mkDarwinHosts darwinPkgs.my.nix-apple-container-module // {
-          L19W56QXR4 = self.darwinConfigurations.Seqeratop;
-        };
+        # Determinate Nix reads system.system before filtering hosts by platform.
+        # Don't build the Darwin module patch just to identify a Mac on Linux.
+        darwinConfigurations =
+          lib.mapAttrs (
+            _: host:
+            host
+            // {
+              system = lib.lazyDerivation {
+                derivation = host.system;
+                passthru.system = darwinSystem;
+              };
+            }
+          ) (mkDarwinHosts darwinPkgs.my.nix-apple-container-module)
+          // {
+            L19W56QXR4 = self.darwinConfigurations.Seqeratop;
+          };
 
         # deploy-rs configuration
         deploy.nodes = {
