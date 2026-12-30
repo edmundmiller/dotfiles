@@ -20,6 +20,12 @@
     "ethernet": "eno1",
     "tailscale": "100.112.179.64"
   },
+  "nuc-lab": {
+    "installationId": "nuc-lab",
+    "lan": "192.168.1.63",
+    "mac": "1c:69:7a:6f:ac:34",
+    "ethernet": "eno1"
+  },
   "nuc-home": {
     "installationId": "nuc-spare-1",
     "lan": "192.168.1.61",

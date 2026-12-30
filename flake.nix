@@ -428,6 +428,16 @@
             "mactraitorpro"
             "seqeratop"
           ]
+          // {
+            nuc-lab = nixpkgs.lib.nixosSystem {
+              system = linuxSystem;
+              modules = [
+                inputs.disko.nixosModules.disko
+                ./hosts/spares/system.nix
+                ./hosts/nuc-lab
+              ];
+            };
+          }
           //
             lib.mapAttrs
               (
