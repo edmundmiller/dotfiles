@@ -11,7 +11,8 @@ let
   # Keep collector identities independent of the fleet server.
   collectorId = lan.${host}.installationId or host;
   fleet = host == "nuc-home";
-  endpoint = if fleet then "http://127.0.0.1:18381" else "http://${lan.nuc-home.lan}:18381";
+  # Ingest checks the collector's LAN source address, including on the hub.
+  endpoint = "http://${lan.nuc-home.lan}:18381";
   packages = import ./scrutiny-packages.nix { inherit pkgs; };
   pingFile = ./heartbeats + "/${host}/disk-health-ping-url.age";
 in

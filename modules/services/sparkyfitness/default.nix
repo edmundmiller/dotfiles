@@ -59,6 +59,7 @@ let
             condition: service_healthy
         healthcheck:
           test: ["CMD", "/usr/bin/curl", "-f", "http://127.0.0.1:3010/api/health"]
+          start_period: 120s
           interval: 5s
           timeout: 10s
           retries: 12

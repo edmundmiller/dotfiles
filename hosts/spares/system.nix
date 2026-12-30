@@ -76,7 +76,11 @@ in
       if [ ! -e "$baseline" ]; then
         btrfs subvolume snapshot -r "$root" "$baseline"
       fi
-      rsync --dry-run -aHAXic --delete --one-file-system "$root/" "$baseline/" > /.snapshots/drift.tmp
+      # ClickHouse merges can remove files while rsync walks the live tree.
+      work=$(mktemp -d /.snapshots/drift.XXXXXXXX)
+      btrfs subvolume snapshot -r "$root" "$work/current"
+      trap 'btrfs subvolume delete "$work/current" && rmdir "$work"' EXIT
+      rsync --dry-run -aHAXic --delete --one-file-system "$work/current/" "$baseline/" > /.snapshots/drift.tmp
       mv /.snapshots/drift.tmp /.snapshots/drift-latest
     '';
   };

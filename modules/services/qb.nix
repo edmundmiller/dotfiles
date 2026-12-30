@@ -187,15 +187,29 @@ in
             };
             # The upstream autoconnect script expands the key into argv.
             script = mkForce ''
-              if ! tailscale status --json | jq --exit-status '.BackendState == "Running"' >/dev/null; then
-                tailscale up --auth-key=file:/run/qb-tailscale-auth --hostname=qb-downloads \
-                  --advertise-tags=tag:qb-downloads \
-                  --exit-node-allow-lan-access=false --accept-dns=false --timeout=60s
-              fi
+              # A restored node can still be starting with its exit node set.
+              # Never replace its identity with a fresh enrollment.
+              for _attempt in $(seq 1 15); do
+                state=$(tailscale status --json | jq -r '.BackendState' || true)
+                case "$state" in
+                  Running) break ;;
+                  NeedsLogin)
+                    if test -e /var/lib/nuc-cutover/media-live; then
+                      echo "Restored qb identity requires login" >&2
+                      exit 1
+                    fi
+                    tailscale up --auth-key=file:/run/qb-tailscale-auth --hostname=qb-downloads \
+                      --advertise-tags=tag:qb-downloads \
+                      --exit-node-allow-lan-access=false --accept-dns=false --timeout=60s
+                    break ;;
+                  Starting|NoState|"") sleep 2 ;;
+                  *) echo "Unexpected qb Tailscale state: $state" >&2; exit 1 ;;
+                esac
+              done
               for _attempt in $(seq 1 30); do
                 if tailscale status --json | jq --exit-status \
                   --arg exit ${escapeShellArg "${cfg.mullvadExitNode}."} \
-                  'any(.Peer[]?; .DNSName == $exit and .ExitNodeOption == true and .Online == true)' >/dev/null; then
+                  '.BackendState == "Running" and any(.Peer[]?; .DNSName == $exit and .ExitNodeOption == true and .Online == true)' >/dev/null; then
                   exit 0
                 fi
                 sleep 2
