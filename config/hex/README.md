@@ -40,8 +40,8 @@ No private key needs to leave its host.
 
 ## Blood installation
 
-Both Macs pin the [vendor-signed beta.7 build 2325](https://github.com/anomalyco/hex/actions/runs/52141869781)
-with #4520. Quit Hex before switching. Run `hey check --platform darwin` and
+Both Macs pin the [vendor-signed beta.25 build 2364](https://github.com/anomalyco/hex/actions/runs/52562110134).
+Quit Hex before switching. Run `hey check --platform darwin` and
 `hey re`, then open `~/Applications/Hex.app`. Update through Nix only.
 
 Run `hey re` from a terminal with App Management (System Settings, Privacy &

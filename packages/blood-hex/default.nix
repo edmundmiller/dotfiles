@@ -5,12 +5,12 @@
 }:
 stdenvNoCC.mkDerivation {
   pname = "blood-hex";
-  version = "4.0.0-beta.7";
+  version = "4.0.0-beta.25";
 
-  # anomalyco/hex release run 52141869781, fa1d89a98415 (includes #4520).
+  # anomalyco/hex release run 52562110134, 4385540cda63 (build 2364).
   src = fetchurl {
-    url = "https://anoma.ly/release/hex/files/56cbd2e4d69d32274c4eaec065603eee3f02c8c30ac7b8bf84e62ec811caa66d/Hex.zip";
-    hash = "sha256-VsvS5NadMidMTq7AZWA+7j8CyMMKx7i/hOYuyBHKpm0=";
+    url = "https://anoma.ly/release/hex/files/386d2472895ab53c2fefc9e7a1918fa7db7aa5256ffb2627767bdac831d29bb5/Hex.zip";
+    hash = "sha256-OG0kcolatTwv78nnoZGPp9t6pSVv+yYndnvayDHSm7U=";
   };
   nativeBuildInputs = [ unzip ];
   dontUnpack = true;
