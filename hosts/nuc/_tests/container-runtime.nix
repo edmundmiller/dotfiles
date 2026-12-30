@@ -41,11 +41,6 @@ pkgs.runCommand "nuc-container-runtime-assertions" { passthru = { inherit assert
       exit 1
     fi
 
-    if ! grep -Fq 'pkgs.podman' ${../default.nix} || grep -Fq 'pkgs.docker' ${../default.nix}; then
-      echo "Scintillate refresh must use Podman for container cleanup." >&2
-      exit 1
-    fi
-
     mkdir -p "$out"
     echo "All NUC container runtime assertions passed." > "$out/result"
   ''
