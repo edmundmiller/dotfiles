@@ -147,9 +147,13 @@ dispatch() {
   if [[ ${NUC_ROLLOUT:-} != continuous ]]; then jq -n '{state:"rollout_disabled"}'; return; fi
   main=$(github git/ref/heads/main | jq -er .object.sha)
   [[ $main =~ $sha_pattern ]] || die 'Live main must be an exact SHA'
+  # Main can advance after checkout. Fetch the observed tip, not a moving ref.
+  if ! git cat-file -e "$main^{commit}" 2>/dev/null; then
+    git fetch --quiet --no-tags --depth=100 origin "$main"
+  fi
   states=$(ci_states)
   # Key the sweep by the green revision, so a pending tip still gets its
-  # own evaluation when it passes. The wake workflow checks out main.
+  # own evaluation when it passes.
   main=$(git rev-list --first-parent -100 "$main" | jq -Rrn --argjson states "$states" '[inputs | select($states[.] == "success")][0] // empty')
   if [[ -z $main ]]; then
     jq -n '{state:"no_green_commit"}'; return

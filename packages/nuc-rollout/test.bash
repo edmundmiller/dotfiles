@@ -316,6 +316,16 @@ run report --previous "$previous" --target "$target" --main "$target" --activati
 assert_json '.outcome == "unknown" and .active == null'
 grep -q 'unhealthy changed units: worker.service' "$GITHUB_STEP_SUMMARY"
 
+# Main advances after checkout. A second push must not replace the API snapshot.
+fixture
+git clone --quiet --depth=1 "file://$tmp/repo" "$tmp/wake"
+main=$(commit repair success now)
+commit ordinary success >/dev/null
+update --arg main "$main" '.main = $main'
+(cd "$tmp/wake"; "$controller" dispatch) >"$tmp/result"
+jq -e --arg main "$main" '.dispatches == [{ref:"main",inputs:{expected_sha:$main,operation:"rollout-fix"}}]' "$ROLLOUT_FIXTURE" >/dev/null
+[[ $(git -C "$tmp/wake" rev-parse HEAD) == "$active" ]]
+
 fixture
 main=$(commit 'fix: ordinary without a trailer' pending)
 update --arg main "$main" '.main = $main'
