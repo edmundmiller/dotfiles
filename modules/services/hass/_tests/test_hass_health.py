@@ -449,6 +449,19 @@ class HassHealthTest(unittest.TestCase):
         entry.update(state="setup_retry", domain="test")
         self.assertEqual(self.health()[0], 1, "Diagnostics must stay strict by default")
 
+    def test_expected_offline_entry_keeps_siblings_and_setup_errors_visible(self):
+        entries = self.responses["config_entries/get"]
+        entries[0].update(domain="roomba", state="setup_retry")
+        expected = ("--expected-offline", "brother", "--expected-offline", "roomba/enabled")
+        self.assertEqual(self.health(*expected)[0], 0)
+        entries.append({"domain": "roomba", "entry_id": "other", "state": "setup_retry"})
+        code, report = self.health(*expected)
+        self.assertEqual(code, 1)
+        self.assertEqual([e["entry_id"] for e in report["checks"]["integrations"]["failures"]], ["other"])
+        entries[-1].update(state="loaded")
+        entries[0].update(state="setup_error")
+        self.assertEqual(self.health(*expected)[0], 1)
+
     def test_ignored_integrations_are_excluded_but_enabled_unloaded_entries_fail(self):
         self.responses["config_entries/get"].append(
             {

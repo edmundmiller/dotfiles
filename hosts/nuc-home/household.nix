@@ -36,7 +36,14 @@ in
         (
           (import ../../modules/services/hass/_observability.nix {
             inherit lib pkgs;
-            config = productionConfig;
+            config = lib.recursiveUpdate productionConfig {
+              modules.services.hass.healthcheck.expectedOffline =
+                productionConfig.modules.services.hass.healthcheck.expectedOffline
+                ++ [
+                  "roomba/01KHVC3VDQYM01FCTSQH936Z1D" # Squirty
+                  "xiaomi_miio/01KK0K973E1P66MBBV5D31594Z" # Air purifier #2
+                ];
+            };
             isDarwin = false;
           })
         )

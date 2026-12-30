@@ -212,8 +212,13 @@ def health(ha, args, now):
         failures = [
             entry for entry in entries
             if entry["state"] != "loaded"
-            and not (entry["domain"] in args.expected_offline
-                     and entry["state"] in ("setup_retry", "setup_in_progress"))
+            and not (
+                entry["state"] in ("setup_retry", "setup_in_progress")
+                and (
+                    entry["domain"] in args.expected_offline
+                    or f"{entry['domain']}/{entry['entry_id']}" in args.expected_offline
+                )
+            )
         ]
         return check(
             "unhealthy" if failures else "healthy", entries=entries, failures=failures
@@ -592,8 +597,8 @@ def parser():
         "--expected-offline",
         action="append",
         default=[],
-        metavar="DOMAIN",
-        help="Report this integration's unreachable entries without failing; repeat as needed. Other setup errors always fail.",
+        metavar="DOMAIN[/ENTRY_ID]",
+        help="Allow retries for one entry or an entire integration; repeat as needed. Other setup errors always fail.",
     )
     status.add_argument("--since-hours", type=positive_number, default=24)
     status.add_argument(

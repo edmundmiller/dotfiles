@@ -135,10 +135,12 @@ date, another Repair, or an escalation to error still fails. Ordinary
 `hass-health health` stays strict unless `--expected-warning DOMAIN/ISSUE_ID@CREATED`
 is explicitly supplied. This exemption does not establish restic backup health.
 
-`expectedOffline` lists integration domains whose devices may be switched off;
-the NUC lists `brother`, the printer. Entries in that domain stay in the report
-but do not fail it while HA is retrying the connection. Setup errors still fail.
-The exemption covers every entry in the domain, and `ha-diagnostics` repeats it.
+`expectedOffline` accepts `DOMAIN` or `DOMAIN/ENTRY_ID`. The NUC and
+`ha-diagnostics` allow the `brother` printer domain. The `nuc-home` monitor
+also allows Squirty and Xiaomi air purifier #2 by config entry ID. Remove their
+selectors in `hosts/nuc-home/household.nix` to resume alerts for those devices.
+Entries stay in the report. Only `setup_retry` and `setup_in_progress` are
+exempt. Other setup errors and retries by sibling devices still fail.
 
 Deployments do not require a healthy monitor. The workflow records the failures
 in the latest report before activation, then waits up to six minutes for a new
