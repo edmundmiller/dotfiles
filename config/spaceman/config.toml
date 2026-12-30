@@ -10,8 +10,7 @@ mouse_follows_focus = "window"
 hud_position = "top"
 pause_on_builtin_display = false
 
-# BSPWM's last themes used window_gap 0 with a 1 px border; Spaceman has no
-# border, so use the 8 px gap from the earlier BSPWM themes instead.
+# Keep the 8-point gaps from the earlier BSPWM themes.
 [settings.gaps]
 inner = 8
 outer = 8
@@ -261,11 +260,17 @@ workspace = 9
 
 [labs]
 scratchpad = true
+window_overlay = true
+command_tab = true
+focus_follows_mouse = true
+focus_border = true
+dim_inactive_displays = true
 portrait_edge_rows = true
 route_all_windows = true
 single_window_height = true
 float_follows_display = true
 swipe_switch = true
+swipe_scrub = true
 physical_displays = true
 menu_bar_icon_style = true
 activity = true
