@@ -14,7 +14,10 @@ let
 in
 dotfilesLib.mkServiceVmTest {
   name = "qb-vpn-egress";
-  modules = [ ../../qb.nix ];
+  modules = [
+    ../../qb.nix
+    ../../prowlarr.nix
+  ];
   extraConfig = { config, lib, ... }: {
     options.user.name = lib.mkOption {
       type = lib.types.str;

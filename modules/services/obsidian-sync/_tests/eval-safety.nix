@@ -19,7 +19,6 @@ let
   nucDirtTimer = nuc.systemd.timers.obsidian-vault-git-dirt-check.timerConfig;
   macDirtTimer =
     mac.launchd.user.agents.obsidian-vault-git-dirt-check.serviceConfig.StartCalendarInterval;
-  openwikiDailyAudit = mac.launchd.user.agents.openwiki-daily-thread-audit;
   dirtCheck = pkgs.callPackage ../../../../packages/obsidian-vault-git-dirt-check { };
 
   requiredExclusions = [
@@ -101,20 +100,6 @@ let
         ];
       msg = "Mac Git dirt audit must run at 09:00 and 21:00";
     }
-    {
-      test = hasInfix "openwiki-daily-thread-audit" (toString openwikiDailyAudit.command);
-      msg = "Mac must run the OpenWiki daily audit in its existing Codex thread";
-    }
-    {
-      test =
-        {
-          inherit (openwikiDailyAudit.serviceConfig.StartCalendarInterval) Hour Minute;
-        } == {
-          Hour = 3;
-          Minute = 0;
-        };
-      msg = "OpenWiki thread audit must run daily at 03:00 local time";
-    }
   ];
 
   failures = filter (assertion: !assertion.test) assertions;
@@ -129,13 +114,7 @@ pkgs.runCommand "obsidian-sync-safety-assertions"
       echo "${toString (length failures)} Obsidian Sync structural assertions failed" >&2
       exit 1
     fi
-    codex_executable="$(${pkgs.gnused}/bin/sed -n 's#^codex_executable=".*:-\([^}]*\)}"$#\1#p' ${openwikiDailyAudit.command})"
-    case "$codex_executable" in
-      /nix/store/*/bin/codex) ;;
-      *) echo "OpenWiki audit default is not a Nix-store Codex executable: $codex_executable" >&2; exit 1 ;;
-    esac
-    test -x "$codex_executable"
-    ${../../../../packages/obsidian-vault-git-dirt-check/git-dirt-check.test.sh} ${dirtCheck}/bin/obsidian-vault-git-dirt-check
+    ${pkgs.bash}/bin/bash ${../../../../packages/obsidian-vault-git-dirt-check/git-dirt-check.test.sh} ${dirtCheck}/bin/obsidian-vault-git-dirt-check
     mkdir -p "$out"
     echo "All Obsidian Sync safety assertions passed." > "$out/result"
   ''

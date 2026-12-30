@@ -197,12 +197,9 @@
         })
       ] darwinSystem;
 
-      # Global Background agents also load for Nix build users and restart on
-      # inaccessible per-user logs. Keep the runtime in its owner's domain.
-      appleContainerSource = darwinPkgs.my.nix-apple-container-module;
-
       mkDarwinHost =
         {
+          appleContainerSource,
           hostName,
           primaryUser,
           hostPath,
@@ -256,6 +253,23 @@
             }
           ];
         };
+
+      # Importing the patched module builds it during evaluation. Run the patch
+      # on the check's platform while keeping both hosts on Darwin.
+      mkDarwinHosts = appleContainerSource: {
+        MacTraitor-Pro = mkDarwinHost {
+          inherit appleContainerSource;
+          hostName = "mactraitorpro";
+          primaryUser = "emiller";
+          hostPath = ./hosts/mactraitorpro/default.nix;
+        };
+        Seqeratop = mkDarwinHost {
+          inherit appleContainerSource;
+          hostName = "seqeratop";
+          primaryUser = "edmundmiller";
+          hostPath = ./hosts/seqeratop/default.nix;
+        };
+      };
 
       mkRenovateUpdateNixHashes =
         pkgsFor:
@@ -336,20 +350,36 @@
             packageHarnessBlood = callPackageWithInputs ./packages/package-harness { bloodNames = true; };
           in
           builtins.removeAttrs (mapModules ./packages (p: callPackageWithInputs p { })) [
+            "agent-traces"
+            "agento11y"
             "airband"
+            "arsumbris"
             "audio-priority-bar"
             "betteraudio"
+            "blood-hex"
             "bloodify"
             "crypt"
             "dji-mic-mini-receiver-mute"
             "ergodox-firmware"
             "hex-remote"
             "lgtm"
+            "napkin-canvas"
             "neorex"
+            "neovim-ghostty"
+            "ntn"
+            "opencode-dev"
             "pedal-meet"
             "pi-roam"
             "quill"
+            "rex-stack-github"
+            "rex-undo"
+            "rex-voice"
+            "slack-rex"
+            "spaceman"
+            "tinytype"
+            "voxtype-overlay"
             "work-calendar-busy"
+            "writer"
           ]
           // {
             inherit (inputs.llm-agents.packages.${linuxSystem})
@@ -461,17 +491,9 @@
           };
         };
 
-        darwinConfigurations."MacTraitor-Pro" = mkDarwinHost {
-          hostName = "mactraitorpro";
-          primaryUser = "emiller";
-          hostPath = ./hosts/mactraitorpro/default.nix;
+        darwinConfigurations = mkDarwinHosts darwinPkgs.my.nix-apple-container-module // {
+          L19W56QXR4 = self.darwinConfigurations.Seqeratop;
         };
-        darwinConfigurations."Seqeratop" = mkDarwinHost {
-          hostName = "seqeratop";
-          primaryUser = "edmundmiller";
-          hostPath = ./hosts/seqeratop/default.nix;
-        };
-        darwinConfigurations."L19W56QXR4" = self.darwinConfigurations."Seqeratop";
 
         # deploy-rs configuration
         deploy.nodes = {
@@ -508,6 +530,9 @@
           ...
         }:
         let
+          appleContainerSource = self.packages.${system}.nix-apple-container-module;
+          darwinHosts =
+            if system == darwinSystem then self.darwinConfigurations else mkDarwinHosts appleContainerSource;
           unstable = mkPkgs nixpkgs-unstable [ ] system;
           toolingMise = pkgs.callPackage ./.agents/mise-binary.nix { };
           toolingHey = self.packages.${system}.hey.override { mise = toolingMise; };
@@ -1703,18 +1728,13 @@
                   '';
 
               apple-container-pilot-assertions = import ./hosts/mactraitorpro/_tests/apple-container-pilot.nix {
-                macTraitorConfig = self.darwinConfigurations."MacTraitor-Pro";
-                seqeratopConfig = self.darwinConfigurations.Seqeratop;
+                macTraitorConfig = darwinHosts.MacTraitor-Pro;
+                seqeratopConfig = darwinHosts.Seqeratop;
                 inherit pkgs appleContainerSource;
               };
 
-              audio-priority-bar-regressions = import ./hosts/mactraitorpro/_tests/audio-priority-bar.nix {
-                darwinConfig = self.darwinConfigurations."MacTraitor-Pro";
-                inherit pkgs;
-              };
-
               screentime-backup-darwin-assertions = import ./hosts/mactraitorpro/_tests/screentime-backup.nix {
-                darwinConfig = self.darwinConfigurations."MacTraitor-Pro";
+                darwinConfig = darwinHosts.MacTraitor-Pro;
                 inherit pkgs;
               };
 
@@ -1753,7 +1773,7 @@
                   '';
 
               discrawl-backup-darwin-assertions = import ./hosts/mactraitorpro/_tests/discrawl-backup.nix {
-                darwinConfig = self.darwinConfigurations."MacTraitor-Pro";
+                darwinConfig = darwinHosts.MacTraitor-Pro;
                 inherit pkgs;
               };
 
@@ -1774,19 +1794,13 @@
                   '';
 
               arch-review-darwin-assertions = import ./modules/agents/arch-review/_tests/eval-darwin.nix {
-                macTraitorConfig = self.darwinConfigurations."MacTraitor-Pro";
-                seqeratopConfig = self.darwinConfigurations.Seqeratop;
+                macTraitorConfig = darwinHosts.MacTraitor-Pro;
+                seqeratopConfig = darwinHosts.Seqeratop;
                 inherit pkgs;
               };
 
               darwin-tailscaled-owner-assertions = import ./modules/services/tailscale/_tests/eval-darwin.nix {
-                darwinConfig = self.darwinConfigurations."MacTraitor-Pro";
-                inherit pkgs;
-              };
-
-              tinybar-darwin-assertions = import ./modules/desktop/apps/_tests/eval-darwin.nix {
-                macTraitorConfig = self.darwinConfigurations."MacTraitor-Pro";
-                seqeratopConfig = self.darwinConfigurations.Seqeratop;
+                darwinConfig = darwinHosts.MacTraitor-Pro;
                 inherit pkgs;
               };
 
@@ -1827,6 +1841,17 @@
                   '';
             }
             // lib.optionalAttrs (system == darwinSystem) {
+              audio-priority-bar-regressions = import ./hosts/mactraitorpro/_tests/audio-priority-bar.nix {
+                darwinConfig = self.darwinConfigurations."MacTraitor-Pro";
+                inherit pkgs;
+              };
+
+              tinybar-darwin-assertions = import ./modules/desktop/apps/_tests/eval-darwin.nix {
+                macTraitorConfig = self.darwinConfigurations."MacTraitor-Pro";
+                seqeratopConfig = self.darwinConfigurations.Seqeratop;
+                inherit pkgs;
+              };
+
               rex-package-wiring =
                 let
                   hasNeorex =
@@ -1899,7 +1924,7 @@
 
               obsidian-sync-safety-assertions = import ./modules/services/obsidian-sync/_tests/eval-safety.nix {
                 nixosConfig = self.nixosConfigurations.nuc;
-                darwinConfig = self.darwinConfigurations."MacTraitor-Pro";
+                darwinConfig = darwinHosts.MacTraitor-Pro;
                 inherit pkgs;
               };
 
