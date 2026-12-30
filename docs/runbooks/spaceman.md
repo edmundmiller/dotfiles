@@ -1,6 +1,6 @@
 ---
 purpose: Install and operate Anomaly Spaceman with the former BSPWM workspace conventions.
-applies_to: MacTraitor-Pro and Seqeratop on Apple silicon, macOS 14 or later.
+applies_to: MacTraitor-Pro and Seqeratop on Apple silicon, macOS 15 or later.
 entrypoint: modules/desktop/apps/spaceman.nix
 verification: spaceman config-check config/spaceman/config.toml
 update_when: Spaceman packaging, startup, workspace rules, or supported shortcuts change.
@@ -13,8 +13,9 @@ signed, notarized release and exposes the `spaceman` CLI. Home Manager copies
 the app to `~/Applications/Home Manager Apps/Spaceman.app`. A one-shot LaunchAgent
 opens it at login without reconciling or removing other login items.
 Do not install Homebrew's `spaceman` cask. It is an unrelated Spaces indicator.
-The package pins `0.0.0-dev-354` to support the managed Labs and shortcut settings.
-The configuration also selects Spaceman's `dev` update channel.
+The package pins [Blood Spaceman](https://anoma.ly/spaceman/blood/) `0.4.0-beta.1`.
+Beta builds stay on the beta channel unless you switch in Settings. Keep
+`update_channel = "dev"` for Rust rollback. The TOML parser rejects `"beta"`.
 
 Before activation, run the affected `hey check` paths and `hey check --platform
 darwin` on the exact candidate. Apply the requested change with `hey re` on each
@@ -78,7 +79,7 @@ Problem Reporter and Rex Voice float so they don't split the current tiles.
 System Settings, mpv, VLC, Cloudflare WARP, Zoom and the Google Meet web app
 also float.
 
-This is not exact BSPWM parity. The pinned dev build supports the configurable
+This is not exact BSPWM parity. The pinned beta supports the configurable
 shortcut modifier above. Fullscreen Layout applies to the workspace, not a single
 BSPWM node. Move/nest is not guaranteed to be the old swap operation.
 

@@ -6,18 +6,18 @@
 }:
 stdenvNoCC.mkDerivation {
   pname = "spaceman";
-  version = "0.0.0-dev-354";
+  version = "0.4.0-beta.1";
 
   # The Homebrew cask named spaceman is an unrelated menu-bar app.
-  # Pin the installed dev build so the shared Labs/Hyper config stays supported.
+  # Anomaly publishes Blood builds in /release/spaceman/desktop/beta.json.
   src = fetchurl {
-    url = "https://anoma.ly/release/spaceman/files/f6421873597fde9e34f142b824aadce09290683ed7ebe70b20de5fa8534f4174/Spaceman.zip";
-    hash = "sha256-9kIYc1l/3p408UK4JKrc4JKQaD7X6+cLIN5fqFNPQXQ=";
+    url = "https://anoma.ly/release/spaceman/files/3d8e31969d7d0636169175770b38f8299cab3178a1de2dc35ab1e94e37006fc9/Spaceman.zip";
+    hash = "sha256-PY4xlp19BjYWkXV3Czj4KZyrMXih3i3DWrHpTjcAb8k=";
   };
 
   nativeBuildInputs = [ unzip ];
   dontUnpack = true;
-  # Preserve the upstream Developer ID signature, including Sparkle helpers.
+  # Preserve the upstream Developer ID signature.
   dontFixup = true;
 
   installPhase = ''
