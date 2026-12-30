@@ -23,6 +23,16 @@ in
 
   config = optionalAttrs isDarwin (
     mkIf cfg.enable {
+      # Hide Display In Use without replacing other apps' Live Activity permissions.
+      home-manager.users.${config.user.name} =
+        { lib, ... }:
+        {
+          home.activation.disableDisplayInUseLiveActivity = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+            run /usr/bin/defaults write com.apple.liveactivitiesd AppAuthorizationRecords \
+              -dict-add com.apple.accessibility.AXVisualSupportAgent -int 0
+          '';
+        };
+
       # ref: https://github.com/yannbertrand/macos-defaults
       system.defaults = {
         # minimal dock
