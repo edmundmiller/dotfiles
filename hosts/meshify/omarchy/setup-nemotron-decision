@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-here=$(dirname "$(realpath "$0")")
 dir=$HOME/.local/share/nemotron-decision
 model=NVIDIA-Nemotron-3.5-Decision-8B-Q4_K_M.gguf
 revision=3a8af44e3716e3bf0ee0fc62e019b4cb4a4dab67
@@ -26,6 +25,4 @@ if [[ ! -x llama-b13263/llama-server ]]; then
   echo "2b4d690fa20a3328d9554533a587abf6972961db8bee5ff6580e53a48de946e9  $tmp/$archive" | sha256sum -c -
   tar -xzf "$tmp/$archive"
 fi
-systemctl --user enable "$here/nemotron-decision.service"
-systemctl --user restart nemotron-decision.service
-curl -fsS --retry 90 --retry-delay 1 --retry-connrefused http://127.0.0.1:8091/health
+echo 'Nemotron files ready. Local inference stays disabled on Meshify.'

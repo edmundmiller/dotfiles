@@ -836,7 +836,9 @@ stop_retired_services() {
   while IFS= read -r service; do
     # Fresh hosts need no old unit. Preserve installed units and their data.
     if systemctl --user cat "$service" >/dev/null 2>&1; then
-      systemctl --user disable --now "$service"
+      # Disabling a linked unit removes its definition before --now can stop it.
+      systemctl --user stop "$service"
+      systemctl --user disable "$service"
     fi
   done < <(jq -r '.services[] | select(.enabled == false) | .name' "$MANIFEST")
 }

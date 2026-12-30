@@ -1377,7 +1377,10 @@ assert.equal(merged.items['install.ai.amp'].label, 'Install Amp');
     def test_restore_retires_services_without_reenabling_them(self) -> None:
         self.write_minimal_module()
         manifest = json.loads((self.module / "manifest.json").read_text())
+        desktop = json.loads((MANAGE.parent / "manifest.json").read_text())
+        models = {"bouncer-model.service", "nemotron-decision.service"}
         manifest["services"] = [
+            *(unit for unit in desktop["services"] if unit["name"] in models),
             {"name": "voxtype.service", "setup": "none", "enabled": False},
             {"name": "librepods.service", "setup": "none", "enabled": False},
             {"name": "absent.service", "setup": "none", "enabled": False},
@@ -1393,6 +1396,9 @@ assert.equal(merged.items['install.ai.amp'].label, 'Install Amp');
         (service_state / "voxtype.service.active").touch()
         (service_state / "voxtype.service.enabled").touch()
         (service_state / "librepods.service.enabled").touch()
+        for model in models:
+            (service_state / f"{model}.enabled").touch()
+            (service_state / f"{model}.active").touch()
         scripts = {
             "omarchy": (
                 "#!/usr/bin/env bash\n"
@@ -1407,7 +1413,8 @@ assert.equal(merged.items['install.ai.amp'].label, 'Install Amp');
                 'service="${@: -1}"\n'
                 'case "$2" in\n'
                 "cat) [[ $service != absent.service ]] ;;\n"
-                'disable) rm -f "$SERVICE_STATE/$service.active" "$SERVICE_STATE/$service.enabled" ;;\n'
+                'stop) rm -f "$SERVICE_STATE/$service.active" ;;\n'
+                'disable) rm -f "$SERVICE_STATE/$service.enabled" ;;\n'
                 'enable) touch "$SERVICE_STATE/$service.active" "$SERVICE_STATE/$service.enabled" ;;\n'
                 'is-active) test -f "$SERVICE_STATE/$service.active" ;;\n'
                 'is-enabled) test -f "$SERVICE_STATE/$service.enabled" ;;\n'

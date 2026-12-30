@@ -1009,6 +1009,16 @@
   ],
   "services": [
     {
+      "name": "bouncer-model.service",
+      "setup": "none",
+      "enabled": false
+    },
+    {
+      "name": "nemotron-decision.service",
+      "setup": "none",
+      "enabled": false
+    },
+    {
       "name": "tailremote-access.service",
       "setup": "none",
       "commands": ["tailremote", "python3", "tailscale"]

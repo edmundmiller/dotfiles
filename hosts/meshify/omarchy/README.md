@@ -20,11 +20,11 @@ changes. On an Omarchy host with standalone Home Manager, importing
 `./bouncer.nix` runs the same installer at activation. Meshify uses `manage`
 directly. Both routes require the Arch packages in `manifest.json`.
 
-The installer clones the pinned fork if absent, verifies or downloads the
-2.7 GB Qwen weights, and runs the fork's installer for both browsers and the
-Ollama CUDA user service. It refuses a different checkout revision or source
-edits except `meshify/filters.txt`. `./manage check` verifies these inputs,
-the unpacked files, native registrations and service.
+The installer clones the pinned fork if absent and builds the browser files
+without running the fork's `install.sh`, which starts Qwen. It refuses a
+different checkout revision or source edits except `meshify/filters.txt`.
+`./manage check` verifies the unpacked files, both native registrations and
+that neither model service is active or enabled.
 
 In `chrome://extensions` enable Developer mode and load unpacked from
 `~/src/personal/bouncer/meshify/build`. Moving it changes the authorized ID.
@@ -33,22 +33,12 @@ checkout and refresh X to reclassify. Keep personal rules out of commits.
 The native host appends plaintext posts to `~/.local/share/bouncer/posts.sqlite3`;
 neither restore nor snapshot manages this private archive.
 
-`./setup-bouncer restore` installs a patched copy of the native host, leaving
-the fork clean. Use this installer rather than the fork's `install.sh`, which
-points the browsers back at the Qwen-only host. Qwen is the default. To select
-Nemotron on a new machine, run from this directory:
-
-```sh
-./setup-nemotron-decision
-mkdir -p ~/.config/bouncer
-echo nemotron > ~/.config/bouncer/judge
-./setup-bouncer check
-```
-
-Run `echo qwen > ~/.config/bouncer/judge` to switch back. Refresh X after
-switching. The host caches verdicts separately per judge and treats old rows
-as Qwen. Both judges run locally. If the selected judge fails or the post
-exceeds its context, Bouncer shows the post and retries on the next visit.
+Meshify keeps `bouncer-model.service` and `nemotron-decision.service` off.
+Starting both during login exhausted the GPU's 8 GiB and coincided with a
+frozen desktop (dotfiles-m330). `./manage restore` stops and disables both
+without deleting weights. `./setup-nemotron-decision` only prepares files.
+The judge preference still selects cached verdicts. Without a running judge,
+Bouncer shows uncached posts and retries on the next visit.
 
 ## TinyType offline autocorrect
 
