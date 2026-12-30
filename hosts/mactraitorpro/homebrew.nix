@@ -9,7 +9,7 @@
     "openclaw/tap" # Discrawl Discord export CLI
     "ram-company/tap" # Pool photo-library search CLI
     "rockorager/tap" # Prise terminal multiplexer
-    "steipete/tap" # Codexbar
+    "steipete/tap"
     {
       name = "tornikegomareli/talkify";
       clone_target = "https://github.com/tornikegomareli/Talkify";
@@ -117,7 +117,6 @@
     # Core productivity
     "1password"
     "1password-cli"
-    "jordanbaird-ice"
     "raycast"
 
     # Communication
@@ -125,10 +124,8 @@
     "zoom"
 
     # Development
-    "visual-studio-code"
     "claude"
     "repo-prompt"
-    "warp@preview"
     "tuist"
     "neovide-app" # GUI for Neovim — used by Raycast quake/toggle scripts
 
@@ -149,7 +146,6 @@
     "tornikegomareli/talkify/talkify"
 
     # AI Tools
-    "steipete/tap/codexbar"
     "home-assistant"
     # Temporarily disabled: upstream GitHub release download returns HTTP 502.
     # Re-enable when https://github.com/superset-sh/superset/releases is healthy.
@@ -162,7 +158,6 @@
     "calibre"
     "inkscape"
     "keymapp" # ZSA keyboard firmware flasher
-    "neohtop"
     "helpwire-operator"
 
     # Fonts
@@ -173,8 +168,6 @@
   ];
 
   masApps = {
-    "Keynote" = 409183694;
-    "Numbers" = 409203825;
     "Xcode" = 497799835;
   };
 }

@@ -148,8 +148,8 @@ let
         msg = "Pi Roam must add its name to Hex vocabulary";
       }
       {
-        test = hasCask "steipete/tap/codexbar" personal;
-        msg = "MacTraitor-Pro must keep CodexBar installed beside Tinybar";
+        test = !(hasCask "steipete/tap/codexbar" personal || hasCask "codexbar" personal);
+        msg = "MacTraitor-Pro must not reinstall CodexBar alongside Tinybar";
       }
     ];
 

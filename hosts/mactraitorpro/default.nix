@@ -422,9 +422,9 @@ in
           # macOS 27; otherwise brew bundle crashes resolving dependencies.
           HOMEBREW_FAKE_MACOS = "26.0";
 
-          # MAS installs are unreliable during headless activation. Keep the apps
-          # declared for inventory, but do not install them during routine rebuilds.
-          HOMEBREW_BUNDLE_MAS_SKIP = "Xcode Keynote Numbers";
+          # MAS installs are unreliable during headless activation. Keep Xcode
+          # declared for inventory, but skip installation during routine rebuilds.
+          HOMEBREW_BUNDLE_MAS_SKIP = "Xcode";
 
           # Rooms' postflight uses writable_paths/must_succeed, unsupported by
           # our pinned Homebrew. Keep it declared and preserve any installed app.
