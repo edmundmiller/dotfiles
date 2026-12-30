@@ -902,11 +902,16 @@ systemctl --user is-active syncthing.service
 **Pi Roam** in the application launcher opens its local web UI in Omarchy's
 Chromium app window at `http://127.0.0.1:8799/`. This is not a native Linux
 Roam client. The launcher starts `pi-roam.service` and waits for HTTP before
-opening the page. The service follows the graphical session; only loopback is
-listening. It does not enroll Meshify in Radius or replace `/usr/bin/pi`.
+opening the page. The service follows the graphical session. Roam listens on
+loopback and Tailscale Serve forwards [private HTTPS](https://meshify.cinnamon-rooster.ts.net:8443/)
+to it. This does not enable Funnel, enroll Meshify in Radius or replace `/usr/bin/pi`.
+If Tailscale was unavailable at startup, restart `pi-roam.service` with
+`systemctl --user restart pi-roam.service` once connected.
 
-Roam 1.12+ loads Voice, Computer Use, Browser and Projects from `pi.json`.
+Roam 1.12+ loads Voice, Computer Use, Browser, Desktop Apps and Projects from `pi.json`.
 Renovate updates these pins together with `config/pi/roam.json` for the Macs and NUC.
+Open the private HTTPS address on a Mac or Windows PC connected to Tailscale
+and choose **Install as app** there. The local URL only works on Meshify.
 To start a project, press **+** next to **Projects** in the sidebar.
 After a fresh restore, open **+ → Browser**
 and choose **Install Chromium** if prompted. The first microphone tap asks you
@@ -928,9 +933,15 @@ less /tmp/install-pi-roam.sh
 sh /tmp/install-pi-roam.sh --yes --no-enroll
 ```
 
-The first browser profile needs an owner sign-in. Run `pi-roam` in a local
-terminal on Meshify and open its owner link there; do not paste that link into
-chat, scripts, the desktop entry or logs. Provider sign-ins are configured in
+For a new browser profile, run this in a private terminal on Meshify:
+
+```bash
+pi-roam login --link --public-host meshify.cinnamon-rooster.ts.net:8443
+```
+
+Open the HTTPS proxy link on the remote computer or the loopback link on Meshify.
+They share one owner sign-in that expires after ten minutes. Keep the links out of
+chat, scripts, the desktop entry and logs. Provider sign-ins are configured in
 Roam separately from the classic Pi CLI. The server's data, credentials and
 sessions under `~/.local/share/pi/pis/`, and its state/cache, are private runtime
 state, not snapshot inputs. Service stdout/stderr are suppressed because startup

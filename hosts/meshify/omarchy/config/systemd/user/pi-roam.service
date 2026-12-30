@@ -8,7 +8,10 @@ StartLimitBurst=5
 [Service]
 Type=simple
 WorkingDirectory=%h
-ExecStart=%h/.local/bin/pi-roam server
+ExecStart=%h/.local/bin/pi-roam server --host 127.0.0.1 --public-host meshify.cinnamon-rooster.ts.net:8443
+# Keep the local launcher usable when tailscaled is unavailable.
+ExecStartPost=-/usr/bin/tailscale serve --bg --https=8443 http://127.0.0.1:8799
+ExecStopPost=-/usr/bin/tailscale serve --https=8443 off
 Restart=always
 RestartSec=3
 TimeoutStopSec=30
