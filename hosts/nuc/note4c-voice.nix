@@ -11,33 +11,33 @@ let
     ps.pyserial
     (ps.toPythonModule pkgs.esptool)
   ]);
-  # Immutable application source and integrity-locked dependencies. Like the
-  # other network-dependent NUC packages, build only in the relaxed sandbox;
-  # installation/network bootstrap never happens inside the running service.
-  application = pkgs.stdenvNoCC.mkDerivation {
+  application = pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     pname = "note4c-household-voice";
     version = inputs.family-ops.shortRev;
     src = inputs.family-ops + /infra/tailnet/devices/note4c;
+    pnpmRoot = "voice";
+    pnpmDeps = pkgs.fetchPnpmDeps {
+      inherit (finalAttrs) pname version;
+      src = "${finalAttrs.src}/${finalAttrs.pnpmRoot}";
+      pnpm = pkgs.pnpm_11;
+      fetcherVersion = 4;
+      hash = "sha256-O+UWyaZefdjvRhvIIiqzDQ/xL6SZwLBq/YbSrHmNQE0=";
+    };
     nativeBuildInputs = [
       pkgs.nodejs_24
-      pkgs.cacert
+      pkgs.pnpm_11
+      pkgs.pnpmConfigHook
     ];
-    __noChroot = true;
     dontFixup = true;
     buildPhase = ''
-      export HOME="$TMPDIR/home"
-      mkdir -p "$HOME"
-      cd voice
-      npm exec --yes --package=pnpm@12.6.0 -- pnpm install --frozen-lockfile --config.manage-package-manager-versions=false
-      npm exec --yes --package=pnpm@12.6.0 -- pnpm check
-      cd ..
+      pnpm --dir voice check
     '';
     installPhase = ''
       mkdir -p "$out"
       cp note4c.py "$out/"
       cp -R voice "$out/voice"
     '';
-  };
+  });
 in
 {
   systemd.paths.note4c-voice = {
