@@ -28,8 +28,8 @@ done
 
 # Fake Hex: transcribes the mic track into a private meetings root, and can
 # fail, report a skipped chunk, or be killed after writing its output.
-cat >"$work/hex" <<'SH'
-#!/usr/bin/env bash
+printf '#!%s\n' "$BASH" >"$work/hex"
+cat >>"$work/hex" <<'SH'
 set -eu
 [[ $1 == --meetings && $2 == transcribe-tracks && $3 == --mic ]] || exit 65
 [[ $(ffprobe -v error -show_entries stream=sample_rate,channels -of csv=p=0 "$4") == 16000,1 ]] || exit 66
