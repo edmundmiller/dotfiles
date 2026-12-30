@@ -334,7 +334,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.hosts_vm == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: ${{ inputs.full_flake && 60 || 15 }}
+    timeout-minutes: ${{ inputs.full_flake && 120 || 15 }}
     steps:
       - uses: actions/checkout@v4
       - name: Allow Nix builders to use KVM

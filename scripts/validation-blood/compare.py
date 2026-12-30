@@ -290,8 +290,14 @@ def execute_case(root, mode, args, expected, compare_logs=True):
         os.utime(data, ns=(1_700_000_000_123_456_789,) * 2)
         (root / "relative").symlink_to(data.name)
         if hasattr(os, "setxattr"):
-            os.setxattr(data, "user.validation-fixture", b"preserved")
-            env["FIXTURE_EXPECT_XATTR"] = "yes"
+            try:
+                os.setxattr(data, "user.validation-fixture", b"preserved")
+            except OSError as error:
+                if error.errno != errno.ENOTSUP:
+                    raise
+                print("Fixture filesystem does not support extended attributes.")
+            else:
+                env["FIXTURE_EXPECT_XATTR"] = "yes"
         elif platform.system() == "Darwin":
             import stat
             try:
@@ -433,7 +439,11 @@ def snapshot_edge_cases(parent):
             rejected = validate(scope)
             assert rejected.returncode == 1 and diagnostic in rejected.stderr and "PASS:" not in rejected.stdout, rejected
     regular = root / "flake.nix"
-    regular.chmod(0o7755)
+    try:
+        regular.chmod(0o7755)
+    except PermissionError:
+        # Nix blocks setuid and setgid. The sticky bit still exercises stripping.
+        regular.chmod(0o1755)
     source_mode = regular.stat().st_mode & 0o7777
     assert source_mode & 0o7000, f"fixture filesystem cleared every special mode bit: {source_mode:o}"
     stripped = validate("flake.nix", mode="special-bits")
