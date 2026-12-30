@@ -24,6 +24,7 @@ on:
           - ha-family-ops-backup
           - ha-family-ops-handoff
           - ha-good-morning-release
+          - ha-bedtime
           - ha-home-release
           - ha-home-rollback
           - ha-diagnostics
@@ -317,7 +318,7 @@ jobs:
           echo "HA configuration belongs to Family Ops Alchemy; dotfiles HA reload is retired" >&2
           exit 64
       - name: Validate Family Ops source before host access
-        if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff' || inputs.operation == 'ha-good-morning-release' || inputs.operation == 'ha-home-release' || inputs.operation == 'ha-home-rollback'
+        if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff' || inputs.operation == 'ha-good-morning-release' || inputs.operation == 'ha-home-release' || inputs.operation == 'ha-home-rollback' || inputs.operation == 'ha-bedtime'
         env:
           FAMILY_OPS_SHA: ${{ inputs.family_ops_sha }}
           HA_ADMISSION: ${{ inputs.family_ops_admission }}
@@ -345,7 +346,47 @@ jobs:
           oauth-client-id: ${{ vars.TS_CLIENT_ID }}
           audience: ${{ vars.TS_AUDIENCE }}
           tags: tag:github-nuc-deploy
-          ping: ${{ inputs.operation != 'ha-climate-recurrence' && 'nuc.cinnamon-rooster.ts.net' || '' }}
+          ping: ${{ inputs.operation != 'ha-climate-recurrence' && inputs.operation != 'ha-bedtime' && 'nuc.cinnamon-rooster.ts.net' || '' }}
+      - name: Issue one job-local bedtime key
+        if: inputs.operation == 'ha-bedtime'
+        env:
+          HA_ADMISSION: ${{ inputs.family_ops_admission }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          base64 -d <<< "$HA_ADMISSION" | jq -e '.operation == "bedtime:pilot" or .operation == "bedtime:rollback"' >/dev/null
+          ssh-keygen -q -t ed25519 -N '' -C "bedtime-$GITHUB_RUN_ID" -f "$RUNNER_TEMP/bedtime"
+          tailscale ip -4 > "$RUNNER_TEMP/bedtime.ip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: inputs.operation == 'ha-bedtime'
+        with:
+          name: bedtime-public
+          path: |
+            ${{ runner.temp }}/bedtime.pub
+            ${{ runner.temp }}/bedtime.ip
+          if-no-files-found: error
+          retention-days: 1
+      - name: Check nuc-home and run the admitted bedtime operation once
+        if: inputs.operation == 'ha-bedtime'
+        timeout-minutes: 10
+        env:
+          HA_ADMISSION: ${{ inputs.family_ops_admission }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$RUNNER_TEMP/bedtime"' EXIT
+          # Allow time for the owner Mac to restrict this public key to this runner and the bedtime command.
+          sleep 240
+          test "$(gh api repos/edmundmiller/dotfiles/git/ref/heads/main --jq .object.sha)" = "$DEPLOY_SHA"
+          operation=$(base64 -d <<< "$HA_ADMISSION" | jq -er '.operation | select(. == "bedtime:pilot" or . == "bedtime:rollback") | split(":")[1]')
+          echo '100.91.49.46 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIImdBQnJJfXjIeHWtR6g/iZL4X2ndSx61uOYVrIWfPcl' > "$RUNNER_TEMP/bedtime.host"
+          remote=(ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+            -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile="$RUNNER_TEMP/bedtime.host"
+            -o ConnectTimeout=12 -i "$RUNNER_TEMP/bedtime" emiller@100.91.49.46)
+          "${remote[@]}" check </dev/null
+          printf '%s\n' "$DEPLOY_SHA" "$HA_ADMISSION" | "${remote[@]}" "$operation"
       - name: Run the approved Family Ops operation
         if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff' || inputs.operation == 'ha-good-morning-release' || inputs.operation == 'ha-home-release' || inputs.operation == 'ha-home-rollback'
         timeout-minutes: 30
