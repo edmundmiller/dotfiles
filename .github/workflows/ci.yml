@@ -15,6 +15,10 @@ on:
         description: Run the service VM suite
         type: boolean
         default: false
+      full_flake:
+        description: Run nix flake check on Linux with KVM
+        type: boolean
+        default: false
       package_builds:
         description: Include native application builds and packaged integration tests
         type: boolean
@@ -36,7 +40,7 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       base: ${{ steps.plan.outputs.base }}
-      hosts_vm: ${{ steps.plan.outputs.hosts_vm }}
+      hosts_vm: ${{ inputs.full_flake && 'true' || steps.plan.outputs.hosts_vm }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -330,7 +334,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.hosts_vm == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.full_flake && 30 || 15 }}
     steps:
       - uses: actions/checkout@v4
       - name: Allow Nix builders to use KVM
@@ -366,6 +370,7 @@ jobs:
       - name: Validate host regressions
         if: steps.vm-pass.outputs.cache-hit != 'true'
         env:
+          FULL_FLAKE: ${{ inputs.full_flake }}
           NIX_GITHUB_TOKEN: ${{ secrets.NIX_PRIVATE_GITHUB_TOKEN }}
           REX_TOKEN: ${{ secrets.REX_TOKEN }}
         run: |
@@ -375,6 +380,12 @@ jobs:
           printf 'machine pkgs.superlogical.com login rex password %s\n' "$REX_TOKEN" > "$rex_netrc"
           unset REX_TOKEN
           export NIX_CONFIG="${NIX_CONFIG:-}"$'\n'"netrc-file = $rex_netrc"
+          if [[ "$FULL_FLAKE" == true ]]; then
+            export NIX_CONFIG="$NIX_CONFIG"$'\n'"access-tokens = github.com=$NIX_GITHUB_TOKEN"
+            unset NIX_GITHUB_TOKEN
+            nix flake check --no-write-lock-file --print-build-logs
+            exit 0
+          fi
           python3 scripts/validation.py --platform hosts-vm
           touch "$RUNNER_TEMP/host-vms-passed"
 
