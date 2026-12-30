@@ -406,6 +406,7 @@
                   system = linuxSystem;
                   specialArgs.productionConfig = self.nixosConfigurations.nuc.config;
                   specialArgs.productionPackages = self.nixosConfigurations.nuc.pkgs;
+                  specialArgs.opnixModule = inputs.opnix.nixosModules.default;
                   modules = [
                     inputs.disko.nixosModules.disko
                     inputs.agenix.nixosModules.age

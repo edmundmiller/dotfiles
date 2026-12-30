@@ -88,7 +88,12 @@ in
     inherit (productionConfig.services.lubelogger) package port;
     environmentFile = config.age.secrets.lubelogger-env.path;
   };
+  age.secrets.audiobooks-r2-env.file = ./secrets/audiobooks-r2-env.age;
   services.restic.backups = {
+    audiobooks = backup "audiobooks" // {
+      user = "emiller";
+      environmentFile = config.age.secrets.audiobooks-r2-env.path;
+    };
     home-controllers = {
       environmentFile = config.age.secrets.nuc-r2-env.path;
       paths = [

@@ -46,9 +46,42 @@ in
   imports = [
     ./household.nix
     ./household-apps.nix
+    ./app-stacks.nix
+    ./media.nix
+    ./monitoring.nix
+    ./user-household.nix
+    (import ../../modules/services/ios-install {
+      inherit lib pkgs;
+      isDarwin = false;
+      config = {
+        modules.services.ios-install.enable = true;
+        user.name = "emiller";
+        networking.hostName = "nuc-home";
+        services.tailscale.package = pkgs.tailscale;
+      };
+    }).config
     ../nuc/ups.nix
+    {
+      age.secrets =
+        lib.genAttrs
+          [
+            "gatus-email-worker"
+            "gatus-email-ingest"
+            "gatus-notion-api"
+            "gatus-notion-ingest"
+            "healthchecks-api-key-readonly"
+            "homepage-env"
+            "qb-tailscale-auth"
+            "qb-webui"
+          ]
+          (name: {
+            file = ./secrets + "/${name}.age";
+          });
+    }
   ];
   nixpkgs.overlays = [ (_: _: { inherit (productionPackages) unstable; }) ];
+  boot.kernel.sysctl."net.ipv4.ip_forward" = 1;
+  services.tailscale.extraSetFlags = [ "--advertise-routes=192.168.1.0/24" ];
   networking.hosts.${lan.unas.lan} = [ "unas.home" ];
   fileSystems =
     lib.genAttrs [ "/data/media/video/movies" "/data/media/video/shows" "/data/media/downloads" ]

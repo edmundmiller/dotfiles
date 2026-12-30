@@ -12,6 +12,7 @@ let
     runtimeInputs = [ pkgs.openssl ];
     text = ''
       cd ${root}
+      export IOS_INSTALL_HOST=${lib.escapeShellArg config.networking.hostName}
       exec ${pkgs.python3.interpreter} ${./publish.py} "$@"
     '';
   };

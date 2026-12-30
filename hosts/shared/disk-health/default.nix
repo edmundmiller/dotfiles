@@ -8,9 +8,10 @@ let
   host = config.networking.hostName;
   nas = host == "unas";
   lan = builtins.fromJSON (builtins.readFile ../../home-network.json);
-  # Keep Scrutiny history and the production ingest URL across host renames.
+  # Keep collector identities independent of the fleet server.
   collectorId = lan.${host}.installationId or host;
-  endpoint = if host == "nuc" then "http://127.0.0.1:18381" else "http://${lan.nuc.lan}:18381";
+  fleet = host == "nuc-home";
+  endpoint = if fleet then "http://127.0.0.1:18381" else "http://${lan.nuc-home.lan}:18381";
   packages = import ./scrutiny-packages.nix { inherit pkgs; };
   pingFile = ./heartbeats + "/${host}/disk-health-ping-url.age";
 in
@@ -100,9 +101,9 @@ in
     };
     script = ''
       healthy=true
-      report=${if host == "nuc" then "/run/disk-fleet/report.json" else "/run/disk-evidence/latest.json"}
+      report=${if fleet then "/run/disk-fleet/report.json" else "/run/disk-evidence/latest.json"}
       if ! ${pkgs.jq}/bin/jq -e '((now - .timestamp) | . >= -60 and . <= 720) and
-        ${if host == "nuc" then ".healthy == true" else ".issues == []"}' "$report" >/dev/null ||
+        ${if fleet then ".healthy == true" else ".issues == []"}' "$report" >/dev/null ||
         ! test -f /run/disk-collector-success ||
         (( $(date +%s) - $(stat -c %Y /run/disk-collector-success) > 2100 )); then
         healthy=false
