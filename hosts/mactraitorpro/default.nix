@@ -406,6 +406,40 @@ in
         };
       };
 
+    # Files new iPhone scans from iCloud Drive/Scans with family-ops'
+    # tools/scan-filing (Darkline OCR, Jev page breaks and classification). The
+    # TypeSafe key comes from the login Keychain at start, so no prompt is needed.
+    launchd.user.agents.scan-filing =
+      let
+        checkout = "${config.user.home}/src/personal/family-ops-scan-filing";
+        watch = pkgs.writeShellScript "scan-filing-watch" ''
+          set -euo pipefail
+          TYPESAFE_API_KEY="$(/usr/bin/security find-generic-password -a "$USER" -s com.emiller.scan-filing.typesafe-api-key -w)"
+          export TYPESAFE_API_KEY
+          cd ${lib.escapeShellArg checkout}
+          exec mise run //tools/scan-filing:watch
+        '';
+      in
+      {
+        serviceConfig = {
+          ProgramArguments = [ "${watch}" ];
+          RunAtLoad = true;
+          KeepAlive = true;
+          ThrottleInterval = 60;
+          StandardOutPath = "${config.user.home}/Library/Logs/scan-filing.log";
+          StandardErrorPath = "${config.user.home}/Library/Logs/scan-filing.err.log";
+          EnvironmentVariables = {
+            HOME = config.user.home;
+            USER = config.user.name;
+            XDG_CONFIG_HOME = "${config.user.home}/.config";
+            XDG_DATA_HOME = "${config.user.home}/.local/share";
+            XDG_CACHE_HOME = "${config.user.home}/.cache";
+            # Shims first, as in config/zsh/path.zsh: the checkout's pinned bun and node.
+            PATH = "${config.user.home}/.local/share/mise/shims:/etc/profiles/per-user/${config.user.name}/bin:/run/current-system/sw/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+          };
+        };
+      };
+
     system.defaults.CustomUserPreferences."com.apple.loginwindow".TALLogoutSavesState = false;
 
     # Use homebrew to install casks and Mac App Store apps

@@ -25,3 +25,13 @@
 
   assert $state equals 0
 }
+
+@test 'mise shims precede managed Nix commands so pinned project tools win' {
+  run env ZSHENV_FILE="$ZSHENV_FILE" XDG_CONFIG_HOME="$ORIG_PWD/config" XDG_DATA_HOME=/tmp/xdg-data USER="$USER" "$ZSH_BIN" -fc '
+    PATH=/usr/bin:/bin
+    source "$ZSHENV_FILE"
+    (( ${path[(i)/tmp/xdg-data/mise/shims]} < ${path[(i)/etc/profiles/per-user/$USER/bin]} ))
+  '
+
+  assert $state equals 0
+}
