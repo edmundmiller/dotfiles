@@ -1,0 +1,198 @@
+#!/usr/bin/env node
+// pi-roam-sessions: list, read, message and stop Pi Roam sessions from a terminal (a Pi agent in Rex, a script),
+// through the edmundmiller.session-bridge plugin's commands on the Pi's private data-directory socket. No network.
+// Needs only Node: one JSON line each way, as `pi-roam` itself talks to its server.
+
+import { connect } from "node:net";
+import { homedir, platform } from "node:os";
+import { join } from "node:path";
+
+const USAGE = `Usage:
+  pi-roam-sessions list [--limit N] [--project NAME] [--json]
+      Live sessions, newest activity first: id, attention (working, needs-you, failed, none), project, name.
+  pi-roam-sessions read <session> [--entries N] [--json]
+      Whether the session's main conversation is working, and its newest final answers (in its last N entries,
+      default 20, at most 100). Starts the session's worker if it is down.
+  pi-roam-sessions send <session> [--steer] [--wait [SECONDS]] [--id REQUEST_ID] [--json] <text... | ->
+      Send a message as the Pi's owner (text from the arguments, or stdin with -). By default it queues as a follow-up
+      when the agent is busy; --steer delivers it into the current run. --wait waits (default 600 s) until the agent
+      is idle again and prints its answer. --id makes a retry place the message once.
+  pi-roam-sessions stop <session>
+      Stop the session's run, if one runs.
+
+<session> is a session id, a unique id prefix, or a unique part of its name (case-insensitive).
+Environment: PI_ROAM_DATA_DIR (the Pi's data directory), else PI_ROAM_PI (its name, default "default").`;
+
+const dataDir = () => {
+	if (process.env.PI_ROAM_DATA_DIR) return process.env.PI_ROAM_DATA_DIR;
+	const pi = process.env.PI_ROAM_PI || "default";
+	if (platform() === "darwin") return join(homedir(), "Library", "Application Support", "Pi", "pis", pi);
+	return join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "pi", "pis", pi);
+};
+
+/** One request on the server's socket; resolves its answer's value or throws its error. */
+function ask(name, args, ms = 60_000) {
+	const path = join(dataDir(), "server.sock");
+	return new Promise((resolve, reject) => {
+		const socket = connect(path);
+		const timer = setTimeout(() => {
+			socket.destroy();
+			reject(new Error(`no answer from ${path} within ${ms / 1000} s`));
+		}, ms);
+		let text = "";
+		socket.setEncoding("utf8");
+		socket.once("connect", () => socket.write(`${JSON.stringify({ kind: "command", name, args })}\n`));
+		socket.on("data", (chunk) => {
+			text += chunk;
+			const end = text.indexOf("\n");
+			if (end < 0) return;
+			clearTimeout(timer);
+			socket.destroy();
+			let answer;
+			try {
+				answer = JSON.parse(text.slice(0, end));
+			} catch {
+				return reject(new Error("the server answered no JSON"));
+			}
+			if (answer.kind === "answer") return resolve(answer.value);
+			if (answer.kind === "unknown")
+				return reject(new Error(`the Pi has no command ${name}: is the edmundmiller.session-bridge plugin on?`));
+			reject(new Error(answer.error ?? JSON.stringify(answer)));
+		});
+		socket.once("error", (error) => {
+			clearTimeout(timer);
+			reject(
+				error.code === "ENOENT" || error.code === "ECONNREFUSED"
+					? new Error(`Pi Roam isn't running (no server at ${path})`)
+					: error,
+			);
+		});
+	});
+}
+
+function parse(argv) {
+	const flags = {};
+	const rest = [];
+	for (let i = 0; i < argv.length; i++) {
+		const arg = argv[i];
+		if (arg === "--json" || arg === "--steer") flags[arg.slice(2)] = true;
+		else if (arg === "--wait") {
+			const next = argv[i + 1];
+			flags.wait = next !== undefined && /^\d+$/.test(next) ? Number(argv[++i]) : 600;
+		} else if (["--limit", "--project", "--entries", "--id"].includes(arg)) {
+			if (argv[i + 1] === undefined) throw new Error(`${arg} needs a value`);
+			flags[arg.slice(2)] = argv[++i];
+		} else if (arg === "--") rest.push(...argv.slice(i + 1)), (i = argv.length);
+		else rest.push(arg);
+	}
+	return { flags, rest };
+}
+
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** A session id from an id, an id prefix, or a part of a name. */
+async function resolveSession(query) {
+	if (query === undefined) throw new Error("name a session");
+	if (ID.test(query)) return query;
+	const { sessions } = await ask("session-bridge-list", { limit: 200 });
+	const q = query.toLowerCase();
+	const byId = sessions.filter((s) => s.session.startsWith(q));
+	const found = byId.length > 0 ? byId : sessions.filter((s) => s.name.toLowerCase().includes(q));
+	if (found.length === 1) return found[0].session;
+	if (found.length === 0) throw new Error(`no live session matches "${query}"`);
+	throw new Error(
+		`"${query}" matches ${found.length} sessions:\n${found.map((s) => `  ${s.session}  ${s.name}`).join("\n")}`,
+	);
+}
+
+const ago = (ms) => {
+	const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+	if (s < 90) return `${s}s`;
+	if (s < 5400) return `${Math.round(s / 60)}m`;
+	if (s < 129600) return `${Math.round(s / 3600)}h`;
+	return `${Math.round(s / 86400)}d`;
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function readStdin() {
+	let text = "";
+	process.stdin.setEncoding("utf8");
+	for await (const chunk of process.stdin) text += chunk;
+	return text;
+}
+
+function printAnswers(read, json) {
+	if (json) return console.log(JSON.stringify(read, null, 2));
+	console.log(`state: ${read.state}`);
+	for (const a of read.answers) {
+		const who = a.author ? ` (after ${a.author.name})` : "";
+		console.log(`\n--- answer ${new Date(a.at).toISOString()}${who}\n${a.text}`);
+	}
+	if (read.answers.length === 0) console.log("(no final answers in the entries read)");
+}
+
+async function main() {
+	const [command, ...argv] = process.argv.slice(2);
+	if (command === undefined || command === "-h" || command === "--help" || command === "help") {
+		console.log(USAGE);
+		return;
+	}
+	const { flags, rest } = parse(argv);
+	switch (command) {
+		case "list": {
+			const args = { limit: flags.limit ? Number(flags.limit) : 30 };
+			if (flags.project) args.project = flags.project;
+			const { sessions } = await ask("session-bridge-list", args);
+			if (flags.json) return console.log(JSON.stringify(sessions, null, 2));
+			for (const s of sessions)
+				console.log(
+					`${s.session}  ${s.attention.padEnd(9)} ${ago(s.touchedAt).padStart(4)}  ${(s.project ?? "-").padEnd(14)} ${s.name}`,
+				);
+			return;
+		}
+		case "read": {
+			const session = await resolveSession(rest[0]);
+			const args = { session };
+			if (flags.entries) args.entries = Number(flags.entries);
+			return printAnswers(await ask("session-bridge-read", args), flags.json);
+		}
+		case "send": {
+			const session = await resolveSession(rest[0]);
+			const words = rest.slice(1);
+			const text = words.length === 1 && words[0] === "-" ? await readStdin() : words.join(" ");
+			if (text.trim() === "") throw new Error("nothing to send");
+			const before = flags.wait === undefined ? undefined : await ask("session-bridge-read", { session, entries: 100 });
+			const sent = await ask("session-bridge-send", {
+				session,
+				text,
+				...(flags.steer ? { steer: true } : {}),
+				...(flags.id ? { requestId: flags.id } : {}),
+			});
+			if (flags.wait === undefined) return console.log(flags.json ? JSON.stringify(sent) : `sent to ${session}`);
+			const seen = new Set(before.answers.map((a) => `${a.at}:${a.text}`));
+			const deadline = Date.now() + flags.wait * 1000;
+			// Give the run a moment to start before an idle state counts as done.
+			await sleep(3000);
+			while (Date.now() < deadline) {
+				const now = await ask("session-bridge-read", { session, entries: 100 });
+				const fresh = now.answers.filter((a) => !seen.has(`${a.at}:${a.text}`));
+				if (now.state === "idle" && fresh.length > 0) return printAnswers({ ...now, answers: fresh }, flags.json);
+				await sleep(3000);
+			}
+			throw new Error(`no new answer within ${flags.wait} s (sent; read it later with: pi-roam-sessions read ${session})`);
+		}
+		case "stop": {
+			const session = await resolveSession(rest[0]);
+			const { stopped } = await ask("session-bridge-stop", { session });
+			return console.log(stopped ? "stopped" : "nothing was running");
+		}
+		default:
+			throw new Error(`unknown command ${command}\n\n${USAGE}`);
+	}
+}
+
+main().catch((error) => {
+	console.error(`pi-roam-sessions: ${error.message}`);
+	process.exit(1);
+});

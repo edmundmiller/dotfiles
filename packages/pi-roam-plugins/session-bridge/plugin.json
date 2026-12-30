@@ -1,0 +1,9 @@
+{
+  "$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+  "name": "edmundmiller.session-bridge",
+  "version": "0.1.0",
+  "title": "Session bridge",
+  "description": "Lets the owner's local programs (a Pi agent in a Rex terminal, scripts) list Pi Roam sessions, read their latest answers, send them messages and stop them, over the Pi's private data-directory socket. Opens no network port.",
+  "requires": ["pi.sessions", "pi.coding"],
+  "icon": "forum"
+}

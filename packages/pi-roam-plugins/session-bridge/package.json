@@ -1,0 +1,27 @@
+{
+  "name": "edmundmiller-session-bridge",
+  "version": "0.1.0",
+  "description": "Lets the owner's local programs (a Pi agent in a Rex terminal, scripts) list Pi Roam sessions, read their latest answers, send them messages and stop them, over the Pi's private data-directory socket. Opens no network port.",
+  "keywords": [
+    "pi-roam-plugin"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=26.15.1"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-roam": "^1.12.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-roam": "1.12.0",
+    "@types/node": "22.19.19",
+    "typescript": "7.1.1-rc"
+  },
+  "scripts": {
+    "check": "tsc -p . && pi-roam plugin check ."
+  },
+  "bin": {
+    "pi-roam-sessions": "./bin/pi-roam-sessions"
+  }
+}
