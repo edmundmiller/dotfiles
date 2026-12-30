@@ -326,7 +326,6 @@ class RexSessionKillTests(unittest.TestCase):
         "rex window close window:abc",
         "rex send-key -b block:abc ctrl+c",
         "rex capture -b block:abc --trim",
-        "rex session rename fix-login",
     )
 
     def test_claude_and_pi_deny_rex_kill(self):

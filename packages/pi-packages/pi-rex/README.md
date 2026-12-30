@@ -101,14 +101,37 @@ run, including after compaction. The guide is cached until session start or
 
 Outside Rex, there is no automatic CLI call or prompt injection. `/rex refresh`
 opts the current Pi session in. Pi must discover and choose targets explicitly.
-Only an explicit fork moves focus. The extension does not rename sessions. It instructs Pi to save
+Only an explicit fork moves focus. The extension instructs Pi to save
 full IDs for created panes, run temporary commands as the pane's own program,
-and close temporary panes it created once it has handled their results. Pi
-never closes panes, tabs or sessions it did not create unless asked, nor
-persistent servers or interactive agents. It ends a session only with
-`rex kill session:ID`; the permission policy refuses a kill that starts with
-a label or carries a variable or block ID.
-These are agent instructions, not an ownership-enforcement mechanism.
+and close temporary panes it created once it has handled their results.
+
+## Cleanup without renames
+
+Pi may end Rex sessions and close tabs it created, and nothing else. A
+`tool_call` hook enforces this for Bash and for the rex-sdk tools, which skip
+Bash permission rules. The hook runs inside and outside Rex.
+
+- **Renames are refused**: `rex session|window|block rename`, `set_label`
+  methods through `rex do` or `rex api`, and `rex_*_setLabel`. This overrides
+  the installed guide's "name the session" step. Pi labels only what it creates,
+  at creation (`rex new LABEL`, `rex window new NAME`, `--label`).
+- **Kills and tab closes need ownership**: `rex kill session:ID`,
+  `rex window close window:ID` (or `-s session:ID` for an owned session),
+  `rex_sessions_destroy` and `rex_windows_close` pass only for literal IDs this
+  Pi session created. Labels, variables, a bare `rex window close`,
+  `rex server stop` and Pi's own session are refused.
+- **Ownership** comes from successful creation output: `rex new`,
+  `rex window new`, `rex run` without `-b`, `-w`, `-s` or `--split`,
+  `rex_sessions_create` and `rex_windows_create`. A command that also lists or
+  captures records nothing, nor does output captured only into a shell variable.
+  The record is a session entry, so it survives compaction and resume.
+- **Your override**: `/rex own session:ID window:ID ...` lets Pi close resources
+  it did not create. Only a person can run slash commands.
+
+Pane closes (`rex block close`) stay instruction-only. The permission policy
+still refuses `rex kill` with a label, variable or block ID before this hook.
+The hook parses shell words, not full shell semantics; an `eval` or script file
+can still reach Rex.
 
 ## Fork into a split or tab
 
@@ -184,7 +207,8 @@ bun run --cwd pi-rex typecheck
 bun run --cwd pi-rex test
 ```
 
-Tests cover lifecycle reports, quiet non-TUI modes, guidance injection, capture
+Tests cover the cleanup guard (renames, ownership, SDK tools, resume),
+lifecycle reports, quiet non-TUI modes, guidance injection, capture
 targeting, truncation, failures, cancellation during session replacement, and
 forking the selected branch without changing the source session. Fork tests also
 simulate a timeout or API error after launch. Both must retain a resumable branch

@@ -27,7 +27,8 @@ function setup(
   let command: Parameters<ExtensionAPI["registerCommand"]>[1];
   const messages: Array<Parameters<ExtensionAPI["sendMessage"]>> = [];
   const notifications: string[] = [];
-  const sessionManager: ExtensionContext["sessionManager"] = SessionManager.inMemory("/project");
+  const store = SessionManager.inMemory("/project");
+  const sessionManager: ExtensionContext["sessionManager"] = store;
   // SAFETY: Unused UI methods deliberately fail if accessed.
   const ui = {
     notify: (message: string) => {
@@ -62,8 +63,11 @@ function setup(
       messages.push(args);
     },
     exec,
+    appendEntry: (customType, data) => {
+      store.appendCustomEntry(customType, data);
+    },
   };
-  // SAFETY: The fixture implements registration, exec, and messaging; no other API is used.
+  // SAFETY: The fixture implements registration, exec, messaging and entries; no other API is used.
   rexExtension(api as ExtensionAPI);
   return {
     ctx,
@@ -496,4 +500,52 @@ test("fork rejects a Rex session resolved from a different pane", async () => {
   app.ctx.isIdle = () => true;
   await app.shortcut("ctrl+alt+t");
   expect(app.notifications.at(-1)).toContain("Could not verify this Rex pane");
+});
+
+test("closes only Rex sessions and tabs it created, remembers them on resume, and never renames", async () => {
+  const app = setup();
+  await app.emit("session_start");
+  let id = 0;
+  const call = (command: string) =>
+    app.emit("tool_call", { toolName: "bash", toolCallId: `c${++id}`, input: { command } });
+  const run = async (command: string, text: string, isError = false) => {
+    await call(command);
+    await app.emit("tool_result", {
+      toolName: "bash",
+      toolCallId: `c${id}`,
+      input: { command },
+      content: [{ type: "text", text }],
+      isError,
+    });
+  };
+  const refused = (reason: string) => ({ block: true, reason: expect.stringContaining(reason) });
+
+  expect(await call("rex session rename fix-login")).toMatchObject(refused("blocks renaming"));
+  expect(await call("rex kill session:worker")).toMatchObject(refused("only Rex sessions"));
+  expect(await call("rex kill session:agent")).toMatchObject(refused("hosting this Pi"));
+  await run("rex new worker --json", '{"session_id":"session:worker"}');
+  await run("rex ls --json", '[{"id":"session:user"}]');
+  expect(await call("rex kill session:worker")).toBeUndefined();
+  expect(await call("rex kill session:user")).toMatchObject({ block: true });
+  // A failed call created nothing.
+  await run("rex window new X --json", "window:failed", true);
+  expect(await call("rex window close window:failed")).toMatchObject({ block: true });
+
+  // The person grants a session the agent did not create.
+  await app.command("own session:user");
+  expect(await call("rex kill session:user")).toBeUndefined();
+  await app.command("own user");
+  expect(app.notifications.at(-1)).toContain("Usage: /rex own");
+
+  await app.emit("session_shutdown", { reason: "resume" });
+  await app.emit("session_start");
+  expect(await call("rex kill session:worker session:user")).toBeUndefined();
+  expect(await call("rex kill session:other")).toMatchObject({ block: true });
+  expect(
+    await app.emit("tool_call", {
+      toolName: "rex_sessions_setLabel",
+      toolCallId: "sdk",
+      input: { sessionId: "session:worker", label: "x" },
+    })
+  ).toMatchObject(refused("blocks renaming"));
 });

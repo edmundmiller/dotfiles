@@ -11,6 +11,7 @@
   ],
   "files": [
     "index.ts",
+    "guard.ts",
     "README.md"
   ],
   "pi": {
@@ -26,6 +27,6 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "bun test ./index.test.ts"
+    "test": "bun test ./index.test.ts ./guard.test.ts"
   }
 }
