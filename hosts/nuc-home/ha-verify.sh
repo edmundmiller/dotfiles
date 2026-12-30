@@ -8,18 +8,31 @@ test -f /var/lib/nuc-cutover/home-live
 systemctl is-active --quiet home-assistant.service
 state=/var/lib/family-ops-home-assistant
 resource=$state/.alchemy/state/home-assistant/household/nuc-configuration.json
-test ! -e "$state/pending.json"
 jq -e '.version == 1 and .phase == "adopted-awaiting-native-retirement" and .backup.restoreVerified == true' "$state/handoff.json" >/dev/null
-jq -e '(.status == "created" or .status == "updated") and .fqn == "nuc-configuration" and
+jq -e '.fqn == "nuc-configuration" and
   .logicalId == .fqn and .resourceType == "HomeAssistant.Configuration" and
   .props.host == "nuc" and .attr.host == "nuc" and (.props.files | length) == 5' "$resource" >/dev/null
 digest=$(jq -cj '.props.files | to_entries | sort_by(.key) | map([.key,.value])' "$resource" | sha256sum | cut -d' ' -f1)
-test "$(jq -er .attr.sha256 "$resource")" = "$digest"
+if [[ ${1:-} == ha-settle ]]; then
+  test "$digest" = "$3"
+  jq -e --arg previous "$state/releases/$2" --arg desired "$state/releases/$3" \
+    '. == {phase:"activation", $previous, $desired}' "$state/pending.json" >/dev/null
+  jq -e --arg before "$2" '.status == "updating" and .attr.sha256 == $before and
+    .old.attr.sha256 == $before' "$resource" >/dev/null
+else
+  test ! -e "$state/pending.json"
+  jq -e --arg digest "$digest" '(.status == "created" or .status == "updated") and
+    .attr.sha256 == $digest' "$resource" >/dev/null
+fi
 test "$(readlink "$state/current")" = "$state/releases/$digest"
 for path in configuration.yaml ui-lovelace.yaml devices.yaml blueprints/automation/{media_idle_auto_off,toggle_routine}.yaml; do
   test "$(readlink "/var/lib/hass/$path")" = "$state/current/$path"
   jq -ejr --arg path "$path" '.props.files[$path] | strings' "$resource" | cmp -s - "/var/lib/hass/$path"
 done
+if [[ ${1:-} == ha-settle ]]; then
+  test "$(systemctl show home-assistant.service -p InvocationID --value)" = db78d714d3f74bb8888ece2d10c55059
+  exit 0
+fi
 test ! -e "$state/pending.json"
 test "$(readlink "$state/current")" = "$state/releases/$digest"
 printf 'Verified nuc-home home-assistant/household nuc-configuration release=%s\n' "$digest"

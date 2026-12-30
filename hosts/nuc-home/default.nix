@@ -34,7 +34,7 @@ let
   haCommand = pkgs.writeShellScript "ha-command" ''
     case ''${SSH_ORIGINAL_COMMAND:-} in
       ha-verify) exec /run/wrappers/bin/sudo -n ${verify} </dev/null ;;
-      ha-release|ha-rollback) exec /run/wrappers/bin/sudo -n ${release} "$SSH_ORIGINAL_COMMAND" ;;
+      ha-release|ha-rollback|ha-settle) exec /run/wrappers/bin/sudo -n ${release} "$SSH_ORIGINAL_COMMAND" ;;
       *) exit 64 ;;
     esac
   '';
