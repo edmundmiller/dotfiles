@@ -13,31 +13,18 @@ jq -e '.fqn == "nuc-configuration" and
   .logicalId == .fqn and .resourceType == "HomeAssistant.Configuration" and
   .props.host == "nuc" and .attr.host == "nuc" and (.props.files | length) == 5' "$resource" >/dev/null
 digest=$(jq -cj '.props.files | to_entries | sort_by(.key) | map([.key,.value])' "$resource" | sha256sum | cut -d' ' -f1)
-if [[ ${1:-} == ha-settle ]]; then
-  test "$digest" = "$3"
-  jq -e --arg previous "$state/releases/$2" --arg desired "$state/releases/$3" \
-    '. == {phase:"activation", $previous, $desired}' "$state/pending.json" >/dev/null
-  jq -e --arg before "$2" '.status == "updating" and .attr.sha256 == $before and
-    .old.attr.sha256 == $before' "$resource" >/dev/null
-else
-  test ! -e "$state/pending.json"
-  jq -e --arg digest "$digest" '(.status == "created" or .status == "updated") and
-    .attr.sha256 == $digest' "$resource" >/dev/null
-fi
+test ! -e "$state/pending.json"
+jq -e --arg digest "$digest" '(.status == "created" or .status == "updated") and
+  .attr.sha256 == $digest' "$resource" >/dev/null
+jq -e --arg desired "$state/releases/$digest" '.phase == "activation" and .desired == $desired' "$state/last-deployment.json" >/dev/null
 test "$(readlink "$state/current")" = "$state/releases/$digest"
 for path in configuration.yaml ui-lovelace.yaml devices.yaml blueprints/automation/{media_idle_auto_off,toggle_routine}.yaml; do
   test "$(readlink "/var/lib/hass/$path")" = "$state/current/$path"
   jq -ejr --arg path "$path" '.props.files[$path] | strings' "$resource" | cmp -s - "/var/lib/hass/$path"
 done
-if [[ ${1:-} == ha-settle ]]; then
-  test "$(systemctl show home-assistant.service -p InvocationID --value)" = db78d714d3f74bb8888ece2d10c55059
-  exit 0
-fi
+test -s /run/agenix/ha-service-token
+test "$(readlink -f /run/current-system)" = "$(readlink -f /nix/var/nix/profiles/system)"
+printf 'Running and boot profile: %s revision=%s\n' "$(readlink -f /run/current-system)" "$(/run/current-system/sw/bin/nixos-version --configuration-revision || echo unknown)"
 test ! -e "$state/pending.json"
 test "$(readlink "$state/current")" = "$state/releases/$digest"
 printf 'Verified nuc-home home-assistant/household nuc-configuration release=%s\n' "$digest"
-if test -s /run/agenix/ha-service-token; then
-  echo 'Local HA service token present'
-else
-  echo 'Local HA service token absent'
-fi

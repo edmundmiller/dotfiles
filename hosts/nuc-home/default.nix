@@ -25,6 +25,7 @@ let
         pkgs.coreutils
         pkgs.jq
         pkgs.nodejs
+        pkgs.systemd
         pkgs.util-linux
       ]
     }
@@ -32,17 +33,27 @@ let
     ${builtins.readFile ./ha-release.sh}
   '';
   haCommand = pkgs.writeShellScript "ha-command" ''
-    case ''${SSH_ORIGINAL_COMMAND:-} in
-      ha-verify) exec /run/wrappers/bin/sudo -n ${verify} </dev/null ;;
-      ha-release|ha-rollback|ha-settle) exec /run/wrappers/bin/sudo -n ${release} "$SSH_ORIGINAL_COMMAND" ;;
+    case "$1:''${SSH_ORIGINAL_COMMAND:-}" in
+      custody:ha-verify|release:ha-verify|rollback:ha-verify) exec /run/wrappers/bin/sudo -n ${verify} </dev/null ;;
+      release:ha-release|rollback:ha-rollback) exec /run/wrappers/bin/sudo -n ${pkgs.util-linux}/bin/flock -n /run/lock/nixos-deploy.lock ${release} "$SSH_ORIGINAL_COMMAND" ;;
       *) exit 64 ;;
     esac
   '';
+  haKeys = pkgs.writeShellScript "ha-actions-key" ''
+    export PATH=${
+      lib.makeBinPath [
+        pkgs.coreutils
+        pkgs.jq
+        pkgs.tailscale
+      ]
+    }
+    command=${haCommand}
+    ${builtins.readFile ./ha-actions-key.sh}
+  '';
 in
 {
-  users.users.emiller.openssh.authorizedKeys.keys = [
-    ((import ../../config/ssh/authorized-keys.nix).nucHaKey haCommand)
-  ];
+  services.openssh.authorizedKeysCommand = "${haKeys} %u %t %k %C";
+  services.openssh.authorizedKeysCommandUser = "nobody";
   imports = [
     ./household.nix
     ./household-apps.nix

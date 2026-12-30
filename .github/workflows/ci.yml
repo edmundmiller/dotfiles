@@ -92,6 +92,7 @@ jobs:
         run: |
           inputs=$(git ls-tree HEAD .github/workflows/{ci,deploy-nuc,nuc-rollout,nuc-failure-report}.yml \
             flake.lock bin/nuc-rollout packages/nuc-rollout modules/services/hass/monitor-gatus.py \
+            hosts/nuc-home/ha-actions-key.sh \
             scripts/{nuc_shipping,report_nuc_failure}.py tests/{test_nuc_shipping,test_nuc_failure_reporting}.py | sha256sum)
           echo "key=nuc-tests-v1-${inputs%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

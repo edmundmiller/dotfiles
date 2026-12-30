@@ -4,7 +4,6 @@ let
 in
 {
   nucLanManagementKey = ''from="192.168.1.222",restrict,pty ${nucKey}'';
-  nucHaKey = command: ''from="192.168.1.222",restrict,command="${command}" ${nucKey}'';
 
   ownerKeys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPBsb81evtCCcWSZcLbFaXWrAeCWFrPXPjUvjH4ZKbQC edmundmiller"

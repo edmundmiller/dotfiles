@@ -3,26 +3,23 @@
 # only allowed transition. No source, arguments or paths are evaluated as code.
 set -euo pipefail
 umask 077
-before=ec14fb769176385cbeb37daa7637d68719bb73b267f5a039543b6941fedea611
-after=c8317564d72f8bfbc02ac99c81f4980619a9f44405143de7d6431b295d1981c1
-engine=6aa6060678e9560c13e82fce2f054974e6cdc4b8157bcd2bf19337050144b3f1
-unset HA_SETTLE
+before=c8317564d72f8bfbc02ac99c81f4980619a9f44405143de7d6431b295d1981c1
+after=65afd5315dd33d1af293082beeb0670ea9ac50b6099e31664a92dafe31f966fd
+engine=474d20b746fe2bdaa1db3f96dcb412a9bbb50c8c09e227fdd4a6735f6bf035b2
+unset HA_SETTLE FAMILY_OPS_ALLOW_HA_RESTART
+export HA_LOCAL_RELEASE=configuration FAMILY_OPS_ALLOW_HA_WRITE=configuration
 case $1 in
   ha-release) export HA_FROM=$before HA_TO=$after ;;
   ha-rollback) export HA_FROM=$after HA_TO=$before ;;
-  ha-settle)
-    engine=9d1642f162e9d4874b49523b89b985ecbf5b3edb1da98ceb138b2045ec92891d
-    export HA_FROM=$before HA_TO=$after HA_SETTLE=address
-    ;;
   *) exit 64 ;;
 esac
 cd /var/lib/family-ops-home-assistant
 exec 9>>deploy.lock
 flock -n 9
-if [[ $1 != ha-settle ]]; then
-  "${verifier:?}" >&2
-  test "$(readlink current)" = "$PWD/releases/$HA_FROM"
-fi
+"${verifier:?}" >&2
+test "$(readlink current)" = "$PWD/releases/$HA_FROM"
+invocation=$(systemctl show home-assistant.service -p InvocationID --value)
+test -n "$invocation"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 export HA_CONFIG_BUNDLE=$work/bundle.json
@@ -34,27 +31,20 @@ if [[ $1 != ha-rollback ]]; then
   head -c "$bundle_size" >"$HA_CONFIG_BUNDLE"
 else
   test "$bundle_size" = 0
-  # The forward transition changes configuration.yaml only. Restore that file
-  # from the retained release, and verify the digest of the entire bundle.
-  jq -c --rawfile config "releases/$HA_TO/configuration.yaml" \
-    '{version:1,files:.props.files} | .files["configuration.yaml"] = $config' \
-    .alchemy/state/home-assistant/household/nuc-configuration.json >"$HA_CONFIG_BUNDLE"
+  # Restore every managed file, including dashboard-only releases.
+  for path in configuration.yaml ui-lovelace.yaml devices.yaml blueprints/automation/{media_idle_auto_off,toggle_routine}.yaml; do
+    jq -n --arg path "$path" --rawfile content "releases/$HA_TO/$path" '{($path):$content}'
+  done | jq -sc '{version:1, files:add}' >"$HA_CONFIG_BUNDLE"
 fi
 digest=$(jq -cj '.files | to_entries | sort_by(.key) | map([.key,.value])' "$HA_CONFIG_BUNDLE" | sha256sum | cut -d' ' -f1)
 test "$digest" = "$HA_TO" || { echo 'HA target mismatch' >&2; exit 1; }
-# Check the interrupted activation after receiving stdin, immediately before
-# running the settlement engine. A later restart invalidates this receipt.
-if [[ $1 == ha-settle ]]; then
-  "${verifier:?}" ha-settle "$before" "$after" >&2
-fi
 # HA reads the provider's 0644 files through 0755 release directories. The
 # temporary directory stays root-only, as do Alchemy's existing state parents.
 umask 022
-# Only validation, the direction-specific address restart and readiness use fd 3.
-timeout 300 node "$work/release.mjs" 3>&1 >"$work/private.log" 2>&1
+timeout 300 node "$work/release.mjs" </dev/null >"$work/private.log" 2>&1
 "$verifier" >&2
 test "$(readlink current)" = "$PWD/releases/$HA_TO"
-if [[ $1 == ha-settle ]]; then
-  jq -e --arg previous "$PWD/releases/$before" --arg desired "$PWD/releases/$after" \
-    '.previous == $previous and .desired == $desired' last-deployment.json >/dev/null
-fi
+jq -e --arg previous "$PWD/releases/$HA_FROM" --arg desired "$PWD/releases/$HA_TO" \
+  '. == {phase:"activation", $previous, $desired}' last-deployment.json >/dev/null
+test "$(systemctl show home-assistant.service -p InvocationID --value)" = "$invocation"
+echo 'Verified HA receipt and unchanged invocation'

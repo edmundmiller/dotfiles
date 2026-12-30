@@ -339,6 +339,48 @@ jobs:
             ' > /dev/null
       - uses: DeterminateSystems/nix-installer-action@2cb76beab460be7e44442c7ebdcbc30b638416df
         if: env.ROLLOUT == 'true' || steps.revision.outputs.operation != ''
+      - name: Require current Family Ops main before loading private build tools
+        if: inputs.operation == 'ha-home-release' || inputs.operation == 'ha-home-rollback'
+        env:
+          GH_TOKEN: ${{ secrets.HA_FAMILY_READ }}
+          FAMILY_OPS_SHA: ${{ inputs.family_ops_sha }}
+          HA_OPERATION: ${{ inputs.operation }}
+          HA_ADMISSION: ${{ inputs.family_ops_admission }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(gh api repos/edmundmiller/family-ops/git/ref/heads/main --jq .object.sha)" = "$FAMILY_OPS_SHA"
+          gh api "repos/edmundmiller/family-ops/actions/workflows/check.yml/runs?branch=main&event=push&head_sha=$FAMILY_OPS_SHA&per_page=1" |
+            jq -e --arg sha "$FAMILY_OPS_SHA" --arg op "configuration:$HA_OPERATION" --argjson receipt "$(base64 -d <<< "$HA_ADMISSION")" '
+              .workflow_runs[0] | .head_sha == $sha and .status == "completed" and .conclusion == "success" and
+              $receipt.operation == $op and $receipt["family-ops"] == {sha:$sha,runId:.id,attempt:.run_attempt}' >/dev/null
+      - name: Check out admitted private HA source
+        if: inputs.operation == 'ha-home-release' || inputs.operation == 'ha-home-rollback'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: edmundmiller/family-ops
+          token: ${{ secrets.HA_FAMILY_READ }}
+          ref: ${{ inputs.family_ops_sha }}
+          path: family-ops
+          persist-credentials: false
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+        if: inputs.operation == 'ha-home-release' || inputs.operation == 'ha-home-rollback'
+        with:
+          working_directory: family-ops
+          install_args: node bun
+          cache: false
+      - name: Build the self-contained HA release off the household host
+        if: inputs.operation == 'ha-home-release' || inputs.operation == 'ha-home-rollback'
+        timeout-minutes: 6
+        working-directory: family-ops
+        shell: bash
+        env:
+          FAMILY_OPS_SHA: ${{ inputs.family_ops_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$FAMILY_OPS_SHA"
+          bun install --frozen-lockfile --ignore-scripts >"$RUNNER_TEMP/ha-install.log" 2>&1
+          bash infra/home-assistant/build-release.sh >"$RUNNER_TEMP/ha-build.log" 2>&1
       - name: Join tailnet with short-lived GitHub identity
         if: env.ROLLOUT == 'true' || steps.revision.outputs.operation != ''
         uses: tailscale/github-action@d1b6cd204f8dceda5b3eaad7f1f767be390056cd # v4
@@ -346,7 +388,18 @@ jobs:
           oauth-client-id: ${{ vars.TS_CLIENT_ID }}
           audience: ${{ vars.TS_AUDIENCE }}
           tags: tag:github-nuc-deploy
-          ping: ${{ inputs.operation != 'ha-climate-recurrence' && inputs.operation != 'ha-bedtime' && 'nuc.cinnamon-rooster.ts.net' || '' }}
+          hostname: ${{ startsWith(inputs.operation, 'ha-home-') && format('{0}-{1}', inputs.operation, github.run_id) || '' }}
+          ping: ${{ inputs.operation != 'ha-climate-recurrence' && inputs.operation != 'ha-bedtime' && !startsWith(inputs.operation, 'ha-home-') && 'nuc.cinnamon-rooster.ts.net' || '' }}
+      - name: Verify or release Home Assistant directly on nuc-home
+        if: startsWith(steps.revision.outputs.operation, 'ha-home-')
+        timeout-minutes: 8
+        env:
+          HA_OPERATION: ${{ inputs.operation }}
+          HA_ADMISSION: ${{ inputs.family_ops_admission }}
+          FAMILY_OPS_SHA: ${{ inputs.family_ops_sha }}
+          FAMILY_READ: ${{ inputs.operation != 'ha-home-custody' && secrets.HA_FAMILY_READ || '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ha-home.sh
       - name: Issue one job-local bedtime key
         if: inputs.operation == 'ha-bedtime'
         env:
@@ -388,7 +441,7 @@ jobs:
           "${remote[@]}" check </dev/null
           printf '%s\n' "$DEPLOY_SHA" "$HA_ADMISSION" | "${remote[@]}" "$operation"
       - name: Run the approved Family Ops operation
-        if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff' || inputs.operation == 'ha-good-morning-release' || inputs.operation == 'ha-home-release' || inputs.operation == 'ha-home-rollback'
+        if: inputs.operation == 'ha-family-ops-capture' || inputs.operation == 'ha-family-ops-backup' || inputs.operation == 'ha-family-ops-handoff' || inputs.operation == 'ha-good-morning-release'
         timeout-minutes: 30
         env:
           FAMILY_OPS_SHA: ${{ inputs.family_ops_sha }}
@@ -400,7 +453,7 @@ jobs:
           [[ "$FAMILY_OPS_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ ${#HA_ADMISSION} -le 4096 && "$HA_ADMISSION" =~ ^[A-Za-z0-9+/=]+$ ]]
-          [[ "$HA_OPERATION" == ha-family-ops-capture || "$HA_OPERATION" == ha-family-ops-backup || "$HA_OPERATION" == ha-family-ops-handoff || "$HA_OPERATION" == ha-good-morning-release || "$HA_OPERATION" == ha-home-release || "$HA_OPERATION" == ha-home-rollback ]]
+          [[ "$HA_OPERATION" == ha-family-ops-capture || "$HA_OPERATION" == ha-family-ops-backup || "$HA_OPERATION" == ha-family-ops-handoff || "$HA_OPERATION" == ha-good-morning-release ]]
           # Keep the existing workflow_ref-bound OIDC route and shared host lock.
           # No credentials leave NUC. Only fingerprints and bounded metadata return.
           tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "bash -s -- '$FAMILY_OPS_SHA' '$DEPLOY_SHA' '$HA_ADMISSION' '$HA_OPERATION'" <<'NUC' | tee "$RUNNER_TEMP/ha-adoption-capture.json"
@@ -411,13 +464,12 @@ jobs:
             ha-family-ops-backup) program=backup.py ;;
             ha-family-ops-handoff) program=handoff.py ;;
             ha-good-morning-release) program=good-morning-guard ;;
-            ha-home-release|ha-home-rollback) program=$4 ;;
             *) exit 64 ;;
           esac
           source_json=$(sudo -n nix-private-github nix flake prefetch --json "github:edmundmiller/family-ops/$1")
           source=$(jq -er .storePath <<< "$source_json")
           [[ "$source" == /nix/store/* && "$source" != *$'\n'* ]]
-          if [[ "$program" == good-morning-guard || "$program" == ha-home-* ]]; then
+          if [[ "$program" == good-morning-guard ]]; then
             # The source pins the exact live release and reviewed bundle, and refuses
             # replay. Unrelated Family Ops commits may move main without changing either.
             sudo -n flock --nonblock /run/lock/nixos-deploy.lock \
@@ -1414,23 +1466,6 @@ jobs:
             printf "configurationRevision=%s\n" "$(nixos-version --configuration-revision)" >&2
             exec sudo -n uv run --no-project --script -
           ' < modules/services/hass/plant-entity-diagnostics.py
-      - name: Verify nuc-home identity and settled Home Assistant configuration
-        if: steps.revision.outputs.operation == 'ha-home-custody'
-        timeout-minutes: 2
-        shell: bash
-        run: |
-          set -euo pipefail
-          # The Actions identity can only reach nuc. Pin the installed nuc-home
-          # key from hosts/nuc-home/secrets/secrets.nix on the second hop.
-          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net 'bash -s' <<'NUC'
-          set -euo pipefail
-          test "$(hostname)" = nuc
-          test "$(systemctl show home-assistant.service -p ActiveState --value)" = inactive
-          ssh -F /dev/null -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes \
-            -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=/dev/null \
-            -o 'KnownHostsCommand=/run/current-system/sw/bin/echo 192.168.1.61 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIImdBQnJJfXjIeHWtR6g/iZL4X2ndSx61uOYVrIWfPcl' \
-            emiller@192.168.1.61 ha-verify </dev/null
-          NUC
       - name: Inspect Christmas switches and Home dashboard without activation
         if: inputs.operation == 'ha-christmas-inventory'
         shell: bash

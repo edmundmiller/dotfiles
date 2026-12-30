@@ -1133,6 +1133,29 @@ gh() {
                 else:
                     self.assertEqual(result.stdout, "")
 
+    def test_ha_baseline_key_is_bound_to_the_protected_peer_and_direction(self):
+        whois = self.root / "tailscale"
+        whois.write_text('#!/bin/sh\nprintf "%s\\n" "$PEER"\n')
+        whois.chmod(0o755)
+        peer = "100.65.1.2"
+        key = "A" * 68
+
+        def authorize(operation="release", tag="github-nuc-deploy", address=peer):
+            node = {"Name": f"ha-home-{operation}-123.cinnamon-rooster.ts.net.",
+                    "Tags": [f"tag:{tag}"], "Addresses": [f"{peer}/32"]}
+            return subprocess.check_output(
+                ["bash", ROOT / "hosts/nuc-home/ha-actions-key.sh", "emiller", "ssh-ed25519", key,
+                 f"100.91.49.46 22 {address} 4567"], text=True,
+                env=self.env | {"PEER": json.dumps({"Node": node}), "command": "/fixture"},
+            ).strip()
+
+        for operation in ("custody", "release", "rollback"):
+            self.assertEqual(authorize(operation), f'from="{peer}",restrict,command="/fixture {operation}" ssh-ed25519 {key}')
+        self.assertEqual(authorize(tag="server"), "")
+        self.assertEqual(authorize(operation="other"), "")
+        self.assertEqual(authorize(address="100.65.1.3"), "")
+        self.assertEqual(authorize(address="192.168.1.222"), "")
+
     def test_recurrence_workflow_transports_only_bounded_read_arguments(self):
         name = "Inspect one bounded climate recurrence without activation"
         workflow = (ROOT / ".github/workflows/deploy-nuc.yml").read_text()

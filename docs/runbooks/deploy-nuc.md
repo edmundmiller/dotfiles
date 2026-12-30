@@ -297,24 +297,41 @@ No Tailscale secret or SSH private key is stored in GitHub. `emiller` has sudo
 deployment authority, so this is privileged host access despite the non-root
 SSH login. Existing member, server, and Amp network access remains unchanged.
 
-`ha-home-custody` reaches `nuc-home` from `nuc` over the LAN. The installed
-host key is pinned. The `nucHaKey` entry accepts only `ha-verify`, `ha-release`,
-`ha-rollback` and `ha-settle` from `192.168.1.222`, without a shell or forwarding.
-`ha-home-release` and `ha-home-rollback` require fresh Family Ops admission.
-The installed `hosts/nuc-home/ha-release.sh` pins the engines and both sides
-of the LAN address change. If the restart closed the controller connection
-before acknowledgement, only the separate `address-settle` receipt can finish
-that pending update. It requires the observed HA invocation and matching live
-files. It cannot restart HA or switch releases. Rollback reads the retained previous files.
-Run `ha-home-custody` before rollback. If a pending receipt blocks it, inspect
-the activation outcome before recovery. Never clear a receipt to force replay.
+### Home Assistant configuration on nuc-home
 
-To revoke it, remove the `nucHaKey` authorized-keys entry in
-`hosts/nuc-home/default.nix` and switch `nuc-home` from the owner Mac.
-Confirm `ha-home-custody` now fails at public-key authentication. Leave the
-owner keys and the independent `nuc-compute` grant intact.
+Use `https://homeassistant.cinnamon-rooster.ts.net` for clients. Only the
+management job uses pinned OpenSSH directly to nuc-home. Neither LAN address
+is a deployment source. The `nuc` environment needs `HA_FAMILY_READ` limited
+to Family Ops Contents and Actions read. No HA token leaves nuc-home.
 
-The workflow calls `hey nuc revision <SHA>`. That command checks the remote
+1. Build with `bash infra/home-assistant/build-release.sh` in Family Ops with
+   its pinned tools and frozen dependencies. Review the file delta. Pin the
+   verified current digest, desired digest and engine in `hosts/nuc-home/ha-release.sh`.
+   Publish through each repository's gates. Build the host on compute or CI,
+   dry-activate and install the reviewed generation separately with approval.
+   Stop if HA would restart. Record the revision and running profile; the old
+   `hey nuc` rollout marker is not evidence of a nuc-home switch.
+2. With approval, dispatch Family Ops `stock-operations.yml` on green current
+   main with `source_sha` and `operation=tailscale-ha-open`. This shares the
+   bedtime TCP 22 window. Never overlap them. It does not grant Tailscale SSH.
+3. Dispatch Deploy NUC `ha-home-custody` with exact `expected_sha`. Compare the
+   reported profile, revision and settled HA digest with the installed pins.
+   The restricted key must reject a shell. Stop on drift or any pending receipt.
+4. In Family Ops run `python3 infra/home-assistant/admission.py prepare --family-sha "$family" --dotfiles-sha "$dotfiles" --home-config ha-home-release`.
+   Dispatch Deploy NUC `ha-home-release` with `expected_sha`, `family_ops_sha`
+   and the resulting `family_ops_admission` within ten minutes. If either main
+   or CI attempt moves, review again. The job builds on GitHub and verifies
+   all five files, Alchemy state, the activation receipt and unchanged HA invocation.
+   For an approved rollback use `ha-home-rollback` in both places with fresh
+   admission. Never replay an uncertain write or delete a pending receipt.
+5. Even on failure, dispatch `tailscale-ha-close` through the same protected
+   Family Ops workflow and verify the original policy digest. To revoke the
+   host grant, remove the HA authorized-keys command and activate the reviewed
+   host change. Keep the owner keys intact.
+
+### Legacy NUC host deployment
+
+The host deployment calls `hey nuc revision <SHA>`. That command checks the remote
 hostname, requests a pinned GitHub flake build through `nix-private-github`,
 then verifies both deployed repository revisions, SSH/Tailscale service state,
 and the absence of an active or enabled auto-upgrade timer. It prints failed

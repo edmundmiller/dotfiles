@@ -454,6 +454,9 @@
                     ./hosts/spares/system.nix
                     ./hosts/spares/production.nix
                     { networking.hostName = hostName; }
+                    (lib.optionalAttrs (hostName == "nuc-home") {
+                      system.configurationRevision = self.rev or self.dirtyRev or null;
+                    })
                     hostModule
                   ];
                 }
