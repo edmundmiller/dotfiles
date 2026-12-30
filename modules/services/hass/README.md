@@ -88,6 +88,11 @@ Gatus probes `Home Assistant Runtime` once a minute. `hass-health.service` write
 only its completion time, success/failure, and systemd result to a local runtime
 file, including failures caused by timeout or signal. `hass-health-http.service`
 serves status and sample time on loopback port 8124, without an HA credential.
+On `nuc-home`, the timer also requires `home-live`. Tailscale Serve publishes
+only the status at `https://homeassistant.cinnamon-rooster.ts.net/runtime/health`.
+With `home-moved` present, the original NUC relays that sample to Gatus without
+resetting its age. Its separate read-only check uses the same service name for
+deployment comparisons. Leave the original climate capture path fenced.
 The first timer check starts the server after creating its runtime directory.
 The server gets a read-only mount of that directory at `/run/hass-health-status`.
 This avoids systemd's `/run/private` isolation for preserved dynamic-user runtime

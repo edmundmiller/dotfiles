@@ -3,6 +3,10 @@ let
   home = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIImdBQnJJfXjIeHWtR6g/iZL4X2ndSx61uOYVrIWfPcl";
 in
 {
+  "ha-service-token.age".publicKeys = [
+    owner
+    home
+  ];
   "homebox-env.age".publicKeys = [
     owner
     home

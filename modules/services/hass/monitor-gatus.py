@@ -5,6 +5,7 @@ import argparse
 import base64
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import ipaddress
 import json
@@ -132,7 +133,36 @@ def publish(args):
     return sample
 
 
+def home_runtime_status():
+    # Preserve the owner's timestamp, including when it reports a real failure.
+    url = "https://homeassistant.cinnamon-rooster.ts.net/runtime/health"
+    try:
+        try:
+            response = urlopen(url, timeout=3)
+        except HTTPError as error:
+            response = error
+        with response:
+            body = response.read(1025)
+            if len(body) > 1024:
+                raise ValueError("Oversized HA runtime status")
+            sample = json.loads(body)
+            observed = timestamp(sample["sampled_at"])
+            status = sample["status"]
+            if (
+                response.geturl() == url
+                and sample["fresh"] is True
+                and 0 <= (datetime.now(UTC) - observed).total_seconds() <= MAX_AGE
+                and (response.status, status) in ((200, "healthy"), (503, "unhealthy"))
+            ):
+                return {"status": status, "fresh": True, "sampled_at": observed.isoformat()}
+    except (HTTPException, OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return {"status": "unknown", "fresh": False, "sampled_at": None}
+
+
 def serve(args):
+    remote = Path("/run/hass-home-moved").is_file()
+
     class Handler(BaseHTTPRequestHandler):
         # Bound an unfinished local request so later Gatus probes can proceed.
         timeout = 5
@@ -141,7 +171,7 @@ def serve(args):
             if self.path != "/health":
                 self.send_error(404)
                 return
-            status = read_status(args.status_file)
+            status = home_runtime_status() if remote else read_status(args.status_file)
             body = json.dumps(status).encode()
             self.send_response(200 if status["status"] == "healthy" else 503)
             self.send_header("Content-Type", "application/json")

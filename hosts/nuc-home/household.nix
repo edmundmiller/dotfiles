@@ -30,6 +30,19 @@ in
 {
   imports = [
     ../nuc/jellyfin.nix
+    # Reuse the production sampler, expected warnings and climate diagnostics.
+    {
+      inherit
+        (
+          (import ../../modules/services/hass/_observability.nix {
+            inherit lib pkgs;
+            config = productionConfig;
+            isDarwin = false;
+          })
+        )
+        config
+        ;
+    }
     # Keep the Family Ops admission check without importing the full NUC service stack.
     (import ../../modules/services/hass/_family-ops.nix {
       inherit lib pkgs;
@@ -41,6 +54,8 @@ in
     })
   ];
 
+  age.secrets.ha-service-token.file = ./secrets/ha-service-token.age;
+  systemd.timers.hass-health.unitConfig.ConditionPathExists = lib.mkAfter [ homeLive ];
   services.home-assistant = {
     enable = true;
     inherit (ha)
@@ -109,6 +124,22 @@ in
       ConditionDirectoryNotEmpty = "/var/lib/homebridge/persist";
     };
     tailscale-homeassistant = controllerProxy "home-assistant.service" "homeassistant" 8123 homeLive;
+    tailscale-homeassistant-runtime = {
+      wantedBy = [ "hass-health-http.service" ];
+      after = [
+        "tailscale-homeassistant.service"
+        "hass-health-http.service"
+      ];
+      wants = [ "tailscale-homeassistant.service" ];
+      unitConfig.ConditionPathExists = homeLive;
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        Restart = "on-failure";
+        RestartSec = "5s";
+        ExecStart = "${pkgs.tailscale}/bin/tailscale serve --bg --service=svc:homeassistant --https=443 --set-path=/runtime http://127.0.0.1:8124";
+      };
+    };
     tailscale-homebridge =
       controllerProxy "homebridge.service" "homebridge" 8581
         "/var/lib/nuc-cutover/homebridge-live";

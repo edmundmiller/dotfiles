@@ -11,6 +11,8 @@ let
   readyFile = "/var/lib/hass-health/nuc-ha-runtime-gatus.ready";
   statusFile = "/run/hass-health/status.json";
   statusPort = 8124;
+  # Dynamic users cannot traverse the root-only cutover directory.
+  handoff = "-/var/lib/nuc-cutover/home-moved:/run/hass-home-moved";
   healthCommand = pkgs.writeShellScriptBin "hass-health" ''
     export HASS_EXPECTED_VERSION="''${HASS_EXPECTED_VERSION-${config.services.home-assistant.package.version}}"
     export HASS_CRITICAL_ENTITIES="''${HASS_CRITICAL_ENTITIES-climate.main_floor climate.master_suite script.goodnight script.good_morning script.get_ready_for_bed}"
@@ -57,6 +59,7 @@ in
           Type = "oneshot";
           DynamicUser = true;
           LoadCredential = [ "ha-token:${cfg.tokenFile}" ];
+          BindReadOnlyPaths = [ handoff ];
           RuntimeDirectory = "hass-health";
           RuntimeDirectoryMode = "0755";
           RuntimeDirectoryPreserve = "yes";
@@ -70,8 +73,13 @@ in
           ProtectHome = true;
           PrivateTmp = true;
           ExecStart = pkgs.writeShellScript "hass-health-check" ''
+            # The original NUC still needs local reports for rollout comparisons.
+            url='http://[::1]:8123'
+            if test -f /run/hass-home-moved; then
+              url=https://homeassistant.cinnamon-rooster.ts.net
+            fi
             exec ${healthCommand}/bin/hass-health health --json \
-              --url http://[::1]:8123 \
+              --url "$url" \
               --token-file "$CREDENTIALS_DIRECTORY/ha-token" \
               --climate-capture-request /run/hass-health/climate-capture.json \
               ${lib.escapeShellArgs (
@@ -152,7 +160,10 @@ in
           PrivateTmp = true;
           # DynamicUser + preserved RuntimeDirectory lives below /run/private.
           # Expose only this credential-free directory at a readable mountpoint.
-          BindReadOnlyPaths = [ "/run/hass-health:/run/hass-health-status" ];
+          BindReadOnlyPaths = [
+            "/run/hass-health:/run/hass-health-status"
+            handoff
+          ];
           # Recover the reader, never HA; a healthy file still expires normally.
           Restart = "on-failure";
           RestartSec = "5s";
@@ -164,7 +175,7 @@ in
         description = "Inspect HA runtime health every two minutes";
         wantedBy = [ "timers.target" ];
         # Ordinary deployments must not arm the monitor before approved setup.
-        unitConfig.ConditionPathExists = readyFile;
+        unitConfig.ConditionPathExists = [ readyFile ];
         timerConfig = {
           # Let integrations finish their startup retries after a host boot.
           OnBootSec = "12min";
