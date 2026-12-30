@@ -25,6 +25,15 @@ let
     };
   };
   lan = builtins.fromJSON (builtins.readFile ../home-network.json);
+  inherit (lan.nuc-home) ethernet;
+  legacyAddress = "192.168.1.222";
+  lanProxies = {
+    inherit (apps) audiobookshelf lubelogger speedtest-tracker;
+  };
+  # Music Assistant already listens on all addresses.
+  lanPorts = map (app: toString app.port) (
+    builtins.attrValues lanProxies ++ [ apps.music-assistant ]
+  );
   live = name: "/var/lib/nuc-cutover/${name}-live";
   backup = name: {
     inherit (productionConfig.services.restic.backups.${name})
@@ -139,23 +148,28 @@ in
     };
   };
 
-  # Only the original NUC may proxy legacy clients to these loopback backends.
+  # Keep .61 primary for outbound traffic. The gateway reserves .222 for this NIC.
+  networking.interfaces.${ethernet}.ipv4.addresses = lib.mkAfter [
+    {
+      address = legacyAddress;
+      prefixLength = 32;
+    }
+  ];
+  networking.firewall.extraCommands = ''
+    iptables -I nixos-fw 1 -i ${ethernet} -d ${legacyAddress} -p tcp -m multiport --dports ${lib.concatStringsSep "," lanPorts} -j nixos-fw-accept
+  '';
   systemd.sockets = lib.mapAttrs' (
     name: app:
-    lib.nameValuePair "${name}-legacy" {
+    lib.nameValuePair "nuc-lan-${toString app.port}" {
       wantedBy = [ "sockets.target" ];
       unitConfig.ConditionPathExists = live name;
-      listenStreams = [ "100.91.49.46:${toString (app.port + 10000)}" ];
+      listenStreams = [ "${legacyAddress}:${toString app.port}" ];
       socketConfig = {
         FreeBind = true;
-        IPAddressDeny = "any";
-        IPAddressAllow = lan.nuc.tailscale;
+        BindToDevice = ethernet;
       };
     }
-  ) apps;
-  networking.firewall.interfaces.tailscale0.allowedTCPPorts = lib.mapAttrsToList (
-    _: app: app.port + 10000
-  ) apps;
+  ) lanProxies;
   systemd.services = lib.mkMerge (
     lib.mapAttrsToList (name: app: {
       ${app.unit or name}.unitConfig = {
@@ -163,10 +177,6 @@ in
         ConditionFileNotEmpty = map (file: "/var/lib/${name}/${file}") (
           [ app.database ] ++ (app.requiredFiles or [ ])
         );
-      };
-      "${name}-legacy".serviceConfig = {
-        DynamicUser = true;
-        ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd 127.0.0.1:${toString app.port}";
       };
       "tailscale-${name}" = {
         wantedBy = [ "${app.unit or name}.service" ];
@@ -189,6 +199,12 @@ in
         '';
       };
     }) apps
+    ++ lib.mapAttrsToList (_: app: {
+      "nuc-lan-${toString app.port}".serviceConfig = {
+        DynamicUser = true;
+        ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd 127.0.0.1:${toString app.port}";
+      };
+    }) lanProxies
     ++ [
       {
         homebox.serviceConfig.EnvironmentFile = config.age.secrets.homebox-env.path;
