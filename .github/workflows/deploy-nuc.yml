@@ -355,7 +355,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_RUN_ATTEMPT" = 1
-          base64 -d <<< "$HA_ADMISSION" | jq -e '.operation == "bedtime:pilot" or .operation == "bedtime:rollback"' >/dev/null
+          base64 -d <<< "$HA_ADMISSION" | jq -e '.operation == "bedtime:pilot" or .operation == "bedtime:rollback" or .operation == "bedtime:upgrade"' >/dev/null
           ssh-keygen -q -t ed25519 -N '' -C "bedtime-$GITHUB_RUN_ID" -f "$RUNNER_TEMP/bedtime"
           tailscale ip -4 > "$RUNNER_TEMP/bedtime.ip"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -369,7 +369,7 @@ jobs:
           retention-days: 1
       - name: Check nuc-home and run the admitted bedtime operation once
         if: inputs.operation == 'ha-bedtime'
-        timeout-minutes: 10
+        timeout-minutes: 22
         env:
           HA_ADMISSION: ${{ inputs.family_ops_admission }}
           GH_TOKEN: ${{ github.token }}
@@ -380,7 +380,7 @@ jobs:
           # Allow time for the owner Mac to restrict this public key to this runner and the bedtime command.
           sleep 240
           test "$(gh api repos/edmundmiller/dotfiles/git/ref/heads/main --jq .object.sha)" = "$DEPLOY_SHA"
-          operation=$(base64 -d <<< "$HA_ADMISSION" | jq -er '.operation | select(. == "bedtime:pilot" or . == "bedtime:rollback") | split(":")[1]')
+          operation=$(base64 -d <<< "$HA_ADMISSION" | jq -er '.operation | select(. == "bedtime:pilot" or . == "bedtime:rollback" or . == "bedtime:upgrade") | split(":")[1]')
           echo '100.91.49.46 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIImdBQnJJfXjIeHWtR6g/iZL4X2ndSx61uOYVrIWfPcl' > "$RUNNER_TEMP/bedtime.host"
           remote=(ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
             -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile="$RUNNER_TEMP/bedtime.host"
