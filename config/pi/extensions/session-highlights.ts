@@ -120,7 +120,9 @@ function paint(markdown: string, quote: string) {
   });
 }
 
-export default function sessionHighlights(pi: ExtensionAPI, classifier: Classifier) {
+export default function sessionHighlights(pi: ExtensionAPI, classifier?: Classifier) {
+  if (!classifier?.provider || !classifier.id) return;
+
   let pending: AbortController | undefined;
   let replies: string[] = [];
   let mark: { id: string; quotes: Set<string>; liveBlocks?: string[] } | undefined;
@@ -146,7 +148,7 @@ export default function sessionHighlights(pi: ExtensionAPI, classifier: Classifi
     if (ctx.mode === "tui") ctx.ui.setWidget("session-highlights", undefined);
   }
 
-  function show(ctx: ExtensionContext, live = false) {
+  const show = (ctx: ExtensionContext, live = false) => {
     clear(ctx);
     if (ctx.mode !== "tui") return;
     const entry = ctx.sessionManager.getBranch().findLast((e) => e.type === "message");
@@ -182,7 +184,7 @@ export default function sessionHighlights(pi: ExtensionAPI, classifier: Classifi
           return Object.assign(widget, { dispose: () => tui.invalidate() });
         });
       });
-  }
+  };
 
   pi.on("session_start", (_, ctx) => show(ctx));
   pi.on("session_tree", (_, ctx) => show(ctx));

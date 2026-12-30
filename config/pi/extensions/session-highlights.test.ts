@@ -7,6 +7,11 @@ const { default: sessionHighlights } = await import("./session-highlights");
 const quote = "Who gets the invite?";
 const classifier = { provider: "openrouter", id: "openai/gpt-6-luna-decisions" };
 
+test("direct discovery without a classifier leaves Pi alone", () => {
+  // SAFETY: An unconfigured extension must not require any Pi APIs.
+  expect(() => sessionHighlights({} as ExtensionAPI)).not.toThrow();
+});
+
 function session(
   action = "s1",
   reply = "listed",

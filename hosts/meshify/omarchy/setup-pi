@@ -141,6 +141,8 @@ for path in (
     "omarchy/extensions/web-fetch.ts",
     "omarchy/extensions/footer.ts",
     "omarchy-system-theme.ts",
+    # Meshify has no classifier configured for session highlights.
+    "session-highlights.ts",
 ):
     exclusion = f"-extensions/{path}"
     if exclusion not in profile["extensions"]:

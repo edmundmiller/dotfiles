@@ -58,6 +58,7 @@ class MeshifyPiTest(unittest.TestCase):
                 return json.loads(settings.read_text())
 
             first = restore()
+            self.assertIn("-extensions/session-highlights.ts", first["extensions"])
             for package in legacy:
                 self.assertNotIn(package, first["packages"])
             self.assertIn(extra, first["packages"])
