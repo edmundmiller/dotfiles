@@ -165,11 +165,13 @@ dotfilesLib.mkServiceVmTest {
 
     with subtest("VPN loss cannot fall back to an otherwise working physical route"):
         machine.succeed(inside("ip link del tailscale0"))
-        machine.succeed("ip addr add 198.18.0.2/32 dev lo; ip -6 addr add fd00:51::2/128 dev ve-qb")
+        # Move the connected subnet too, so replies to the container use ve-qb.
+        machine.succeed("ip addr add 198.18.0.2/32 dev lo; ip -6 addr add fd00:51::2/64 dev ve-qb")
+        machine.succeed("ip -6 route get fd00:51::3 | grep -F 'dev ve-qb'")
         machine.succeed("python3 -m http.server 18081 --bind :: --directory /tmp/egress >/tmp/http6.log 2>&1 &")
         machine.succeed(inside("ip route add 198.18.0.2/32 via 192.168.150.1; ip -6 addr add fd00:51::3/64 dev eth0"))
         machine.wait_until_succeeds(inside("curl -fsS --max-time 3 http://198.18.0.2:18080/marker | grep -x physical"))
-        machine.wait_until_succeeds(inside("curl -gfsS --max-time 3 http://[fd00:51::2]:18081/marker | grep -x physical"))
+        machine.wait_until_succeeds(inside("curl -gfsS --max-time 3 http://[fd00:51::2]:18081/marker | grep -x physical"), timeout=30)
         machine.fail(as_downloader("curl -fsS --max-time 3 http://198.18.0.2:18080/marker"))
         machine.fail(as_downloader("curl -gfsS --max-time 3 http://[fd00:51::2]:18081/marker"))
 
