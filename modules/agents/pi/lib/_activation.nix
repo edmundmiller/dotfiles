@@ -165,7 +165,7 @@ in
     sha_bin="${pkgs.coreutils}/bin/sha256sum"
 
     if [ -f "$lock_file" ] && [ -x "$npm_bin" ]; then
-      current_sha="$($sha_bin "$lock_file" | ${pkgs.coreutils}/bin/cut -d' ' -f1)"
+      current_sha="$($sha_bin "$pkg_dir/package.json" "$lock_file" | $sha_bin | ${pkgs.coreutils}/bin/cut -d' ' -f1)"
       saved_sha="$(cat "$stamp_file" 2>/dev/null || true)"
       needs_install=0
 
@@ -182,8 +182,12 @@ in
 
       if [ "$needs_install" -eq 1 ]; then
         echo "Installing pi-qmd npm deps..."
-        (cd "$pkg_dir" && PATH="$node_bin_dir:$PATH" "$npm_bin" ci --workspaces=false --omit=dev) || echo "Warning: pi-qmd npm install failed."
-        printf '%s\n' "$current_sha" > "$stamp_file"
+        rm -f "$stamp_file"
+        if (cd "$pkg_dir" && PATH="$node_bin_dir:$PATH" "$npm_bin" ci --workspaces=false --omit=dev); then
+          printf '%s\n' "$current_sha" > "$stamp_file"
+        else
+          echo "Warning: pi-qmd npm install failed. Will retry on next activation." >&2
+        fi
       fi
     fi
   '';
