@@ -1986,6 +1986,8 @@
               trmnl-agent-message-render =
                 pkgs.runCommand "trmnl-agent-message-render"
                   {
+                    # Liquid reads the shared template using Ruby's external encoding.
+                    RUBYOPT = "-EUTF-8";
                     nativeBuildInputs = [
                       pkgs.bash
                       pkgs.geckodriver

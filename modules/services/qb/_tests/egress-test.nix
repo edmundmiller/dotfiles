@@ -155,10 +155,13 @@ dotfilesLib.mkServiceVmTest {
 
     with subtest("Invalid WebUI credentials prevent downloader startup"):
         machine.succeed(inside("systemctl stop qbittorrent"))
+        # Start this case with fresh rate limits after the rapid WebUI restarts.
+        machine.succeed(inside("systemctl reset-failed qbittorrent.service tailscaled-set.service"))
         machine.succeed("printf '{}' > /run/qb-test-webui")
         machine.fail(inside("systemctl start qbittorrent"))
+        machine.succeed(inside("journalctl -b -u qbittorrent --no-pager | grep -F 'Invalid qBittorrent WebUI credentials'"))
         machine.succeed("cat /etc/qb-webui-test.json > /run/qb-test-webui")
-        machine.succeed(inside("systemctl start qbittorrent"))
+        machine.succeed(inside("systemctl start qbittorrent || { journalctl -b -u qbittorrent -u tailscaled-set -u nftables --no-pager; exit 1; }"))
 
     with subtest("VPN loss cannot fall back to an otherwise working physical route"):
         machine.succeed(inside("ip link del tailscale0"))
