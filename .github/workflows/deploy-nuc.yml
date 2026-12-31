@@ -27,6 +27,9 @@ on:
           - ha-bedtime
           - ha-home-system
           - ha-home-revert
+          - lab-system
+          - lab-reboot
+          - lab-revert
           - ha-home-release
           - ha-home-rollback
           - ha-diagnostics
@@ -59,7 +62,7 @@ on:
         description: HA first-adoption operations only; exact green Family Ops main source SHA
         type: string
       family_ops_admission:
-        description: HA operator CI receipt (base64); for ha-home-revert only, the verified host install run ID
+        description: HA operator CI receipt (base64); for ha-home-revert or lab-revert, the verified host install run ID
         type: string
       recovery_recipient:
         description: Open Wearables only; ephemeral RSA public key (SPKI DER base64). No private keys or readings.
@@ -383,22 +386,28 @@ jobs:
           test "$(git rev-parse HEAD)" = "$FAMILY_OPS_SHA"
           bun install --frozen-lockfile --ignore-scripts >"$RUNNER_TEMP/ha-install.log" 2>&1
           bash infra/home-assistant/build-release.sh >"$RUNNER_TEMP/ha-build.log" 2>&1
-      - name: Admit the owner and build nuc-home on Linux before connecting
-        if: inputs.operation == 'ha-home-system' || inputs.operation == 'ha-home-revert'
+      - name: Admit the owner and build the requested NUC on Linux before connecting
+        if: inputs.operation == 'ha-home-system' || inputs.operation == 'ha-home-revert' || startsWith(inputs.operation, 'lab-')
         timeout-minutes: 80
         env:
           OPERATION: ${{ inputs.operation }}
           UNDO_RUN: ${{ inputs.family_ops_admission }}
-          NIX_GITHUB_TOKEN: ${{ inputs.operation == 'ha-home-system' && secrets.NIX_PRIVATE_GITHUB_TOKEN || '' }}
-          REX_TOKEN: ${{ inputs.operation == 'ha-home-system' && secrets.REX_TOKEN || '' }}
+          NIX_GITHUB_TOKEN: ${{ (inputs.operation == 'ha-home-system' || inputs.operation == 'lab-system') && secrets.NIX_PRIVATE_GITHUB_TOKEN || '' }}
+          REX_TOKEN: ${{ (inputs.operation == 'ha-home-system' || inputs.operation == 'lab-system') && secrets.REX_TOKEN || '' }}
         run: |
           set -euo pipefail
           [[ $GITHUB_ACTOR == edmundmiller && $GITHUB_TRIGGERING_ACTOR == edmundmiller && $GITHUB_RUN_ATTEMPT == 1 ]]
-          if [[ $OPERATION == ha-home-revert ]]; then
+          if [[ $OPERATION == ha-home-revert || $OPERATION == lab-revert ]]; then
             [[ $UNDO_RUN =~ ^[1-9][0-9]*$ ]]
             exit 0
           fi
           [[ -z $UNDO_RUN && $(git rev-parse HEAD) == "$DEPLOY_SHA" && -z $(git status --porcelain) ]]
+          case $OPERATION in
+            lab-reboot) exit 0 ;;
+            lab-system) host=lab ;;
+            ha-home-system) host=home ;;
+            *) exit 64 ;;
+          esac
           umask 077
           netrc=$(mktemp "$RUNNER_TEMP/home-netrc.XXXXXX")
           trap 'rm -f "$netrc"' EXIT
@@ -407,9 +416,9 @@ jobs:
           unset NIX_GITHUB_TOKEN REX_TOKEN
           # Reclaim disposable hosted-runner disk. Never cache or upload the private closure.
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
-          nix build --no-write-lock-file --out-link "$RUNNER_TEMP/home-system" \
-            .#nixosConfigurations.nuc-home.config.system.build.toplevel >"$RUNNER_TEMP/home-build.log" 2>&1
-          test "$("$RUNNER_TEMP/home-system/sw/bin/nixos-version" --configuration-revision)" = "$DEPLOY_SHA"
+          nix build --no-write-lock-file --out-link "$RUNNER_TEMP/$host-system" \
+            ".#nixosConfigurations.nuc-$host.config.system.build.toplevel" >"$RUNNER_TEMP/$host-build.log" 2>&1
+          test "$("$RUNNER_TEMP/$host-system/sw/bin/nixos-version" --configuration-revision)" = "$DEPLOY_SHA"
       - name: Join tailnet with short-lived GitHub identity
         if: env.ROLLOUT == 'true' || steps.revision.outputs.operation != ''
         uses: tailscale/github-action@d1b6cd204f8dceda5b3eaad7f1f767be390056cd # v4
@@ -417,8 +426,17 @@ jobs:
           oauth-client-id: ${{ vars.TS_CLIENT_ID }}
           audience: ${{ vars.TS_AUDIENCE }}
           tags: tag:github-nuc-deploy
-          hostname: ${{ startsWith(inputs.operation, 'ha-home-') && format('{0}-{1}', inputs.operation, github.run_id) || '' }}
-          ping: ${{ inputs.operation != 'ha-climate-recurrence' && inputs.operation != 'ha-bedtime' && !startsWith(inputs.operation, 'ha-home-') && 'nuc.cinnamon-rooster.ts.net' || '' }}
+          hostname: ${{ (startsWith(inputs.operation, 'ha-home-') || startsWith(inputs.operation, 'lab-')) && format('{0}-{1}', inputs.operation, github.run_id) || '' }}
+          ping: ${{ inputs.operation != 'ha-climate-recurrence' && inputs.operation != 'ha-bedtime' && !startsWith(inputs.operation, 'ha-home-') && !startsWith(inputs.operation, 'lab-') && 'nuc.cinnamon-rooster.ts.net' || '' }}
+      - name: Install or reboot only nuc-lab and verify the new root
+        if: startsWith(steps.revision.outputs.operation, 'lab-')
+        timeout-minutes: 30
+        env:
+          OPERATION: ${{ inputs.operation }}
+          UNDO_RUN: ${{ inputs.family_ops_admission }}
+          LAB_SIGNER: ${{ secrets.NUC_LAB_SIGNER }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/nuc-lab.sh
       - name: Verify or release Home Assistant directly on nuc-home
         if: startsWith(steps.revision.outputs.operation, 'ha-home-')
         timeout-minutes: ${{ (inputs.operation == 'ha-home-system' || inputs.operation == 'ha-home-revert') && 30 || 8 }}

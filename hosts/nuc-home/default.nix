@@ -45,7 +45,7 @@ let
         pkgs.zstd
       ]
     }:/run/current-system/sw/bin
-    exec ${pkgs.python3}/bin/python3 -I ${./install-system.py} ${verify} "$@"
+    exec ${pkgs.python3}/bin/python3 -I ${../spares/install-system.py} ${verify} "$@"
   '';
   haCommand = pkgs.writeShellScript "ha-command" ''
     case "$1:''${SSH_ORIGINAL_COMMAND:-}" in

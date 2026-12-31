@@ -7,13 +7,13 @@ test "$GITHUB_TRIGGERING_ACTOR" = edmundmiller
 case $HA_OPERATION in
   ha-home-system|ha-home-revert)
     umask 077
-    printf '%s\n' "${HOME_SIGNER:?}" > "$RUNNER_TEMP/home-signer"
+    printf '%s\n' "${HOME_SIGNER:?}" > "$RUNNER_TEMP/signer"
     unset HOME_SIGNER ;;
   ha-home-custody|ha-home-release|ha-home-rollback) ;;
   *) exit 64 ;;
 esac
 key=$RUNNER_TEMP/ha-key
-trap 'rm -f "$key" "$key.pub" "$RUNNER_TEMP/home-signer" "$RUNNER_TEMP/home-delta.zst"' EXIT
+trap 'rm -f "$key" "$key.pub" "$RUNNER_TEMP/signer" "$RUNNER_TEMP/delta.zst"' EXIT
 ssh-keygen -q -t ed25519 -N '' -f "$key"
 echo '100.91.49.46 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIImdBQnJJfXjIeHWtR6g/iZL4X2ndSx61uOYVrIWfPcl' > "$key.host"
 remote=(ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
@@ -21,8 +21,8 @@ remote=(ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKey
   -o ConnectTimeout=12 -i "$key" emiller@100.91.49.46)
 "${remote[@]}" ha-verify </dev/null
 if [[ $HA_OPERATION == ha-home-system || $HA_OPERATION == ha-home-revert ]]; then
-  # shellcheck source=scripts/nuc-home-system.sh
-  source scripts/nuc-home-system.sh
+  # shellcheck source=scripts/nuc-system.sh
+  source scripts/nuc-system.sh nuc-home "${HA_OPERATION#ha-home-}" "$HA_ADMISSION"
   exit 0
 fi
 if [[ $HA_OPERATION == ha-home-custody ]]; then

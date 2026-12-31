@@ -12,7 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SHA = 'a' * 40
 
 
-class HomeInstall(unittest.TestCase):
+class InstallFixture(unittest.TestCase):
+    host = 'home'
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -20,10 +22,10 @@ class HomeInstall(unittest.TestCase):
         self.env = dict(os.environ, FIX=str(root), RUNNER_TEMP=str(root), GITHUB_STEP_SUMMARY=str(root / 'summary'),
                         DEPLOY_SHA=SHA, GITHUB_RUN_ATTEMPT='1', GITHUB_ACTOR='edmundmiller',
                         GITHUB_TRIGGERING_ACTOR='edmundmiller', PATH=f'{root}:{os.environ["PATH"]}',
-                        INSTALLER=str(ROOT / 'hosts/nuc-home/install-system.py'))
+                        INSTALLER=str(ROOT / 'hosts/spares/install-system.py'))
         subprocess.run(['ssh-keygen', '-qt', 'ed25519', '-N', '', '-f', root / 'key'], check=True)
-        (root / 'allowed_signers').write_text('deploy-nuc namespaces="nuc-home-v1" ' + (root / 'key.pub').read_text())
-        self.env['HOME_SIGNER'] = (root / 'key').read_text()
+        (root / 'allowed_signers').write_text(f'deploy-nuc namespaces="nuc-{self.host}-v1" ' + (root / 'key.pub').read_text())
+        self.env[self.host.upper() + '_SIGNER'] = (root / 'key').read_text()
 
         def script(path, body):
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -31,7 +33,7 @@ class HomeInstall(unittest.TestCase):
             path.chmod(0o755)
 
         def system(rev):
-            tree = root / 'nixos-system-nuc-home-test'
+            tree = root / f'nixos-system-nuc-{self.host}-test'
             units = tree / 'etc/systemd/system'
             units.mkdir(parents=True, exist_ok=True)
             for name in ('home-assistant', 'postgresql'):
@@ -39,6 +41,7 @@ class HomeInstall(unittest.TestCase):
             script(tree / 'sw/bin/nixos-version', 'echo ' + rev)
             script(tree / 'bin/switch-to-configuration', '''
 if [[ $1 == dry-activate ]]; then echo "${PLAN:-would reload sshd.service}"; exit 0; fi
+if [[ $1 == boot ]]; then touch "$FIX/staged"; exit 0; fi
 [[ $1 == switch ]]
 ln -sfn "${0%/bin/*}" "$FIX/current"
 touch "$FIX/switched"
@@ -48,7 +51,18 @@ touch "$FIX/switched"
         self.old, self.new = system('b' * 40), system(SHA)
         (root / 'current').symlink_to(self.old)
         (root / 'profile').symlink_to(self.old)
-        (root / 'home-system').symlink_to(self.new)
+        (root / f'{self.host}-system').symlink_to(self.new)
+        if self.host == 'lab':
+            script(root / 'ssh-keyscan', 'echo fixture')
+            script(root / 'ssh-keygen', f'''
+if [[ $1 == -lf ]]; then echo "256 $PIN"; exit; fi
+exec {shutil.which('ssh-keygen')} "$@"''')
+            script(root / 'sleep', 'exit 0')
+            script(root / 'systemd-run', '''
+[[ $* == '--on-active=5s systemctl reboot' && -f $FIX/probe ]]
+echo "$GITHUB_RUN_ID" > "$FIX/boot"
+ln -sfn "$(readlink "$FIX/profile")" "$FIX/current"
+rm "$FIX/probe"''')
         script(root / 'gh', '''
 if [[ $2 == */heads/main ]]; then echo "$DEPLOY_SHA"; else
   echo "{\\"workflow_runs\\":[{\\"head_sha\\":\\"$DEPLOY_SHA\\",\\"id\\":7,\\"run_attempt\\":1,\\"status\\":\\"completed\\",\\"conclusion\\":\\"success\\"}]}"
@@ -88,9 +102,72 @@ def github(path):
     assert path == 'git/ref/heads/main'
     return dict(object=dict(sha=sha))
 install.__globals__.update(STATE=root, CURRENT=root/'current', PROFILE=root/'profile', github=github)
-install('verify', os.environ['HA_OPERATION'][8:], os.environ['GITHUB_RUN_ID'], sys.argv[1])
+if 'OPERATION' in os.environ:
+    def health():
+        boot = (root/'boot').read_text().strip() if (root/'boot').exists() else '0'
+        return dict(boot=boot, root='0' if os.getenv('STALE') else boot, identity='fixture')
+    install.__globals__.update(PROBE=root/'probe', lab_health=health)
+    install('nuc-lab', os.environ['OPERATION'][4:], os.environ['GITHUB_RUN_ID'], sys.argv[1])
+else:
+    install('verify', os.environ['HA_OPERATION'][8:], os.environ['GITHUB_RUN_ID'], sys.argv[1])
 ''')
 
+
+class LabInstall(InstallFixture):
+    host = 'lab'
+
+    def test_key_requires_lab_destination_and_deploy_peer(self):
+        cli = self.root / 'tailscale'
+        cli.write_text('#!/bin/sh\nif [ "$1" = status ]; then echo "$LOCAL"; else echo "$PEER"; fi\n')
+        cli.chmod(0o755)
+        key = 'A' * 68
+
+        def authorize(name='lab-system-321', tag='github-nuc-deploy', dest='100.77.2.3', local='nuc-lab'):
+            peer = dict(Name=name + '.cinnamon-rooster.ts.net.', Tags=['tag:' + tag], Addresses=['100.76.1.2/32'])
+            node = dict(Tags=['tag:' + local], TailscaleIPs=['100.77.2.3'])
+            return subprocess.check_output(
+                ['bash', ROOT / 'hosts/nuc-lab/actions-key.sh', 'emiller', 'ssh-ed25519', key,
+                 f'{dest} 22 100.76.1.2 3456'], text=True,
+                env=dict(self.env, command='/fixture', LOCAL=json.dumps({'Self': node}), PEER=json.dumps({'Node': peer})),
+            ).strip()
+
+        self.assertEqual(authorize(), f'from="100.76.1.2",restrict,command="/fixture system 321" ssh-ed25519 {key}')
+        self.assertEqual(authorize(name='ha-home-system-321'), '')
+        self.assertEqual(authorize(tag='server'), '')
+        self.assertEqual(authorize(dest='192.168.1.63'), '')
+        self.assertEqual(authorize(local='nuc-home'), '')
+
+    def dispatch(self, run='123', operation='system', undo='', **env):
+        return subprocess.run(['bash', 'scripts/nuc-lab.sh'], cwd=ROOT, capture_output=True, text=True,
+                              env=dict(self.env, OPERATION='lab-' + operation, UNDO_RUN=undo, GITHUB_RUN_ID=run,
+                                       PIN='SHA256:QDvxnrZzlntuWhLuHDaGV01nafkb6lMF7Mcq/3c1IaE') | env, timeout=30)
+
+    def test_boot_reboot_then_reverse(self):
+        for run, operation, undo, target in [('123', 'system', '', self.new), ('124', 'reboot', '', self.new),
+                                             ('125', 'revert', '123', self.old)]:
+            result = self.dispatch(run, operation, undo)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((self.root / 'staged').exists())
+            self.assertFalse((self.root / 'switched').exists())
+            receipt = json.loads(result.stdout)
+            self.assertEqual((receipt['target'], receipt['boot']), (target, run))
+
+    def test_reject_before_boot(self):
+        self.assertNotEqual(self.dispatch(PIN='wrong').returncode, 0)
+        self.assertIn('CI changed', self.dispatch(CI_STATE='failure').stderr)
+        self.assertIn('Archive mismatch', self.dispatch(TAMPER='yes').stderr)
+        self.assertIn('Wrong system revision', self.dispatch(operation='reboot').stderr)
+        (self.root / 'allowed_signers').write_text('deploy-nuc namespaces="nuc-home-v1" ' + (self.root / 'key.pub').read_text())
+        self.assertNotEqual(self.dispatch().returncode, 0)
+        self.assertFalse((self.root / 'staged').exists())
+
+    def test_no_receipt_for_same_root(self):
+        self.assertIn('Root or identity check failed', self.dispatch(STALE='1').stderr)
+        self.assertTrue((self.root / 'pending.json').exists())
+        self.assertFalse((self.root / 'last.json').exists())
+
+
+class HomeInstall(InstallFixture):
     def dispatch(self, run='123', undo='', **env):
         (self.root / 'manifest.sig').unlink(missing_ok=True)
         return subprocess.run(['bash', 'scripts/ha-home.sh'], cwd=ROOT, capture_output=True, text=True,

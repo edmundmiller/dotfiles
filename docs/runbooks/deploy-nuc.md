@@ -297,6 +297,59 @@ No Tailscale secret or SSH login key is stored in GitHub. `emiller` has sudo
 deployment authority, so this is privileged host access despite the non-root
 SSH login. Existing member, server, and Amp network access remains unchanged.
 
+### Install and reboot nuc-lab without a Mac
+
+Lab uses the same protected Linux builder and signed transfer as home, with
+separate trust and **boot-only** activation. Never use `hey nuc`, a home
+operation, or a production access window for lab.
+
+**Bootstrap once.** Use the existing owner key from Moshi or a console. Pin
+`emiller@192.168.1.63` to ED25519 `SHA256:QDvxnrZzlntuWhLuHDaGV01nafkb6lMF7Mcq/3c1IaE`.
+Review [root drift and recovery](../../hosts/spares/README.md#reset-only-nuc-lab)
+and stop if new data is unaccounted for. Verify the SATA serial, mounted ESP,
+all eight Btrfs mounts and zero failed units. Record boot ID, machine ID,
+`sudo btrfs inspect-internal rootid /` and both system links. Keep the old
+generation. Use the private Linux transfer below with `nuc-lab` as target,
+or build the minimal bootstrap on lab itself from the exact approved public
+revision. Never forward credentials. Verify the store path against the Linux
+builder and confirm current green main again before staging.
+
+```bash
+target=$(nix build --no-write-lock-file --print-out-paths --out-link "$HOME/lab-bootstrap" \
+  "github:edmundmiller/dotfiles/$sha#nixosConfigurations.nuc-lab.config.system.build.toplevel")
+test "$("$target/sw/bin/nixos-version" --configuration-revision)" = "$sha"
+```
+
+Under `/run/lock/nixos-deploy.lock`, check that `/run/current-system` and
+`/nix/var/nix/profiles/system` still match, set the latter with `nix-env -p`
+and `--set "$target"`, then run `"$target/bin/switch-to-configuration" boot`.
+Place a disposable marker on `/` and reboot. Reconnect with the same pin,
+check both links against the target, changed root and boot IDs, missing marker,
+unchanged machine ID, mounts including the three lab binds, and no failed units.
+After policy approval enroll with `sudo tailscale up --advertise-tags=tag:nuc-lab`.
+Verify the sole tag and `nuc-lab.cinnamon-rooster.ts.net`. Do not enable Tailscale SSH.
+
+Provision a dedicated Ed25519 signer from a trusted client: private OpenSSH
+key only in `NUC_LAB_SIGNER` in the main-only `nuc` environment; public line
+prefixed by `deploy-nuc namespaces="nuc-lab-v1" ` in root-owned mode 0600
+`/persist/nuc-lab-install/allowed_signers`. Never use it as a login key.
+
+**Each approved operation.** Coordinate a temporary Family Ops TCP 22 window
+from `tag:github-nuc-deploy` to `tag:nuc-lab` only. Record the dispatch claim,
+check for competing deployments, then dispatch `deploy-nuc.yml` on exact green
+main with `expected_sha` and one of these operations. All three reboot lab.
+
+- `lab-system` builds, transfers the signed delta and stages the next boot.
+- `lab-reboot` tests another reset with the same running green main revision.
+- `lab-revert` takes the last verified install run ID in `family_ops_admission`
+  and boots only its retained predecessor. It does not roll back workload data.
+
+Require fresh pinned SSH readback with a new boot ID and Btrfs root, stable
+identity, correct profile and mounts, and healthy systemd. Close the window
+and verify the previous policy digest even on failure. Never repeat an uncertain
+dispatch. Reconcile `/persist/nuc-lab-install/{pending,last,reboot}.json`,
+system links and the boot menu via owner access before another operation.
+
 ### Install a nuc-home generation from an orb
 
 Use **Deploy NUC** on `main`, not `hey nuc`, `nuc_shipping.py` or continuous

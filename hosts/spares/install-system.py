@@ -1,4 +1,4 @@
-"""Forced command, under nixos-deploy.lock. Never build or evaluate on nuc-home."""
+"""Signed, off-host NUC deployments under nixos-deploy.lock."""
 
 import base64
 import hashlib
@@ -15,6 +15,7 @@ STATE = Path('/var/lib/nuc-home-install')
 CURRENT = Path('/run/current-system')
 PROFILE = Path('/nix/var/nix/profiles/system')
 HA = 'home-assistant.service'
+PROBE = Path('/.lab-reset-probe')
 
 
 def require(ok, reason):
@@ -69,17 +70,23 @@ def guard(old, target):
             'Dry activation may interrupt HA or connectivity')
 
 
-def receive(stream, work, operation, run, old):
+def signed(stream, work, namespace):
     message = stream.readline(4096)
     signature = work / 'manifest.sig'
     signature.write_bytes(base64.b64decode(stream.readline(2048).rstrip(), validate=True))
     subprocess.run(['ssh-keygen', '-Y', 'verify', '-f', STATE / 'allowed_signers', '-I', 'deploy-nuc',
-                    '-n', 'nuc-home-v1', '-s', signature], input=message, check=True, stdout=subprocess.DEVNULL)
-    m = json.loads(message)
+                    '-n', namespace, '-s', signature], input=message, check=True, stdout=subprocess.DEVNULL)
+    return json.loads(message)
+
+
+def receive(stream, work, operation, run, old, namespace):
+    m = signed(stream, work, namespace)
     require(m['run'] == run and m['operation'] == operation and m['base'] == str(old), 'Wrong run, direction or base')
     require(not (STATE / run).exists(), 'Run already claimed')
     admit(m)
-    if operation == 'revert':
+    if operation == 'reboot':
+        require(m['target'] == str(old) and m['size'] == 0 and m['revision'] == m['sha'], 'Not the running revision')
+    elif operation == 'revert':
         last = json.loads((STATE / 'last.json').read_text())
         require(last['operation'] == 'system' and last['run'] == m['undo'] and last['target'] == str(old)
                 and last['base'] == m['target'] and last['previousRevision'] == m['revision']
@@ -104,14 +111,50 @@ def receive(stream, work, operation, run, old):
     return m
 
 
+def lab_health():
+    require(os.uname().nodename == 'nuc-lab', 'Wrong host')
+    require(output('systemctl', 'is-system-running') == 'running', 'Lab not healthy')
+    subprocess.run(['systemctl', 'is-active', '--quiet', 'sshd'], check=True)
+    subprocess.run(['systemctl', 'is-active', '--quiet', 'tailscaled'], check=True)
+    require(output('findmnt', '-M', '/boot', '-no', 'FSTYPE') == 'vfat', 'Missing ESP')
+    for path, volume in {
+        '/': 'root', '/persist': 'persist', '/nix': 'nix', '/home': 'home', '/.snapshots': 'snapshots',
+        '/srv/workloads': 'workloads', '/srv/development': 'development', '/var/lib/amp-orbs': 'amp-orbs',
+        '/var/lib/nixos': 'persist/lab-state/nixos', '/var/lib/systemd': 'persist/lab-state/systemd',
+        '/var/lib/tailscale': 'persist/lab-state/tailscale',
+    }.items():
+        require(output('findmnt', '-M', path, '-no', 'FSROOT') == '/@' + volume, 'Wrong mount: ' + path)
+    require(Path('/etc/machine-id').read_bytes() == Path('/persist/lab-state/machine-id').read_bytes(), 'Identity mismatch')
+    return dict(boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(), root=output('btrfs', 'inspect-internal', 'rootid', '/'),
+                identity=hashlib.sha256(Path('/etc/machine-id').read_bytes()).hexdigest())
+
+
 def install(verify, operation, run, command):
     os.umask(0o077)
     os.chdir('/')
-    require(re.fullmatch('[1-9][0-9]*', run) and operation in ('system', 'revert'), 'Invalid peer')
+    lab = verify == 'nuc-lab'
+    namespace = 'nuc-lab-v1' if lab else 'nuc-home-v1'
+    require(re.fullmatch('[1-9][0-9]*', run) and (operation in ('system', 'revert') or (lab and operation == 'reboot')), 'Invalid peer')
     pending = STATE / 'pending.json'
     last = STATE / 'last.json'
+    if lab and command in ('system-base', 'system-verify'):
+        with tempfile.TemporaryDirectory(dir=STATE) as work:
+            request = signed(sys.stdin.buffer, Path(work), namespace)
+        require(request['command'] == command and request['run'] == run and request['operation'] == operation,
+                'Wrong signed command')
+        if command == 'system-verify':
+            m = json.loads(pending.read_text())
+            require(m['run'] == run and m['operation'] == operation and request['sha'] == m['sha'], 'Wrong pending run')
+            require(not PROBE.exists() and str(CURRENT.resolve()) == str(PROFILE.resolve()) == m['target'], 'Boot not complete')
+            after = lab_health()
+            require(after['boot'] != m['boot'] and after['root'] != m['root'] and after['identity'] == m['identity'], 'Root or identity check failed')
+            admit(m)
+            pending.replace(last if operation != 'reboot' else STATE / 'reboot.json')
+            print(json.dumps(dict(run=run, target=m['target'], revision=m['revision'], boot=after['boot'], root=after['root'])))
+            return
+        admit(request)
     require(not pending.exists(), 'Reconcile pending switch before another request')
-    before = snapshot(verify)
+    before = lab_health() if lab else snapshot(verify)
     old = CURRENT.resolve(strict=True)
     previous = output(old / 'sw/bin/nixos-version', '--configuration-revision')
     if command == 'system-base':
@@ -124,15 +167,17 @@ def install(verify, operation, run, command):
         return
     require(command == 'system-install', 'Unknown command')
     with tempfile.TemporaryDirectory(dir=STATE) as work:
-        m = receive(sys.stdin.buffer, Path(work), operation, run, old)
+        m = receive(sys.stdin.buffer, Path(work), operation, run, old, namespace)
     target = Path(m['target'])
-    require(re.fullmatch(r'/nix/store/[a-z0-9]{32}-nixos-system-nuc-home-[\w.+-]+', str(target)) and target != old,
-            'Expected a different nuc-home system')
+    host = 'nuc-lab' if lab else 'nuc-home'
+    require(re.fullmatch(r'/nix/store/[a-z0-9]{32}-nixos-system-' + host + r'-[\w.+-]+', str(target))
+            and (target != old or operation == 'reboot'), 'Wrong NUC system')
     output('nix-store', '-qR', target)
     require(output(target / 'sw/bin/nixos-version', '--configuration-revision') == m['revision'], 'Wrong system revision')
-    guard(old, target)
+    if not lab:
+        guard(old, target)
     admit(m)
-    require(snapshot(verify) == before and CURRENT.resolve() == PROFILE.resolve() == old, 'Host changed')
+    require((lab_health() if lab else snapshot(verify)) == before and CURRENT.resolve() == PROFILE.resolve() == old, 'Host changed')
     m.update(before, previousRevision=previous)
     # Leave the claim and pending marker on any interruption, including loss of SSH.
     with pending.open('x') as receipt:
@@ -140,6 +185,15 @@ def install(verify, operation, run, command):
         receipt.flush()
         os.fsync(receipt.fileno())
     (STATE / run).touch(exist_ok=False)
+    if lab:
+        PROBE.touch(exist_ok=False)
+        if operation != 'reboot':
+            subprocess.run(['nix-env', '-p', PROFILE, '--set', target], check=True, stdout=subprocess.DEVNULL)
+            subprocess.run([target / 'bin/switch-to-configuration', 'boot'], check=True, stdout=subprocess.DEVNULL)
+        require(PROFILE.resolve() == target and CURRENT.resolve() == old, 'Unexpected live switch')
+        subprocess.run(['systemd-run', '--on-active=5s', 'systemctl', 'reboot'], check=True)
+        print(json.dumps(dict(run=run, target=str(target), boot=before['boot'])))
+        return
     for args in (['nix-env', '-p', PROFILE, '--set', target], [target / 'bin/switch-to-configuration', 'switch']):
         subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     require(CURRENT.resolve() == PROFILE.resolve() == target and snapshot(verify) == before, 'Unverified switch')
@@ -150,4 +204,6 @@ def install(verify, operation, run, command):
 
 
 if __name__ == '__main__':
+    if sys.argv[1] == 'nuc-lab':
+        STATE = Path('/persist/nuc-lab-install')
     install(*sys.argv[1:])
