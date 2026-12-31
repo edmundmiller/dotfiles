@@ -21,8 +21,10 @@ let
       msg = "Screen Time backup CLI must be available for manual archive and recovery checks";
     }
     {
-      test = hasInfix "/bin/screentime-backup" service.Program;
-      msg = "Screen Time backup must use the packaged CLI";
+      test =
+        service.Program == "${mac.user.home}/.local/libexec/screentime-backup"
+        && builtins.head arguments == service.Program;
+      msg = "Screen Time backup must start through its dedicated Full Disk Access launcher";
     }
     {
       test = builtins.elem "run" arguments;

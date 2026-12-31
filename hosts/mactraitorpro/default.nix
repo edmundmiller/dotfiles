@@ -9,6 +9,24 @@ let
   obsidianVault = "${config.user.home}/obsidian-vault";
   # Keychain identity for locally signed helpers (Hex Shortcuts, voice memos).
   signingIdentity = "FB1CF09F1E90E0A462FDB94ACB2CF9894D760EED";
+  screenTimePath = "${config.user.home}/.local/libexec/screentime-backup";
+  screenTimeArgs = [
+    "run"
+    "--source"
+    "${config.user.home}/Library/Application Support/Knowledge/knowledgeC.db"
+    "--archive"
+    "${config.user.home}/.local/state/screentime/history.sqlite"
+    "--repository"
+    "s3:https://57398029d3d0add95bdad89deaa41864.r2.cloudflarestorage.com/screentime-backups"
+  ];
+  screenTimeLauncher = pkgs.runCommandCC "screentime-backup-launcher" { } ''
+    $CC -O2 -Wall -Werror \
+      -DPROGRAM='"${pkgs.my.screentime-backup}/bin/screentime-backup"' \
+      -DBACKUP_ARGS=${lib.escapeShellArg (lib.concatMapStringsSep "," builtins.toJSON screenTimeArgs)} \
+      -DUSER_HOME=${lib.escapeShellArg (builtins.toJSON config.user.home)} \
+      -DUSER_NAME=${lib.escapeShellArg (builtins.toJSON config.user.name)} \
+      ${./_lib/screentime-launcher.c} -o "$out"
+  '';
   clin = inputs.clin.packages.${pkgs.stdenv.hostPlatform.system}.default;
   clinWithVaultEnv = pkgs.writeShellScriptBin "clin" ''
     for arg in "$@"; do
@@ -345,36 +363,17 @@ in
       };
     };
 
-    launchd.user.agents.screentime-backup =
-      let
-        executable = "${pkgs.my.screentime-backup}/bin/screentime-backup";
-      in
-      {
-        serviceConfig = {
-          Program = executable;
-          ProgramArguments = [
-            executable
-            "run"
-            "--source"
-            "${config.user.home}/Library/Application Support/Knowledge/knowledgeC.db"
-            "--archive"
-            "${config.user.home}/.local/state/screentime/history.sqlite"
-            "--repository"
-            "s3:https://57398029d3d0add95bdad89deaa41864.r2.cloudflarestorage.com/screentime-backups"
-          ];
-          StartCalendarInterval = {
-            Weekday = 0;
-            Hour = 23;
-            Minute = 55;
-          };
-          StandardOutPath = "${config.user.home}/Library/Logs/screentime-backup.log";
-          StandardErrorPath = "${config.user.home}/Library/Logs/screentime-backup.err.log";
-          EnvironmentVariables = {
-            HOME = config.user.home;
-            USER = config.user.name;
-          };
-        };
+    launchd.user.agents.screentime-backup.serviceConfig = {
+      Program = screenTimePath;
+      ProgramArguments = [ screenTimePath ] ++ screenTimeArgs;
+      StartCalendarInterval = {
+        Weekday = 0;
+        Hour = 23;
+        Minute = 55;
       };
+      StandardOutPath = "${config.user.home}/Library/Logs/screentime-backup.log";
+      StandardErrorPath = "${config.user.home}/Library/Logs/screentime-backup.err.log";
+    };
 
     launchd.user.agents.discrawl-backup =
       let
@@ -511,6 +510,28 @@ in
           "Library/Application Support/com.clin.clin/config.toml".source =
             "${config.dotfiles.configDir}/clin/config.toml";
         };
+
+        home.activation.screenTimeLauncher = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+          (
+            set -e
+            dst=${lib.escapeShellArg screenTimePath}
+            src=${screenTimeLauncher}
+            requirement='identifier "dev.edmundmiller.screentime-backup" and certificate leaf = H"${signingIdentity}"'
+            if [[ -v DRY_RUN ]] || { [ "$(cat "$dst.source" 2>/dev/null)" = "$src" ] &&
+                /usr/bin/codesign --verify --strict -R="$requirement" "$dst" 2>/dev/null; }; then
+              exit 0
+            fi
+            /bin/mkdir -p "$(dirname "$dst")"
+            stage=$(/usr/bin/mktemp "$dst.XXXXXX")
+            trap '/bin/rm -f "$stage"' EXIT
+            /usr/bin/install -m 755 "$src" "$stage"
+            /usr/bin/codesign --force --timestamp=none --identifier dev.edmundmiller.screentime-backup \
+              --sign ${lib.escapeShellArg signingIdentity} "$stage"
+            /usr/bin/codesign --verify --strict -R="$requirement" "$stage"
+            /bin/mv "$stage" "$dst"
+            printf '%s\n' "$src" >"$dst.source"
+          )
+        '';
 
         # App helpers and old LaunchAgents bypass native login items. Disable
         # future loads without stopping a service in the current session.

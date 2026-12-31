@@ -14,6 +14,12 @@ update_when: The source schema, archive fields, schedule, R2 bucket, Keychain se
 
 The remote target is the private `screentime-backups` bucket in Cloudflare account `57398029d3d0add95bdad89deaa41864`. Do not enable public access, reuse another bucket or repository, or add lifecycle deletion or restic pruning without a separate retention decision.
 
+## Scheduled access
+
+After activation, open System Settings → Privacy & Security → Full Disk Access. Click **+**, press ⇧⌘G, and enter `~/.local/libexec/screentime-backup`. Enable the signed launcher, never Bash or SQLite. The launcher stays alive while the packaged CLI runs and accepts only the configured backup arguments.
+
+Run `launchctl kickstart gui/$(id -u)/org.nixos.screentime-backup` and check `launchctl print gui/$(id -u)/org.nixos.screentime-backup` after it finishes. Check the latest entries in `~/Library/Logs/screentime-backup{,.err}.log`. Exit 66 with an unreadable source means to check the path and privacy grant. Exit 78 with an empty Keychain service means the local import succeeded but upload credentials need attention. A successful terminal import alone does not test the scheduled grant.
+
 ## Credentials
 
 1Password item `Private/Screen Time R2 Backup` is authoritative:
