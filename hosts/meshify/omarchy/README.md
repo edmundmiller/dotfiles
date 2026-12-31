@@ -826,9 +826,22 @@ track the launcher and its children. Keep the local 4K profile unchanged.
 
 For handheld aim, run `hosts/meshify/omarchy/fortnite-gyro` on Meshify
 before launching Fortnite. Hold LT and rotate the Deck to adjust right-stick
-aim. The installer starts from Steam's Deck FPS template and refuses to
-replace a customized layout. To undo, select the stock gamepad template
-in Fortnite's Steam controller settings on Meshify.
+aim. The 0.60 power curve and 8% minimum output boost small movements
+without changing normal stick sensitivity. Relaunch Fortnite after updating.
+The installer upgrades the original layout and refuses to replace custom edits.
+To undo, select the stock gamepad template in Steam on Meshify.
+
+If slow turns still do nothing, check Fortnite → Settings → Controller Options.
+Try **Right Stick Deadzone** at 8%, then raise it a point at a time if the
+camera drifts. Check **Aim Sensitivity (ADS)** for slow movement while aiming
+and **Look Sensitivity** for normal turns. Both affect stick play too.
+
+If the whole controller stops responding, check that Steam Input is enabled
+for the shortcut and Fortnite's **Ignore Gamepad Input** is off if shown.
+On Meshify, run `test -r /dev/uinput && test -w /dev/uinput` as the Steam user.
+[Valve](https://help.steampowered.com/en/faqs/view/0689-74B8-92AC-10F2)
+requires both permissions for streamed controllers and lists no Linux rumble
+support. Missing vibration alone doesn't mean input failed.
 
 ### Traffic priority and rollback
 

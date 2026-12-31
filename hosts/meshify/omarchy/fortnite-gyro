@@ -34,22 +34,31 @@ mapping[0, "title"] = title
 mapping[0, "description"] = "Hold LT and rotate the Deck to fine-tune right-stick aim."
 bindings = mapping["preset"]["group_source_bindings"]
 gyro = str(max(map(int, bindings)) + 1)
+settings = {"gyro_button": "12"}  # GyroLeftTriggerThreshold
 mapping["group"] = {
     "id": gyro,
     "mode": "gyro_to_joystick",
     "inputs": {},
-    "settings": {"gyro_button": "12"},  # GyroLeftTriggerThreshold
+    "settings": settings,
     "gameactions": {},
 }
 bindings[gyro] = "gyro active"
-if layout.exists() and layout.read_text() != vdf.dumps(data_layout, pretty=True) + "\n":
+# Upgrade only the exact original layout. Keep user edits, even with our title.
+original = vdf.dumps(data_layout, pretty=True) + "\n"
+settings["gyro_to_joystick_power_curve"] = "60"  # 0.60 exponent, 100 is linear
+settings["gyro_to_joystick_out_min"] = "80"  # 8% of 1000, only during motion
+tuned = vdf.dumps(data_layout, pretty=True) + "\n"
+if layout.exists() and layout.read_text() not in (original, tuned):
     raise SystemExit("A custom Fortnite layout exists. Export it in Steam first.")
 layout.parent.mkdir(parents=True, exist_ok=True)
 backup = selection.with_suffix(".before-fortnite.vdf")
 if selection.exists() and not backup.exists() and "fortnite" not in games:
     shutil.copy2(selection, backup)
 games["fortnite"] = {"autosave": "1"}
-for path, content in ((layout, data_layout), (selection, data)):
+for path, content in (
+    (layout, tuned),
+    (selection, vdf.dumps(data, pretty=True) + "\n"),
+):
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(vdf.dumps(content, pretty=True) + "\n")
+    tmp.write_text(content)
     tmp.replace(path)
