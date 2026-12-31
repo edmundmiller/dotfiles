@@ -24,8 +24,16 @@ in
     before = [ "sysroot.mount" ];
     requires = [ disk ];
     after = [ disk ];
-    unitConfig.DefaultDependencies = false;
-    serviceConfig.Type = "oneshot";
+    # Initrd cleanup pulls sysroot.mount's dependencies in again. Never
+    # exchange the live root out from under an already mounted /sysroot.
+    unitConfig = {
+      DefaultDependencies = false;
+      ConditionPathIsMountPoint = "!/sysroot";
+    };
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
     script = ''
       set -eu
       mkdir -p /run/lab-top
