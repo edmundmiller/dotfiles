@@ -114,6 +114,10 @@ shortcut. On the MacBook keyboard Raycast's Hyper Key turns Right Option into
 Hyper; that setting lives in Raycast's own database and is set by hand
 (Settings, Advanced, Hyper Key: Right Option, "Include Shift" off).
 
+Keep the seven capture shortcuts set to `none`. Removing those rows makes
+Hex claim Hyper+1 through Hyper+7 again, including Hyper+3 for text capture.
+Spaceman uses those digits to switch workspaces.
+
 Option+Shift+V pastes the last dictation (`paste_last_hotkey`).
 
 ## Preferences

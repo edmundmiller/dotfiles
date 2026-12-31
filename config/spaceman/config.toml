@@ -135,6 +135,14 @@ bundle_id = "com.google.Chrome"
 action = "route"
 workspace = 1
 
+# First match wins: send Puck to the agents workspace before matching Amp.
+[[rules]]
+bundle_id = "com.ampcode.amp.macos"
+title_contains = "Puck"
+action = "route"
+workspace = 9
+windows = "all"
+
 [[rules]]
 bundle_id = "com.ampcode.amp.macos"
 action = "route"
@@ -248,10 +256,24 @@ bundle_id = "com.apple.Photos"
 action = "route"
 workspace = 8
 
+# Claude Duet, Hermes Agent and Grok Bot.
+[[rules]]
+bundle_id = "com.anthropic.aibo.macOS"
+action = "route"
+workspace = 9
+windows = "all"
+
+[[rules]]
+bundle_id = "com.nousresearch.hermes-bundled"
+action = "route"
+workspace = 9
+windows = "all"
+
 [[rules]]
 bundle_id = "com.anysphere.sand"
 action = "route"
 workspace = 9
+windows = "all"
 
 [[rules]]
 bundle_id = "xyz.block.buzz.desktop"
