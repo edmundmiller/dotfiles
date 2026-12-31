@@ -16,7 +16,9 @@ the library, check `DISPLAY=:0 xprop -root GAMESCOPECTRL_BASELAYER_APPID
 GAMESCOPE_FOCUSABLE_WINDOWS` on the Deck. Steam requested Remote Play
 (`413091`) but tagged the streaming window with Fortnite's shortcut ID
 (`4204752901`). The user service puts Fortnite first in Gamescope's focus
-list when it sees that stream and the normal `413091, 769` request. Keep the
+list when it sees that stream and the normal `413091, 769` request. Match
+the window class and ID because the title can still name the previous app
+when Gamescope publishes the list. Keep the
 window's original `STEAM_GAME` ID: changing it to `413091` shows video but
 leaves Steam Input on the library layout. Meshify's Hyprland rule focuses the
 game at launch. Both rules depend on the [shortcut](../meshify/omarchy/fortnite-shortcut) ID.

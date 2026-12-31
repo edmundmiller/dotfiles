@@ -11,8 +11,17 @@ if [[ ${SteamAppId:-} == 4204752901 && -r $HOME/.steam/steam.pid ]]; then
     read -r steam_age name < <(ps -p "$steam_pid" -o etimes=,comm=) || continue
     [[ $name == steam && $game_age -gt $steam_age ]] || continue
     echo "Fortnite: retiring $unit from a previous Steam session" >&2
+    eac_pid=$(systemctl show easyanticheat_eos.service -p MainPID --value || true)
     systemctl --user stop "$unit"
+    # EAC can take another 30 seconds to release the old session. Starting
+    # during shutdown can prompt for a reinstall on an already working host.
+    if [[ $eac_pid =~ ^[1-9][0-9]*$ ]]; then
+      timeout 45s tail --pid="$eac_pid" -f /dev/null || true
+    fi
   done < <(ps -C FortniteBootstr -o etimes=,uunit=)
 fi
 
+# Use Proton's Xbox 360 mapping so XInput doesn't reserve a second slot
+# for the Deck when Steam reconnects it as virtual pad 1.
+export PROTON_SPOOF_STEAMINPUT_VIDPID=1
 exec "$@"

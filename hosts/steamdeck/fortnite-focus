@@ -11,9 +11,10 @@ stdbuf -oL xprop -root -spy GAMESCOPE_FOCUSABLE_WINDOWS GAMESCOPECTRL_BASELAYER_
     # Gamescope lists (window, app, pid) triples.
     [[ $state =~ ([0-9]+),\ 4204752901,\ [0-9]+ ]] || continue
     window=${BASH_REMATCH[1]}
-    props=$(xprop -id "$window" WM_CLASS WM_NAME STEAM_GAME) || continue
+    # The title can still name the previous host window when Gamescope
+    # publishes this list. A later title change doesn't wake this watcher.
+    props=$(xprop -id "$window" WM_CLASS STEAM_GAME) || continue
     [[ $props == *'"streaming_client", "streaming_client"'* &&
-      $props == *'"Fortnite '*'[Streaming]"'* &&
       $props == *'STEAM_GAME(CARDINAL) = 4204752901' ]] || continue
     xprop -root -f GAMESCOPECTRL_BASELAYER_APPID 32c -set GAMESCOPECTRL_BASELAYER_APPID '4204752901, 413091, 769'
   done

@@ -828,8 +828,15 @@ If Fortnite disappears from Non-Steam, check that Steam is running on
 Meshify before reinstalling. After a Steam crash, **Stream** starts fresh:
 [fortnite-launch](fortnite-launch) stops the old Fortnite session only if its
 bootstrapper is in this shortcut's Steam scope and predates the current Steam
-client. This ends any match still running in that orphaned session. A normal
-reconnect to the same Steam client doesn't trigger cleanup.
+client. This ends any match still running in that orphaned session. The
+launcher waits up to 45 seconds for the old Easy Anti-Cheat process to exit
+so the next launch doesn't race shutdown. **Stop Streaming** followed by
+**Connect** keeps the same game running and skips cleanup.
+
+If the Deck shows **Capture Failed** after a Steam restart, check the
+[direct connection](../../../docs/runbooks/home-network.md) first. Steam can
+switch to TCP 27037, which Meshify blocks. Restart Steam on Meshify after
+the old listener exits and verify the Deck connects directly on TCP 27036.
 
 The small splash on a white background can be Easy Anti-Cheat downloading
 its 34 MB module. [Epic fetches it on every launch](https://dev.epicgames.com/docs/game-services/anti-cheat/using-anti-cheat).
@@ -843,6 +850,10 @@ a 5% inner deadzone and 10% anti-deadzone so small movements register
 sooner. Relaunch Fortnite after updating. The installer upgrades earlier
 generated layouts and refuses to replace custom edits.
 To undo, select the stock gamepad template in Steam on Meshify.
+
+The shortcut uses Proton's Xbox 360 identity for Steam's virtual pad. With
+the original Steam identity, reconnecting virtual pad 1 registered two
+XInput devices in Fortnite. Keep Steam Input enabled for the Deck layout.
 
 If slow turns still do nothing, check Fortnite → Settings → Controller Options.
 Try **Right Stick Deadzone** at 8%, then raise it a point at a time if the
