@@ -25,30 +25,43 @@ shortcuts = data["shortcuts"]
 exe = f'"{launcher}"'
 name = "Fortnite"
 appid = zlib.crc32((exe + name).encode()) | 0x80000000
+uri = '"com.epicgames.launcher://apps/Fortnite?action=launch&silent=true"'
+wrapper = Path(__file__).resolve().with_name("fortnite-launch")
+options = f'"{wrapper}" %command% {uri}'
 for entry in shortcuts.values():
-    if (
-        entry.get("AppName", entry.get("appname")) == name
-        or entry.get("appid") == appid - 2**32
-    ):
+    same_name = entry.get("AppName", entry.get("appname")) == name
+    same_id = entry.get("appid") == appid - 2**32
+    if not (same_name or same_id):
+        continue
+    if not (same_name and same_id and entry.get("Exe") == exe):
         raise SystemExit(
             "Fortnite shortcut name or ID already in use. Check Steam first."
         )
-index = max(map(int, shortcuts), default=-1) + 1
-shortcuts[str(index)] = {
-    "appid": appid - 2**32,
-    "AppName": name,
-    "Exe": exe,
-    "StartDir": f'"{launcher.parent}"',
-    "icon": "",
-    "ShortcutPath": "",
-    "LaunchOptions": '"com.epicgames.launcher://apps/Fortnite?action=launch&silent=true"',
-    "IsHidden": 0,
-    "AllowDesktopConfig": 1,
-    "AllowOverlay": 1,
-    "tags": {},
-}
+    if entry.get("LaunchOptions") == options:
+        raise SystemExit(0)
+    if entry.get("LaunchOptions") != uri:
+        raise SystemExit("Refusing to replace custom Fortnite launch options.")
+    entry["LaunchOptions"] = options
+    break
+else:
+    index = max(map(int, shortcuts), default=-1) + 1
+    shortcuts[str(index)] = {
+        "appid": appid - 2**32,
+        "AppName": name,
+        "Exe": exe,
+        "StartDir": f'"{launcher.parent}"',
+        "icon": "",
+        "ShortcutPath": "",
+        "LaunchOptions": options,
+        "IsHidden": 0,
+        "AllowDesktopConfig": 1,
+        "AllowOverlay": 1,
+        "tags": {},
+    }
 if path.exists():
-    shutil.copy2(path, path.with_suffix(".before-fortnite.vdf"))
+    backup = path.with_suffix(".before-fortnite.vdf")
+    if not backup.exists():
+        shutil.copy2(path, backup)
 tmp = path.with_suffix(".vdf.tmp")
 tmp.write_bytes(vdf.binary_dumps(data))
 tmp.replace(path)

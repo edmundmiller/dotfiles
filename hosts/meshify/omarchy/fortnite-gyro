@@ -2,7 +2,7 @@
 # /// script
 # dependencies = ["vdf==3.4"]
 # ///
-"""Add LT gyro to Steam's Deck gamepad template for the Fortnite shortcut."""
+"""Tune both sticks and LT gyro for the Fortnite shortcut on Steam Deck."""
 
 import shutil
 from pathlib import Path
@@ -43,12 +43,28 @@ mapping["group"] = {
     "gameactions": {},
 }
 bindings[gyro] = "gyro active"
-# Upgrade only the exact original layout. Keep user edits, even with our title.
+# Upgrade only our exact layouts. Keep user edits, even with our title.
 original = vdf.dumps(data_layout, pretty=True) + "\n"
 settings["gyro_to_joystick_power_curve"] = "60"  # 0.60 exponent, 100 is linear
 settings["gyro_to_joystick_out_min"] = "80"  # 8% of 1000, only during motion
+gyro_only = vdf.dumps(data_layout, pretty=True) + "\n"
+
+# Offset the game's deadzone without boosting the trackpad or gyro.
+for key, group in mapping.items():
+    if key != "group" or bindings.get(group["id"]) not in (
+        "joystick active",
+        "right_joystick active",
+    ):
+        continue
+    stick = dict(group.pop("settings").items()) if "settings" in group else {}
+    stick["deadzone_enable_type"] = "2"  # Custom
+    stick["deadzone_adv_settings"] = "1"
+    stick["deadzone_inner_radius"] = "1638"  # 5% of full travel
+    stick["anti_deadzone"] = "3277"  # 10% minimum output
+    group["settings"] = stick
+
 tuned = vdf.dumps(data_layout, pretty=True) + "\n"
-if layout.exists() and layout.read_text() not in (original, tuned):
+if layout.exists() and layout.read_text() not in (original, gyro_only, tuned):
     raise SystemExit("A custom Fortnite layout exists. Export it in Steam first.")
 layout.parent.mkdir(parents=True, exist_ok=True)
 backup = selection.with_suffix(".before-fortnite.vdf")

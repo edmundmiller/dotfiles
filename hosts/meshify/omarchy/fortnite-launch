@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -eu
+
+# Steam can't adopt Epic's existing instance after a client restart. Only a
+# new launch of this shortcut may retire its previous Steam-owned game.
+if [[ ${SteamAppId:-} == 4204752901 && -r $HOME/.steam/steam.pid ]]; then
+  read -r steam_pid < "$HOME/.steam/steam.pid" || true
+  while read -r game_age unit; do
+    [[ $unit =~ ^app-steam-app4204752901-[0-9]+\.scope$ ]] || continue
+    [[ $steam_pid =~ ^[0-9]+$ ]] || continue
+    read -r steam_age name < <(ps -p "$steam_pid" -o etimes=,comm=) || continue
+    [[ $name == steam && $game_age -gt $steam_age ]] || continue
+    echo "Fortnite: retiring $unit from a previous Steam session" >&2
+    systemctl --user stop "$unit"
+  done < <(ps -C FortniteBootstr -o etimes=,uunit=)
+fi
+
+exec "$@"

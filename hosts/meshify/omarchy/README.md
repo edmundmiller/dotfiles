@@ -816,19 +816,32 @@ starts a separate `meshify-gaming` container without Epic. On the Deck open
 Library → Non-Steam → Fortnite, select **meshify** beside the play button,
 then **Stream** (or **Connect** if running). Use the client settings above.
 
-To restore a missing entry, exit Steam and Epic, run
+To install or upgrade the shortcut, exit Steam and Epic, run
 `hosts/meshify/omarchy/fortnite-shortcut` from the checkout, then start Steam.
-The installer backs up an existing shortcut file next to it before adding
-Fortnite. Remove only that entry through Steam's Manage menu to undo.
+The installer keeps the original shortcut ID and refuses custom launch options.
+Remove only that entry through Steam's Manage menu to undo.
 Leave Steam compatibility tools off: the native Epic AppImage handles login,
 updates, Proton and anti-cheat. Exit Epic before a fresh stream so Steam can
 track the launcher and its children. Keep the local 4K profile unchanged.
 
+If Fortnite disappears from Non-Steam, check that Steam is running on
+Meshify before reinstalling. After a Steam crash, **Stream** starts fresh:
+[fortnite-launch](fortnite-launch) stops the old Fortnite session only if its
+bootstrapper is in this shortcut's Steam scope and predates the current Steam
+client. This ends any match still running in that orphaned session. A normal
+reconnect to the same Steam client doesn't trigger cleanup.
+
+The small splash on a white background can be Easy Anti-Cheat downloading
+its 34 MB module. [Epic fetches it on every launch](https://dev.epicgames.com/docs/game-services/anti-cheat/using-anti-cheat).
+Check `Downloaded` and `Launcher finished` in `anticheatlauncher.log` under
+the [Fortnite prefix](docs/fortnite-secure-boot.md) before retrying.
+
 For handheld aim, run `hosts/meshify/omarchy/fortnite-gyro` on Meshify
 before launching Fortnite. Hold LT and rotate the Deck to adjust right-stick
-aim. The 0.60 power curve and 8% minimum output boost small movements
-without changing normal stick sensitivity. Relaunch Fortnite after updating.
-The installer upgrades the original layout and refuses to replace custom edits.
+aim. Gyro uses a 0.60 power curve and 8% minimum output. Both sticks use
+a 5% inner deadzone and 10% anti-deadzone so small movements register
+sooner. Relaunch Fortnite after updating. The installer upgrades earlier
+generated layouts and refuses to replace custom edits.
 To undo, select the stock gamepad template in Steam on Meshify.
 
 If slow turns still do nothing, check Fortnite → Settings → Controller Options.
