@@ -53,7 +53,10 @@ touch "$FIX/switched"
         (root / 'profile').symlink_to(self.old)
         (root / f'{self.host}-system').symlink_to(self.new)
         if self.host == 'lab':
-            script(root / 'ssh-keyscan', 'echo fixture')
+            script(root / 'ssh-keyscan', '''
+echo '# nuc-lab:22 SSH-2.0-OpenSSH_10.2'
+echo fixture
+if [[ -n ${EXTRA_KEY:-} ]]; then echo extra; fi''')
             script(root / 'ssh-keygen', f'''
 if [[ $1 == -lf ]]; then echo "256 $PIN"; exit; fi
 exec {shutil.which('ssh-keygen')} "$@"''')
@@ -154,6 +157,7 @@ class LabInstall(InstallFixture):
 
     def test_reject_before_boot(self):
         self.assertNotEqual(self.dispatch(PIN='wrong').returncode, 0)
+        self.assertNotEqual(self.dispatch(EXTRA_KEY='yes').returncode, 0)
         self.assertIn('CI changed', self.dispatch(CI_STATE='failure').stderr)
         self.assertIn('Archive mismatch', self.dispatch(TAMPER='yes').stderr)
         self.assertIn('Wrong system revision', self.dispatch(operation='reboot').stderr)

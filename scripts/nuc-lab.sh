@@ -9,9 +9,12 @@ printf '%s\n' "${LAB_SIGNER:?}" > "$RUNNER_TEMP/signer"
 unset LAB_SIGNER
 ssh-keygen -q -t ed25519 -N '' -f "$key"
 lab=nuc-lab.cinnamon-rooster.ts.net
-ssh-keyscan -4 -T 12 -t ed25519 "$lab" > "$key.host"
-test "$(wc -l < "$key.host")" = 1
-test "$(ssh-keygen -lf "$key.host" | awk '{print $2}')" = 'SHA256:QDvxnrZzlntuWhLuHDaGV01nafkb6lMF7Mcq/3c1IaE'
+# Newer OpenSSH writes the server banner to stdout alongside the key.
+ssh-keyscan -4 -T 12 -t ed25519 "$lab" | sed '/^#/d' > "$key.host"
+if [[ $(wc -l < "$key.host") != 1 || $(ssh-keygen -lf "$key.host" | awk '{print $2}') != 'SHA256:QDvxnrZzlntuWhLuHDaGV01nafkb6lMF7Mcq/3c1IaE' ]]; then
+  echo 'Expected exactly one pinned lab host key' >&2
+  exit 1
+fi
 remote=(ssh -4 -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
   -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile="$key.host"
   -o ConnectTimeout=8 -i "$key" "emiller@$lab")
