@@ -6,6 +6,7 @@
   ...
 }:
 let
+  hexProfile = lib.importJSON ../../config/hex/managed-settings.json;
   obsidianVault = "${config.user.home}/obsidian-vault";
   # Keychain identity for locally signed helpers (Hex Shortcuts, voice memos).
   signingIdentity = "FB1CF09F1E90E0A462FDB94ACB2CF9894D760EED";
@@ -259,7 +260,10 @@ in
           enable = true;
           inherit signingIdentity;
           vocabularySecrets = [ "personal" ];
-          inherit (lib.importJSON ../../config/hex/managed-settings.json) settings modes;
+          inherit (hexProfile) modes;
+          settings = hexProfile.settings // {
+            keep_cancelled_words = true;
+          };
         };
         apps.voiceMemosToVault = {
           enable = true;
