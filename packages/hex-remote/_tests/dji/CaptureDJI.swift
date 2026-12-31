@@ -1,14 +1,30 @@
 // macOS only. Run separately, after quitting Hex Remote. stdout is a replay script.
+import CoreAudio
 import Foundation
 import IOBluetooth
 import IOKit.hid
 
+// Never follow the default route onto the transmitter. Keep the run loop free for HID and SPP.
+let speaker = try? AudioHardwareSystem.shared.devices.first {
+  (try? $0.uid) == "BuiltInSpeakerDevice"
+}?.id
+var speech: Process?
 func prompt(_ message: String) {
   FileHandle.standardError.write(Data((message + "\n").utf8))
+  guard let speaker, !CommandLine.arguments.contains("--silent") else { return }
+  if let speech, speech.isRunning { speech.terminate() }
+  let say = Process()
+  say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+  say.arguments = ["-a", String(speaker), message]
+  do {
+    try say.run()
+    speech = say
+  } catch { fputs("Speech unavailable\n", stderr) }
 }
 
 func fail(_ message: String) -> Never {
   prompt(message)
+  speech?.waitUntilExit()
   exit(1)
 }
 
@@ -41,10 +57,13 @@ func captureUSB() {
   else { fail("Need one free receiver and Input Monitoring. Quit Hex Remote before capture.") }
   defer { IOHIDManagerClose(manager, 0) }
   event("plug")
-  for action in ["link", "switch O", "switch L", "switch H", "power", "link"] {
-    prompt("Now: \(action) once. Wait for the next prompt.")
+  for action in [
+    "Tap link on the wearable once", "Switch to O", "Switch to low", "Switch to high",
+    "Briefly tap power on the wearable", "Tap link on the wearable once",
+  ] {
+    prompt(action)
     print("# cue: \(action)")
-    RunLoop.main.run(until: Date().addingTimeInterval(4))
+    RunLoop.main.run(until: Date().addingTimeInterval(7))
   }
   event("unplug")
 }
@@ -88,8 +107,17 @@ final class StatusCapture: NSObject, IOBluetoothRFCOMMChannelDelegate {
 }
 
 func captureBluetooth() {
-  let devices = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []).filter {
-    $0.isConnected() && $0.name?.hasPrefix("DJI Mic Mini") == true
+  // Let IOBluetooth populate the classic peer before opening an already paired device.
+  _ = IOBluetoothDevice.pairedDevices()
+  RunLoop.main.run(until: Date().addingTimeInterval(1))
+  var devices: [IOBluetoothDevice] = []
+  for second in 0..<90 {
+    devices = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []).filter {
+      $0.isConnected() && $0.name?.hasPrefix("DJI Mic Mini") == true
+    }
+    if !devices.isEmpty { break }
+    if second == 0 { prompt("Waiting for DJI Mic Mini. Connect it in Bluetooth settings.") }
+    RunLoop.main.run(until: Date().addingTimeInterval(1))
   }
   guard devices.count == 1, let device = devices.first,
     let uuid = IOBluetoothSDPUUID(uuid16: 0x1101),
@@ -106,12 +134,20 @@ func captureBluetooth() {
   else { fail("DJI serial port 12 unavailable") }
   defer { channel.close() }
   event("tx bluetooth")
-  RunLoop.main.run(until: Date().addingTimeInterval(3))
-  guard sink.controls.count >= 44 else {
-    fail("No DJI status stream. Check Bluetooth audio is idle.")
+  RunLoop.main.run(until: Date().addingTimeInterval(3.5))
+  let initial = sink.controls.count
+  RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+  guard channel.isOpen(), sink.controls.count >= initial + 44 else {
+    fail("Capture stopped. Select Mac speakers and reconnect the microphone before retrying.")
   }
-  prompt("Now: tap link once, then wait five seconds.")
-  RunLoop.main.run(until: Date().addingTimeInterval(5))
+  prompt("Tap link on the wearable once now.")
+  for _ in 0..<9 {
+    let before = sink.controls.count
+    RunLoop.main.run(until: Date().addingTimeInterval(1))
+    guard sink.controls.count >= before + 44 else {
+      fail("Capture stopped. Bluetooth stream stalled.")
+    }
+  }
   event("controls " + sink.controls.map(String.init).joined(separator: " "))
 }
 
@@ -120,3 +156,5 @@ case "usb": captureUSB()
 case "bluetooth": captureBluetooth()
 default: fail("Usage: swift CaptureDJI.swift usb|bluetooth > sample.scenario")
 }
+prompt("Capture ended. Please wait for verification.")
+speech?.waitUntilExit()

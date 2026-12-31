@@ -1,0 +1,11 @@
+3 plug
+9990 hid 6 1 0
+9992 hid 6 0 0
+# cue: switch O
+# cue: switch L
+# cue: switch H
+# cue: power
+# cue: link
+40170 hid 6 1 0
+40172 hid 6 0 0
+43106 unplug

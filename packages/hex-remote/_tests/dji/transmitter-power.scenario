@@ -1,0 +1,9 @@
+7 plug
+# cue: link
+7121 hid 6 1 0
+7123 hid 6 0 0
+# cue: power
+# cue: link
+23422 hid 6 1 0
+23424 hid 6 0 0
+27020 unplug

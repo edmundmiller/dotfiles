@@ -1,0 +1,10 @@
+3 plug | Wireless Mic Rx · USB | Wireless Mic Rx | taps=0 Ready
+9990 hid 6 1 0 | Wireless Mic Rx · USB | Wireless Mic Rx | taps=0 Ready
+9992 Hex start
+9992 hid 6 0 0 | Wireless Mic Rx · USB | Wireless Mic Rx | taps=1 Recording
+40170 hid 6 1 0 | Wireless Mic Rx · USB | Wireless Mic Rx | taps=1 Recording
+40172 Gesture Second press: 30180 ms, action: stop
+40172 Hex stop
+40172 hid 6 0 0 | Wireless Mic Rx · USB | Wireless Mic Rx | taps=2 Transcribing…
+40322 Gesture No new words in Hex history · Send off
+43106 unplug | Connect one DJI USB receiver | none | taps=2 No transcript · Ready

@@ -31,18 +31,19 @@ Start each line with absolute milliseconds in increasing order. Lines starting w
 
 - `receiver.json` is the December 31, 2026 UTC MacTraitor-Pro snapshot. Run `"$d/snapshot"` on macOS to inspect the current registry, default audio input and paired DJI state without taking the device. The USB descriptor maps report 6 bits 0 and 1 to consumer usages 233 and 234. Only 233 was measured on this transmitter.
 - `usb.scenario` uses the [raw link probe](https://ampcode.com/threads/T-01a2be30-f712-7707-9e56-effa8b469c96) with 3 ms inferred from event ages. The Mac's `hex-remote` Gesture logs on December 30 at 18:24:05 and 18:24:10 CST showed stops at 5142 and 3021 ms. The [prior trial](https://ampcode.com/threads/T-01a2c748-dfa2-736f-8d93-255b0ed353f1) reported cancellation at 2962 ms with spaced cancellation enabled. Inter-trial gaps, disconnects and overlapping usages are scripted.
-- Bluetooth was paired but disconnected. Walk Mic's `hardware/dji-bluetooth.events` recorded zero BLE subscriptions or notifications while the USB receiver remained the input. Direct Bluetooth here uses classic SPP, not BLE. The pinned upstream `Tests/RadioFixtures` supplies published first-generation status bytes in synthetic packets with zeroed voice payloads. The corrupt example flips a button bit without updating the checksum. `SPP dictate` is a decoder result only. The desktop app accepts USB only.
+- `receiver-switch.scenario` and `transmitter-power.scenario` preserve the Mac's USB callback times. Each recorded two link taps with 2 ms between reports. The cue comments identify prompts, not proof of a physical action. Neither window contained any other reports. The first power cue was uncertain, so the second run isolated it.
+- `bluetooth-idle.scenario` contains the first seven of 114 valid idle reports captured on MacTraitor-Pro after reconnecting the transmitter with Mac speakers selected. The timestamps mark connection and export, not individual packets. Direct Bluetooth here uses classic SPP, not BLE. The pinned upstream `Tests/RadioFixtures` supplies published button status bytes in synthetic packets with zeroed voice payloads. The corrupt example flips a button bit without updating the checksum. `SPP dictate` is a decoder result only. The desktop app accepts USB only.
 
 ## Collect new samples on a Mac
 
-Only after the live trial ends, quit Hex Remote and other receiver clients. `CaptureDJI.swift usb` takes exclusive access to the consumer collection for 24 seconds. Follow its prompts, then restore the switch. The two link taps bracket the switch and power tests as positive controls. Discard a run if either tap is missing. The final unplug is a synthetic cleanup event.
+Quit Hex Remote and other receiver clients before capture. Prompts go to stderr and the Mac's built-in speakers when available. Append `--silent` for text alone. `CaptureDJI.swift usb` takes exclusive access to the consumer collection for 42 seconds. Follow its prompts, then restore the switch. The two link taps bracket the switch and power tests as positive controls. Discard a run if either tap is missing. The final unplug is a synthetic cleanup event.
 
 ```sh
 swift "$d/CaptureDJI.swift" usb > .amp/in/dji-usb.scenario
 "$d/replay" .amp/in/dji-usb.scenario
 ```
 
-For the second sample, unplug the receiver and connect the paired transmitter in Bluetooth settings. Leave Bluetooth audio idle. The recorder only opens the advertised serial service on channel 12. It retains control octets, discarding audio and rebuilding packet boundaries on replay. Tap link once when prompted. Check for valid reports and one decoded action. Restore receiver mode, the original sound input and Hex Remote afterward.
+For the second sample, unplug the receiver and connect the paired transmitter in Bluetooth settings. Check that both input and output use the Mac. macOS can select the transmitter as output when it connects, and hands-free audio can stall the serial stream. The recorder waits up to 90 seconds for a connection and opens only advertised serial channel 12. It asks for a tap once data is flowing, then stops on a stall without retrying. It retains control octets, discarding audio and rebuilding packet boundaries on replay. Tap link once when prompted. Check for valid reports and one decoded action. Restore receiver mode, the original sound input and Hex Remote afterward.
 
 ```sh
 swift "$d/CaptureDJI.swift" bluetooth > .amp/in/dji-bt.scenario
