@@ -335,6 +335,32 @@ in
         UseTailscaleSubnets = "never";
       };
 
+    environment.etc."app-audit.json".text = builtins.toJSON {
+      days = 180;
+      keep = [
+        "org.openlogi.openlogi"
+        "com.if.Amphetamine"
+        "pro.betteraudio.BetterAudio"
+      ];
+      casks = map (cask: lib.last (lib.splitString "/" cask.name)) config.homebrew.casks;
+      mas = builtins.attrNames config.homebrew.masApps;
+    };
+
+    # Cull recognizes its reminder only with this label and these four plist keys.
+    launchd.user.agents.cull-reminder.serviceConfig = {
+      Label = "dev.melkey.Cull.nudge";
+      ProgramArguments = [
+        "${config.user.home}/Applications/Cull.app/Contents/MacOS/Cull"
+        "--nudge"
+      ];
+      ProcessType = "Background";
+      StartCalendarInterval = {
+        Day = 1;
+        Hour = 10;
+        Minute = 0;
+      };
+    };
+
     launchd.user.agents.obsidian-sync-guard = {
       command = "${obsidianDesktopGuard}";
       serviceConfig = {
@@ -475,6 +501,7 @@ in
       llm-agents.qmd
       tmux # Amp runner Terminal tab dependency; no personal configuration.
       my.airband
+      my.app-audit
       my.betteraudio
       my.bloodify
       my.critique

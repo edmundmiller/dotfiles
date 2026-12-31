@@ -353,6 +353,7 @@
             "agent-traces"
             "agento11y"
             "airband"
+            "app-audit"
             "arsumbris"
             "audio-priority-bar"
             "betteraudio"

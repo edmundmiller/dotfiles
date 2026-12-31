@@ -1,0 +1,338 @@
+namespace audit
+
+@derive(std.Json)
+struct Policy { days: i64, keep: Vec<str>, casks: Vec<str>, mas: Vec<str> }
+
+@derive(std.Json)
+struct Usage { id: str, epoch: i64 }
+
+@derive(std.Json)
+struct App {
+    name: str, path: str, bundleID: str, owner: str, cask: str = "",
+    sizeBytes: i64 = -1, lastActivity: i64 = 0, basis: str = "unknown",
+    references: Vec<str> = [], decision: str = "unknown",
+    signature: str = "unchecked", team: str = "", change: str = "",
+}
+
+@derive(std.Json)
+struct Report {
+    scannedAt: i64, days: i64, archiveLastUse: i64, liveLastUse: i64,
+    apps: Vec<App>,
+}
+
+fn output(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    let result = std.sys.Process.run_status(cmd) ?? return ""
+    if result.status is .Code { code: 0 } { result.stdout.trim() } else { "" }
+}
+
+fn app_paths(home: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let paths: Vec<str> = []
+    let folders: Vec<str> = ["/Applications", "$home/Applications"]
+    let i = 0u64
+    while i < folders.len() {
+        let root = folders[i].clone()
+        i += 1
+        if !std.sys.Fs.exists(root)? { continue }
+        for entry in std.sys.Fs.list(root)? {
+            if entry.kind != .Dir || entry.name.starts_with(".") { continue }
+            let path = "$root/${entry.name}"
+            if path.ends_with(".app") { paths.push(path.clone()); continue }
+            folders.push(path.clone())
+        }
+    }
+    paths.sort()
+    paths
+}
+
+// Caskroom points back to the installed bundle, even when the cask and app names differ.
+fn cask_owners(policy: Policy) -> Map<str,str> needs { std.sys.Fs } {
+    let owners = Map.new<str,str>()
+    let root = "/opt/homebrew/Caskroom"
+    for cask in std.sys.Fs.list(root) ?? [] {
+        let dir = "$root/${cask.name}"
+        for version in std.sys.Fs.list(dir) ?? [] {
+            if version.kind != .Dir || version.name.starts_with(".") { continue }
+            let folder = "$dir/${version.name}"
+            for entry in std.sys.Fs.list(folder) ?? [] {
+                if entry.kind != .Symlink || !entry.name.ends_with(".app") { continue }
+                let target = std.sys.Fs.read_link("$folder/${entry.name}") ?? continue
+                if !owners.contains(target) || policy.casks.contains(cask.name) {
+                    owners.insert(target.clone(), cask.name.clone())
+                }
+            }
+        }
+    }
+    owners
+}
+
+fn ownership(path: str, name: str, home: str, cask: str, policy: Policy) -> str needs { std.sys.Fs } {
+    if path.starts_with("/Applications/Nix Apps/") { return "nix" }
+    if path.starts_with("$home/Applications/Home Manager Apps/") { return "home-manager" }
+    if !cask.is_empty() { return if policy.casks.contains(cask) { "nix-cask" } else { "homebrew" } }
+    if std.sys.Fs.exists("$path/Contents/_MASReceipt/receipt") ?? false {
+        return if policy.mas.contains(name) { "nix-mas" } else { "app-store" }
+    }
+    "unclassified"
+}
+
+// Expose only the referring file name, never a script, arguments or launchd environment.
+fn app_references(home: str) -> Map<str,str> needs { std.sys.Fs } {
+    let refs = Map.new<str,str>()
+    for dir in ["$home/Library/LaunchAgents", "$home/Scripts/raycast", "/opt/homebrew/bin", "$home/.local/bin"] {
+        for entry in std.sys.Fs.list(dir) ?? [] {
+            let path = "$dir/${entry.name}"
+            if dir.ends_with("/bin") {
+                if entry.kind != .Symlink { continue }
+                let link = std.sys.Fs.read_link(path) ?? continue
+                if link.contains(".app/") { refs.insert(path.clone(), link.clone()) }
+            } else if entry.kind == .File || entry.kind == .Symlink {
+                let text = std.sys.Fs.read_text(path) ?? continue
+                refs.insert(path.clone(), text.clone())
+            }
+        }
+    }
+    refs
+}
+
+fn observe(mut app: App, epoch: i64, basis: str) {
+    // Ignore normalized Nix timestamps. A missing date cannot establish inactivity.
+    if epoch > 978307200 && epoch > app.lastActivity {
+        app.lastActivity = epoch
+        app.basis = basis.clone()
+    }
+}
+
+fn decide(app: App, policy: Policy, now: i64) -> str {
+    if app.basis == "running" { return "running" }
+    if policy.keep.contains(app.bundleID) { return "keep" }
+    if app.owner.starts_with("nix") || app.owner == "home-manager" { return "managed" }
+    if !app.references.is_empty() { return "referenced" }
+    if app.lastActivity == 0 || app.bundleID.is_empty() { return "unknown" }
+    if now - app.lastActivity < policy.days * 86400 { return "recent" }
+    if app.basis == "installation" { return "estimate-only" }
+    "review"
+}
+
+fn signature(mut app: App) needs { std.sys.Process } {
+    let cmd = std.sys.command("/usr/bin/codesign")
+    cmd.args = ["--verify", "--verbose=2", app.path.clone()]
+    app.signature = "unverified"
+    let verified = std.sys.Process.run_status(cmd) ?? return
+    if !(verified.status is .Code { code: 0 }) {
+        if verified.stderr.contains("not signed at all") { app.signature = "unsigned" }
+        return
+    }
+    cmd.args = ["-dv", app.path.clone()]
+    let details = std.sys.Process.run_status(cmd) ?? return
+    if !(details.status is .Code { code: 0 }) { return }
+    app.signature = "valid"
+    for line in details.stderr.lines() {
+        if line.starts_with("TeamIdentifier=") && line != "TeamIdentifier=not set" {
+            app.team = line[15..line.len()].clone()
+        }
+    }
+}
+
+// Screen Time supplies positive evidence only. Neither database promises continuous coverage.
+fn usage_history(db: str, sql: str, mut latest: i64) -> Map<str,i64> needs { std.sys.Process } {
+    let rows = output("/usr/bin/sqlite3", ["-readonly", "-json", db.clone(), sql.clone()])
+    let uses = Map.new<str,i64>()
+    for row in std.json.decode<Vec<Usage>>(rows) ?? [] {
+        latest = std.num.max(latest, row.epoch)
+        uses.insert(row.id.clone(), row.epoch)
+    }
+    uses
+}
+
+fn file_evidence(mut app: App, home: str) needs { std.sys.Fs, std.sys.Process } {
+    let opened = output("/usr/bin/mdls", ["-raw", "-name", "kMDItemLastUsedDate", app.path.clone()])
+    if opened.ends_with("+0000") {
+        let date = output("/bin/date", ["-j", "-f", "%Y-%m-%d %H:%M:%S %z", opened.clone(), "+%s"])
+        observe(mut app, std.num.parse_i64(date) ?? 0, "spotlight")
+    }
+    let id = app.bundleID.clone()
+    if !id.is_empty() && !id.contains("/") && id != ".." && id != "." {
+        for file in ["Preferences/$id.plist", "Caches/$id", "HTTPStorages/$id", "Application Support/$id",
+                     "Application Support/${app.name}", "Saved Application State/$id.savedState"] {
+            let path = "$home/Library/$file"
+            let info = std.sys.Fs.lstat(path) ?? continue
+            if info.kind == .Symlink { continue }
+            observe(mut app, info.modified.ns / 1000000000, "file-activity")
+            if info.kind != .Dir { continue }
+            for child in std.sys.Fs.list(path) ?? [] {
+                let item = std.sys.Fs.lstat("$path/${child.name}") ?? continue
+                if item.kind != .Symlink { observe(mut app, item.modified.ns / 1000000000, "file-activity") }
+            }
+        }
+    }
+    if app.lastActivity == 0 {
+        let birth = output("/usr/bin/stat", ["-f", "%B", app.path.clone()])
+        observe(mut app, std.num.parse_i64(birth) ?? 0, "installation")
+    }
+}
+
+fn scan_apps(home: str, policy: Policy, query: str, security: bool) -> Report
+    needs { std.sys.Process, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let now = std.sys.Clock.wall().ns / 1000000000
+    let archiveLastUse = 0i64
+    let liveLastUse = 0i64
+    let archive = usage_history("$home/.local/state/screentime/history.sqlite",
+        "SELECT lower(bundle_id) AS id, CAST(max(end_date)+978307200 AS INTEGER) AS epoch FROM app_usage WHERE bundle_id != '' AND end_date > start_date GROUP BY 1", mut archiveLastUse)
+    let live = usage_history("$home/Library/Application Support/Knowledge/knowledgeC.db",
+        "SELECT lower(ZVALUESTRING) AS id, CAST(max(ZENDDATE)+978307200 AS INTEGER) AS epoch FROM ZOBJECT WHERE ZSTREAMNAME='/app/usage' AND ZVALUESTRING != '' AND ZENDDATE>ZSTARTDATE GROUP BY 1", mut liveLastUse)
+    let owners = cask_owners(policy)
+    let refs = app_references(home)
+    let processes = output("/bin/ps", ["-axo", "comm="]).lines()
+    let apps: Vec<App> = []
+    let copies = Map.new<str,i64>()
+    for path in app_paths(home)? {
+        let parts = path.split("/")
+        let leaf = parts[parts.len()-1].clone()
+        let name = leaf[0..leaf.len()-4].clone()
+        let id = output("/usr/bin/plutil", ["-extract", "CFBundleIdentifier", "raw", "$path/Contents/Info.plist"])
+        let key = std.text.ascii_lower_str(id)
+        let count = copies.get(key) ?? 0
+        copies.insert(key.clone(), count + 1)
+        if !query.is_empty() && query != name && query != path && query != id { continue }
+        let cask = owners.get(path) ?? ""
+        let owner = ownership(path, name, home, cask, policy)
+        let app = App { name, path: path.clone(), bundleID: id.clone(), owner, cask }
+        for ref in refs.keys_view() {
+            let body = refs.get(ref) ?? continue
+            if body.contains(path) || (!id.is_empty() && body.contains("\"$id\"")) ||
+                (ref.contains("/Scripts/raycast/") && body.contains("\"${app.name}\"")) {
+                app.references.push(ref.clone())
+            }
+        }
+        app.references.sort()
+        observe(mut app, archive.get(key) ?? 0, "archive")
+        observe(mut app, live.get(key) ?? 0, "screen-time")
+        file_evidence(mut app, home)
+        for process in processes {
+            if process.starts_with("$path/") { app.lastActivity = now; app.basis = "running"; break }
+        }
+        let size = output("/usr/bin/du", ["-sk", path.clone()])
+        if !size.is_empty() { app.sizeBytes = (std.num.parse_i64(size.split("\t")[0]) ?? -1) * 1024 }
+        if security { signature(mut app) }
+        apps.push(move app)
+    }
+    let selected: Vec<App> = []
+    for app in apps {
+        let row = app.clone()
+        row.decision = decide(row, policy, now)
+        if row.decision == "review" {
+            let root = if row.path.starts_with("$home/") { "$home/Applications/" } else { "/Applications/" }
+            if processes.is_empty() { row.decision = "unknown" }
+            else if (copies.get(std.text.ascii_lower_str(row.bundleID)) ?? 0) > 1 { row.decision = "shared-id" }
+            else if row.path.split("/").len() > root.split("/").len() + 1 { row.decision = "nested" }
+        }
+        selected.push(move row)
+    }
+    selected.sort_by(|a, b| {
+        if a.sizeBytes == b.sizeBytes { std.text.cmp(a.path, b.path) } else { b.sizeBytes.cmp(a.sizeBytes) }
+    })
+    Report { scannedAt: now, days: policy.days, archiveLastUse, liveLastUse, apps: selected }
+}
+
+fn signer_change(before: App, after: App) -> str {
+    if before.bundleID != after.bundleID { return "identity-changed" }
+    if before.signature == after.signature && before.team == after.team { return "" }
+    if before.signature == "valid" && after.signature == "unsigned" { return "now-unsigned" }
+    if after.signature == "unverified" { return "unverified" }
+    if before.team != after.team { return "team-changed" }
+    "signature-changed"
+}
+
+const HELP: str = "app-audit scan | unused | report [--days N] [--json]\napp-audit inspect NAME|BUNDLE_ID|PATH [--json]\napp-audit security [--changes PREVIOUS.json] [--json]\n\nReads /Applications and ~/Applications recursively. No removals.\nscan lists copies; unused lists review candidates; report includes all decisions.\nSave a baseline with app-audit security --json > previous.json. Changes compare installed paths.\nDates are Unix seconds (0 = unavailable), sizes are allocated bytes (-1 = unavailable).\nUse --config FILE to override /etc/app-audit.json.\n"
+
+fn execute() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let args = std.os.args()
+    if args.is_empty() || args.contains("--help") || args.contains("-h") {
+        std.sys.Stdio.write_out(HELP)?
+        return 0
+    }
+    let mode = args[0].clone()
+    let modes: Vec<str> = ["scan", "unused", "report", "inspect", "security"]
+    if !modes.contains(mode) { return 64 }
+    let json = false
+    let file = "/etc/app-audit.json"
+    let prior = ""
+    let query = ""
+    let days = 0i64
+    let i = 1u64
+    while i < args.len() {
+        let flag = args[i].clone()
+        i += 1
+        if flag == "--json" { json = true; continue }
+        if mode == "inspect" && !flag.starts_with("-") && query.is_empty() { query = flag.clone(); continue }
+        if i >= args.len() || args[i].is_empty() || args[i].starts_with("--") { return 64 }
+        if flag == "--config" { file = args[i].clone() }
+        else if flag == "--changes" && mode == "security" { prior = args[i].clone() }
+        else if flag == "--days" && mode != "security" && mode != "inspect" {
+            days = std.num.parse_i64(args[i]) ?? return 64
+            if days < 1 || days > 36500 { return 64 }
+        } else { return 64 }
+        i += 1
+    }
+    if mode == "inspect" && query.is_empty() { return 64 }
+    let home = std.sys.Env.var("HOME") ?? return 1
+    let policy = std.json.decode<Policy>(std.sys.Fs.read_text(file)?)?
+    if days > 0 { policy.days = days }
+    if policy.days < 1 || policy.days > 36500 { return 64 }
+    let previous = Map.new<str,App>()
+    if !prior.is_empty() {
+        let baseline = std.json.decode<Report>(std.sys.Fs.read_text(prior)?)?
+        for app in baseline.apps {
+            if app.signature == "unchecked" { return 64 }
+            previous.insert(app.path.clone(), app.clone())
+        }
+    }
+    let report = scan_apps(home, policy, query, mode == "security" || mode == "inspect")?
+    if report.apps.is_empty() {
+        std.sys.Stdio.eprintln("app-audit: no matching app; use app-audit scan to check the exact name or path")
+        return 1
+    }
+    let rows: Vec<App> = []
+    for app in report.apps {
+        if mode == "unused" && app.decision != "review" { continue }
+        let row = app.clone()
+        if !prior.is_empty() {
+            row.change = if previous.lookup(app.path) is .Some(old) { signer_change(old, app) } else { "new" }
+            if row.change.is_empty() { continue }
+        }
+        rows.push(move row)
+    }
+    report.apps = move rows
+    if json { std.sys.Stdio.write_out("${std.json.encode(report)}\n")?; return 0 }
+    if report.archiveLastUse < report.scannedAt - 14 * 86400 {
+        std.sys.Stdio.eprintln("app-audit: Screen Time archive stale or unavailable; silence does not prove non-use")
+    }
+    if report.liveLastUse == 0 { std.sys.Stdio.eprintln("app-audit: no live Screen Time evidence available") }
+    let count = 0u64
+    for app in report.apps {
+        if app.decision == "review" { count += 1 }
+        let age = if app.lastActivity == 0 { "?" } else { "${(report.scannedAt-app.lastActivity)/86400}d" }
+        let size = if app.sizeBytes < 0 { "?" } else { "${app.sizeBytes/1048576} MiB" }
+        let details = if mode == "security" || mode == "inspect" { "\t${app.signature} ${app.team} ${app.change}" } else { "" }
+        std.sys.Stdio.write_out("${app.decision}\t$age ${app.basis}\t$size\t${app.owner}\t${app.path}$details\n")?
+        if mode == "inspect" || mode == "report" {
+            for ref in app.references { std.sys.Stdio.write_out("  referenced by $ref\n")? }
+        }
+    }
+    if mode == "report" || mode == "unused" { std.sys.Stdio.write_out("$count copies for review at ${policy.days} days\n")? }
+    0
+}
+
+fn main() {
+    provide { std.sys.Host } {
+        let code = execute() ?? {
+            std.sys.Stdio.eprintln("app-audit: check the policy, baseline JSON and permissions on Applications folders")
+            1u8
+        }
+        if code == 64 { std.sys.Stdio.eprintln("app-audit: invalid options or baseline; see app-audit --help") }
+        std.sys.Process.exit(code)
+    }
+}

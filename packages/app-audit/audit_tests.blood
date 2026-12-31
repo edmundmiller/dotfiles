@@ -1,0 +1,35 @@
+namespace audit
+
+test "only positive activity at least 180 days old qualifies" {
+    let policy = Policy { days: 180, keep: ["example.keep"], casks: [], mas: [] }
+    let now = 1800000000i64
+    let app = App { name: "Editor", path: "/Applications/Editor.app", bundleID: "example.editor", owner: "homebrew" }
+    observe(mut app, 1, "installation")
+    assert decide(app, policy, now) == "unknown"
+    observe(mut app, 1784447999, "installation")
+    assert decide(app, policy, now) == "estimate-only"
+    observe(mut app, 1784448000, "file-activity")
+    assert decide(app, policy, now) == "review"
+    app.owner = "nix-cask"
+    assert decide(app, policy, now) == "managed"
+    app.owner = "homebrew"
+    app.bundleID = "example.keep"
+    assert decide(app, policy, now) == "keep"
+    app.bundleID = "example.editor"
+    observe(mut app, 1784448001, "screen-time")
+    observe(mut app, 1600000000, "archive")
+    assert decide(app, policy, now) == "recent"
+}
+
+test "signature failures are not proof that a previously signed app is unsigned" {
+    let original = App { name: "Test", path: "/Test.app", bundleID: "example.test", owner: "nix", signature: "valid", team: "A" }
+    let next = original.clone()
+    assert signer_change(original, next) == ""
+    next.team = "B"
+    assert signer_change(original, next) == "team-changed"
+    next.signature = "unverified"
+    assert signer_change(original, next) == "unverified"
+    assert signer_change(next, next) == ""
+    next.signature = "unsigned"
+    assert signer_change(original, next) == "now-unsigned"
+}
