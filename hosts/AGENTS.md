@@ -1,5 +1,11 @@
 # Hosts
 
+Place services by role, even when another NUC hosts them during a move:
+
+- `nuc-home` runs house controls, household records, UPS monitoring and dashboards. Keep builds off it.
+- `nuc-compute` runs builds, agents, orbs and file sync.
+- `nuc-lab` runs media and downloads, fitness services and Latitude. Keep their production data on `/srv/workloads`.
+
 There are two Darwin hosts: MacTraitor-Pro and Seqeratop. Seqeratop's macOS
 hostname is `L19W56QXR4`; `darwinConfigurations."L19W56QXR4"` is an alias so
 `hey re` resolves it, not a third Mac. Call it Seqeratop to the user.
