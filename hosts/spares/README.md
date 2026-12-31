@@ -74,10 +74,24 @@ before any approved provisioning. Install the built system only to the
 verified `/mnt` layout. Confirm the installed SSH fingerprint and owner login
 route before leaving the live session. The installed user is `emiller`.
 
-The first boot keeps `@root` writable. `@root-blank` is a separate read-only
-snapshot, never an automatic reset target. `root-drift.service` compares the
-bare root to its first populated baseline at boot and daily. Read the private
-report at `/.snapshots/drift-latest` and check service success before trusting it.
+`nuc-home` and `nuc-compute` keep `@root` across boots. `root-drift.service`
+compares the bare root to its first populated baseline at boot and daily. Check
+service success and read `/.snapshots/drift-latest`. Also inspect the baseline
+and nested subvolumes: unchanged files won't appear in the report.
+
+## Reset only nuc-lab
+
+For a fresh install, omit the `root-reset.nix` import until the host has booted
+and you've reviewed drift. Install the first reset generation for **boot only**.
+A live switch could hide the account maps before they're copied. The initrd
+migrates machine ID, NixOS account maps, systemd and Tailscale state into
+`/persist/lab-state`. SSH already uses `/persist/ssh_host_ed25519_key`.
+
+Each boot exchanges `@root` with a writable copy of the empty, read-only
+`@root-blank`. The SATA top level retains `@root-before-reset` for recovery
+(Btrfs snapshots exclude nested subvolumes) and `@root-swap` until the next
+boot. Boot the previous generation to stop resets; this does not restore files.
+Keep workload data on the Samsung mounts and require the mounts before writes.
 
 ## Place services per host
 

@@ -1,6 +1,9 @@
 { lib, pkgs, ... }:
 {
-  imports = [ ./workload-disk.nix ];
+  imports = [
+    ./workload-disk.nix
+    ./root-reset.nix
+  ];
   networking.hostName = "nuc-lab";
   disko.devices.disk.system.device = "/dev/disk/by-id/ata-SATA_SSD_21111524000111";
   # Use the SATA ESP's fallback loader without editing firmware boot entries.
