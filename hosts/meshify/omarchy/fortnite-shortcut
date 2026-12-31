@@ -1,0 +1,55 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# dependencies = ["vdf==3.4"]
+# ///
+"""Register Meshify's native Epic install with Steam while Steam is closed."""
+
+import shutil
+import subprocess
+import zlib
+from pathlib import Path
+
+import vdf
+
+home = Path.home()
+launcher = home / "Applications/EpicGamesLauncher-x86_64.AppImage"
+path = home / ".local/share/Steam/userdata/44476474/config/shortcuts.vdf"
+if not launcher.is_file() or not path.parent.is_dir():
+    raise SystemExit("Install Epic and sign in to Steam on Meshify first.")
+steam = subprocess.run(["pgrep", "-x", "steam"], stdout=subprocess.DEVNULL, check=False)
+if steam.returncode != 1:
+    raise SystemExit("Exit Steam before installing the shortcut.")
+
+data = vdf.binary_loads(path.read_bytes()) if path.exists() else {"shortcuts": {}}
+shortcuts = data["shortcuts"]
+exe = f'"{launcher}"'
+name = "Fortnite"
+appid = zlib.crc32((exe + name).encode()) | 0x80000000
+for entry in shortcuts.values():
+    if (
+        entry.get("AppName", entry.get("appname")) == name
+        or entry.get("appid") == appid - 2**32
+    ):
+        raise SystemExit(
+            "Fortnite shortcut name or ID already in use. Check Steam first."
+        )
+index = max(map(int, shortcuts), default=-1) + 1
+shortcuts[str(index)] = {
+    "appid": appid - 2**32,
+    "AppName": name,
+    "Exe": exe,
+    "StartDir": f'"{launcher.parent}"',
+    "icon": "",
+    "ShortcutPath": "",
+    "LaunchOptions": '"com.epicgames.launcher://apps/Fortnite?action=launch&silent=true"',
+    "IsHidden": 0,
+    "AllowDesktopConfig": 1,
+    "AllowOverlay": 1,
+    "tags": {},
+}
+if path.exists():
+    shutil.copy2(path, path.with_suffix(".before-fortnite.vdf"))
+tmp = path.with_suffix(".vdf.tmp")
+tmp.write_bytes(vdf.binary_dumps(data))
+tmp.replace(path)
+print(f"steam://rungameid/{appid << 32 | 0x02000000}")

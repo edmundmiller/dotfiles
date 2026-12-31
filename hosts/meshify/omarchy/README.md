@@ -807,9 +807,22 @@ Galactic Racer streams closest to ideal handheld — a 1440p render at a 60
 FPS cap needs a single downscale to the 800p panel — and its 16:9 output
 suits the TV directly. Path of Exile 2 at 4K is the heaviest host load and
 still hardware-encodes comfortably; the encode engine sat near 7% while the
-host GPU ran at 83–84%. Fortnite cannot stream until it is added as a
-non-Steam game (Steam → Games → Add a Non-Steam Game); Remote Play launches
-Steam entries only, and no `shortcuts.vdf` exists yet.
+host GPU ran at 83–84%.
+
+### Fortnite from the Deck
+
+Use **meshify**, the unlocked Omarchy desktop running Steam. **Wake Meshify**
+starts a separate `meshify-gaming` container without Epic. On the Deck open
+Library → Non-Steam → Fortnite, select **meshify** beside the play button,
+then **Stream** (or **Connect** if running). Use the client settings above.
+
+To restore a missing entry, exit Steam and Epic, run
+`hosts/meshify/omarchy/fortnite-shortcut` from the checkout, then start Steam.
+The installer backs up an existing shortcut file next to it before adding
+Fortnite. Remove only that entry through Steam's Manage menu to undo.
+Leave Steam compatibility tools off: the native Epic AppImage handles login,
+updates, Proton and anti-cheat. Exit Epic before a fresh stream so Steam can
+track the launcher and its children. Keep the local 4K profile unchanged.
 
 ### Traffic priority and rollback
 
