@@ -1,0 +1,55 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# dependencies = ["vdf==3.4"]
+# ///
+"""Add LT gyro to Steam's Deck gamepad template for the Fortnite shortcut."""
+
+import shutil
+from pathlib import Path
+
+import vdf
+
+steam = Path.home() / ".local/share/Steam"
+config = steam / "steamapps/common/Steam Controller Configs/44476474/config"
+selection = config / "configset_controller_neptune.vdf"
+layout = config / "fortnite/controller_neptune.vdf"
+template = steam / "controller_base/templates/controller_neptune_gamepad_fps.vdf"
+title = "Fortnite - LT gyro aim"
+
+data = (
+    vdf.loads(selection.read_text())
+    if selection.exists()
+    else {"controller_config": {}}
+)
+games = data["controller_config"]
+if "fortnite" in games and games["fortnite"] != {"autosave": "1"}:
+    raise SystemExit("Steam already has a different Fortnite layout selected.")
+
+# Valve repeats the group key once for each control. Preserve every binding.
+data_layout = vdf.loads(
+    template.read_text(), mapper=vdf.VDFDict, merge_duplicate_keys=False
+)
+mapping = data_layout["controller_mappings"]
+mapping[0, "title"] = title
+mapping[0, "description"] = "Hold LT and rotate the Deck to fine-tune right-stick aim."
+bindings = mapping["preset"]["group_source_bindings"]
+gyro = str(max(map(int, bindings)) + 1)
+mapping["group"] = {
+    "id": gyro,
+    "mode": "gyro_to_joystick",
+    "inputs": {},
+    "settings": {"gyro_button": "12"},  # GyroLeftTriggerThreshold
+    "gameactions": {},
+}
+bindings[gyro] = "gyro active"
+if layout.exists() and layout.read_text() != vdf.dumps(data_layout, pretty=True) + "\n":
+    raise SystemExit("A custom Fortnite layout exists. Export it in Steam first.")
+layout.parent.mkdir(parents=True, exist_ok=True)
+backup = selection.with_suffix(".before-fortnite.vdf")
+if selection.exists() and not backup.exists() and "fortnite" not in games:
+    shutil.copy2(selection, backup)
+games["fortnite"] = {"autosave": "1"}
+for path, content in ((layout, data_layout), (selection, data)):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(vdf.dumps(content, pretty=True) + "\n")
+    tmp.replace(path)

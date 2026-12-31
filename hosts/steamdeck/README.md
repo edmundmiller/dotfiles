@@ -21,8 +21,9 @@ window's original `STEAM_GAME` ID: changing it to `413091` shows video but
 leaves Steam Input on the library layout. Meshify's Hyprland rule focuses the
 game at launch. Both rules depend on the [shortcut](../meshify/omarchy/fortnite-shortcut) ID.
 
-With the stream focused, the Deck's `controller_ui.txt` should show `202355`
-and Meshify should load `controller_neptune_gamepad_fps.vdf` for Fortnite.
+With the stream focused, the Deck's `controller_ui.txt` should show `202355`.
+Meshify loads `fortnite/controller_neptune.vdf` for LT gyro aim or
+`controller_neptune_gamepad_fps.vdf` with the stock layout.
 Move a stick without touching the screen. Check for `Using Gamepad` in
 `FortniteGame.log` under [the Epic prefix](../meshify/omarchy/docs/fortnite-secure-boot.md).
 

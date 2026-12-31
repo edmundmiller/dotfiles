@@ -824,6 +824,12 @@ Leave Steam compatibility tools off: the native Epic AppImage handles login,
 updates, Proton and anti-cheat. Exit Epic before a fresh stream so Steam can
 track the launcher and its children. Keep the local 4K profile unchanged.
 
+For handheld aim, run `hosts/meshify/omarchy/fortnite-gyro` on Meshify
+before launching Fortnite. Hold LT and rotate the Deck to adjust right-stick
+aim. The installer starts from Steam's Deck FPS template and refuses to
+replace a customized layout. To undo, select the stock gamepad template
+in Fortnite's Steam controller settings on Meshify.
+
 ### Traffic priority and rollback
 
 In Advanced Host Options, keep **Prioritize network traffic** and hardware
