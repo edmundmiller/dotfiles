@@ -178,6 +178,11 @@ struct RemoteWindow: View {
   private var actions: some View {
     Form {
       Section {
+        Toggle("Audible feedback", isOn: $remote.audibleFeedback)
+      } footer: {
+        Text("Two quick tones mean Send is ready. Hex plays its own recording sounds when enabled.")
+      }
+      Section {
         Toggle("Cancel with a second press", isOn: $remote.spacedCancel)
       } footer: {
         Text(
