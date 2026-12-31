@@ -7,5 +7,9 @@ read -r local_ip port peer peer_port <<< "$4"
 [[ $local_ip == 100.91.49.46 && $port == 22 && $peer =~ ^100\.[0-9]+\.[0-9]+\.[0-9]+$ && $peer_port =~ ^[0-9]+$ ]] || exit 0
 name=$(timeout 5 tailscale whois --json "$peer:$peer_port" |
   jq -er --arg ip "$peer/32" '.Node | select(.Tags == ["tag:github-nuc-deploy"] and (.Addresses | index($ip) != null)) | .Name') || exit 0
-[[ $name =~ ^ha-home-(custody|release|rollback)-[0-9]+\.cinnamon-rooster\.ts\.net\.$ ]] || exit 0
-printf 'from="%s",restrict,command="%s %s" ssh-ed25519 %s\n' "$peer" "${command:?}" "${BASH_REMATCH[1]}" "$3"
+[[ $name =~ ^ha-home-(custody|release|rollback|system|revert)-([0-9]+)\.cinnamon-rooster\.ts\.net\.$ ]] || exit 0
+direction=${BASH_REMATCH[1]}
+if [[ $direction == system || $direction == revert ]]; then
+  direction+=" ${BASH_REMATCH[2]}"
+fi
+printf 'from="%s",restrict,command="%s %s" ssh-ed25519 %s\n' "$peer" "${command:?}" "$direction" "$3"

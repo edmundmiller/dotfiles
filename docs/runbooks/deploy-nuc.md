@@ -293,9 +293,75 @@ Tailscale trusts only this repository's `deploy-nuc.yml` workflow on main,
 running through `workflow_dispatch` in the `nuc` environment on GitHub-hosted
 runners. The tailnet stack owns that OIDC trust and the `tag:github-nuc-deploy`
 policy. It permits only TCP 22 to `tag:nuc` and Tailscale SSH as `emiller`.
-No Tailscale secret or SSH private key is stored in GitHub. `emiller` has sudo
+No Tailscale secret or SSH login key is stored in GitHub. `emiller` has sudo
 deployment authority, so this is privileged host access despite the non-root
 SSH login. Existing member, server, and Amp network access remains unchanged.
+
+### Install a nuc-home generation from an orb
+
+Use **Deploy NUC** on `main`, not `hey nuc`, `nuc_shipping.py` or continuous
+rollout. Those target the old `nuc`. The host operation installs the reviewed
+NixOS generation **including HA pins**. It does not apply Family Ops YAML,
+open the network window or authorize an HA restart.
+
+**Once, with owner access.** The running SSH server cannot install its own
+first forced command. From a clean checkout of the approved, green, exact
+dotfiles main on x86_64 Linux (the personal runner `nuc` is on `nuc-compute`),
+run `hey check hosts/nuc-home`, the applicable Linux platform checks and
+`nix build --no-write-lock-file .#nixosConfigurations.nuc-home.config.system.build.toplevel`.
+Verify `result/sw/bin/nixos-version --configuration-revision` against the full
+SHA. Keep the result rooted. Transfer its closure privately, for example with
+`nix-store --export $(nix-store -qR "$(readlink -e result)") | zstd > system.zst`.
+Record `target=$(readlink -e result)` on the builder. Verify the archive SHA256
+against the trusted builder before `zstd -dc system.zst | sudo nix-store --import`
+on home. Use a pinned owner connection or console, never agent forwarding,
+public cache publication, a new trusted Nix user or a build on home.
+
+Under `/run/lock/nixos-deploy.lock`, check the chassis, production mount,
+backup and adopted HA state per `hosts/nuc-home/ha-verify.sh`. Save the old
+profile, revision, HA digest and InvocationID. Compare HA and PostgreSQL units,
+drop-ins and dependencies and review the target's `bin/switch-to-configuration
+dry-activate`. Stop on unrelated drift, possible interruption, failed checks
+or moved main/CI. With approval set `/nix/var/nix/profiles/system` via
+`nix-env -p /nix/var/nix/profiles/system --set "$target"` and run the same
+target's `bin/switch-to-configuration switch` as root. Verify the running and
+profile links, revision, SSH, Tailscale, HA state and unchanged invocation.
+Keep the old generation and owner connection for recovery. This already
+installs the initial HA pins; proceed to custody below without a second switch.
+
+**Before the first automated host switch**, provision a dedicated Ed25519
+signing pair. Put only the unencrypted OpenSSH private key in the main-only
+`nuc` environment secret `NUC_HOME_SIGNER` and its public line prefixed by
+`deploy-nuc namespaces="nuc-home-v1" ` in root-owned mode 0600
+`/var/lib/nuc-home-install/allowed_signers` (persistent root directory 0700).
+Never authorize it for SSH login. This signer authorizes root system code:
+protect the workflow and main, keep owner recovery access and remove this
+public line to stop future installs. The builder uses existing CI private
+input and Rex read credentials. The host needs HTTPS to the public GitHub API.
+
+**Each approved switch.** Record the operation, authority, SHA and dispatch
+claim before submission. Coordinate the protected Family Ops TCP 22 window
+below with its owner, excluding bedtime. Do not queue behind another deploy.
+From the orb use `gh workflow run deploy-nuc.yml --ref main -f operation=ha-home-system -f expected_sha="$sha"`.
+The owner-only first attempt builds before tailnet enrollment. Only the
+compressed delta against the running closure travels over pinned SSH (8 GiB
+limit, 20 minutes). The host checks the signature, live run, exact main and
+latest green CI attempt, then repeats admission after dry activation. It
+refuses HA interruption, including reload. Preserve the run URL and summary
+with the previous and active paths, revisions, CI attempt, HA digest and
+invocation. Require the fresh SSH readback. Close the window and verify the
+original policy digest even on failure. No HA application admission is implied.
+
+For an approved host rollback use the current green `expected_sha`, operation
+`ha-home-revert` and `family_ops_admission` set to the numeric install run ID
+(only this operation uses that field for a run ID). Only the last verified
+install's retained predecessor is eligible, with the same guard. Reverse an
+HA application change separately **before** removing its rollback pins.
+On disconnect, failed activation or missing readback, reconcile the run,
+`/var/lib/nuc-home-install/{pending,last}.json`, both profile links and HA
+state with the owner. A pending switch blocks new requests. Never retry an
+uncertain dispatch or delete evidence to unblock it. For partial activation
+use the retained owner session and reviewed old closure under the same guard.
 
 ### Home Assistant configuration on nuc-home
 
@@ -307,10 +373,9 @@ to Family Ops Contents and Actions read. No HA token leaves nuc-home.
 1. Build with `bash infra/home-assistant/build-release.sh` in Family Ops with
    its pinned tools and frozen dependencies. Review the file delta. Pin the
    verified current digest, desired digest and engine in `hosts/nuc-home/ha-release.sh`.
-   Publish through each repository's gates. Build the host on compute or CI,
-   dry-activate and install the reviewed generation separately with approval.
-   Stop if HA would restart. Record the revision and running profile; the old
-   `hey nuc` rollout marker is not evidence of a nuc-home switch.
+   Publish through each repository's gates. If the pins changed, use the
+   [host installation procedure](#install-a-nuc-home-generation-from-an-orb)
+   above with separate approval before releasing configuration.
 2. With approval, dispatch Family Ops `stock-operations.yml` on green current
    main with `source_sha` and `operation=tailscale-ha-open`. This shares the
    bedtime TCP 22 window. Never overlap them. It does not grant Tailscale SSH.

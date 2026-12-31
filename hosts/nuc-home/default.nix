@@ -1,6 +1,7 @@
 {
   pkgs,
   lib,
+  config,
   productionPackages,
   ...
 }:
@@ -32,9 +33,25 @@ let
     verifier=${verify}
     ${builtins.readFile ./ha-release.sh}
   '';
+  installSystem = pkgs.writeShellScript "nuc-home-install" ''
+    export PATH=${
+      lib.makeBinPath [
+        config.nix.package
+        pkgs.coreutils
+        pkgs.curl
+        pkgs.diffutils
+        pkgs.openssh
+        pkgs.systemd
+        pkgs.zstd
+      ]
+    }:/run/current-system/sw/bin
+    exec ${pkgs.python3}/bin/python3 -I ${./install-system.py} ${verify} "$@"
+  '';
   haCommand = pkgs.writeShellScript "ha-command" ''
     case "$1:''${SSH_ORIGINAL_COMMAND:-}" in
-      custody:ha-verify|release:ha-verify|rollback:ha-verify) exec /run/wrappers/bin/sudo -n ${verify} </dev/null ;;
+      custody:ha-verify|release:ha-verify|rollback:ha-verify|system:ha-verify|revert:ha-verify) exec /run/wrappers/bin/sudo -n ${verify} </dev/null ;;
+      system:system-base|revert:system-base|system:system-install|revert:system-install)
+        exec /run/wrappers/bin/sudo -n ${pkgs.util-linux}/bin/flock -n /run/lock/nixos-deploy.lock ${pkgs.coreutils}/bin/timeout 1200 ${installSystem} "$1" "$2" "$SSH_ORIGINAL_COMMAND" ;;
       release:ha-release|rollback:ha-rollback) exec /run/wrappers/bin/sudo -n ${pkgs.util-linux}/bin/flock -n /run/lock/nixos-deploy.lock ${release} "$SSH_ORIGINAL_COMMAND" ;;
       *) exit 64 ;;
     esac

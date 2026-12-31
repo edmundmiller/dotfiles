@@ -1151,6 +1151,8 @@ gh() {
 
         for operation in ("custody", "release", "rollback"):
             self.assertEqual(authorize(operation), f'from="{peer}",restrict,command="/fixture {operation}" ssh-ed25519 {key}')
+        for operation in ("system", "revert"):
+            self.assertEqual(authorize(operation), f'from="{peer}",restrict,command="/fixture {operation} 123" ssh-ed25519 {key}')
         self.assertEqual(authorize(tag="server"), "")
         self.assertEqual(authorize(operation="other"), "")
         self.assertEqual(authorize(address="100.65.1.3"), "")

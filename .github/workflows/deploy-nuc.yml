@@ -25,6 +25,8 @@ on:
           - ha-family-ops-handoff
           - ha-good-morning-release
           - ha-bedtime
+          - ha-home-system
+          - ha-home-revert
           - ha-home-release
           - ha-home-rollback
           - ha-diagnostics
@@ -57,7 +59,7 @@ on:
         description: HA first-adoption operations only; exact green Family Ops main source SHA
         type: string
       family_ops_admission:
-        description: HA first-adoption operations only; short-lived base64 operator CI receipt, not a credential
+        description: HA operator CI receipt (base64); for ha-home-revert only, the verified host install run ID
         type: string
       recovery_recipient:
         description: Open Wearables only; ephemeral RSA public key (SPKI DER base64). No private keys or readings.
@@ -381,6 +383,33 @@ jobs:
           test "$(git rev-parse HEAD)" = "$FAMILY_OPS_SHA"
           bun install --frozen-lockfile --ignore-scripts >"$RUNNER_TEMP/ha-install.log" 2>&1
           bash infra/home-assistant/build-release.sh >"$RUNNER_TEMP/ha-build.log" 2>&1
+      - name: Admit the owner and build nuc-home on Linux before connecting
+        if: inputs.operation == 'ha-home-system' || inputs.operation == 'ha-home-revert'
+        timeout-minutes: 80
+        env:
+          OPERATION: ${{ inputs.operation }}
+          UNDO_RUN: ${{ inputs.family_ops_admission }}
+          NIX_GITHUB_TOKEN: ${{ inputs.operation == 'ha-home-system' && secrets.NIX_PRIVATE_GITHUB_TOKEN || '' }}
+          REX_TOKEN: ${{ inputs.operation == 'ha-home-system' && secrets.REX_TOKEN || '' }}
+        run: |
+          set -euo pipefail
+          [[ $GITHUB_ACTOR == edmundmiller && $GITHUB_TRIGGERING_ACTOR == edmundmiller && $GITHUB_RUN_ATTEMPT == 1 ]]
+          if [[ $OPERATION == ha-home-revert ]]; then
+            [[ $UNDO_RUN =~ ^[1-9][0-9]*$ ]]
+            exit 0
+          fi
+          [[ -z $UNDO_RUN && $(git rev-parse HEAD) == "$DEPLOY_SHA" && -z $(git status --porcelain) ]]
+          umask 077
+          netrc=$(mktemp "$RUNNER_TEMP/home-netrc.XXXXXX")
+          trap 'rm -f "$netrc"' EXIT
+          printf 'machine pkgs.superlogical.com login rex password %s\n' "${REX_TOKEN:?}" > "$netrc"
+          export NIX_CONFIG=$'netrc-file = '"$netrc"$'\naccess-tokens = github.com='"${NIX_GITHUB_TOKEN:?}"
+          unset NIX_GITHUB_TOKEN REX_TOKEN
+          # Reclaim disposable hosted-runner disk. Never cache or upload the private closure.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          nix build --no-write-lock-file --out-link "$RUNNER_TEMP/home-system" \
+            .#nixosConfigurations.nuc-home.config.system.build.toplevel >"$RUNNER_TEMP/home-build.log" 2>&1
+          test "$("$RUNNER_TEMP/home-system/sw/bin/nixos-version" --configuration-revision)" = "$DEPLOY_SHA"
       - name: Join tailnet with short-lived GitHub identity
         if: env.ROLLOUT == 'true' || steps.revision.outputs.operation != ''
         uses: tailscale/github-action@d1b6cd204f8dceda5b3eaad7f1f767be390056cd # v4
@@ -392,12 +421,13 @@ jobs:
           ping: ${{ inputs.operation != 'ha-climate-recurrence' && inputs.operation != 'ha-bedtime' && !startsWith(inputs.operation, 'ha-home-') && 'nuc.cinnamon-rooster.ts.net' || '' }}
       - name: Verify or release Home Assistant directly on nuc-home
         if: startsWith(steps.revision.outputs.operation, 'ha-home-')
-        timeout-minutes: 8
+        timeout-minutes: ${{ (inputs.operation == 'ha-home-system' || inputs.operation == 'ha-home-revert') && 30 || 8 }}
         env:
           HA_OPERATION: ${{ inputs.operation }}
           HA_ADMISSION: ${{ inputs.family_ops_admission }}
           FAMILY_OPS_SHA: ${{ inputs.family_ops_sha }}
-          FAMILY_READ: ${{ inputs.operation != 'ha-home-custody' && secrets.HA_FAMILY_READ || '' }}
+          FAMILY_READ: ${{ (inputs.operation == 'ha-home-release' || inputs.operation == 'ha-home-rollback') && secrets.HA_FAMILY_READ || '' }}
+          HOME_SIGNER: ${{ (inputs.operation == 'ha-home-system' || inputs.operation == 'ha-home-revert') && secrets.NUC_HOME_SIGNER || '' }}
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ha-home.sh
       - name: Issue one job-local bedtime key
