@@ -43,6 +43,11 @@ in
   services.tailscale.enable = true;
   systemd.services.tailscaled.unitConfig.ConditionPathIsMountPoint = "/var/lib/tailscale";
   systemd.tmpfiles.rules = [ "d /persist/nuc-lab-install 0700 root root -" ];
-  services.openssh.authorizedKeysCommand = "${keys} %u %t %k %C";
+  # sshd rejects helpers under the group-writable Nix store, including symlinks.
+  environment.etc."ssh/nuc-lab-actions-key" = {
+    source = keys;
+    mode = "0555";
+  };
+  services.openssh.authorizedKeysCommand = "/etc/ssh/nuc-lab-actions-key %u %t %k %C";
   services.openssh.authorizedKeysCommandUser = "nobody";
 }
