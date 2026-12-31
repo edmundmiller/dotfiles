@@ -1,0 +1,27 @@
+{
+  "hid": {
+    "PrimaryUsagePage": "12",
+    "VendorID": "11427",
+    "ReportDescriptor": "050c0901a10185061500250109e909ea09e209cd09b509b609b109b7750195088142750195088103c0050b0901a101850715002501092009977501950281237506950181030921092f09507501950381070906a10219b029bb1500250c750495018140c0090705097501950181020508150025010908091709180919091a091e091f092009210922092309240925092609097501950f9102750195019103c00690ff0901a10109038555150026ff007508953f8202010904150025017508953f9101c00682ff0901a10109038541150026ff007508953f81020904150026ff007508953f9102c0",
+    "Transport": "USB",
+    "ProductID": "16401",
+    "PrimaryUsage": "1"
+  },
+  "audio": {
+    "_name": "Wireless Mic Rx",
+    "coreaudio_default_audio_input_device": "spaudio_yes",
+    "coreaudio_device_input": 2,
+    "coreaudio_device_manufacturer": "DJI Technology Co., Ltd.",
+    "coreaudio_device_srate": 48000,
+    "coreaudio_device_transport": "coreaudio_device_type_usb",
+    "coreaudio_input_source": "spaudio_default"
+  },
+  "bluetooth": [
+    {
+      "state": "device_not_connected",
+      "model": "DJI Mic Mini",
+      "type": "Headset",
+      "firmware": "0.0.1"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Read registry metadata only. Never open the HID collection or record microphone audio.
+set -euo pipefail
+hid=$(ioreg -r -c IOHIDDevice -l -d1 | awk '
+  /^\+-o/ { n++ }
+  /"(VendorID|ProductID|PrimaryUsagePage|PrimaryUsage|Transport|ReportDescriptor)" =/ {
+    gsub(/["<>]/, ""); print n, $1, $3
+  }' | jq -Rn '[inputs | split(" ")] | group_by(.[0]) | map(map({key:.[1], value:.[2]}) | from_entries)
+    | map(select(.VendorID=="11427" and .ProductID=="16401" and .PrimaryUsagePage=="12" and .PrimaryUsage=="1" and .Transport=="USB"))
+    | if length==1 then .[0] else error("Expected one DJI receiver") end')
+system_profiler -json SPAudioDataType SPBluetoothDataType | jq -e --argjson hid "$hid" '{
+  hid:$hid,
+  audio:(.SPAudioDataType[0]._items | map(select(._name=="Wireless Mic Rx")) | first // error("No receiver input")),
+  bluetooth:[.SPBluetoothDataType[0] | to_entries[] | select(.key=="device_connected" or .key=="device_not_connected")
+    | .key as $state | .value[] | to_entries[] | select(.key|startswith("DJI Mic Mini"))
+    | {state:$state,model:"DJI Mic Mini",type:.value.device_minorType,firmware:.value.device_firmwareVersion}]
+}'

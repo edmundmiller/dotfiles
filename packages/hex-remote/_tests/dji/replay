@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+app=$here/../..
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# Use the same fixed-output source as default.nix, including its voice-free radio samples.
+ref=$(jq -er .ref "$app/package-harness.json")
+hash=$(sed -n 's/^    hash = "\(sha256-[^"]*\)";.*/\1/p' "$app/default.nix")
+name=dji-vibe-mic-$ref.tar.gz
+url=https://codeload.github.com/Misakago/dji-vibe-mic/tar.gz/refs/tags/$ref
+archive=$(nix --extra-experimental-features nix-command store prefetch-file --json --name "$name" --expected-hash "$hash" "$url" | jq -er .storePath)
+tar -xzf "$archive" -C "$tmp" --strip-components=1
+swiftc -swift-version 6 -emit-library -static -emit-module -module-name RemoteCore \
+  -emit-module-path "$tmp/RemoteCore.swiftmodule" "$tmp"/Sources/RemoteCore/{Gestures,Radio}.swift -o "$tmp/libRemoteCore.a"
+
+# Compile the actual controller without the macOS entry point, I/O or audio codec.
+# Keep this compatible with the Swift toolchain on Linux as well as Xcode.
+sed '/^import LC3/d; /^public func sinePackets/,$d' "$tmp/Tests/RadioFixtures/RadioFixtures.swift" > "$tmp/Packets.swift"
+{
+  echo 'import Foundation'; echo 'import Observation'
+  sed -n '/^nonisolated struct HexState:/,/^}/p; /^nonisolated enum MicAction:/,/^}/p' "$app/HexControl.swift"
+  sed -n '/^@Observable final class HexRemote/,$p' "$app/HexRemote.swift" |
+    sed 's/, privacy: .public//g; s/Task.sleep(/ReplayClock.sleep(/g'
+} > "$tmp/Controller.swift"
+swiftc -swift-version 6 -default-isolation MainActor -parse-as-library -I "$tmp" -L "$tmp" -lRemoteCore \
+  "$tmp/Controller.swift" "$tmp/Packets.swift" "$here/VirtualDJI.swift" -o "$tmp/replay"
+
+if (( $# )); then
+  "$tmp/replay" "$here/receiver.json" "$1"
+else
+  for scenario in "$here"/*.scenario; do
+    echo "Checking ${scenario##*/}"
+    "$tmp/replay" "$here/receiver.json" "$scenario" > "$tmp/actual"
+    diff -u "${scenario%.scenario}.expected" "$tmp/actual"
+  done
+fi

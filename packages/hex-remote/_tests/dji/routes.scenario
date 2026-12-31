@@ -1,0 +1,25 @@
+0 plug
+10 input none
+100 link
+200 switch O
+300 switch L
+400 switch H
+500 power
+600 tx bluetooth
+700 input bluetooth
+800 link
+1600 hid 6 1 0
+1603 hid 6 0 0
+1700 tx receiver
+1800 input usb
+1900 link
+2200 unplug
+2300 link
+2500 plug
+2600 hid 7 1 0
+2700 hid 6 1 0
+2701 hid 6 3 0
+2702 hid 6 2 0
+2703 hid 6 0 0
+3000 unplug
+3300 check

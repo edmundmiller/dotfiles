@@ -1,0 +1,33 @@
+0 plug | Wireless Mic Rx · USB | Wireless Mic Rx | taps=0 Ready
+10 input none | Wireless Mic Rx · USB | none | taps=0 Ready
+103 link | Wireless Mic Rx · USB | none | taps=1 Select Wireless Mic Rx in Sound → Input
+200 switch O | Wireless Mic Rx · USB | none | taps=1 Select Wireless Mic Rx in Sound → Input
+300 switch L | Wireless Mic Rx · USB | none | taps=1 Select Wireless Mic Rx in Sound → Input
+400 switch H | Wireless Mic Rx · USB | none | taps=1 Select Wireless Mic Rx in Sound → Input
+500 power | Wireless Mic Rx · USB | none | taps=1 Select Wireless Mic Rx in Sound → Input
+600 tx bluetooth | Wireless Mic Rx · USB | none | taps=1 Select Wireless Mic Rx in Sound → Input
+700 input bluetooth | Wireless Mic Rx · USB | DJI Mic Mini | taps=1 Select Wireless Mic Rx in Sound → Input
+SPP dictate
+SPP reports=7 frames=154 interruptions=0
+800 link | Wireless Mic Rx · USB | DJI Mic Mini | taps=1 Select Wireless Mic Rx in Sound → Input
+1600 hid 6 1 0 | Wireless Mic Rx · USB | DJI Mic Mini | taps=1 Select Wireless Mic Rx in Sound → Input
+1603 hid 6 0 0 | Wireless Mic Rx · USB | DJI Mic Mini | taps=2 Select Wireless Mic Rx in Sound → Input
+1700 tx receiver | Wireless Mic Rx · USB | none | taps=2 Select Wireless Mic Rx in Sound → Input
+1800 input usb | Wireless Mic Rx · USB | Wireless Mic Rx | taps=2 Select Wireless Mic Rx in Sound → Input
+1903 Hex start
+1903 link | Wireless Mic Rx · USB | Wireless Mic Rx | taps=3 Recording
+2200 Hex cancel
+2200 Gesture Hex accepted cancel: true
+2200 unplug | Connect one DJI USB receiver | none | taps=3 Cancelled
+2300 link | Connect one DJI USB receiver | none | taps=3 Cancelled
+2500 plug | Wireless Mic Rx · USB | Wireless Mic Rx | taps=3 Cancelled
+2600 hid 7 1 0 | Wireless Mic Rx · USB | Wireless Mic Rx | taps=3 Cancelled
+2700 hid 6 1 0 | Wireless Mic Rx · USB | Wireless Mic Rx | taps=3 Cancelled
+2701 hid 6 3 0 | Wireless Mic Rx · USB | Wireless Mic Rx | taps=3 Cancelled
+2702 hid 6 2 0 | Wireless Mic Rx · USB | Wireless Mic Rx | taps=3 Cancelled
+2703 Hex start
+2703 hid 6 0 0 | Wireless Mic Rx · USB | Wireless Mic Rx | taps=4 Recording
+3000 Hex cancel
+3000 Gesture Hex accepted cancel: true
+3000 unplug | Connect one DJI USB receiver | none | taps=4 Cancelled
+3300 check | Connect one DJI USB receiver | none | taps=4 Cancelled

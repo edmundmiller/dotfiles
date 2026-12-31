@@ -1,0 +1,10 @@
+0 tx bluetooth | Connect one DJI USB receiver | none | taps=0 Ready
+SPP dictate
+SPP reports=7 frames=154 interruptions=0
+100 link | Connect one DJI USB receiver | none | taps=0 Ready
+SPP reports=9 frames=198 interruptions=0
+1000 spp 011000000 | Connect one DJI USB receiver | none | taps=0 Ready
+SPP reports=1 frames=44 interruptions=1
+2500 controls | Connect one DJI USB receiver | none | taps=0 Ready
+3100 tx receiver | Connect one DJI USB receiver | none | taps=0 Ready
+3200 link | Connect one DJI USB receiver | none | taps=0 Ready

@@ -1,0 +1,13 @@
+# Measured link report pair and three real second-press intervals. Gaps between trials are synthetic.
+0 plug
+100 hid 6 1 0
+103 hid 6 0 0
+5242 link
+5500 check
+6000 link
+9021 link
+9200 check
+10000 cancel on
+10100 link
+13062 link
+14000 check

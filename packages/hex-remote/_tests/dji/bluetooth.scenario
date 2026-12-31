@@ -1,0 +1,7 @@
+# No USB receiver. A single press, an ambiguous hold and an idle report followed by a corrupt one.
+0 tx bluetooth
+100 link
+1000 spp 011000000
+2500 controls 85 22 5 4 25 0 0 1 119 230 0 0 0 5 0 8 0 0 0 0 0 0 85 22 5 4 25 0 0 1 119 230 0 0 1 5 0 8 0 0 0 0 0 0
+3100 tx receiver
+3200 link

@@ -1,0 +1,24 @@
+0 plug | Wireless Mic Rx · USB | Wireless Mic Rx | taps=0 Ready
+100 hid 6 1 0 | Wireless Mic Rx · USB | Wireless Mic Rx | taps=0 Ready
+103 Hex start
+103 hid 6 0 0 | Wireless Mic Rx · USB | Wireless Mic Rx | taps=1 Recording
+5245 Gesture Second press: 5142 ms, action: stop
+5245 Hex stop
+5245 link | Wireless Mic Rx · USB | Wireless Mic Rx | taps=2 Transcribing…
+5395 Gesture No new words in Hex history · Send off
+5500 check | Wireless Mic Rx · USB | Wireless Mic Rx | taps=2 No transcript · Ready
+6003 Hex start
+6003 link | Wireless Mic Rx · USB | Wireless Mic Rx | taps=3 Recording
+9024 Gesture Second press: 3021 ms, action: stop
+9024 Hex stop
+9024 link | Wireless Mic Rx · USB | Wireless Mic Rx | taps=4 Transcribing…
+9174 Gesture No new words in Hex history · Send off
+9200 check | Wireless Mic Rx · USB | Wireless Mic Rx | taps=4 No transcript · Ready
+10000 cancel on | Wireless Mic Rx · USB | Wireless Mic Rx | taps=4 No transcript · Ready
+10103 Hex start
+10103 link | Wireless Mic Rx · USB | Wireless Mic Rx | taps=5 Recording
+13065 Gesture Second press: 2962 ms, action: cancel
+13065 Hex cancel
+13065 Gesture Hex accepted cancel: true
+13065 link | Wireless Mic Rx · USB | Wireless Mic Rx | taps=6 Cancelled
+14000 check | Wireless Mic Rx · USB | Wireless Mic Rx | taps=6 Cancelled
