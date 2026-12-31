@@ -149,8 +149,16 @@ def install(verify, operation, run, command):
             after = lab_health()
             require(after['boot'] != m['boot'] and after['root'] != m['root'] and after['identity'] == m['identity'], 'Root or identity check failed')
             admit(m)
+            receipt = dict(run=run, target=m['target'], revision=m['revision'], boot=after['boot'], root=after['root'])
+            checks = Path('/run/lab-preflight')
+            if (checks / 'transfer.pub').is_file():
+                public = (checks / 'transfer.pub').read_text().strip()
+                if re.fullmatch(r'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43} lab-transfer', public):
+                    receipt['transferKey'] = public
+                receipt['preflight'] = {name: (checks / name).is_file() for name in (
+                    'storage', 'vaapi', 'audiobooks.ok', 'movies.ok', 'shows.ok', 'downloads.ok')}
             pending.replace(last if operation != 'reboot' else STATE / 'reboot.json')
-            print(json.dumps(dict(run=run, target=m['target'], revision=m['revision'], boot=after['boot'], root=after['root'])))
+            print(json.dumps(receipt))
             return
         admit(request)
     require(not pending.exists(), 'Reconcile pending switch before another request')

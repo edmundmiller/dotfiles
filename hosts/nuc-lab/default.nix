@@ -4,6 +4,7 @@
     ./workload-disk.nix
     ./root-reset.nix
     ./installer.nix
+    ./handoff.nix
   ];
   networking.hostName = "nuc-lab";
   disko.devices.disk.system.device = "/dev/disk/by-id/ata-SATA_SSD_21111524000111";
