@@ -193,6 +193,7 @@ def collect_evidence():
         "unas": ("/", "/data", "/preservation"),
         "nuc-home": ("/", "/srv/production"),
         "nuc-compute": ("/", "/var/lib/amp-orbs"),
+        "nuc-lab": ("/", "/srv/workloads"),
     }.get(host, ("/",))
     for path in mounts:
         fs = filesystems[path] = {}

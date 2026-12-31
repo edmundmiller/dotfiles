@@ -1,7 +1,7 @@
 {
-  "nuc": {
-    "21111524000111": "unused SATA",
-    "S59ANM0W302035F": "zroot"
+  "nuc-lab": {
+    "21111524000111": "system",
+    "S59ANM0W302035F": "workloads"
   },
   "unas": {
     "20092410240085": "system",

@@ -1,7 +1,10 @@
 # Disk monitoring
 
-Run `hey disks` from the checkout. Off the NUC this uses noninteractive SSH to
-read one file as `emiller@nuc`. The command never runs sudo or sends its arguments
+Run `hey disks` from the checkout. `nuc-home` reads the report locally. Other
+hosts use noninteractive SSH to `emiller@nuc-home`. On `nuc-compute` the
+`disk-fleet-hub` alias pins the LAN destination and host key. Its dedicated
+`~/.ssh/disk-fleet` key only allows reading the report from compute's address.
+The command never runs sudo or sends its arguments
 to the remote shell. Use `hey disks --unhealthy --json` for triage,
 `hey disks unas --since 7d` for history and `hey disks explain SERIAL` for the
 host's filesystem, backup job and SMART evidence. Exit codes: 0 for no actionable
@@ -70,7 +73,7 @@ Backup timestamps show successful systemd jobs, not proof of recoverability.
 
 ## Rollout
 
-1. Deploy the NUC hub and the UNAS collector. Keep `/var/lib/scrutiny` together
+1. Deploy the `nuc-home` hub before the collectors. Keep `/var/lib/scrutiny` together
    with `/var/lib/influxdb2` during recovery. Scrutiny generates the initial
    database credentials on the host. No default password is needed.
 2. The standalone spares use `/persist/ssh_host_ed25519_key` for agenix.
@@ -82,8 +85,10 @@ Backup timestamps show successful systemd jobs, not proof of recoverability.
    Place each encrypted file under `hosts/shared/disk-health/heartbeats/<host>/disk-health-ping-url.age`
    and track it in Git before building. Agenix supplies the root-only file at
    `/run/agenix/disk-health-ping-url`. Without it the local health endpoint
-   still works but no external heartbeat is sent. The NUC defers the Gatus
-   dashboard entry because deployment protects that unit. The NUC reports fleet health;
+   still works but no external heartbeat is sent. `nuc-lab` uses the existing
+   `nuc/disk-health` check with its URL re-encrypted for the rebuilt host.
+   `nuc-home` and `nuc-compute` retain `nuc-spare-1` and `nuc-spare-2`
+   respectively. `nuc-home` reports fleet health;
    other hosts report local evidence and collector completion. Check each last
    ping independently. `heartbeat_configured` indicates file presence only.
 4. Verify `systemctl list-timers 'disk-*' 'scrutiny-*'`, `journalctl -u smartd`,

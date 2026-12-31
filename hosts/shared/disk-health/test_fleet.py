@@ -61,10 +61,11 @@ class FleetTest(unittest.TestCase):
         self.assertEqual(disk["crc_delta"], 8)
 
     def test_fresh_history_bucket_does_not_mask_stale_sample_or_disappearance(self):
-        self.smart["collector_date"] = "1970-01-01T01:46:40Z"
+        self.smart.update(collector_date="1970-01-01T01:46:40Z", temp=56)
         self.evidence["serials"] = ["replacement"]
         healthy, disk = self.report()
         self.assertFalse(healthy)
+        self.assertNotIn("temp", disk)
         self.assertIn("expected disk missing", disk["issues"])
         self.assertIn("stale SMART sample or clock skew", disk["issues"])
 
@@ -95,7 +96,7 @@ class FleetTest(unittest.TestCase):
         fleet.record_temperatures(report, path)
         output = io.StringIO()
         with (
-            patch("socket.gethostname", return_value="nuc"),
+            patch("socket.gethostname", return_value="nuc-home"),
             patch("time.time", return_value=100800),
             patch.object(Path, "read_bytes", return_value=json.dumps(report).encode()),
             patch("sys.argv", ["hey disks", "unas", "--thermal", "--since", "1d", "--json"]),

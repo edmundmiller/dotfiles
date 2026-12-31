@@ -145,6 +145,10 @@ in
     allowedHosts = "localhost:${toString homepage.listenPort},homepage.cinnamon-rooster.ts.net";
   };
   networking.firewall.interfaces.${lan.nuc-home.ethernet}.allowedTCPPorts = [ 18381 ];
+  # The compute runner can read the snapshot, never a shell or an SSH tunnel.
+  users.users.emiller.openssh.authorizedKeys.keys = [
+    ''from="${lan.nuc-compute.lan}",restrict,command="${pkgs.coreutils}/bin/cat /run/disk-fleet/report.json" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINySt3IydiKSrRoY/bp1dCC6pk4Pz4nbrMcLHXIfiNn6 nuc-compute disk report only''
+  ];
   systemd.timers = lib.genAttrs timers (_: guarded);
   systemd.services = lib.mkMerge [
     (lib.genAttrs (

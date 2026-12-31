@@ -67,8 +67,9 @@ def main():
     now = time.time()
     cutoff = now - int(args.since[:-1]) * 86400 if args.since else None
     path = Path("/run/disk-fleet/report.json")
+    host = socket.gethostname()
     try:
-        if socket.gethostname() == "nuc":
+        if host == "nuc-home":
             raw = path.read_bytes()
         else:
             raw = subprocess.check_output(
@@ -77,7 +78,9 @@ def main():
                     "-oBatchMode=yes",
                     "-oIdentityAgent=none",
                     "-oStrictHostKeyChecking=yes",
-                    "emiller@nuc",
+                    "-oClearAllForwardings=yes",
+                    "-oIdentitiesOnly=yes",
+                    "emiller@disk-fleet-hub" if host == "nuc-compute" else "emiller@nuc-home",
                     "cat",
                     str(path),
                 ],

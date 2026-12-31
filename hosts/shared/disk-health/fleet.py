@@ -34,6 +34,8 @@ def assess(disk, entry, history, now):
     )
     if not -60 <= now - stamp <= (4500 if device["rotational_speed"] else 2100):
         issues.append("stale SMART sample or clock skew")
+        # Historical readings remain in the series, never as a current airflow alert.
+        disk.pop("temp", None)
     if status & 1:
         issues.append("SMART failed")
     if not history or not history[0]["attrs"]:

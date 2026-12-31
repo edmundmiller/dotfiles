@@ -35,7 +35,15 @@ in
     ) productionConfig."user.packages";
   };
   programs.zsh.enable = true;
+  programs.ssh.knownHosts.disk-fleet-hub.publicKey =
+    builtins.elemAt (import ../nuc-home/secrets/secrets.nix)."homepage-env.age".publicKeys
+      1;
   programs.ssh.extraConfig = lib.mkAfter ''
+    Host disk-fleet-hub
+      HostName ${(builtins.fromJSON (builtins.readFile ../home-network.json)).nuc-home.lan}
+      HostKeyAlias disk-fleet-hub
+      IdentityFile ~/.ssh/disk-fleet
+    Host *
     Include ${productionConfig.services.rex.package}/share/rex/ssh_config.d/50-rex.conf
   '';
   environment.systemPackages = with productionPackages; [
@@ -48,6 +56,7 @@ in
     jq
     ripgrep
     sqlite
+    python3
     nodejs
     bun
     claude-code

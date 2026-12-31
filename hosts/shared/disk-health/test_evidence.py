@@ -84,11 +84,15 @@ class DiskEvidenceTest(unittest.TestCase):
                 "findmnt /var/lib/amp-orbs": "btrfs",
                 "device /var/lib/amp-orbs": "[/dev/nvme0n1p1].write_io_errs  0",
                 "scrub /var/lib/amp-orbs": "Status: finished\nError summary: no errors found",
+                "findmnt /srv/workloads": "btrfs",
+                "device /srv/workloads": "[/dev/nvme0n1p1].write_io_errs  0",
+                "scrub /srv/workloads": "Status: finished\nError summary: no errors found",
             }
         )
         for host, collector, mount in (
             ("nuc-home", "nuc-spare-1", "/srv/production"),
             ("nuc-compute", "nuc-spare-2", "/var/lib/amp-orbs"),
+            ("nuc-lab", "nuc-lab", "/srv/workloads"),
         ):
             with patch.dict("os.environ", DISK_COLLECTOR_ID=collector):
                 report = self.collect(host)
