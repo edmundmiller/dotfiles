@@ -69,7 +69,12 @@ let
   '';
 in
 {
-  services.openssh.authorizedKeysCommand = "${haKeys} %u %t %k %C";
+  # sshd rejects a command beneath the group-writable Nix store, even through a symlink.
+  environment.etc."ssh/ha-actions-key" = {
+    source = haKeys;
+    mode = "0555";
+  };
+  services.openssh.authorizedKeysCommand = "/etc/ssh/ha-actions-key %u %t %k %C";
   services.openssh.authorizedKeysCommandUser = "nobody";
   imports = [
     ./household.nix
