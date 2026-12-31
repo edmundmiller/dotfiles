@@ -12,6 +12,18 @@
   boot.initrd.availableKernelModules = [ "sdhci_pci" ];
   boot.kernelModules = [ "kvm-intel" ];
   hardware.cpu.intel.updateMicrocode = true;
+  services.btrfs.autoScrub = {
+    enable = true;
+    fileSystems = [
+      "/"
+      "/srv/workloads"
+    ];
+  };
+  # The lab resets @root at boot. Retain both filesystems' scrub records.
+  systemd.tmpfiles.rules = [
+    "d /persist/lab-state/btrfs 0700 root root -"
+    "L /var/lib/btrfs - - - - /persist/lab-state/btrfs"
+  ];
   environment.systemPackages = [ pkgs.smartmontools ];
   nix.settings.experimental-features = [
     "nix-command"

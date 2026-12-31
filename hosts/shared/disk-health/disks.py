@@ -132,6 +132,9 @@ def main():
     else:
         for host, evidence in selected.items():
             print(host, *evidence["issues"], sep=": ")
+            for mount, fs in evidence.get("filesystems", {}).items():
+                if fs.get("scrub", {}).get("state") == "pending":
+                    print(f"  {mount}: first scrub pending")
             if host == "unas":
                 fans = evidence.get("fan_rpm") or {}
                 print("  fan RPM:", "  ".join(f"{name}={rpm}" for name, rpm in fans.items()) or "unavailable")

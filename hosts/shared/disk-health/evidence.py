@@ -84,6 +84,16 @@ def collect_btrfs(path, fs, issues):
         fields = dict(re.findall(r"^(Status|Error summary):[ \t]*(.*)$", status, re.M))
         state = fields.get("Status", "unknown").strip().lower()
         summary = fields.get("Error summary", "").strip()
+        if "Status" not in fields and summary == "no errors found" and re.search(r"^\s*no stats available\s*$", status, re.M):
+            # Lab replaces its root subvolume at boot. Its persistent sibling dates the install.
+            anchor = "/persist" if path == "/" and socket.gethostname() == "nuc-lab" else path
+            created = int(command("stat", "-c", "%W", anchor))
+            # Monthly timers have a one-day firing window, even after a 31-day month.
+            if created > 0 and 0 <= time.time() - created < 32 * 86400:
+                fs["scrub"] = dict(state="pending", error_free=None)
+                return
+            state = "no history"
+            summary = ""
         fs["scrub"] = dict(state=state, error_free=summary == "no errors found" if summary else None)
         if state not in ("finished", "running"):
             issues.append(f"{path} scrub: {state}")

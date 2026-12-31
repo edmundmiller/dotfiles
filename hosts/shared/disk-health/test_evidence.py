@@ -102,6 +102,20 @@ class DiskEvidenceTest(unittest.TestCase):
             self.assertEqual(list(report["filesystems"]), ["/", mount])
             self.assertTrue(report["filesystems"]["/"]["scrub"]["error_free"])
 
+    def test_first_scrub_grace_only_covers_new_filesystems_without_stats(self):
+        created = 1700000000
+        self.outputs["stat"] = str(created)
+        self.outputs["scrub /"] = "UUID: test\n\tno stats available\nError summary:    no errors found"
+        with patch("time.time", return_value=created + 32 * 86400 - 1):
+            report = self.collect("nuc-home")
+            self.assertEqual(report["issues"], [])
+            self.assertEqual(report["filesystems"]["/"]["scrub"], {"state": "pending", "error_free": None})
+        with patch("time.time", return_value=created + 32 * 86400):
+            self.assertIn("/ scrub: no history", self.collect("nuc-home")["issues"])
+        with patch("time.time", return_value=created + 60):
+            self.outputs["scrub /"] = "Status: canceled\nError summary: no errors found"
+            self.assertIn("/ scrub: canceled", self.collect("nuc-home")["issues"])
+
     def test_unas_missing_mount_does_not_recheck_parent(self):
         self.outputs.update(
             {
