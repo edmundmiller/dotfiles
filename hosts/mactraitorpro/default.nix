@@ -468,6 +468,13 @@ in
 
     system.defaults.CustomUserPreferences."com.apple.loginwindow".TALLogoutSavesState = false;
 
+    system.defaults.CustomUserPreferences."dev.edmundmiller.hex-remote" = {
+      controlHex = true;
+      audibleFeedback = true;
+      spacedCancel = true;
+      allowSend = true;
+    };
+
     # Use homebrew to install casks and Mac App Store apps
     homebrew = {
       enable = true;
