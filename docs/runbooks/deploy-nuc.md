@@ -303,8 +303,13 @@ Lab uses the same protected Linux builder and signed transfer as home, with
 separate trust and **boot-only** activation. Never use `hey nuc`, a home
 operation, or a production access window for lab.
 
-**Bootstrap once.** Use the existing owner key from Moshi or a console. Pin
-`emiller@192.168.1.63` to ED25519 `SHA256:QDvxnrZzlntuWhLuHDaGV01nafkb6lMF7Mcq/3c1IaE`.
+**Bootstrap once.** Open a local Rex terminal on an owner device connected to
+Tailscale with an existing owner SSH key. The `nuc` Rex session runs on compute
+and has no owner key. Until lab enrolls, reach it on the home LAN or through
+Home’s advertised subnet if the client accepts the route and policy permits it.
+Run `ssh -a -o ClearAllForwardings=yes -o HostKeyAlgorithms=ssh-ed25519 emiller@192.168.1.63`.
+Verify `SHA256:QDvxnrZzlntuWhLuHDaGV01nafkb6lMF7Mcq/3c1IaE` before accepting
+the host key. Stop on a mismatch. Never copy or forward the owner key.
 Review [root drift and recovery](../../hosts/spares/README.md#reset-only-nuc-lab)
 and stop if new data is unaccounted for. Verify the SATA serial, mounted ESP,
 all eight Btrfs mounts and zero failed units. Record boot ID, machine ID,
