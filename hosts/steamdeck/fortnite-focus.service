@@ -1,0 +1,13 @@
+[Unit]
+Description=Show the Fortnite Remote Play window in Game Mode
+PartOf=gamescope-session.target
+After=gamescope-session.service
+
+[Service]
+Environment=DISPLAY=:0
+ExecStart=%h/.local/bin/fortnite-focus
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=gamescope-session.target

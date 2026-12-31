@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -eu
+
+# Game Mode asks for the Remote Play client (413091), but Steam labels the
+# window with Meshify's non-Steam shortcut ID. Leave Steam's focus list alone.
+stdbuf -oL xprop -root -spy GAMESCOPE_FOCUSABLE_WINDOWS GAMESCOPECTRL_BASELAYER_APPID |
+  while IFS= read -r event; do
+    [[ $event == *4204752901* || $event == *413091* ]] || continue
+    state=$(xprop -root GAMESCOPECTRL_BASELAYER_APPID GAMESCOPE_FOCUSABLE_WINDOWS)
+    [[ $state == 'GAMESCOPECTRL_BASELAYER_APPID(CARDINAL) = 413091,'* ]] || continue
+    # Gamescope lists (window, app, pid) triples.
+    [[ $state =~ ([0-9]+),\ 4204752901,\ [0-9]+ ]] || continue
+    window=${BASH_REMATCH[1]}
+    props=$(xprop -id "$window" WM_CLASS WM_NAME STEAM_GAME) || continue
+    [[ $props == *'"streaming_client", "streaming_client"'* &&
+      $props == *'"Fortnite '*'[Streaming]"'* &&
+      $props == *'STEAM_GAME(CARDINAL) = 4204752901' ]] || continue
+    xprop -id "$window" -f STEAM_GAME 32c -set STEAM_GAME 413091 || continue
+  done

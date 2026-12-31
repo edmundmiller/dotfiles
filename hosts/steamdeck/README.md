@@ -9,6 +9,28 @@ over SSH. No flake activation or SteamOS read-only override is needed.
 | Steam Wired Connection | `192.168.1.60/24` static | Realtek dock, metric 50, autoconnect priority 10, gateway and DNS `.254`                                             |
 | Aviato                 | `192.168.1.241` DHCP     | [Router reservation](../../docs/runbooks/home-network.md#deck-wi-fi-reservation), metric 600, autoconnect priority 0 |
 
+## Fortnite returns to the library
+
+If Meshify logs `Game Vulkan NV12 + NVENC H264` but Game Mode still shows
+the library, check `DISPLAY=:0 xprop -root GAMESCOPECTRL_BASELAYER_APPID
+GAMESCOPE_FOCUSABLE_WINDOWS` on the Deck. Steam requested Remote Play
+(`413091`) but tagged the streaming window with Fortnite's shortcut ID
+(`4204752901`). The user service corrects only that window while Game Mode
+requests Remote Play. Meshify's Hyprland rule focuses the game at launch so
+Steam can capture it. Both rules depend on the [shortcut](../meshify/omarchy/fortnite-shortcut) ID.
+
+To restore, run from `hosts/steamdeck` on Meshify, substituting `.60` when docked:
+
+```bash
+deck=(ssh -i ~/.ssh/deckfix_rsa -o IdentitiesOnly=yes deck@192.168.1.241)
+"${deck[@]}" 'install -Dm755 /dev/stdin ~/.local/bin/fortnite-focus' <fortnite-focus
+"${deck[@]}" 'install -Dm644 /dev/stdin ~/.config/systemd/user/fortnite-focus.service' <fortnite-focus.service
+"${deck[@]}" 'systemctl --user daemon-reload && systemctl --user enable --now fortnite-focus.service'
+```
+
+To undo, run `systemctl --user disable --now fortnite-focus.service` on the
+Deck and reconnect. No Steam files or system partitions change.
+
 ## Restore after a reset
 
 1. Attach Ethernet and join Aviato. Verify both profile names with `nmcli con show` and both MACs against inventory. The saved `Wired connection 1` isn't the Steam dock profile. Confirm `.60` is still available to this dock and outside DHCP.

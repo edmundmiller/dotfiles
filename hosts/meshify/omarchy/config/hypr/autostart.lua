@@ -37,6 +37,11 @@ end)
 -- Native Steam games get their tag in Omarchy's window.open handler, after
 -- Hyprland has already applied initial workspace rules.
 hl.on("window.open", function(window)
+  -- Steam cannot raise Epic's game from a silent workspace for Remote Play.
+  if window.class == "steam_app_4204752901" and window.title:match("^Fortnite%s*$") then
+    hl.dispatch(hl.dsp.focus({ window = window }))
+    hl.dispatch(hl.dsp.window.fullscreen({ window = window, mode = "fullscreen", action = "set" }))
+  end
   if o.has_tag(window, "steam-game") and window.workspace.id > 0 and window.workspace.id ~= 5 then
     hl.dispatch(hl.dsp.window.move({ window = window, workspace = "5", follow = false }))
   end
