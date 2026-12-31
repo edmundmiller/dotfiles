@@ -77,6 +77,7 @@ in
   services.openssh.authorizedKeysCommand = "/etc/ssh/ha-actions-key %u %t %k %C";
   services.openssh.authorizedKeysCommandUser = "nobody";
   imports = [
+    ./lab-handoff.nix
     ./household.nix
     ./household-apps.nix
     ./app-stacks.nix

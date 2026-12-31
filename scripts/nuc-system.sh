@@ -60,7 +60,8 @@ rm -f signer
 cat install.request delta.zst | "${remote[@]}" system-install > receipt
 if [[ $host == nuc-lab ]]; then
   jq -e --arg run "$GITHUB_RUN_ID" --arg target "$target" '.run == $run and .target == $target' receipt >/dev/null
-  for ((attempt=0; attempt<40; attempt++)); do
+  # The first boot may spend ten minutes staging pinned images from Home.
+  for ((attempt=0; attempt<120; attempt++)); do
     sleep 6
     if "${remote[@]}" system-verify < system-verify.request > readback; then
       jq -e --slurpfile prev receipt --arg rev "$revision" '.run == $prev[0].run and .target == $prev[0].target and
