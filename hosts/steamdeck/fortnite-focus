@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -eu
 
-# Game Mode asks for the Remote Play client (413091), but Steam labels the
-# window with Meshify's non-Steam shortcut ID. Leave Steam's focus list alone.
+# Keep the shortcut ID on the window: Steam Input needs it to forward the pad.
+# Prefer it over Remote Play and the library only for this stream.
 stdbuf -oL xprop -root -spy GAMESCOPE_FOCUSABLE_WINDOWS GAMESCOPECTRL_BASELAYER_APPID |
   while IFS= read -r event; do
     [[ $event == *4204752901* || $event == *413091* ]] || continue
     state=$(xprop -root GAMESCOPECTRL_BASELAYER_APPID GAMESCOPE_FOCUSABLE_WINDOWS)
-    [[ $state == 'GAMESCOPECTRL_BASELAYER_APPID(CARDINAL) = 413091,'* ]] || continue
+    [[ ${state%%$'\n'*} == 'GAMESCOPECTRL_BASELAYER_APPID(CARDINAL) = 413091, 769' ]] || continue
     # Gamescope lists (window, app, pid) triples.
     [[ $state =~ ([0-9]+),\ 4204752901,\ [0-9]+ ]] || continue
     window=${BASH_REMATCH[1]}
@@ -15,5 +15,5 @@ stdbuf -oL xprop -root -spy GAMESCOPE_FOCUSABLE_WINDOWS GAMESCOPECTRL_BASELAYER_
     [[ $props == *'"streaming_client", "streaming_client"'* &&
       $props == *'"Fortnite '*'[Streaming]"'* &&
       $props == *'STEAM_GAME(CARDINAL) = 4204752901' ]] || continue
-    xprop -id "$window" -f STEAM_GAME 32c -set STEAM_GAME 413091 || continue
+    xprop -root -f GAMESCOPECTRL_BASELAYER_APPID 32c -set GAMESCOPECTRL_BASELAYER_APPID '4204752901, 413091, 769'
   done

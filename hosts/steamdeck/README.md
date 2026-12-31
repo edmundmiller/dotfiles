@@ -15,9 +15,16 @@ If Meshify logs `Game Vulkan NV12 + NVENC H264` but Game Mode still shows
 the library, check `DISPLAY=:0 xprop -root GAMESCOPECTRL_BASELAYER_APPID
 GAMESCOPE_FOCUSABLE_WINDOWS` on the Deck. Steam requested Remote Play
 (`413091`) but tagged the streaming window with Fortnite's shortcut ID
-(`4204752901`). The user service corrects only that window while Game Mode
-requests Remote Play. Meshify's Hyprland rule focuses the game at launch so
-Steam can capture it. Both rules depend on the [shortcut](../meshify/omarchy/fortnite-shortcut) ID.
+(`4204752901`). The user service puts Fortnite first in Gamescope's focus
+list when it sees that stream and the normal `413091, 769` request. Keep the
+window's original `STEAM_GAME` ID: changing it to `413091` shows video but
+leaves Steam Input on the library layout. Meshify's Hyprland rule focuses the
+game at launch. Both rules depend on the [shortcut](../meshify/omarchy/fortnite-shortcut) ID.
+
+With the stream focused, the Deck's `controller_ui.txt` should show `202355`
+and Meshify should load `controller_neptune_gamepad_fps.vdf` for Fortnite.
+Move a stick without touching the screen. Check for `Using Gamepad` in
+`FortniteGame.log` under [the Epic prefix](../meshify/omarchy/docs/fortnite-secure-boot.md).
 
 To restore, run from `hosts/steamdeck` on Meshify, substituting `.60` when docked:
 
@@ -25,7 +32,7 @@ To restore, run from `hosts/steamdeck` on Meshify, substituting `.60` when docke
 deck=(ssh -i ~/.ssh/deckfix_rsa -o IdentitiesOnly=yes deck@192.168.1.241)
 "${deck[@]}" 'install -Dm755 /dev/stdin ~/.local/bin/fortnite-focus' <fortnite-focus
 "${deck[@]}" 'install -Dm644 /dev/stdin ~/.config/systemd/user/fortnite-focus.service' <fortnite-focus.service
-"${deck[@]}" 'systemctl --user daemon-reload && systemctl --user enable --now fortnite-focus.service'
+"${deck[@]}" 'systemctl --user daemon-reload && systemctl --user enable fortnite-focus.service && systemctl --user restart fortnite-focus.service'
 ```
 
 To undo, run `systemctl --user disable --now fortnite-focus.service` on the
