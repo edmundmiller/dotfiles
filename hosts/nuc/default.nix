@@ -353,6 +353,14 @@ in
     (_final: prev: {
       pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
         (_pythonFinal: pythonPrev: {
+          # ExtractYear(Now()) uses the active zone, not UTC. Keep both Django
+          # assertions running during the six-hour New Year gap in Chicago.
+          django = pythonPrev.django.overridePythonAttrs (old: {
+            postPatch = (old.postPatch or "") + ''
+              substituteInPlace tests/field_defaults/tests.py \
+                --replace-fail 'timezone.now().year' 'timezone.localdate().year'
+            '';
+          });
           inline-snapshot = pythonPrev.inline-snapshot.overridePythonAttrs (old: {
             # Nixpkgs' Black version changes the generated documentation snippets.
             # Keep the package's 1,400+ behavioral tests while skipping those fixtures.
