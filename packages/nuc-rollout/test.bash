@@ -85,7 +85,7 @@ if [[ ${1:-} == --workflows ]]; then
   fixture
   main=$(commit green success)
   update --arg main "$main" '.main = $main'
-  export RUNNER_TEMP=$tmp GITHUB_OUTPUT=$tmp/output EVENT=workflow_run FIX_ONLY=false
+  export RUNNER_TEMP=$tmp GITHUB_OUTPUT=$tmp/output FIX_ONLY=false
   export CONFIGURATION_REVISION="dotfiles=$active;agents-workspace=$agents"
   export TARGET=$main PREVIOUS=$active MAIN=$main ACTIVATION=success HEALTH=success
   ln -s "$root"/{packages,bin,flake.lock} "$tmp/repo/"
@@ -106,16 +106,13 @@ if [[ ${1:-} == --workflows ]]; then
     ' "$root/.github/workflows/$file.yml" > "$tmp/step"
     (cd "$tmp/repo"; bash -eo pipefail "$tmp/step") > "$tmp/result"
   }
-  workflow_step 'Request a green fix or sweep ordinary commits' nuc-rollout
-  assert_json '.state == "waiting_for_sweep"'
-  EVENT=schedule workflow_step 'Request a green fix or sweep ordinary commits' nuc-rollout
+  workflow_step 'Request a manual sweep of green commits' nuc-rollout
   assert_json '.state == "rollout_requested"'
+  jq -e --arg main "$main" '.dispatches == [{ref:"main",inputs:{expected_sha:$main,operation:"rollout"}}]' "$ROLLOUT_FIXTURE" >/dev/null
   workflow_step 'Select the newest green published commit'
   grep -Fxq "target=$main" "$GITHUB_OUTPUT"
   fix=$(commit repair success now)
   update --arg main "$fix" '.main = $main'
-  workflow_step 'Request a green fix or sweep ordinary commits' nuc-rollout
-  assert_json '.state == "rollout_requested"'
   commit ordinary success >/dev/null
   FIX_ONLY=true EXPECTED_SHA=$fix workflow_step 'Select the newest green published commit'
   grep -Fxq "target=$fix" "$GITHUB_OUTPUT"
