@@ -286,8 +286,7 @@ or tailnet enrollment. The workflow deploys only when the requested SHA equals
 the commit captured at dispatch. It requires the latest main-push CI run for
 that exact commit to have completed successfully. Missing, failed, or running
 CI blocks deployment. If main moves before the NUC acquires its deployment
-lock, the exact request stops; with standing rollout enabled, the
-[continuous rollout](#continuous-rollout) route catches up instead.
+lock, the exact request stops. No automatic rollout follows.
 
 Tailscale trusts only this repository's `deploy-nuc.yml` workflow on main,
 running through `workflow_dispatch` in the `nuc` environment on GitHub-hosted
@@ -611,7 +610,7 @@ Backup Repair, even when the Bluetooth restart itself succeeds.
 
 Use [main-first publication](candidate-ci.md) for task changes. Run affected local checks, reconcile onto main, push normally and report its exact CI run. Do not wait for a candidate branch or register a Ship request. Publication does not require NUC access or a cross-task deployment slot.
 
-When independently enabled, [continuous rollout](#continuous-rollout) catches the NUC up to green main. Main may be red or pending without making that revision eligible for activation. The rollout owns its pinned target, host lock, no-downgrade guard, provenance and health report. GitHub retains those reports, but durable Amp deployment notifications are not configured. A push or green CI is not proof of host activation.
+The [legacy rollout](#continuous-rollout) is manual only. Publishing or passing CI does not update Home or Lab. Use the host-specific operations in Deploy NUC.
 
 For publication-only work, add `NUC-Rollout: publication-only` to every task commit before pushing. It does not trigger a rollout by itself, but the next eligible revision can include it. A `hold` trailer stops rollout before a commit when the user requires that stronger boundary. Never set or change `NUC_ROLLOUT` as part of shipping a task.
 
@@ -619,7 +618,7 @@ Orbs use GitHub's existing tailnet identity rather than provisioning SSH or join
 
 #### Manual exact-main requests and special deployment options
 
-The `nuc_shipping.py` route below requests one already published exact revision or explicitly approved pilot/monitor operations. Routine continuous rollout needs no per-task dispatch. Do not request a duplicate exact activation merely because a rollout is still pending.
+The `nuc_shipping.py` route below requests one already published exact revision or explicitly approved pilot/monitor operations. Do not request a duplicate exact activation while a rollout is pending.
 
 GitHub owns CI waiting and activation. The agent's submission stage ends after
 publishing the authorized revision, handing off one bound deployment request,
@@ -789,8 +788,12 @@ leaving the host unattended. Do not restore the wildcard source grant to fix CI.
 
 ## Continuous rollout
 
-Routine NUC catch-up runs after publication, not inside it. A host failure
-never blocks Ship, CI or the next publication. Workflows invoke the shell
+The original `nuc` was rebuilt as `nuc-lab`. The old all-in-one configuration
+does not belong on Home or Lab. `nuc-rollout.yml` accepts only manual requests
+on `main`, even when `NUC_ROLLOUT=continuous`. It never runs on a schedule,
+after CI or after Deploy NUC. There are no automatic retries.
+
+Workflows invoke the shell
 controller through `nix run --file packages/nuc-rollout/standalone.nix`; Nix pins
 Bash, coreutils, sed, jq, Git and GitHub CLI rather than using the runner's
 ambient tools. The controller and its CLI tests do not require Python.
@@ -800,33 +803,22 @@ checks selection, reporting and bounded dispatch against real Git fixtures.
 
 **Standing authority.** The repository variable `NUC_ROLLOUT=continuous` enables rollout. Edmund approves that settings change separately; shipping never sets it. Unset or any other value disables rollout, and `paused` revokes it. Routine Ship only publishes to main. No per-task request or approval enables deployment of arbitrary later main; combined-revision rollout relies on this standing authority.
 
-**Timing and opt-outs.** Ordinary commits wait for the hourly sweep (scheduled
-at minute 17 UTC; GitHub can start it late). Use Git trailers in a final
+**Manual sweep and opt-outs.** Use Git trailers in a final
 paragraph separated from the message by a blank line:
 
-- `NUC-Rollout: now` on the pushed tip requests an immediate rollout once
-  main-push CI passes. Use it for fixes. A `fix:` subject alone has no effect.
-  Put it on the commit that gets CI, not an earlier commit in a batch. A fix
-  includes its ancestors, so it can carry earlier ordinary changes with it.
-  Combining `now` with either opt-out disables the fast path.
+- `NUC-Rollout: now` no longer triggers a workflow when CI passes.
 - `NUC-Rollout: publication-only` stops the commit from triggering activation
   by itself. If every commit changing possible NUC inputs since the active revision carries it, the run
   reports `nothing_to_activate`. The commit still rides along with the next
   eligible rollout: a commit on main is never kept off the host. For no-deploy work, add this trailer or `hold` to every task commit before pushing. There is no registered Ship request to enforce or revoke that choice afterward.
-- `NUC-Rollout: hold` stops automatic rollout before that commit. Rollout
+- `NUC-Rollout: hold` stops selection before that commit. Rollout
   resumes after a human deploys an exact SHA at or past it through
   `operation=deploy`.
 
 Unknown trailer values fail closed.
 
-**Triggers and coalescing.** After main CI or Deploy NUC finishes,
-`nuc-rollout.yml` checks the newest green first-parent revision. It reports
-`waiting_for_sweep` for ordinary commits. For a marked fix it requests only
-that SHA. If the fix becomes ineligible while queued, no ordinary commit
-deploys in its place. The hourly sweep (or a manual wake-up) selects from
-live main at rollout start, even if the tip is red or pending.
-
-The wake-up dispatches Deploy NUC (`rollout` or `rollout-fix`) because the tailnet
+**Triggers and coalescing.** A manual sweep selects from live main at rollout
+start, even if the tip is red or pending. It dispatches Deploy NUC (`rollout`) because the tailnet
 identity trusts only `workflow_dispatch`. It deduplicates by green SHA and
 never displaces a pending run. The shared `deploy-nuc` concurrency group
 serializes runs without cancelling an active switch.
@@ -884,7 +876,7 @@ rollout, unless `TimeoutStartSec` limits it, in which case systemd ends it:
 | Outcome               | Meaning                                                                         | Next                                                                             |
 | --------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `deployed`            | Target active and health checks passed.                                         | Writes `nuc-rollout-deployed`.                                                   |
-| `host_busy`           | Deployment lock or affected agent busy, or activity unreadable; host unchanged. | Writes `nuc-rollout-deferred`; the next trigger or sweep retries.                |
+| `host_busy`           | Deployment lock or affected agent busy, or activity unreadable; host unchanged. | Writes `nuc-rollout-deferred`; only a manual sweep retries.                     |
 | `not_activated`       | Previous generation still active.                                               | Writes `nuc-rollout-failed-<sha>`; fix forward.                                  |
 | `activated_unhealthy` | Target active, health failed.                                                   | Writes `nuc-rollout-failed-<sha>`; repair forward or `hey nuc rollback`.         |
 | `unknown`             | Neither revision is active.                                                     | Writes `nuc-rollout-blocked`; a human inspects the host or deploys an exact SHA. |
