@@ -77,6 +77,24 @@ in
   services.openssh.authorizedKeysCommand = "/etc/ssh/ha-actions-key %u %t %k %C";
   services.openssh.authorizedKeysCommandUser = "nobody";
   imports = [
+    # D-Bus scans system.path, which includes the revision-bearing nixos-version
+    # CLI. Use generation 22's revision only for this scan. All packages still
+    # come from the current configuration, so real policy changes trigger reloads.
+    (
+      { extendModules, ... }:
+      let
+        scan = extendModules {
+          modules = [
+            { system.configurationRevision = lib.mkForce "9057f00b5140435a40675d5b2ac3b78095935d9f"; }
+          ];
+        };
+      in
+      {
+        options.services.dbus.packages = lib.mkOption {
+          apply = map (p: if toString p == toString config.system.path then scan.config.system.path else p);
+        };
+      }
+    )
     ./lab-handoff.nix
     ./household.nix
     ./household-apps.nix
