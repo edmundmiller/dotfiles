@@ -1,4 +1,4 @@
-"""One-shot Home cutover. Never send settings, tokens or remote errors to Actions."""
+"""Verify the completed cutover without changing providers, queues or progress."""
 
 import json
 import subprocess
@@ -11,7 +11,7 @@ async def repair(token):
     import asyncio
     import time
     from types import SimpleNamespace
-    from urllib.parse import urlencode
+    from urllib.parse import urlencode, urlsplit
     from uuid import UUID
 
     import aiohttp
@@ -49,6 +49,7 @@ async def repair(token):
             async with client.request('GET' if body is None else 'POST', url + '/api/' + path,
                                       headers=headers, json=body, allow_redirects=False) as response:
                 if response.status not in (200, 201, 204):
+                    print('Audiobookshelf HTTP status', response.status, flush=True)
                     raise ValueError
                 if not path.endswith('/close'):
                     return await response.json()
@@ -60,9 +61,9 @@ async def repair(token):
             raise ValueError
         print('Authenticated Music Assistant owner', flush=True)
         providers = accounts()
-        (instance, (access, setup)), = [(k, v) for k, v in providers.items() if v[0]['owner'] == user['user_id']]
+        (instance, (_, setup)), = [(k, v) for k, v in providers.items() if v[0]['owner'] == user['user_id']]
         other, = [v for k, v in providers.items() if k != instance]
-        if (setup['url'].rstrip('/') not in ('http://127.0.0.1:13378', url)
+        if (setup['url'] != url or setup['verify_ssl'] is not True
                 or other[1]['url'].rstrip('/') != url
                 or any(a['sharing'] != 'selected' or a['shared_users'] for a, _ in providers.values())):
             raise ValueError
@@ -75,53 +76,48 @@ async def repair(token):
         if before['libraryItemId'] != book or before['isFinished']:
             raise ValueError
         print('Verified both Lab accounts and read current bookmark', flush=True)
-        expected = dict(setup, url=url, verify_ssl=True)
-        if setup != expected:
-            step = await mass('config/providers/reconfigure', instance_id=instance)
-            if step['type'] != 'form' or step['step_id'] != 'user':
-                raise ValueError
-            step = await mass('config/flows/submit', flow_id=step['flow_id'], values=expected)
-            while step['type'] == 'progress':
-                await asyncio.sleep(1)
-                step = await mass('config/flows/get', flow_id=step['flow_id'])
-            if step['result']['instance_id'] != instance:
-                raise ValueError
-            print('Provider reloaded', flush=True)
-        for _ in range(30):
-            saved = accounts()
-            saved_access, saved_setup = saved.pop(instance)
-            if (saved == {k: v for k, v in providers.items() if k != instance} and saved_access == access
-                    and all(saved_setup.get(k) == v for k, v in expected.items())):
-                break
-            await asyncio.sleep(1)
-        else:
-            raise ValueError
         print('Verified persisted service URL, TLS and account isolation', flush=True)
         item = await mass('music/item_by_uri', uri='library://audiobook/80')
         if not any(m['provider_instance'] == instance and m['item_id'] == book for m in item['provider_mappings']):
             raise ValueError
         print('Verified bedtime library mapping', flush=True)
+        server = urlsplit((await mass('streams/info'))['base_url'])
+        if server.scheme != 'http' or not server.port:
+            raise ValueError
 
         # Use a separate device slot, never a speaker or a live player queue.
         session = await api(secret, 'items/' + book + '/play', dict(
             deviceInfo=dict(deviceId='nuc-home-abs-check', clientName='Home check', clientVersion='1'),
             forceDirectPlay=True, forceTranscode=False, supportedMimeTypes=[], mediaPlayer='Home check'))
         sid = str(UUID(session['id']))
+        print('Opened separate direct-play session', flush=True)
         try:
             index = next(i for i, track in enumerate(session['audioTracks'])
                          if track['startOffset'] <= before['currentTime'] < track['startOffset'] + track['duration'])
+            track = session['audioTracks'][index]
+            offset = min(before['currentTime'] - track['startOffset'], max(0, track['duration'] - 12))
             query = urlencode(dict(session_id=sid, part_id=index))
-            stream = f'http://127.0.0.1:8097/{instance}_part_stream?{query}'
-            pcm = subprocess.check_output(['ffmpeg', '-nostdin', '-v', 'error', '-i', stream, '-t', '4',
-                                           '-ar', '8000', '-ac', '1', '-f', 's16le', 'pipe:1'], timeout=25)
-            if len(pcm) < 48000 or not any(pcm):
+            stream = f'http://127.0.0.1:{server.port}/{instance}_part_stream?{query}'
+            async with client.get(stream, headers={'Range': 'bytes=0-4095'}, allow_redirects=False) as response:
+                print('Music Assistant stream HTTP status', response.status, flush=True)
+                if response.status not in (200, 206) or not await response.content.read(4096):
+                    raise ValueError
+            result = subprocess.run(['ffmpeg', '-nostdin', '-xerror', '-v', 'error', '-ss', str(offset), '-i', stream,
+                                     '-map', '0:a:0', '-t', '10', '-ar', '8000', '-ac', '1', '-f', 's16le', 'pipe:1'],
+                                    stdout=subprocess.PIPE, timeout=35)
+            print('Decoder exit and sample count', result.returncode, len(result.stdout) // 2, flush=True)
+            if result.returncode or len(result.stdout) < 48000 or not any(result.stdout):
                 raise ValueError
+            print('Decoded non-silent audio through Music Assistant', flush=True)
         finally:
             # Empty close skips progress sync. Never submit a time or restore an old offset.
             await api(secret, 'session/' + sid + '/close', {})
-        if await api(secret, progress) != before:
-            raise ValueError
-        print('Decoded bedtime audio through Music Assistant; Lab bookmark unchanged', flush=True)
+            print('Closed direct-play session', flush=True)
+            after = await api(secret, progress)
+            if any(after[key] != before[key] for key in ('id', 'libraryItemId', 'currentTime', 'isFinished')):
+                print('Lab bookmark changed during check', flush=True)
+                raise ValueError
+            print('Lab bookmark unchanged', flush=True)
 
 
 if __name__ == '__main__':
