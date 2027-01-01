@@ -9,6 +9,8 @@ IMAGE = 'b3497115d38b453dcc74641b0b8281334cecdf8ac20d01a4de3aba35b24e8221'
 
 async def repair(token):
     import asyncio
+    import ipaddress
+    import socket
     import time
     from types import SimpleNamespace
     from urllib.parse import urlencode, urlsplit
@@ -17,6 +19,8 @@ async def repair(token):
     import aiohttp
     from cryptography.fernet import Fernet
     from music_assistant.controllers.config.controller import ConfigController
+    from music_assistant.helpers.audio import get_parts_from_position
+    from music_assistant_models.streamdetails import MultiPartPath
 
     url = 'https://audiobookshelf.cinnamon-rooster.ts.net'
     book = '7b0ccf35-dbdd-4e82-9c2f-afefbe1a2f05'
@@ -82,8 +86,13 @@ async def repair(token):
             raise ValueError
         print('Verified bedtime library mapping', flush=True)
         server = urlsplit((await mass('streams/info'))['base_url'])
-        if server.scheme != 'http' or not server.port:
+        if server.scheme != 'http' or not server.port or server.username is not None:
             raise ValueError
+        # Only pass the session ID to a local listener, even on a LAN-only bind.
+        address = ipaddress.ip_address(server.hostname)
+        with socket.socket(socket.AF_INET6 if address.version == 6 else socket.AF_INET) as check:
+            check.bind((str(address), 0))
+        print('Verified local Music Assistant stream address', flush=True)
 
         # Use a separate device slot, never a speaker or a live player queue.
         session = await api(secret, 'items/' + book + '/play', dict(
@@ -92,12 +101,15 @@ async def repair(token):
         sid = str(UUID(session['id']))
         print('Opened separate direct-play session', flush=True)
         try:
-            index = next(i for i, track in enumerate(session['audioTracks'])
-                         if track['startOffset'] <= before['currentTime'] < track['startOffset'] + track['duration'])
-            track = session['audioTracks'][index]
-            offset = min(before['currentTime'] - track['startOffset'], max(0, track['duration'] - 12))
-            query = urlencode(dict(session_id=sid, part_id=index))
-            stream = f'http://127.0.0.1:{server.port}/{instance}_part_stream?{query}'
+            parts = [MultiPartPath(path=str(i), duration=track['duration'])
+                     for i, track in enumerate(session['audioTracks'])]
+            print('Direct-play track count', len(parts), flush=True)
+            remaining, offset = get_parts_from_position(parts, int(before['currentTime']))
+            part = remaining[0]
+            offset = min(offset, max(0, part.duration - 12))
+            print('Selected bookmark track', flush=True)
+            query = urlencode(dict(session_id=sid, part_id=part.path))
+            stream = f'http://{server.netloc}/{instance}_part_stream?{query}'
             async with client.get(stream, headers={'Range': 'bytes=0-4095'}, allow_redirects=False) as response:
                 print('Music Assistant stream HTTP status', response.status, flush=True)
                 if response.status not in (200, 206) or not await response.content.read(4096):
@@ -109,6 +121,9 @@ async def repair(token):
             if result.returncode or len(result.stdout) < 48000 or not any(result.stdout):
                 raise ValueError
             print('Decoded non-silent audio through Music Assistant', flush=True)
+        except Exception as error:
+            print('Stream check failed:', type(error).__name__, flush=True)
+            raise
         finally:
             # Empty close skips progress sync. Never submit a time or restore an old offset.
             await api(secret, 'session/' + sid + '/close', {})
