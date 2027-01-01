@@ -22,12 +22,18 @@ let
         pkgs.gnutar
         pkgs.util-linux
         pkgs.systemd
+        config.virtualisation.podman.package
+        pkgs.tailscale
+        pkgs.jq
       ]
     }:/run/current-system/sw/bin
     test "$(uname -n)" = nuc-home
     test "$(findmnt -M /srv/production -no UUID)" = 41aaed4b-02ae-438f-b3e3-2066ba43992d
     systemctl is-active --quiet lab-handoff.service
     case "$1" in
+      move:*|status:*)
+        ${builtins.readFile ./lab-export.sh}
+        ;;
       credentials)
         exec tar -C /run/lab-handoff/ready -cf - ${
           pkgs.lib.escapeShellArgs (map (n: n + ".age") names)
@@ -41,14 +47,18 @@ let
     esac
   '';
   command = pkgs.writeShellScript "lab-request" ''
-    exec /run/wrappers/bin/sudo -n ${pkgs.coreutils}/bin/timeout 600 ${export} "''${SSH_ORIGINAL_COMMAND:-}" </dev/null
+    exec /run/wrappers/bin/sudo -n ${pkgs.coreutils}/bin/timeout 900 ${export} "''${SSH_ORIGINAL_COMMAND:-}"
   '';
 in
 {
   # Dedicated key generated on lab, signed deployment receipt 53053959829.
   users.users.emiller.openssh.authorizedKeys.keys = [
-    ''from="192.168.1.63",restrict,expiry-time="20270101050000Z",command="${command}" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINrk846/89fJclDUFL3P3zkp+wYlDpqJsNjAUpuo0GwH lab-transfer''
+    ''from="192.168.1.63",restrict,expiry-time="20270101160000Z",command="${command}" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINrk846/89fJclDUFL3P3zkp+wYlDpqJsNjAUpuo0GwH lab-transfer''
   ];
+  systemd.services.restic-backups-audiobooks.unitConfig.ConditionPathExists =
+    "/var/lib/nuc-cutover/audiobookshelf-live";
+  systemd.timers.restic-backups-audiobooks.unitConfig.ConditionPathExists =
+    "/var/lib/nuc-cutover/audiobookshelf-live";
   # Stage only ciphertext in volatile storage. No network listener or service stops.
   systemd.services.lab-handoff = {
     description = "Prepare lab credentials for the NUC migration";
