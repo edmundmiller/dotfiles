@@ -3,8 +3,8 @@
 # only allowed transition. No source, arguments or paths are evaluated as code.
 set -euo pipefail
 umask 077
-before=c8317564d72f8bfbc02ac99c81f4980619a9f44405143de7d6431b295d1981c1
-after=65afd5315dd33d1af293082beeb0670ea9ac50b6099e31664a92dafe31f966fd
+before=65afd5315dd33d1af293082beeb0670ea9ac50b6099e31664a92dafe31f966fd
+after=9706ef0fe97906fadcdc9685ab9e7a6439a0d035f0a67ea335840b5a0ff5ca05
 engine=474d20b746fe2bdaa1db3f96dcb412a9bbb50c8c09e227fdd4a6735f6bf035b2
 unset HA_SETTLE FAMILY_OPS_ALLOW_HA_RESTART
 export HA_LOCAL_RELEASE=configuration FAMILY_OPS_ALLOW_HA_WRITE=configuration
