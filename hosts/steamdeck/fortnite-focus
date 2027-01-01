@@ -2,19 +2,36 @@
 set -eu
 
 # Keep the shortcut ID on the window: Steam Input needs it to forward the pad.
-# Prefer it over Remote Play and the library only for this stream.
-stdbuf -oL xprop -root -spy GAMESCOPE_FOCUSABLE_WINDOWS GAMESCOPECTRL_BASELAYER_APPID |
+game='4204752901, 413091, 769'
+menu='769, 4204752901, 413091'
+# Steam draws its side menu inside Big Picture without changing the base layer.
+# Follow only new menu presses, ignoring guide chords and long holds.
+{
+  stdbuf -oL xprop -root -spy GAMESCOPE_FOCUSABLE_WINDOWS GAMESCOPECTRL_BASELAYER_APPID &
+  tail --pid=$! -n0 -F -s 0.1 "$HOME/.steam/steam/logs/webhelper_js.txt" |
+    grep --line-buffered -F 'SteamUI: INFO: onGlobalMenuButtonDown SP BPM_uid'
+} |
   while IFS= read -r event; do
-    [[ $event == *4204752901* || $event == *413091* ]] || continue
+    case $event in
+      *'SteamUI: INFO: onGlobalMenuButtonDown SP BPM_uid'*) guide=true ;;
+      GAMESCOPE*4204752901*|GAMESCOPE*413091*) guide=false ;;
+      *) continue ;;
+    esac
     state=$(xprop -root GAMESCOPECTRL_BASELAYER_APPID GAMESCOPE_FOCUSABLE_WINDOWS)
-    [[ ${state%%$'\n'*} == 'GAMESCOPECTRL_BASELAYER_APPID(CARDINAL) = 413091, 769' ]] || continue
-    # Gamescope lists (window, app, pid) triples.
-    [[ $state =~ ([0-9]+),\ 4204752901,\ [0-9]+ ]] || continue
+    base=${state%%$'\n'*}
+    case "$guide:${base#*= }" in
+      'false:413091, 769'|"true:$menu") target=$game ;;
+      "true:$game") target=$menu ;;
+      *) continue ;;
+    esac
+    # Only the window list contains (window, app, pid) triples. The menu's
+    # base layer looks like one too, but 769 is an app, not a window.
+    [[ ${state#*$'\n'} =~ ([0-9]+),\ 4204752901,\ [0-9]+ ]] || continue
     window=${BASH_REMATCH[1]}
     # The title can still name the previous host window when Gamescope
     # publishes this list. A later title change doesn't wake this watcher.
     props=$(xprop -id "$window" WM_CLASS STEAM_GAME) || continue
     [[ $props == *'"streaming_client", "streaming_client"'* &&
       $props == *'STEAM_GAME(CARDINAL) = 4204752901' ]] || continue
-    xprop -root -f GAMESCOPECTRL_BASELAYER_APPID 32c -set GAMESCOPECTRL_BASELAYER_APPID '4204752901, 413091, 769'
+    xprop -root -f GAMESCOPECTRL_BASELAYER_APPID 32c -set GAMESCOPECTRL_BASELAYER_APPID "$target"
   done

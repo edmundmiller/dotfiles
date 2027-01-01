@@ -23,6 +23,12 @@ window's original `STEAM_GAME` ID: changing it to `413091` shows video but
 leaves Steam Input on the library layout. Meshify's Hyprland rule focuses the
 game at launch. Both rules depend on the [shortcut](../meshify/omarchy/fortnite-shortcut) ID.
 
+Tap **Steam** briefly to show the Deck menu and tap **Steam** again to
+return to Fortnite. **B** closes the sidebar inside Big Picture. Steam can
+draw that sidebar behind the stream without requesting a focus change, so
+the service watches for new `onGlobalMenuButtonDown` events in
+`webhelper_js.txt` and switches between the two windows only for Fortnite.
+
 With the stream focused, the Deck's `controller_ui.txt` should show `202355`.
 Meshify loads `fortnite/controller_neptune.vdf` for LT gyro aim or
 `controller_neptune_gamepad_fps.vdf` with the stock layout.

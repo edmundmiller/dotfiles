@@ -31,6 +31,43 @@ class SteamDeckTests(unittest.TestCase):
             env={**os.environ, "PATH": f"{self.tools}:{os.environ['PATH']}", **env},
         )
 
+    def test_guide_returns_to_the_same_stream_and_ignores_other_apps(self):
+        self.stub(
+            "xprop",
+            r"""
+case $1:$2 in
+  -root:-spy) exit 0 ;;
+  -root:-f) echo "${!#}" >>changes ;;
+  -root:GAMESCOPECTRL_BASELAYER_APPID)
+    read -r base <states
+    sed -i '1d' states
+    echo "GAMESCOPECTRL_BASELAYER_APPID(CARDINAL) = $base"
+    echo 'GAMESCOPE_FOCUSABLE_WINDOWS(CARDINAL) = 58720303, 4204752901, 7625, 33554485, 769, 2137' ;;
+  -id:58720303)
+    echo 'WM_CLASS(STRING) = "streaming_client", "streaming_client"'
+    echo 'STEAM_GAME(CARDINAL) = 4204752901' ;;
+  *) exit 1 ;;
+esac
+""",
+        )
+        self.stub(
+            "tail", "echo 'SteamUI: INFO: onGlobalMenuButtonDown SP BPM_uid0'\n" * 3
+        )
+        (self.tools / "states").write_text(
+            "4204752901, 413091, 769\n769, 4204752901, 413091\n999, 769\n"
+        )
+        subprocess.run(
+            [MANAGE.with_name("fortnite-focus")],
+            cwd=self.tools,
+            env={**os.environ, "PATH": f"{self.tools}:{os.environ['PATH']}"},
+            check=True,
+            timeout=5,
+        )
+        self.assertEqual(
+            (self.tools / "changes").read_text().splitlines(),
+            ["769, 4204752901, 413091", "4204752901, 413091, 769"],
+        )
+
     def test_firewall_only_allows_deck_sources_including_video_port(self):
         self.stub("hostname", "echo meshify")
         result = self.invoke("firewall")
