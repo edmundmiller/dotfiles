@@ -8,7 +8,7 @@ let
   ids = pkgs.lib.unique (pkgs.lib.concatMap builtins.attrValues (builtins.attrValues images));
 in
 {
-  # Probe the exports in a private mount namespace before moving any writer.
+  # Verify the actual app mounts after their nofail boot jobs have finished.
   boot.supportedFilesystems = [ "nfs" ];
   systemd.services.lab-preflight = {
     wantedBy = [ "multi-user.target" ];
@@ -16,6 +16,10 @@ in
     after = [
       "network-online.target"
       "systemd-udev-trigger.service"
+      "audiobooks.mount"
+      "data-media-video-movies.mount"
+      "data-media-video-shows.mount"
+      "data-media-downloads.mount"
     ];
     unitConfig.RequiresMountsFor = [
       "/persist"
@@ -24,13 +28,11 @@ in
     path = with pkgs; [
       coreutils
       openssh
-      nfs-utils
       util-linux
     ];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
-      PrivateMounts = true;
       RuntimeDirectory = "lab-preflight";
       RuntimeDirectoryMode = "0700";
       UMask = "0077";
@@ -56,9 +58,10 @@ in
       fi
       for export in books/audiobooks video/movies video/shows downloads; do
         dir="''${export##*/}"
-        mkdir "$dir"
-        if timeout 15 mount.nfs -o ro,nosuid,nodev,noexec,vers=4.2,retry=0 \
-          "${lan.unas.lan}:/data/media/$export" "$PWD/$dir"; then
+        mount=/data/media/$export
+        if [ "$dir" = audiobooks ]; then mount=/audiobooks; fi
+        if [ "$(findmnt -rn -M "$mount" -o SOURCE,FSTYPE)" = "unas.home:/data/media/$export nfs4" ] &&
+          timeout 10 stat -f "$mount" >/dev/null; then
           touch "$dir.ok"
         fi
       done
