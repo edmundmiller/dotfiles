@@ -108,19 +108,28 @@ for app in audiobookshelf jellyfin media sparkyfitness open-wearables latitude; 
     mv -T "nuc-cutover/$app-prepared" "nuc-cutover/$app-live"
     sync -f .
   fi
+  # A service can be auto-restarting while the guest and proxies come up.
+  # Start the group together, then require every unit to settle before probing.
   echo starting > "$progress"
-  systemctl start "${writers[@]}" "${extra[@]}"
-  for unit in "${writers[@]}" "${extra[@]}"; do systemctl is-active --quiet "$unit"; done
-  echo probing > "$progress"
+  systemctl start --no-block "${writers[@]}" "${extra[@]}"
+  deadline=$((SECONDS + 240))
+  for unit in "${writers[@]}" "${extra[@]}"; do
+    echo "start-${unit//[@.]/-}" > "$progress"
+    until systemctl is-active --quiet "$unit"; do
+      ((SECONDS < deadline)) || exit 1
+      sleep 2
+    done
+  done
   for probe in "${probes[@]}"; do
     vip=${probe%%/*}
-    curl -fsS --retry 15 --retry-all-errors --retry-delay 3 --max-time 5 -o /dev/null \
+    echo "probe-$vip" > "$progress"
+    curl -fsS --retry 45 --retry-max-time 180 --retry-all-errors --retry-delay 3 --max-time 5 -o /dev/null \
       "https://$vip.cinnamon-rooster.ts.net/${probe#*/}"
     systemctl is-active --quiet "tailscale-$vip"
   done
   if [[ $app == media ]]; then
-    echo guest > "$progress"
     for unit in tailscaled qbittorrent torrential torrential-rpc torrential-arr.timer qb-https qb-tailscale-serve; do
+      echo "guest-${unit//./-}" > "$progress"
       for _ in {1..40}; do
         if systemctl -M qb is-active --quiet "$unit"; then break; fi
         sleep 2
@@ -128,5 +137,9 @@ for app in audiobookshelf jellyfin media sparkyfitness open-wearables latitude; 
       systemctl -M qb is-active --quiet "$unit"
     done
   fi
+  for unit in "${writers[@]}" "${extra[@]}"; do
+    echo "check-${unit//[@.]/-}" > "$progress"
+    systemctl is-active --quiet "$unit"
+  done
   echo verified > "$progress"
 done
