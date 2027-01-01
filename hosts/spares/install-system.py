@@ -157,7 +157,7 @@ def install(verify, operation, run, command):
                     receipt['transferKey'] = public
                 receipt['preflight'] = {name: (CHECKS / name).is_file() for name in (
                     'storage', 'vaapi', 'audiobooks.ok', 'movies.ok', 'shows.ok', 'downloads.ok',
-                    'restricted', 'credentials', 'images', 'volumes')}
+                    'containers.ok', 'tailnet.ok', 'restricted', 'credentials', 'images', 'volumes')}
             pending.replace(last if operation != 'reboot' else STATE / 'reboot.json')
             if operation == 'system' and request.get('handoff') is True and receipt.get('preflight') and all(receipt['preflight'].values()):
                 # The signed boot is complete. Never retry the install to recover a data transfer.

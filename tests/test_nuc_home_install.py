@@ -163,7 +163,8 @@ class LabInstall(InstallFixture):
     def test_handoff_needs_signed_opt_in_and_complete_preflight(self):
         checks = self.root / 'checks'
         checks.mkdir()
-        for name in 'transfer.pub storage vaapi audiobooks.ok movies.ok shows.ok downloads.ok restricted credentials images volumes'.split():
+        for name in ('transfer.pub storage vaapi audiobooks.ok movies.ok shows.ok downloads.ok '
+                     'containers.ok tailnet.ok restricted credentials images volumes').split():
             (checks / name).touch()
         self.assertEqual(self.dispatch().returncode, 0)
         self.assertFalse((checks / 'jellyfin').exists())

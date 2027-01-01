@@ -98,7 +98,16 @@ in
         done
         test "$(findmnt -M /srv/workloads -no FSROOT)" = /@workloads
         test "$(findmnt -M /var/lib/containers -no FSROOT)" = /@workloads/containers
-        tailscale status --json | jq -e '.Self.Tags == ["tag:nuc-lab"]' >/dev/null
+        touch containers.ok
+        # tailscaled can accept local API calls before receiving its netmap.
+        for attempt in {1..30}; do
+          if timeout 5 tailscale status --json | jq -e '.BackendState == "Running" and .Self.Tags == ["tag:nuc-lab"]' >/dev/null; then
+            touch tailnet.ok
+            break
+          fi
+          sleep 2
+        done
+        test -f tailnet.ok
         if ssh -4 -a -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o ClearAllForwardings=yes \
             -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=${knownHosts} \
             -o StrictHostKeyChecking=yes -o ConnectTimeout=8 -o ServerAliveInterval=10 \
