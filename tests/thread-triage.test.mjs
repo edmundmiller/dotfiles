@@ -10,6 +10,72 @@ import {
   main,
 } from "../.agents/skills/triaging-amp-threads/scripts/triage.mjs";
 import { assess, review } from "../.agents/skills/triaging-amp-threads/scripts/review.mjs";
+import { classify } from "../.agents/skills/triaging-amp-threads/scripts/stuck.mjs";
+
+const stuck = {
+  thread: "T-00000000-0000-0000-0000-000000000001",
+  updatedAt: "2026-12-29T00:00:00Z",
+  inactiveBefore: "2026-12-30T00:00:00Z",
+  reversible: true,
+  ci: "passed",
+  pr: "open",
+  work: "none",
+  base: "behind",
+  history: "",
+};
+
+test("daily sweep gates shipping before CI and rebase without calling Jev", async () => {
+  const route = (facts) =>
+    classify({}, { ...stuck, ci: "failed", ...facts }, new Date("2027-01-01T02:00:00Z"));
+  for (const facts of [
+    { reversible: false },
+    { pr: "draft" },
+    { pr: "closed" },
+    { work: "unknown" },
+  ])
+    assert.equal((await route(facts)).action, "needs-edmund");
+  assert.equal((await route({ ci: "pending" })).action, "skip");
+  assert.equal((await route({ updatedAt: "2026-12-30T00:00:01Z" })).action, "skip");
+  const failed = await route({});
+  assert.equal(failed.send.message, "Fix the failing CI, then ship and confirm CI passes.");
+  assert.equal(failed.marker, `nudge:2026-12-31:${stuck.thread}:ci`);
+  for (const day of ["2026-12-30", "2026-12-31"])
+    assert.equal((await route({ history: `nudge:${day}:${stuck.thread}:ci` })).action, "skip");
+  for (const base of ["behind", "conflicts"])
+    assert.equal(
+      (await route({ ci: "passed", base, history: failed.marker })).send.message,
+      "Rebase onto the latest base, then ship."
+    );
+});
+
+test("daily sweep requires a clear fit and independent evidence before Ship", async () => {
+  const route = (choice, probability, noul, facts = {}) =>
+    classify(
+      {
+        decide: async () => ({
+          answers: {
+            progress: { choice, probabilities: { [choice]: probability } },
+            fits: { noul },
+          },
+        }),
+      },
+      { ...stuck, base: "current", dialogue: [{ role: "user", text: "Fix the parser" }], ...facts },
+      new Date("2027-01-01T14:00:00Z")
+    );
+  for (const work of ["edits", "unpushed", "unmerged"])
+    assert.deepEqual((await route("finished", 0.9, 0.9, { pr: "none", work })).send, {
+      thread: stuck.thread,
+      prompt: "ship",
+      message: "Ship this and confirm delivery.",
+    });
+  assert.deepEqual((await route("unfinished", 0.9, 0.9)).send, {
+    thread: stuck.thread,
+    message: "Finish the task and report the result.",
+  });
+  assert.equal((await route("finished", 0.9, 0.9, { pr: "merged" })).action, "needs-edmund");
+  assert.equal((await route("finished", 0.69, 0.9)).action, "needs-edmund");
+  assert.equal((await route("unfinished", 0.9, 0.69)).action, "needs-edmund");
+});
 
 test("done requires valid confidence for the ending and each intent", async () => {
   const messages = [

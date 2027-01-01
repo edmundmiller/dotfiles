@@ -5,6 +5,55 @@ export const description =
 
 export default function (amp) {
   amp.registerTool({
+    name: "classify_stuck_thread",
+    description: "Daily sweep only. Return a fixed nudge or a reason to withhold it. Never sends.",
+    inputSchema: {
+      type: "object",
+      required: [
+        "thread",
+        "updatedAt",
+        "inactiveBefore",
+        "reversible",
+        "ci",
+        "pr",
+        "work",
+        "base",
+        "history",
+      ],
+      properties: {
+        thread: { type: "string" },
+        updatedAt: { type: "string" },
+        inactiveBefore: { type: "string" },
+        reversible: { type: "boolean" },
+        ci: { type: "string", enum: ["failed", "pending", "passed", "none", "unknown"] },
+        pr: { type: "string", enum: ["open", "draft", "merged", "closed", "none", "unknown"] },
+        work: { type: "string", enum: ["edits", "unpushed", "unmerged", "none", "unknown"] },
+        base: { type: "string", enum: ["behind", "conflicts", "current", "unknown"] },
+        history: {
+          type: "string",
+          description: "Today's and yesterday's nudge markers from Thread Archive Results.",
+        },
+        dialogue: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["role", "text"],
+            properties: {
+              role: { type: "string", enum: ["user", "assistant", "relay"] },
+              text: { type: "string" },
+            },
+          },
+        },
+      },
+    },
+    async execute(input) {
+      const { classify } =
+        await import("../../.agents/skills/triaging-amp-threads/scripts/stuck.mjs");
+      return classify(amp.ai, input);
+    },
+  });
+
+  amp.registerTool({
     name: "triage_threads",
     description,
     inputSchema: {
