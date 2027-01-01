@@ -67,7 +67,7 @@ echo "$GITHUB_RUN_ID" > "$FIX/boot"
 ln -sfn "$(readlink "$FIX/profile")" "$FIX/current"
 rm "$FIX/probe"''')
         script(root / 'gh', '''
-if [[ $2 == */heads/main ]]; then echo "$DEPLOY_SHA"; else
+if [[ $2 == */heads/main ]]; then echo "${LIVE_MAIN:-$DEPLOY_SHA}"; else
   echo "{\\"workflow_runs\\":[{\\"head_sha\\":\\"$DEPLOY_SHA\\",\\"id\\":7,\\"run_attempt\\":1,\\"status\\":\\"completed\\",\\"conclusion\\":\\"success\\"}]}"
 fi''')
         script(root / 'verify', '''
@@ -107,8 +107,11 @@ def github(path):
     if path.startswith('actions/workflows/'):
         return dict(workflow_runs=[dict(path='.github/workflows/ci.yml', event='push', head_branch='main',
                     head_sha=sha, id=7, run_attempt=1, status='completed', conclusion=os.getenv('CI_STATE', 'success'))])
+    if path.startswith('compare/'):
+        assert path == 'compare/' + sha + '...' + os.environ['LIVE_MAIN'] + '?per_page=1'
+        return dict(status=os.getenv('ANCESTRY', 'ahead'), merge_base_commit=dict(sha=sha))
     assert path == 'git/ref/heads/main'
-    return dict(object=dict(sha=sha))
+    return dict(object=dict(sha=os.getenv('HOST_MAIN', os.getenv('LIVE_MAIN', sha))))
 install.__globals__.update(STATE=root, CURRENT=root/'current', PROFILE=root/'profile', github=github)
 if 'OPERATION' in os.environ:
     def health():
@@ -200,6 +203,20 @@ class HomeInstall(InstallFixture):
         return subprocess.run(['bash', 'scripts/ha-home.sh'], cwd=ROOT, capture_output=True, text=True,
                               env=dict(self.env, HA_OPERATION='ha-home-revert' if undo else 'ha-home-system',
                                        HA_ADMISSION=undo, GITHUB_RUN_ID=run) | env, timeout=30)
+
+    def test_only_the_signed_equivalent_descendant_can_replace_main(self):
+        tip = 'c' * 40
+        self.assertNotEqual(self.dispatch(LIVE_MAIN=tip).returncode, 0)
+        env = dict(HOME_EQUIVALENT_MAIN=tip, LIVE_MAIN=tip)
+        self.assertIn('Not a descendant', self.dispatch(**env, ANCESTRY='diverged').stderr)
+        self.assertIn('Main moved', self.dispatch(**env, HOST_MAIN='d' * 40).stderr)
+        self.assertIn('CI changed', self.dispatch(**env, CI_STATE='failure').stderr)
+        self.assertFalse((self.root / 'switched').exists())
+        result = self.dispatch(**env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        receipt = json.loads((self.root / 'summary').read_text())
+        self.assertEqual((receipt['sha'], receipt['revision'], receipt['equivalentMain']), (SHA, SHA, tip))
+        self.assertNotEqual(self.dispatch('124', '123', **env).returncode, 0)
 
     def test_provider_repair_requires_signed_opt_in_and_runs_once(self):
         repair = self.root / 'repair.py'

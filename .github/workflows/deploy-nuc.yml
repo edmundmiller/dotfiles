@@ -444,6 +444,28 @@ jobs:
             echo '::error::Built system does not report the approved revision'
             exit 1
           fi
+      - name: Compare Home against main before loading the signer
+        if: inputs.operation == 'ha-home-system'
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          git fetch --quiet --no-tags origin refs/heads/main
+          tip=$(git rev-parse FETCH_HEAD)
+          if [[ $tip == "$DEPLOY_SHA" ]]; then exit 0; fi
+          git merge-base --is-ancestor "$DEPLOY_SHA" "$tip"
+          # Normal module priority is 100. Preserve Home's stronger D-Bus pin (50).
+          # Evaluate only, without private credentials, builds or a new checkout.
+          built=$(nix-store -q --deriver "$(readlink -e "$RUNNER_TEMP/home-system")")
+          [[ $built == /nix/store/*.drv ]]
+          candidate=$(nix eval --offline --no-allow-import-from-derivation --no-write-lock-file --raw \
+            "git+file://$PWD?rev=$tip#nixosConfigurations.nuc-home" \
+            --apply "system: (system.extendModules { modules = [ ({ lib, ... }: { system.configurationRevision = lib.mkOverride 75 \"$DEPLOY_SHA\"; }) ]; }).config.system.build.toplevel.drvPath" \
+            2>"$RUNNER_TEMP/home-comparison.log")
+          if [[ $candidate != "$built" ]]; then
+            echo '::error::Main changed the Home build; dispatch the new revision instead'
+            exit 1
+          fi
+          echo "HOME_EQUIVALENT_MAIN=$tip" >> "$GITHUB_ENV"
       - name: Join tailnet with short-lived GitHub identity
         if: env.ROLLOUT == 'true' || steps.revision.outputs.operation != ''
         uses: tailscale/github-action@d1b6cd204f8dceda5b3eaad7f1f767be390056cd # v4

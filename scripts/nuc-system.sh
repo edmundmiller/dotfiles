@@ -2,6 +2,10 @@
 # Sourced with pinned SSH argv and a job-local signing key.
 set -euo pipefail
 host=$1 operation=$2 undo=$3
+tip=$DEPLOY_SHA
+if [[ $host == nuc-home && $operation == system ]]; then
+  tip=${HOME_EQUIVALENT_MAIN:-$DEPLOY_SHA}
+fi
 repair=false
 if [[ $host == nuc-home && $operation == system && $undo == repair-audiobookshelf ]]; then
   repair=true
@@ -9,7 +13,7 @@ if [[ $host == nuc-home && $operation == system && $undo == repair-audiobookshel
 fi
 cd "$RUNNER_TEMP"
 admission() {
-  test "$(gh api repos/edmundmiller/dotfiles/git/ref/heads/main --jq .object.sha)" = "$DEPLOY_SHA"
+  test "$(gh api repos/edmundmiller/dotfiles/git/ref/heads/main --jq .object.sha)" = "$tip"
   ci=$(gh api "repos/edmundmiller/dotfiles/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$DEPLOY_SHA&per_page=1" |
     jq -ec --arg sha "$DEPLOY_SHA" '.workflow_runs[0] | select(.head_sha == $sha and .status == "completed" and .conclusion == "success") | [.id,.run_attempt]')
 }
@@ -61,8 +65,9 @@ jq -cn --arg sha "$DEPLOY_SHA" --arg run "$GITHUB_RUN_ID" --arg undo "$undo" \
   --arg operation "$operation" --arg base "$base" --arg target "$target" \
   --arg revision "$revision" --argjson ci "$ci" --argjson size "$(stat -c %s delta.zst)" \
   --arg digest "$(sha256sum delta.zst | cut -d' ' -f1)" \
-  --argjson repair "$repair" \
+  --argjson repair "$repair" --arg tip "$tip" \
   '{$sha,$run,$undo,$operation,$base,$target,$revision,$ci,$size,$digest,issued:(now|floor)} +
+   (if $tip != $sha then {equivalentMain:$tip} else {} end) +
    (if $repair then {repairAudiobookshelf:true} else {} end)' > manifest
 sign manifest > install.request
 rm -f signer

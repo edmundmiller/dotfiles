@@ -33,7 +33,7 @@ def github(path):
                              'https://api.github.com/repos/edmundmiller/dotfiles/' + path))
 
 
-def admit(m):
+def admit(m, *, home=False):
     sha = m['sha']
     require(re.fullmatch('[0-9a-f]{40}', sha) and 0 <= time.time() - m['issued'] <= 1200, 'Invalid or expired authorization')
     run = github('actions/runs/' + m['run'])
@@ -45,7 +45,15 @@ def admit(m):
     require(ci['path'] == '.github/workflows/ci.yml' and ci['event'] == 'push' and ci['head_branch'] == 'main'
             and ci['head_sha'] == sha and ci['status'] == 'completed' and ci['conclusion'] == 'success'
             and [ci['id'], ci['run_attempt']] == m['ci'], 'CI changed or not green')
-    require(github('git/ref/heads/main')['object']['sha'] == sha, 'Main moved')
+    # The protected builder signs the exact tip it evaluated against the built
+    # Home derivation. Never extend that proof to a later tip, Lab or rollback.
+    tip = m.get('equivalentMain', sha)
+    if tip != sha:
+        require(home and m['operation'] == 'system' and re.fullmatch('[0-9a-f]{40}', tip), 'Invalid Home comparison')
+        comparison = github(f'compare/{sha}...{tip}?per_page=1')
+        require(comparison['status'] == 'ahead' and comparison['merge_base_commit']['sha'] == sha,
+                'Not a descendant of the built revision')
+    require(github('git/ref/heads/main')['object']['sha'] == tip, 'Main moved')
 
 
 def snapshot(verify):
@@ -84,7 +92,7 @@ def receive(stream, work, operation, run, old, namespace):
     m = signed(stream, work, namespace)
     require(m['run'] == run and m['operation'] == operation and m['base'] == str(old), 'Wrong run, direction or base')
     require(not (STATE / run).exists(), 'Run already claimed')
-    admit(m)
+    admit(m, home=namespace == 'nuc-home-v1')
     if operation == 'reboot':
         require(m['target'] == str(old) and m['size'] == 0 and m['revision'] == m['sha'], 'Not the running revision')
     elif operation == 'revert':
@@ -179,7 +187,7 @@ def install(verify, operation, run, command):
         require(m['run'] == run and m['operation'] == operation and m.get('repairAudiobookshelf') is True
                 and m['target'] == str(old) == str(PROFILE.resolve()) and previous == m['sha'],
                 'Not the signed provider repair')
-        admit(m)
+        admit(m, home=True)
         (STATE / (run + '.audiobookshelf')).touch(exist_ok=False)
         subprocess.run([sys.executable, '-I', os.environ['AUDIOBOOK_REPAIR']],
                        stdin=subprocess.DEVNULL, check=True, timeout=180)
@@ -204,7 +212,7 @@ def install(verify, operation, run, command):
     require(output(target / 'sw/bin/nixos-version', '--configuration-revision') == m['revision'], 'Wrong system revision')
     if not lab:
         guard(old, target)
-    admit(m)
+    admit(m, home=not lab)
     require((lab_health() if lab else snapshot(verify)) == before and CURRENT.resolve() == PROFILE.resolve() == old, 'Host changed')
     m.update(before, previousRevision=previous)
     # Leave the claim and pending marker on any interruption, including loss of SSH.

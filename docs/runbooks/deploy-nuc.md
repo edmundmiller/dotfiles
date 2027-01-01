@@ -403,8 +403,13 @@ below with its owner, excluding bedtime. Do not queue behind another deploy.
 From the orb use `gh workflow run deploy-nuc.yml --ref main -f operation=ha-home-system -f expected_sha="$sha"`.
 The owner-only first attempt builds before tailnet enrollment. Only the
 compressed delta against the running closure travels over pinned SSH (8 GiB
-limit, 20 minutes). The host checks the signature, live run, exact main and
-latest green CI attempt, then repeats admission after dry activation. It
+limit, 20 minutes). The host checks the signature, live run, main and latest
+green CI attempt for the built SHA, then repeats admission after dry activation.
+If main advanced during a Home system build, the runner evaluates its descendant
+with only the revision label set to the built SHA. An identical Nix derivation
+lets the runner sign that exact tip as `equivalentMain` alongside the original
+build revision. Home verifies ancestry and rejects any further advance. Lab
+and rollback still require exact main. The Home installer
 refuses HA interruption, including reload. Preserve the run URL and summary
 with the previous and active paths, revisions, CI attempt, HA digest and
 invocation. Require the fresh SSH readback. Close the window and verify the
