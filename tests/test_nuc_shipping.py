@@ -617,7 +617,10 @@ class NucShippingTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/deploy-nuc.yml").read_text()
         downstream = workflow.split(f"- name: {step}\n", 1)[1]
         self.assertNotRegex(downstream, r"if: .*inputs.operation == 'deploy'")
-        self.assertEqual(downstream.count("if: env.ROLLOUT == 'true' || steps.revision.outputs.operation != ''"), 3)
+        admitted = "env.ROLLOUT == 'true' || steps.revision.outputs.operation != ''"
+        self.assertEqual(downstream.count(f"if: {admitted}"), 2)
+        self.assertIn(f"if: inputs.operation != 'open-wearables-review' && ({admitted})", downstream)
+        self.assertIn("if: steps.revision.outputs.operation == 'open-wearables-review'", downstream)
         self.env["OPERATION"] = "ha-diagnostics"
         self.assertNotEqual(self.workflow_shell(step).returncode, 0)
         self.env["OPERATION"] = "ha-reload"

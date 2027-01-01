@@ -27,6 +27,22 @@ let
       *) exit 64 ;;
     esac
   '';
+  recovery = pkgs.writeShellScript "open-wearables-review" ''
+    case "''${SSH_ORIGINAL_COMMAND:-}" in
+      summary) set -- ;;
+      diagnostics) set -- --diagnose ;;
+      *) exit 64 ;;
+    esac
+    exec /run/wrappers/bin/sudo -n ${pkgs.coreutils}/bin/env -i HOME=/root \
+      PATH=${
+        lib.makeBinPath [
+          config.virtualisation.podman.package
+          pkgs.gitMinimal
+          pkgs.systemd
+        ]
+      }:/run/current-system/sw/bin \
+      ${pkgs.python3}/bin/python3 -I ${../../scripts/open-wearables-review.py} "$@" </dev/null
+  '';
   keys = pkgs.writeShellScript "nuc-lab-actions-key" ''
     export PATH=${
       lib.makeBinPath [
@@ -36,6 +52,7 @@ let
       ]
     }
     command=${command}
+    recovery=${recovery}
     ${builtins.readFile ./actions-key.sh}
   '';
 in

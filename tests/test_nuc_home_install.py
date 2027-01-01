@@ -139,10 +139,16 @@ class LabInstall(InstallFixture):
             return subprocess.check_output(
                 ['bash', ROOT / 'hosts/nuc-lab/actions-key.sh', 'emiller', 'ssh-ed25519', key,
                  f'{dest} 22 100.76.1.2 3456'], text=True,
-                env=dict(self.env, command='/fixture', LOCAL=json.dumps({'Self': node}), PEER=json.dumps({'Node': peer})),
+                env=dict(self.env, command='/fixture', recovery='/review', LOCAL=json.dumps({'Self': node}), PEER=json.dumps({'Node': peer})),
             ).strip()
 
         self.assertEqual(authorize(), f'from="100.76.1.2",restrict,command="/fixture system 321" ssh-ed25519 {key}')
+        review = 'open-wearables-review-321'
+        self.assertEqual(authorize(review, 'github-wearables'),
+                         f'from="100.76.1.2",restrict,command="/review" ssh-ed25519 {key}')
+        self.assertEqual(authorize(review), '')
+        self.assertEqual(authorize(tag='github-wearables'), '')
+        self.assertEqual(authorize(review, 'github-wearables', local='nuc-home'), '')
         self.assertEqual(authorize(name='ha-home-system-321'), '')
         self.assertEqual(authorize(tag='server'), '')
         self.assertEqual(authorize(dest='192.168.1.63'), '')

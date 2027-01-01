@@ -472,7 +472,7 @@ jobs:
           fi
           echo "HOME_EQUIVALENT_MAIN=$tip" >> "$GITHUB_ENV"
       - name: Join tailnet with short-lived GitHub identity
-        if: env.ROLLOUT == 'true' || steps.revision.outputs.operation != ''
+        if: inputs.operation != 'open-wearables-review' && (env.ROLLOUT == 'true' || steps.revision.outputs.operation != '')
         uses: tailscale/github-action@d1b6cd204f8dceda5b3eaad7f1f767be390056cd # v4
         with:
           oauth-client-id: ${{ vars.TS_CLIENT_ID }}
@@ -591,18 +591,22 @@ jobs:
           path: ${{ runner.temp }}/ha-adoption-capture.json
           if-no-files-found: error
           retention-days: 7
+      - name: Join tailnet with the recovery-only identity
+        if: steps.revision.outputs.operation == 'open-wearables-review'
+        uses: tailscale/github-action@d1b6cd204f8dceda5b3eaad7f1f767be390056cd # v4
+        with:
+          oauth-client-id: ${{ vars.WEARABLES_TS_CLIENT_ID }}
+          audience: ${{ vars.WEARABLES_TS_AUDIENCE }}
+          tags: tag:github-wearables
+          hostname: open-wearables-review-${{ github.run_id }}
       - name: Read Open Wearables recovery without changing the host
         if: inputs.operation == 'open-wearables-review'
+        timeout-minutes: 3
         env:
+          OPERATION: open-wearables-review
           RECOVERY_RECIPIENT: ${{ inputs.recovery_recipient }}
-          RECOVERY_MODE: ${{ inputs.recovery_diagnostics && '--diagnose' || '' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -n "$RECOVERY_RECIPIENT"
-          # Encrypt before writing anything to disk. Neither readings nor trends enter public logs/artifacts.
-          tailscale ssh emiller@nuc.cinnamon-rooster.ts.net "sudo -n uv run --offline --no-project python - $RECOVERY_MODE" < scripts/open-wearables-review.py |
-            node scripts/open-wearables-envelope.mjs > "$RUNNER_TEMP/recovery.json"
+          RECOVERY_MODE: ${{ inputs.recovery_diagnostics && 'diagnostics' || 'summary' }}
+        run: bash scripts/nuc-lab.sh
       - uses: actions/upload-artifact@v4
         if: inputs.operation == 'open-wearables-review'
         with:

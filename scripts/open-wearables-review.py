@@ -4,6 +4,7 @@ import socket
 import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from statistics import median
 
 SQL = """
@@ -179,7 +180,8 @@ def diagnostics(evidence):
 
 
 if __name__ == "__main__":
-    assert socket.gethostname() == "nuc"
+    if socket.gethostname() != "nuc-lab" or not Path("/var/lib/nuc-cutover/open-wearables-live").is_file():
+        raise SystemExit("Open Wearables is not live on Lab")
     if sys.argv[1:] not in ([], ["--diagnose"]):
         raise SystemExit("Only --diagnose is supported")
     result = subprocess.run([
