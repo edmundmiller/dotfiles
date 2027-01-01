@@ -16,6 +16,7 @@ CURRENT = Path('/run/current-system')
 PROFILE = Path('/nix/var/nix/profiles/system')
 HA = 'home-assistant.service'
 PROBE = Path('/.lab-reset-probe')
+CHECKS = Path('/run/lab-preflight')
 
 
 def require(ok, reason):
@@ -150,15 +151,22 @@ def install(verify, operation, run, command):
             require(after['boot'] != m['boot'] and after['root'] != m['root'] and after['identity'] == m['identity'], 'Root or identity check failed')
             admit(m)
             receipt = dict(run=run, target=m['target'], revision=m['revision'], boot=after['boot'], root=after['root'])
-            checks = Path('/run/lab-preflight')
-            if (checks / 'transfer.pub').is_file():
-                public = (checks / 'transfer.pub').read_text().strip()
+            if (CHECKS / 'transfer.pub').is_file():
+                public = (CHECKS / 'transfer.pub').read_text().strip()
                 if re.fullmatch(r'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43} lab-transfer', public):
                     receipt['transferKey'] = public
-                receipt['preflight'] = {name: (checks / name).is_file() for name in (
+                receipt['preflight'] = {name: (CHECKS / name).is_file() for name in (
                     'storage', 'vaapi', 'audiobooks.ok', 'movies.ok', 'shows.ok', 'downloads.ok',
-                    'restricted', 'credentials', 'images')}
+                    'restricted', 'credentials', 'images', 'volumes')}
             pending.replace(last if operation != 'reboot' else STATE / 'reboot.json')
+            if operation == 'system' and request.get('handoff') is True and receipt.get('preflight') and all(receipt['preflight'].values()):
+                # The signed boot is complete. Never retry the install to recover a data transfer.
+                subprocess.run(['systemctl', 'start', 'lab-move.service'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+                receipt['handoff'] = {}
+                for app in ('audiobookshelf', 'jellyfin', 'media', 'sparkyfitness', 'open-wearables', 'latitude'):
+                    progress = CHECKS / app
+                    stage = progress.read_text().strip() if progress.is_file() else 'waiting'
+                    receipt['handoff'][app] = stage if re.fullmatch(r'[a-z-]{1,32}', stage) else 'unknown'
             print(json.dumps(receipt))
             return
         admit(request)

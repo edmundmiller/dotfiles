@@ -62,7 +62,7 @@ on:
         description: HA first-adoption operations only; exact green Family Ops main source SHA
         type: string
       family_ops_admission:
-        description: HA operator CI receipt (base64); for ha-home-revert or lab-revert, the verified host install run ID
+        description: HA operator CI receipt (base64); verified install run ID for revert; move-lab for explicit lab-system handoff
         type: string
       recovery_recipient:
         description: Open Wearables only; ephemeral RSA public key (SPKI DER base64). No private keys or readings.
@@ -401,7 +401,8 @@ jobs:
             [[ $UNDO_RUN =~ ^[1-9][0-9]*$ ]]
             exit 0
           fi
-          [[ -z $UNDO_RUN && $(git rev-parse HEAD) == "$DEPLOY_SHA" && -z $(git status --porcelain) ]]
+          [[ -z $UNDO_RUN || ($OPERATION == lab-system && $UNDO_RUN == move-lab) ]]
+          [[ $(git rev-parse HEAD) == "$DEPLOY_SHA" && -z $(git status --porcelain) ]]
           case $OPERATION in
             lab-reboot) exit 0 ;;
             lab-system) host=lab ;;
@@ -428,6 +429,15 @@ jobs:
               if grep -qiF "$reason" "$log"; then echo "::error::Nix: $reason"; fi
             done
             sed -nE 's|^error: .*/nix/store/([a-z0-9]{32})-[^/]*\.drv.*$|Failed derivation hash: \1|p' "$log" | sort -u
+            # A cache warning can precede an unrelated builder failure. Only
+            # classify errors from the public Django build, never private logs.
+            while read -r drv; do
+              nix log "$drv" > "$RUNNER_TEMP/django.log" 2>&1 || continue
+              for reason in 'FAILED (' 'AssertionError' 'PermissionError' 'TimeoutError' 'field_defaults.tests' 'HTTP error 401'; do
+                if grep -qF "$reason" "$RUNNER_TEMP/django.log"; then echo "::error::Django: $reason"; fi
+              done
+              sed -nE 's/^(FAIL|ERROR): (test_[a-zA-Z0-9_]+) .*/Django test: \2/p' "$RUNNER_TEMP/django.log" | sort -u
+            done < <(sed -nE 's|^error: .*([/]nix/store/[a-z0-9]{32}-python[0-9.]+-django-[0-9.]+\.drv).*$|\1|p' "$log" | sort -u)
             exit 1
           fi
           if [[ $("$RUNNER_TEMP/$host-system/sw/bin/nixos-version" --configuration-revision) != "$DEPLOY_SHA" ]]; then
@@ -448,7 +458,8 @@ jobs:
         timeout-minutes: 30
         env:
           OPERATION: ${{ inputs.operation }}
-          UNDO_RUN: ${{ inputs.family_ops_admission }}
+          UNDO_RUN: ${{ inputs.operation == 'lab-revert' && inputs.family_ops_admission || '' }}
+          LAB_HANDOFF: ${{ inputs.operation == 'lab-system' && inputs.family_ops_admission == 'move-lab' }}
           LAB_SIGNER: ${{ secrets.NUC_LAB_SIGNER }}
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/nuc-lab.sh

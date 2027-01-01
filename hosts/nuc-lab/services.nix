@@ -85,6 +85,7 @@ in
             "bind"
             "nofail"
             "x-systemd.requires=/srv/workloads"
+            "x-systemd.requires=lab-directories.service"
             "x-systemd.before=local-fs.target"
           ];
         }
@@ -104,10 +105,20 @@ in
         "x-systemd.mount-timeout=30s"
       ];
     });
+  age.identityPaths = [ "/persist/ssh_host_ed25519_key" ];
   age.secrets =
-    lib.genAttrs [ "audiobooks-r2-env" "nuc-r2-env" "qb-tailscale-auth" "qb-webui" ]
+    lib.genAttrs
+      [
+        "apple-health-sync-ping-url"
+        "audiobooks-r2-env"
+        "latitude-env"
+        "nuc-r2-env"
+        "qb-tailscale-auth"
+        "qb-webui"
+        "sparkyfitness-env"
+      ]
       (name: {
-        file = ../nuc-home/secrets + "/${name}.age";
+        file = lib.mkForce "/persist/lab-transfer/credentials/${name}.age";
       });
   users.users.emiller.extraGroups = [ "audiobookshelf" ];
   services.audiobookshelf = {
@@ -125,7 +136,22 @@ in
   systemd.timers.restic-backups-audiobookshelf-state = booksGuard;
   systemd.services = lib.mkMerge [
     {
-      tailscaled.unitConfig.ConditionPathIsMountPoint = "/var/lib/tailscale";
+      lab-directories = {
+        unitConfig = {
+          DefaultDependencies = false;
+          RequiresMountsFor = [ "/srv/workloads" ];
+        };
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+        };
+        script = ''
+          test "$(${pkgs.util-linux}/bin/findmnt -M /srv/workloads -no FSROOT)" = /@workloads
+          cd /srv/workloads
+          umask 077
+          ${pkgs.coreutils}/bin/mkdir -p ${lib.escapeShellArgs state}
+        '';
+      };
       apple-health-sync-check.wants = [ "network-online.target" ];
       audiobookshelf = booksGuard;
       restic-backups-audiobooks = booksGuard;

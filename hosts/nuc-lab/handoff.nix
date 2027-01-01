@@ -1,4 +1,4 @@
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 let
   lan = builtins.fromJSON (builtins.readFile ../home-network.json);
   home = lan.nuc-home.lan;
@@ -10,10 +10,6 @@ in
 {
   # Probe the exports in a private mount namespace before moving any writer.
   boot.supportedFilesystems = [ "nfs" ];
-  hardware.graphics = {
-    enable = true;
-    extraPackages = [ pkgs.intel-media-driver ];
-  };
   systemd.services.lab-preflight = {
     wantedBy = [ "multi-user.target" ];
     wants = [ "network-online.target" ];
@@ -72,14 +68,22 @@ in
   # completed stages in the boot receipt; keep partial files out of live paths.
   systemd.services.lab-stage = {
     wantedBy = [ "multi-user.target" ];
-    after = [ "lab-preflight.service" ];
+    after = [
+      "lab-preflight.service"
+      "tailscaled.service"
+    ];
     requires = [ "lab-preflight.service" ];
-    unitConfig.RequiresMountsFor = [ "/srv/workloads" ];
+    unitConfig.RequiresMountsFor = [
+      "/srv/workloads"
+      "/var/lib/containers"
+      "/var/lib/nuc-cutover"
+    ];
     path = with pkgs; [
-      age
+      config.virtualisation.podman.package
       coreutils
+      jq
       openssh
-      gnutar
+      tailscale
       util-linux
     ];
     serviceConfig = {
@@ -93,37 +97,58 @@ in
           test -f "$check"
         done
         test "$(findmnt -M /srv/workloads -no FSROOT)" = /@workloads
-        pull() {
-          ssh -4 -a -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o ClearAllForwardings=yes \
+        test "$(findmnt -M /var/lib/containers -no FSROOT)" = /@workloads/containers
+        tailscale status --json | jq -e '.Self.Tags == ["tag:nuc-lab"]' >/dev/null
+        if ssh -4 -a -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o ClearAllForwardings=yes \
             -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=${knownHosts} \
             -o StrictHostKeyChecking=yes -o ConnectTimeout=8 -o ServerAliveInterval=10 \
-            -i /persist/lab-transfer/id_ed25519 emiller@${home} "$1" </dev/null
-        }
-        if pull sh; then exit 1; else test "$?" = 64; fi
+            -i /persist/lab-transfer/id_ed25519 emiller@${home} sh </dev/null; then exit 1; else test "$?" = 64; fi
         touch restricted
-        dir=/persist/lab-transfer/credentials
-        if [ ! -d "$dir" ]; then
-          batch=$(mktemp -d /persist/lab-transfer/incoming.XXXXXXXX)
-          pull credentials | tar -C "$batch" -xf - --no-same-owner
-          for name in apple-health-sync-ping-url audiobooks-r2-env latitude-env nuc-r2-env qb-tailscale-auth qb-webui sparkyfitness-env; do
-            test -f "$batch/$name.age" && test ! -L "$batch/$name.age" || exit 1
-            age -d -i /persist/ssh_host_ed25519_key "$batch/$name.age" >/dev/null
-          done
-          mv -T "$batch" "$dir"
-        fi
+        for name in apple-health-sync-ping-url audiobooks-r2-env latitude-env nuc-r2-env qb-tailscale-auth qb-webui sparkyfitness-env; do
+          test -s "/run/agenix/$name"
+        done
         touch credentials
         cache=/srv/workloads/.lab-images
-        install -d -m700 "$cache"
+        export TMPDIR="$cache"
         for id in ${pkgs.lib.escapeShellArgs ids}; do
-          if [ ! -f "$cache/$id.tar" ]; then
-            test "$(df -B1 --output=avail "$cache" | tail -1)" -gt 118111600640
-            pull "$id" > "$cache/$id.partial"
-            tar -tf "$cache/$id.partial" manifest.json >/dev/null
-            mv "$cache/$id.partial" "$cache/$id.tar"
+          image="localhost/nuc-cutover:$id"
+          if ! podman image exists "$image"; then
+            podman load -q -i "$cache/$id.tar" >/dev/null
           fi
+          actual=$(podman image inspect --format '{{.Id}}' "$image")
+          test "''${actual#sha256:}" = "$id"
         done
         touch images
+        for volume in latitude_{postgres,redis,redis_bullmq,clickhouse,seaweedfs}_data; do
+          podman volume create --ignore "$volume" >/dev/null
+          test "$(podman volume inspect --format '{{.Mountpoint}}' "$volume")" = "/var/lib/containers/storage/volumes/$volume/_data"
+        done
+        touch volumes
       ''}";
+    };
+  };
+  # No boot dependency: only the signed, explicit handoff starts this unit.
+  # Report per-app progress even on failure so another install can resume it.
+  systemd.services.lab-move = {
+    environment = {
+      KNOWN_HOSTS = knownHosts;
+      HOME_IP = home;
+    };
+    path = with pkgs; [
+      coreutils
+      curl
+      findutils
+      gnutar
+      openssh
+      rsync
+      systemd
+      util-linux
+    ];
+    serviceConfig = {
+      Type = "oneshot";
+      UMask = "0077";
+      TimeoutStartSec = 1080;
+      ExecStart = "-${pkgs.writeShellScript "lab-move" (builtins.readFile ./move.sh)}";
     };
   };
 }

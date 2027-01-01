@@ -432,6 +432,8 @@
           // {
             nuc-lab = nixpkgs.lib.nixosSystem {
               system = linuxSystem;
+              specialArgs.productionConfig = self.nixosConfigurations.nuc.config;
+              specialArgs.productionPackages = self.nixosConfigurations.nuc.pkgs;
               modules = [
                 inputs.disko.nixosModules.disko
                 inputs.agenix.nixosModules.age

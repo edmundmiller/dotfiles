@@ -17,9 +17,11 @@ sign() {
 }
 if [[ $host == nuc-lab ]]; then
   admission
+  if [[ ${LAB_HANDOFF:-false} == true ]]; then test "$operation" = system; fi
   for command in system-base system-verify; do
     jq -cn --arg sha "$DEPLOY_SHA" --arg run "$GITHUB_RUN_ID" --arg command "$command" \
-      --arg operation "$operation" --argjson ci "$ci" '{$sha,$run,$command,$operation,$ci,issued:(now|floor)}' > "$command.json"
+      --arg operation "$operation" --argjson ci "$ci" --argjson handoff "${LAB_HANDOFF:-false}" \
+      '{$sha,$run,$command,$operation,$ci,$handoff,issued:(now|floor)}' > "$command.json"
     sign "$command.json" > "$command.request"
   done
 else
@@ -67,6 +69,9 @@ if [[ $host == nuc-lab ]]; then
       jq -e --slurpfile prev receipt --arg rev "$revision" '.run == $prev[0].run and .target == $prev[0].target and
         .revision == $rev and .boot != $prev[0].boot and .root != null' readback >/dev/null
       jq -c . readback | tee -a "$GITHUB_STEP_SUMMARY"
+      if [[ ${LAB_HANDOFF:-false} == true ]]; then
+        jq -e '.handoff | length == 6 and all(.[]; . == "verified")' readback >/dev/null
+      fi
       exit 0
     fi
   done

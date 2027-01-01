@@ -74,7 +74,12 @@ fi''')
 echo "Running and boot profile: $(readlink -f "$FIX/current") revision=$("$FIX/current/sw/bin/nixos-version")"
 printf 'Verified nuc-home home-assistant/household nuc-configuration release=%064d\\n' 1''')
         script(root / 'systemctl', '''
-if [[ $1 == show && $4 == InvocationID ]]; then
+if [[ $* == 'start lab-move.service' ]]; then
+  test -f "$FIX/last.json" && test ! -e "$FIX/pending.json" || exit 1
+  for name in audiobookshelf jellyfin media sparkyfitness open-wearables latitude; do
+    echo verified > "$FIX/checks/$name"
+  done
+elif [[ $1 == show && $4 == InvocationID ]]; then
   if [[ -f $FIX/switched && -n ${RESTART:-} ]]; then printf '%032d' 2; else printf '%032d' 1; fi
 elif [[ $1 == show ]]; then echo no; else [[ $1 == is-active ]]; fi''')
         script(root / 'nix-env', '[[ $2 == "$FIX/profile" && $3 == --set ]]; ln -sfn "$4" "$2"')
@@ -109,7 +114,7 @@ if 'OPERATION' in os.environ:
     def health():
         boot = (root/'boot').read_text().strip() if (root/'boot').exists() else '0'
         return dict(boot=boot, root='0' if os.getenv('STALE') else boot, identity='fixture')
-    install.__globals__.update(PROBE=root/'probe', lab_health=health)
+    install.__globals__.update(PROBE=root/'probe', CHECKS=root/'checks', lab_health=health)
     install('nuc-lab', os.environ['OPERATION'][4:], os.environ['GITHUB_RUN_ID'], sys.argv[1])
 else:
     install('verify', os.environ['HA_OPERATION'][8:], os.environ['GITHUB_RUN_ID'], sys.argv[1])
@@ -154,6 +159,23 @@ class LabInstall(InstallFixture):
             self.assertFalse((self.root / 'switched').exists())
             receipt = json.loads(result.stdout)
             self.assertEqual((receipt['target'], receipt['boot']), (target, run))
+
+    def test_handoff_needs_signed_opt_in_and_complete_preflight(self):
+        checks = self.root / 'checks'
+        checks.mkdir()
+        for name in 'transfer.pub storage vaapi audiobooks.ok movies.ok shows.ok downloads.ok restricted credentials images volumes'.split():
+            (checks / name).touch()
+        self.assertEqual(self.dispatch().returncode, 0)
+        self.assertFalse((checks / 'jellyfin').exists())
+        self.assertEqual(self.dispatch('124', 'revert', '123').returncode, 0)
+        (checks / 'volumes').unlink()
+        self.assertNotEqual(self.dispatch('125', LAB_HANDOFF='true').returncode, 0)
+        self.assertFalse((checks / 'jellyfin').exists())
+        self.assertEqual(self.dispatch('126', 'revert', '125').returncode, 0)
+        (checks / 'volumes').touch()
+        result = self.dispatch('127', LAB_HANDOFF='true')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['handoff']['jellyfin'], 'verified')
 
     def test_reject_before_boot(self):
         self.assertNotEqual(self.dispatch(PIN='wrong').returncode, 0)
