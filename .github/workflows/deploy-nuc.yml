@@ -1713,6 +1713,8 @@ jobs:
               --url http://127.0.0.1:8123 --token-file "$token_file" \
               --expected-warning backup/automatic_backup_failed@2026-04-17T04:28:36.370422+00:00 \
               --expected-offline brother \
+              --expected-offline roomba/01KHVC3VDQYM01FCTSQH936Z1D \
+              --expected-offline xiaomi_miio/01KK0K973E1P66MBBV5D31594Z \
               --expected-version 2026.12.2 --entity climate.main_floor --entity climate.master_suite \
               --entity script.goodnight --entity script.good_morning --entity script.get_ready_for_bed --failure-details '"$PURA_TARGET_ARGS"' --json
           ' < modules/services/hass/hass-health.py > "$RUNNER_TEMP/ha-health.json" || result=$?

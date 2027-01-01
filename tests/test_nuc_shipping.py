@@ -1002,7 +1002,11 @@ gh() {
                     re.findall(r"--expected-warning\s+(\S+)", command),
                     ["backup/automatic_backup_failed@2026-04-17T04:28:36.370422+00:00"],
                 )
-                self.assertEqual(re.findall(r"--expected-offline\s+(\S+)", command), ["brother"])
+                household = (ROOT / "hosts/nuc-home/household.nix").read_text()
+                self.assertEqual(
+                    re.findall(r"--expected-offline\s+(\S+)", command),
+                    ["brother", *re.findall(r'"((?:roomba|xiaomi_miio)/[A-Z0-9]+)"', household)],
+                )
                 self.assertEqual("--pura-area living_room" in command, bool(pura_args))
 
     def test_read_only_diagnostics_follow_materialized_token_rename(self):
