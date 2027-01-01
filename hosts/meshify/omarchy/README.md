@@ -827,6 +827,15 @@ the stream open and [unlock from your phone](#iphone-remote-unlock).
 Steam switches to the running game without a second launch. Remote Play
 prevents idle locking during play but cannot clear an existing lock.
 
+If video freezes mid-session with Meshify unlocked, check Steam's
+`logs/streaming_log.txt` on Meshify. A switch from `GameOverlay_MovieStream`
+to `Desktop_MovieStream` followed by repeated `Received a frame with present
+time of 0` can leave the Deck on a spinner even with Fortnite focused.
+Try **Stop Streaming** → **Connect** first. If capture stays on the desktop,
+confirm the match is over before choosing **Stop Game** → **Stream**.
+Restarting Fortnite restored `Game Vulkan NV12 + NVENC H264` when rebooting
+the Deck alone did not. Verify the lobby on the Deck before changing focus rules.
+
 To install or upgrade the shortcut, exit Steam and Epic, run
 `hosts/meshify/omarchy/fortnite-shortcut` from the checkout, then start Steam.
 The installer keeps the original shortcut ID and refuses custom launch options.
