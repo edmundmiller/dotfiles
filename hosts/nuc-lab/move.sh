@@ -17,13 +17,21 @@ receive() {
   local stage old path unit key value pid trailer
   echo receiving > "$progress"
   stage=$(mktemp -d ".incoming-$app.XXXXXXXX")
-  coproc SOURCE { exec "${remote[@]}" "move:$app"; }
+  coproc SOURCE { exec "${remote[@]}" "move:$app" 2> "$progress.stderr"; }
   pid=$SOURCE_PID
   # Read exactly the padded tar records. EOF, a bad trailer or a failed restore
   # closes the SSH input without a commit, so Home can restart safely.
-  tar -C "$stage" --read-full-records --numeric-owner --acls --xattrs -xpf - <&"${SOURCE[0]}"
-  IFS= read -r -t 15 trailer <&"${SOURCE[0]}"
-  test "$trailer" = "complete:$app"
+  if ! tar -C "$stage" --read-full-records --numeric-owner --acls --xattrs -xpf - <&"${SOURCE[0]}" ||
+    ! IFS= read -r -t 15 trailer <&"${SOURCE[0]}" || [[ $trailer != "complete:$app" ]]; then
+    echo incomplete-archive > "$progress"
+    while IFS= read -r line; do
+      if [[ $line =~ ^export:([a-zA-Z_-]{1,27})$ ]]; then
+        echo "home-${BASH_REMATCH[1],,}" > "$progress"
+        break
+      fi
+    done < "$progress.stderr"
+    return 1
+  fi
   echo restoring > "$progress"
   old=$(mktemp -d ".previous-$app.XXXXXXXX")
   for path in "${paths[@]}"; do
