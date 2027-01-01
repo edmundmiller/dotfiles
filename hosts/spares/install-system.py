@@ -174,6 +174,17 @@ def install(verify, operation, run, command):
     before = lab_health() if lab else snapshot(verify)
     old = CURRENT.resolve(strict=True)
     previous = output(old / 'sw/bin/nixos-version', '--configuration-revision')
+    if not lab and operation == 'system' and command == 'repair-audiobookshelf':
+        m = json.loads(last.read_text())
+        require(m['run'] == run and m['operation'] == operation and m.get('repairAudiobookshelf') is True
+                and m['target'] == str(old) == str(PROFILE.resolve()) and previous == m['sha'],
+                'Not the signed provider repair')
+        admit(m)
+        (STATE / (run + '.audiobookshelf')).touch(exist_ok=False)
+        subprocess.run([sys.executable, '-I', os.environ['AUDIOBOOK_REPAIR']],
+                       stdin=subprocess.DEVNULL, check=True, timeout=180)
+        require(snapshot(verify) == before, 'HA changed during provider repair')
+        return
     if command == 'system-base':
         print(old)
         if operation == 'revert':

@@ -2,6 +2,11 @@
 # Sourced with pinned SSH argv and a job-local signing key.
 set -euo pipefail
 host=$1 operation=$2 undo=$3
+repair=false
+if [[ $host == nuc-home && $operation == system && $undo == repair-audiobookshelf ]]; then
+  repair=true
+  undo=''
+fi
 cd "$RUNNER_TEMP"
 admission() {
   test "$(gh api repos/edmundmiller/dotfiles/git/ref/heads/main --jq .object.sha)" = "$DEPLOY_SHA"
@@ -56,7 +61,9 @@ jq -cn --arg sha "$DEPLOY_SHA" --arg run "$GITHUB_RUN_ID" --arg undo "$undo" \
   --arg operation "$operation" --arg base "$base" --arg target "$target" \
   --arg revision "$revision" --argjson ci "$ci" --argjson size "$(stat -c %s delta.zst)" \
   --arg digest "$(sha256sum delta.zst | cut -d' ' -f1)" \
-  '{$sha,$run,$undo,$operation,$base,$target,$revision,$ci,$size,$digest,issued:(now|floor)}' > manifest
+  --argjson repair "$repair" \
+  '{$sha,$run,$undo,$operation,$base,$target,$revision,$ci,$size,$digest,issued:(now|floor)} +
+   (if $repair then {repairAudiobookshelf:true} else {} end)' > manifest
 sign manifest > install.request
 rm -f signer
 cat install.request delta.zst | "${remote[@]}" system-install > receipt
@@ -84,3 +91,6 @@ jq -es --slurpfile m manifest 'length == 1 and (.[0] | del(.ha,.invocation,.prev
 grep -Fx "Running and boot profile: $target revision=$revision" readback
 grep -Fx "Verified nuc-home home-assistant/household nuc-configuration release=$(jq -r .ha receipt)" readback
 jq -c . receipt | tee -a "$GITHUB_STEP_SUMMARY"
+if [[ $repair == true ]]; then
+  "${remote[@]}" repair-audiobookshelf </dev/null | tee -a "$GITHUB_STEP_SUMMARY"
+fi

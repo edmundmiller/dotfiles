@@ -201,6 +201,23 @@ class HomeInstall(InstallFixture):
                               env=dict(self.env, HA_OPERATION='ha-home-revert' if undo else 'ha-home-system',
                                        HA_ADMISSION=undo, GITHUB_RUN_ID=run) | env, timeout=30)
 
+    def test_provider_repair_requires_signed_opt_in_and_runs_once(self):
+        repair = self.root / 'repair.py'
+        repair.write_text('print("verified audio")')
+        self.env['AUDIOBOOK_REPAIR'] = str(repair)
+        command = ['python3', self.root / 'host.py', 'repair-audiobookshelf']
+        env = dict(self.env, HA_OPERATION='ha-home-system', GITHUB_RUN_ID='123')
+        self.assertEqual(self.dispatch().returncode, 0)
+        self.assertIn('Not the signed provider repair', subprocess.run(
+            command, env=env, capture_output=True, text=True).stderr)
+        self.assertEqual(self.dispatch('124', '123').returncode, 0)
+        result = self.dispatch('125', HA_ADMISSION='repair-audiobookshelf')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('verified audio', result.stdout)
+        replay = subprocess.run(command, env=dict(env, GITHUB_RUN_ID='125'), capture_output=True, text=True)
+        self.assertNotEqual(replay.returncode, 0)
+        self.assertNotIn('verified audio', replay.stdout)
+
     def test_install_and_only_its_exact_reverse(self):
         result = self.dispatch()
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -1,0 +1,140 @@
+"""One-shot Home cutover. Never send settings, tokens or remote errors to Actions."""
+
+import json
+import subprocess
+from pathlib import Path
+
+IMAGE = 'b3497115d38b453dcc74641b0b8281334cecdf8ac20d01a4de3aba35b24e8221'
+
+
+async def repair(token):
+    import asyncio
+    import time
+    from types import SimpleNamespace
+    from urllib.parse import urlencode
+    from uuid import UUID
+
+    import aiohttp
+    from cryptography.fernet import Fernet
+    from music_assistant.controllers.config.controller import ConfigController
+
+    url = 'https://audiobookshelf.cinnamon-rooster.ts.net'
+    book = '7b0ccf35-dbdd-4e82-9c2f-afefbe1a2f05'
+
+    def accounts():
+        data = json.loads(Path('/data/settings.json').read_text())
+        ctx = SimpleNamespace(_fernet=Fernet(data['encryption_key'].encode()))
+        result = {}
+        for key, provider in data['providers'].items():
+            if provider['domain'] != 'audiobookshelf' or not provider['enabled']:
+                continue
+            setup = {k: ConfigController.decrypt_string(ctx, v) if isinstance(v, str) else v
+                     for k, v in provider['setup_data'].items()}
+            result[key] = (provider['access'], setup)
+        return result
+
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as client, \
+            client.ws_connect('ws://127.0.0.1:8095/ws', max_msg_size=16000000) as ws:
+        async def mass(command, **args):
+            key = str(time.monotonic_ns())
+            await ws.send_json(dict(message_id=key, command=command, args=args))
+            async with asyncio.timeout(20):
+                while True:
+                    msg = await ws.receive_json()
+                    if msg.get('message_id') == key:
+                        return msg['result']
+
+        async def api(secret, path, body=None):
+            headers = {'Authorization': 'Bearer ' + secret}
+            async with client.request('GET' if body is None else 'POST', url + '/api/' + path,
+                                      headers=headers, json=body, allow_redirects=False) as response:
+                if response.status not in (200, 201, 204):
+                    raise ValueError
+                if not path.endswith('/close'):
+                    return await response.json()
+
+        await ws.receive_json(timeout=5)
+        await mass('auth', token=token)
+        user = await mass('auth/me')
+        if user['username'] != 'emiller':
+            raise ValueError
+        print('Authenticated Music Assistant owner', flush=True)
+        providers = accounts()
+        (instance, (access, setup)), = [(k, v) for k, v in providers.items() if v[0]['owner'] == user['user_id']]
+        other, = [v for k, v in providers.items() if k != instance]
+        if (setup['url'].rstrip('/') not in ('http://127.0.0.1:13378', url)
+                or other[1]['url'].rstrip('/') != url
+                or any(a['sharing'] != 'selected' or a['shared_users'] for a, _ in providers.values())):
+            raise ValueError
+        secret = setup['api_token']
+        if ((await api(secret, 'me'))['username'] != 'emiller'
+                or (await api(other[1]['api_token'], 'me'))['username'] != 'monimiller'):
+            raise ValueError
+        progress = 'me/progress/' + book
+        before = await api(secret, progress)
+        if before['libraryItemId'] != book or before['isFinished']:
+            raise ValueError
+        print('Verified both Lab accounts and read current bookmark', flush=True)
+        expected = dict(setup, url=url, verify_ssl=True)
+        if setup != expected:
+            step = await mass('config/providers/reconfigure', instance_id=instance)
+            if step['type'] != 'form' or step['step_id'] != 'user':
+                raise ValueError
+            step = await mass('config/flows/submit', flow_id=step['flow_id'], values=expected)
+            while step['type'] == 'progress':
+                await asyncio.sleep(1)
+                step = await mass('config/flows/get', flow_id=step['flow_id'])
+            if step['result']['instance_id'] != instance:
+                raise ValueError
+            print('Provider reloaded', flush=True)
+        for _ in range(30):
+            saved = accounts()
+            saved_access, saved_setup = saved.pop(instance)
+            if (saved == {k: v for k, v in providers.items() if k != instance} and saved_access == access
+                    and all(saved_setup.get(k) == v for k, v in expected.items())):
+                break
+            await asyncio.sleep(1)
+        else:
+            raise ValueError
+        print('Verified persisted service URL, TLS and account isolation', flush=True)
+        item = await mass('music/item_by_uri', uri='library://audiobook/80')
+        if not any(m['provider_instance'] == instance and m['item_id'] == book for m in item['provider_mappings']):
+            raise ValueError
+        print('Verified bedtime library mapping', flush=True)
+
+        # Use a separate device slot, never a speaker or a live player queue.
+        session = await api(secret, 'items/' + book + '/play', dict(
+            deviceInfo=dict(deviceId='nuc-home-abs-check', clientName='Home check', clientVersion='1'),
+            forceDirectPlay=True, forceTranscode=False, supportedMimeTypes=[], mediaPlayer='Home check'))
+        sid = str(UUID(session['id']))
+        try:
+            index = next(i for i, track in enumerate(session['audioTracks'])
+                         if track['startOffset'] <= before['currentTime'] < track['startOffset'] + track['duration'])
+            query = urlencode(dict(session_id=sid, part_id=index))
+            stream = f'http://127.0.0.1:8097/{instance}_part_stream?{query}'
+            pcm = subprocess.check_output(['ffmpeg', '-nostdin', '-v', 'error', '-i', stream, '-t', '4',
+                                           '-ar', '8000', '-ac', '1', '-f', 's16le', 'pipe:1'], timeout=25)
+            if len(pcm) < 48000 or not any(pcm):
+                raise ValueError
+        finally:
+            # Empty close skips progress sync. Never submit a time or restore an old offset.
+            await api(secret, 'session/' + sid + '/close', {})
+        if await api(secret, progress) != before:
+            raise ValueError
+        print('Decoded bedtime audio through Music Assistant; Lab bookmark unchanged', flush=True)
+
+
+if __name__ == '__main__':
+    import inspect
+
+    container, = json.loads(subprocess.check_output(['podman', 'inspect', 'music-assistant']))
+    if container['Image'] != IMAGE or not container['State']['Running']:
+        raise SystemExit('Unexpected Music Assistant container')
+    entries = json.loads(Path('/var/lib/hass/.storage/core.config_entries').read_text())['data']['entries']
+    entry, = [e for e in entries if e['domain'] == 'music_assistant' and not e.get('disabled_by')]
+    code = ('import asyncio, json, subprocess, sys\nfrom pathlib import Path\n' + inspect.getsource(repair)
+            + '\nasyncio.run(repair(sys.stdin.read()))')
+    result = subprocess.run(['podman', 'exec', '-i', container['Id'], '/app/venv/bin/python', '-IBc', code],
+                            input=entry['data']['token'].encode(), stderr=subprocess.DEVNULL, timeout=160)
+    if result.returncode:
+        raise SystemExit('Provider check failed; inspect the last verified stage before retrying')
