@@ -416,9 +416,24 @@ jobs:
           unset NIX_GITHUB_TOKEN REX_TOKEN
           # Reclaim disposable hosted-runner disk. Never cache or upload the private closure.
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
-          nix build --no-write-lock-file --out-link "$RUNNER_TEMP/$host-system" \
-            ".#nixosConfigurations.nuc-$host.config.system.build.toplevel" >"$RUNNER_TEMP/$host-build.log" 2>&1
-          test "$("$RUNNER_TEMP/$host-system/sw/bin/nixos-version" --configuration-revision)" = "$DEPLOY_SHA"
+          log="$RUNNER_TEMP/$host-build.log"
+          if ! nix build --no-write-lock-file --out-link "$RUNNER_TEMP/$host-system" \
+            ".#nixosConfigurations.nuc-$host.config.system.build.toplevel" >"$log" 2>&1; then
+            # Only fixed classifications and the store hash may leave this runner.
+            df -h /nix
+            df -i /nix
+            for reason in 'No space left' 'out of memory' 'Killed' 'hash mismatch' \
+              'HTTP error 401' 'HTTP error 403' 'HTTP error 404' 'HTTP error 429' \
+              'unable to download' 'timed out' 'failed to build' 'infinite recursion'; do
+              if grep -qiF "$reason" "$log"; then echo "::error::Nix: $reason"; fi
+            done
+            sed -nE 's|^error: .*/nix/store/([a-z0-9]{32})-[^/]*\.drv.*$|Failed derivation hash: \1|p' "$log" | sort -u
+            exit 1
+          fi
+          if [[ $("$RUNNER_TEMP/$host-system/sw/bin/nixos-version" --configuration-revision) != "$DEPLOY_SHA" ]]; then
+            echo '::error::Built system does not report the approved revision'
+            exit 1
+          fi
       - name: Join tailnet with short-lived GitHub identity
         if: env.ROLLOUT == 'true' || steps.revision.outputs.operation != ''
         uses: tailscale/github-action@d1b6cd204f8dceda5b3eaad7f1f767be390056cd # v4
