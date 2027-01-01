@@ -71,8 +71,10 @@ def source_at(sha, path=WORKFLOW):
     return base64.b64decode(api(f"{API}/contents/{path}?ref={sha}")["content"]).decode()
 
 
-def notify(action, run, scope=None):
+def notify(action, run, scope=None, recovery=None):
     data = dict(action=action, run=run["id"], attempt=run["run_attempt"], base=run["head_sha"])
+    if recovery:
+        data["recovery"] = recovery
     if action == "escalate" and os.environ.get("NUC_FAILURE_SIGNATURE"):
         data["signature"] = os.environ["NUC_FAILURE_SIGNATURE"]
     if scope is not None:
@@ -90,7 +92,7 @@ def notify(action, run, scope=None):
     for attempt in range(9):
         try:
             with urlopen(request, timeout=115) as response:
-                if action == "escalate":
+                if action in ("escalate", "recovered"):
                     if response.status != 202:
                         raise ValueError("Escalation not accepted")
                     return
@@ -346,12 +348,40 @@ def replay(fixed, original):
     print("Historical failure reproduced; live proposal verified both probes and each failure; source restored in memory")
 
 
+def recovery_track(run, passed, failed):
+    if (run["path"] != WORKFLOW or run["event"] != "workflow_dispatch" or run["head_branch"] != "main"
+            or run["head_repository"]["full_name"] != REPO or run["status"] != "completed"):
+        return None
+    success = run["conclusion"] == "success"
+    if run["display_title"].startswith("Roll out NUC "):
+        if not success or "Confirm verified NUC rollout for incident recovery" in passed:
+            return "rollout"
+    for track, verify in [("lab-system", "Install or reboot only nuc-lab and verify the new root"),
+                          ("ha-home-system", "Verify or release Home Assistant directly on nuc-home")]:
+        build = f"Admit and build NUC ({track})"
+        if success and build in passed and verify in passed:
+            return track
+        if not success and (build in failed or (build in passed and verify in failed)):
+            return track
+    return None
+
+
 def main(command):
     if command == "replay":
         run = api(f"{API}/actions/runs/50195390989/attempts/1")
     else:
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
+        if command == "recovered":
+            if event["conclusion"] != "success":
+                raise ValueError("Expected a successful deployment")
+            track = recovery_track(event, steps(event, "success"), [])
+            if track:
+                return notify("recovered", event, recovery=dict(track=track, at=event["run_started_at"]))
+            return
         if command == "escalate":
+            track = os.environ.get("NUC_FAILURE_TRACK")
+            if track and not os.environ.get("NUC_FAILURE_SIGNATURE"):
+                return notify("escalate", event, recovery=dict(track=track, at=event["updated_at"]))
             return notify("escalate", event)
         run = api(f'{API}/actions/runs/{event["id"]}')
         if run["run_attempt"] != event["run_attempt"]:
@@ -372,6 +402,11 @@ def main(command):
             raise ValueError("Superseded attempt")
     base = run["head_sha"]
     failed = steps(run, "failure")
+    if command == "propose" and os.environ.get("GITHUB_ENV") and run["conclusion"] == "failure":
+        track = recovery_track(run, steps(run, "success"), failed)
+        if track:
+            with open(os.environ["GITHUB_ENV"], "a") as output:
+                print(f"NUC_FAILURE_TRACK={track}", file=output)
     if command == "propose" and len(failed) == 1:
         signature = {
             "Inspect running HA without activation": "HA inspection",

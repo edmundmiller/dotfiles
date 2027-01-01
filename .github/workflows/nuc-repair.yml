@@ -11,6 +11,22 @@ permissions:
   id-token: write
 
 jobs:
+  recovery:
+    if: >-
+      github.repository == 'edmundmiller/dotfiles' && github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' && github.event_name == 'workflow_run' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.name == 'Deploy NUC' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: python3 scripts/nuc_repair.py recovered
+        env:
+          GH_TOKEN: ${{ github.token }}
   repair:
     if: >-
       github.repository == 'edmundmiller/dotfiles' && github.ref == 'refs/heads/main' &&

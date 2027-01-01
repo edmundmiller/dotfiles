@@ -154,6 +154,31 @@ class RepairTest(unittest.TestCase):
                         "protected unit gatus.service would change; refusing activation")):
                 self.assertEqual(failure_observation(self.run_data), expected)
 
+    def test_digest_requires_verification_for_the_same_operation(self):
+        event = self.run_data | dict(conclusion="success", run_started_at="2027-01-01T08:36:04Z")
+        rollout = event | dict(display_title=f"Roll out NUC {self.sha}")
+        lab = "Install or reboot only nuc-lab and verify the new root"
+        home = "Verify or release Home Assistant directly on nuc-home"
+        marker = "Confirm verified NUC rollout for incident recovery"
+        for run, passed, track in [
+            (event, ["Admit and build NUC (lab-system)", lab], "lab-system"),
+            (event, ["Admit and build NUC (ha-home-system)", home], "ha-home-system"),
+            (event, ["Admit and build NUC (lab-system)", home], None),
+            (event, ["Admit and build NUC (lab-reboot)", lab], None),
+            (event, [home], None),
+            (rollout, ["Classify and report the rollout"], None),
+            (rollout, [marker], "rollout"),
+            (rollout | dict(head_branch="other"), [marker], None),
+        ]:
+            with (self.subTest(steps=passed), patch.dict(os.environ, GITHUB_EVENT_PATH="event.json"),
+                  patch.object(Path, "read_text", return_value=json.dumps({"workflow_run": run})),
+                  patch("scripts.nuc_repair.steps", return_value=passed), patch("scripts.nuc_repair.notify") as send):
+                main("recovered")
+                if track:
+                    send.assert_called_once_with("recovered", run, recovery=dict(track=track, at=run["run_started_at"]))
+                else:
+                    send.assert_not_called()
+
     def test_verified_successful_rerun_dismisses_old_work_before_proposal_or_release(self):
         recovered = self.run_data | dict(run_attempt=3, conclusion="success")
         passed = ["Fetch, build, activate and verify on the NUC", HEALTH,

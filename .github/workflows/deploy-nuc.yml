@@ -386,7 +386,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$FAMILY_OPS_SHA"
           bun install --frozen-lockfile --ignore-scripts >"$RUNNER_TEMP/ha-install.log" 2>&1
           bash infra/home-assistant/build-release.sh >"$RUNNER_TEMP/ha-build.log" 2>&1
-      - name: Admit the owner and build the requested NUC on Linux before connecting
+      - name: Admit and build NUC (${{ inputs.operation }})
         if: inputs.operation == 'ha-home-system' || inputs.operation == 'ha-home-revert' || startsWith(inputs.operation, 'lab-')
         timeout-minutes: 80
         env:
@@ -1060,6 +1060,9 @@ jobs:
             deployed|current|nothing_to_activate|nothing_eligible|host_busy) ;;
             *) echo "::error::NUC rollout outcome: ${OUTCOME:-unreported}. See the rollout report artifact."; exit 1 ;;
           esac
+      - name: Confirm verified NUC rollout for incident recovery
+        if: env.ROLLOUT == 'true' && steps.report.outputs.outcome == 'deployed'
+        run: echo 'Activation, health and active revision verified'
       - name: Record deployed revision
         if: steps.revision.outputs.operation == 'deploy'
         run: |
