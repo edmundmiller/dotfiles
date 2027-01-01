@@ -418,8 +418,13 @@ jobs:
           # Reclaim disposable hosted-runner disk. Never cache or upload the private closure.
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
           log="$RUNNER_TEMP/$host-build.log"
-          if ! nix build --no-write-lock-file --out-link "$RUNNER_TEMP/$host-system" \
-            ".#nixosConfigurations.nuc-$host.config.system.build.toplevel" >"$log" 2>&1; then
+          # As in full-flake CI, isolate the XML timing test in Matter's Django dependency.
+          if ! {
+            { [[ $host != home ]] || nix build --no-link --no-write-lock-file \
+              .#nixosConfigurations.nuc.pkgs.python3Packages.django; } &&
+            nix build --no-write-lock-file --out-link "$RUNNER_TEMP/$host-system" \
+              ".#nixosConfigurations.nuc-$host.config.system.build.toplevel"
+          } >"$log" 2>&1; then
             # Only fixed classifications and the store hash may leave this runner.
             df -h /nix
             df -i /nix
@@ -432,7 +437,7 @@ jobs:
             # A cache warning can precede an unrelated builder failure. Only
             # classify errors from the public Django build, never private logs.
             while read -r drv; do
-              nix log "$drv" > "$RUNNER_TEMP/django.log" 2>&1 || continue
+              nix log "$drv" 2>&1 | sed -E 's/\x1B\[[0-9;]*m//g' > "$RUNNER_TEMP/django.log" || continue
               for reason in 'FAILED (' 'AssertionError' 'PermissionError' 'TimeoutError' 'field_defaults.tests' 'HTTP error 401'; do
                 if grep -qF "$reason" "$RUNNER_TEMP/django.log"; then echo "::error::Django: $reason"; fi
               done
