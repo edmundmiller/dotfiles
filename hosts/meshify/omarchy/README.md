@@ -235,10 +235,16 @@ with `--no-system`. Verify `ip route get 192.168.1.60` and `ip route get
 
 ## iPhone remote unlock
 
-Open `https://meshify.cinnamon-rooster.ts.net:7443` in Safari with Tailscale
-connected. Select a display, tap the keyboard icon, type the desktop password,
-then tap **Enter** in the page's special-key toolbar. Edmund confirmed this
-unlocks the real Omarchy lock screen from his iPhone.
+With Tailscale connected, open [Unlock Meshify](https://meshify.cinnamon-rooster.ts.net:7443/display/DP-3).
+The link selects the ASUS display. Once you see the lock screen, tap the
+keyboard icon, type the desktop password and tap **Enter** on TailRemote's
+toolbar. Close the tab when the desktop unlocks. If the display changes,
+use the [display picker](https://meshify.cinnamon-rooster.ts.net:7443/).
+
+For one-tap access, create an iPhone shortcut named **Unlock Meshify** with
+one **Open URLs** action pointing to `https://meshify.cinnamon-rooster.ts.net:7443/display/DP-3`.
+Choose **Add to Home Screen** in Shortcuts. Save only the URL, never the
+password. TailRemote's own web app starts at `/` instead of the display link.
 
 `tailremote-access.service` starts the loopback-only TailRemote host with
 `--no-serve`. Tailscale Serve forwards HTTPS port 7443 to the loopback identity
@@ -815,6 +821,11 @@ Use **meshify**, the unlocked Omarchy desktop running Steam. **Wake Meshify**
 starts a separate `meshify-gaming` container without Epic. On the Deck open
 Library → Non-Steam → Fortnite, select **meshify** beside the play button,
 then **Stream** (or **Connect** if running). Use the client settings above.
+
+If the Deck stays on Steam's spinning tip while Meshify is locked, leave
+the stream open and [unlock from your phone](#iphone-remote-unlock).
+Steam switches to the running game without a second launch. Remote Play
+prevents idle locking during play but cannot clear an existing lock.
 
 To install or upgrade the shortcut, exit Steam and Epic, run
 `hosts/meshify/omarchy/fortnite-shortcut` from the checkout, then start Steam.
