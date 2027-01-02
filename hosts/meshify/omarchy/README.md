@@ -865,7 +865,7 @@ the [Fortnite prefix](docs/fortnite-secure-boot.md) before retrying.
 
 For handheld aim, run `hosts/meshify/omarchy/fortnite-gyro` on Meshify
 before launching Fortnite. Hold LT and rotate the Deck to adjust right-stick
-aim. Gyro uses a 0.60 power curve and 8% minimum output. Both sticks use
+aim. Gyro uses a 0.80 power curve and 8% minimum output. Both sticks use
 a 5% inner deadzone and 10% anti-deadzone so small movements register
 sooner. Relaunch Fortnite after updating. The installer upgrades earlier
 generated layouts and refuses to replace custom edits.
@@ -875,10 +875,31 @@ The shortcut uses Proton's Xbox 360 identity for Steam's virtual pad. With
 the original Steam identity, reconnecting virtual pad 1 registered two
 XInput devices in Fortnite. Keep Steam Input enabled for the Deck layout.
 
-If slow turns still do nothing, check Fortnite → Settings → Controller Options.
-Try **Right Stick Deadzone** at 8%, then raise it a point at a time if the
-camera drifts. Check **Aim Sensitivity (ADS)** for slow movement while aiming
-and **Look Sensitivity** for normal turns. Both affect stick play too.
+L4/R4 mirror LB/RB (previous/next weapon in combat). L5 mirrors A (jump),
+and R5 mirrors B (tap to build, hold to edit). The bumpers and triggers
+still place pieces in Builder Pro. Steam only sees LT, so gyro can also
+move the camera when placing stairs.
+
+Fortnite syncs these settings through `ClientSettings.Sav`. Use the lobby
+settings menu, not `GameUserSettings.ini` or Steam Input, to restore them.
+Keep backups of the [prefix](docs/fortnite-secure-boot.md)'s `Saved/Cloud/`
+and `Saved/Config/WindowsClient/GameUserSettings.ini` under `~/.local/state/`
+outside Git. The local cloud file is a cache, not a way to override Epic.
+
+| Menu                             | Saved settings                                                                                   |
+| -------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Game → Combat                    | ADS: While Held. Auto Sort Consumables to Right: Off.                                            |
+| Preferred Item Slots → Configure | On. 1 Shotgun, 2 Assault Rifle, 3 SMG, 4 Sniper/Bow, 5 Consumable Item.                          |
+| Controller → Quick Weapon        | Custom Only, with Quick Weapon unbound so LB/RB cycle weapons.                                   |
+| Controller → Sensitivity         | Use Advanced Options: On.                                                                        |
+| Advanced → Look Sensitivity      | Horizontal 35%, vertical 30%. Both boosts 0%, ramp time 0.00 s, Instant Boost When Building off. |
+| Advanced → Aim Down Sights       | Horizontal and vertical 8%. Both boosts 0%, ramp time 0.00 s, scoped speed 0.80×.                |
+| Advanced → Sensitivity           | Look Dampening Time 0.00 s, Look Input Curve Linear.                                             |
+
+Apply inside Preferred Item Slots and again after editing Controller. Quit
+Fortnite and relaunch through Steam to check both pages after cloud sync.
+To undo this profile, disable advanced options, re-enable consumable sorting
+and restore Assault Rifle, Shotgun, Unassigned, Unassigned, Consumable Item.
 
 If the whole controller stops responding, check that Steam Input is enabled
 for the shortcut and Fortnite's **Ignore Gamepad Input** is off if shown.

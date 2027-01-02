@@ -64,7 +64,26 @@ for key, group in mapping.items():
     group["settings"] = stick
 
 tuned = vdf.dumps(data_layout, pretty=True) + "\n"
-if layout.exists() and layout.read_text() not in (original, gyro_only, tuned):
+settings["gyro_to_joystick_power_curve"] = "80"  # Less gain on small LT movements
+mapping[0, "description"] = "LT gyro. L4/R4 bumpers, L5 jump, R5 build/edit."
+switches = next(
+    group["inputs"]
+    for key, group in mapping.items()
+    if key == "group" and bindings[group["id"]] == "switch active"
+)
+for grip, button in {
+    "button_back_left_upper": "shoulder_left",
+    "button_back_right_upper": "shoulder_right",
+    "button_back_left": "A",
+    "button_back_right": "B",
+}.items():
+    output = switches[grip]["activators"]["Full_Press"]["bindings"]
+    if output:
+        raise SystemExit(f"Steam template already binds {grip}.")
+    output["binding"] = f"xinput_button {button}"
+
+handheld = vdf.dumps(data_layout, pretty=True) + "\n"
+if layout.exists() and layout.read_text() not in (original, gyro_only, tuned, handheld):
     raise SystemExit("A custom Fortnite layout exists. Export it in Steam first.")
 layout.parent.mkdir(parents=True, exist_ok=True)
 backup = selection.with_suffix(".before-fortnite.vdf")
@@ -72,9 +91,11 @@ if selection.exists() and not backup.exists() and "fortnite" not in games:
     shutil.copy2(selection, backup)
 games["fortnite"] = {"autosave": "1"}
 for path, content in (
-    (layout, tuned),
+    (layout, handheld),
     (selection, vdf.dumps(data, pretty=True) + "\n"),
 ):
+    if path.exists() and path.read_text() == content:
+        continue
     tmp = path.with_suffix(".tmp")
     tmp.write_text(content)
     tmp.replace(path)
