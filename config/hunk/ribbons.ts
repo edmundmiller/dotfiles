@@ -1,10 +1,19 @@
 // Visual model: Corey Kaylor's DiffBandit (Apache-2.0), https://github.com/CoreyKaylor/diffbandit
-// Original Hunk implementation. Paint only terminal cells so scrolling never leaves images behind.
+// Let Hunk's renderer own placements, clipping and cleanup, including when a menu covers the gutter.
+import {
+  NativeImage,
+  parseColor,
+  resolveImageRenderProtocol,
+  type ImageRenderable,
+} from "@opentui/core";
+import { useRenderer } from "@opentui/react";
+import { createElement, useCallback } from "react";
 import type {
   ExtensionFactory,
   ExtensionFileViewInput,
   ExtensionFileViewLayout,
   ExtensionFileViewRow,
+  ExtensionFileViewRowComponentProps,
   ExtensionFileViewSourceRange,
   ExtensionFileViewSpan,
 } from "hunkdiff/extension";
@@ -12,6 +21,80 @@ import type {
 const gutter = 12;
 // Bits, in order: upper left, lower left, upper right, lower right.
 const quadrants = " ▘▖▌▝▀▞▛▗▚▄▙▐▜▟█";
+
+type Band = { left: number; right: number; removed: number; added: number };
+
+// Rasterize only mounted rows, in hunk coordinates so adjacent slices meet at the same edge.
+function paint(bands: Band[], row: number, accent: string, background: string) {
+  const width = gutter * 16;
+  const height = 32;
+  const pixels = new Uint8Array(width * height * 4);
+  const ink = parseColor(accent).toInts();
+  const paper = parseColor(background).toInts();
+  // Kitty placements may replace the cell background instead of compositing over it.
+  for (let i = 0; i < pixels.length; i += 4) pixels.set(paper, i);
+  for (const { left, right, removed, added } of bands) {
+    if (row < Math.min(left, right) || row >= Math.max(left + removed, right + added)) continue;
+    for (let x = 0; x < width; x++) {
+      const t = (x + 0.5) / width;
+      const weight = t * t * (3 - 2 * t);
+      const top = height * (left - row + (right - left) * weight);
+      const bottom = top + Math.max(1, height * (removed + (added - removed) * weight));
+      for (let y = Math.max(0, Math.floor(top)); y < Math.min(height, bottom); y++) {
+        const offset = 4 * (y * width + x);
+        const coverage = Math.min(y + 1, bottom) - Math.max(y, top);
+        for (let channel = 0; channel < 3; channel++) {
+          pixels[offset + channel] = Math.round(
+            paper[channel]! * (1 - coverage) + ink[channel]! * coverage
+          );
+        }
+      }
+    }
+  }
+  return NativeImage.fromRgba(pixels, width, height);
+}
+
+function ribbonRow(bands: Band[], row: number, pane: number, spans: ExtensionFileViewSpan[]) {
+  return function RibbonRow({ theme, selected }: ExtensionFileViewRowComponentProps) {
+    const renderer = useRenderer();
+    const background = selected ? theme.selectedHunk : theme.panel;
+    const protocol = resolveImageRenderProtocol(
+      "auto",
+      renderer.capabilities,
+      !!renderer.resolution
+    );
+    const attach = useCallback(
+      (target: ImageRenderable | null) => {
+        if (!target) return;
+        const image = paint(bands, row, theme.accent, background);
+        try {
+          target.source = image;
+        } finally {
+          // ImageRenderable retains its own handle until the row is replaced or unmounted.
+          image.dispose();
+        }
+      },
+      [theme.accent, background]
+    );
+    return createElement(
+      "box",
+      { flexDirection: "row", height: 1 },
+      createElement(
+        "text",
+        { width: pane + 1, fg: spans[0]!.tone ? theme.fileDeleted : theme.text },
+        spans[0]!.text
+      ),
+      protocol === "kitty"
+        ? createElement("image", { width: gutter, height: 1, fit: "fill", protocol, ref: attach })
+        : createElement("text", { width: gutter, fg: theme.accent }, spans[1]!.text.slice(1, -1)),
+      createElement(
+        "text",
+        { width: pane + 1, fg: spans[2]!.tone ? theme.fileNew : theme.text },
+        " " + spans[2]!.text
+      )
+    );
+  };
+}
 
 // Interpolate the two edges independently. An empty side tapers to the gap between lines.
 function connect(grid: Uint8Array[], left: number, right: number, removed: number, added: number) {
@@ -53,6 +136,8 @@ export function ribbons({
   width,
 }: Pick<ExtensionFileViewInput, "file" | "width">): ExtensionFileViewLayout | null {
   if (width < 72 || !file.hunks?.length || file.patch.length > 1_000_000) return null;
+  // Custom painters receive the original strings, before Hunk sanitizes symbolic spans.
+  if (/[^\P{Cc}\t\n\r]/u.test(file.patch)) return null;
   const lines = file.patch.split(/\r?\n/);
   let cursor = lines.findIndex((line) => line.startsWith("@@ "));
   const rows: ExtensionFileViewRow[] = [];
@@ -70,6 +155,7 @@ export function ribbons({
       return null;
     const digits = String(Math.max(Number(oldStart), Number(newStart)) + height - 1).length;
     const grid = Array.from({ length: height }, () => new Uint8Array(gutter));
+    const bands: Band[] = [];
     const old: ExtensionFileViewSpan[] = [];
     const next: ExtensionFileViewSpan[] = [];
     while (cursor < lines.length && !lines[cursor]!.startsWith("@@ ")) {
@@ -96,7 +182,10 @@ export function ribbons({
         next.length > height
       )
         return null;
-      connect(grid, left, right, old.length - left, next.length - right);
+      const removed = old.length - left;
+      const added = next.length - right;
+      bands.push({ left, right, removed, added });
+      connect(grid, left, right, removed, added);
     }
     if (old.length !== Number(oldCount) || next.length !== Number(newCount)) return null;
     const startRow = rows.length;
@@ -122,13 +211,17 @@ export function ribbons({
         };
       }
       const band = Array.from(cells, (bits) => quadrants[bits]).join("");
+      const spans = [
+        column("old", old[i], Number(oldStart) + i),
+        { text: ` ${band} `, tone: "accent" as const },
+        column("new", next[i], Number(newStart) + i),
+      ];
       rows.push({
         id: `line-${hunk.index}-${i}`,
-        spans: [
-          column("old", old[i], Number(oldStart) + i),
-          { text: ` ${band} `, tone: "accent" },
-          column("new", next[i], Number(newStart) + i),
-        ],
+        spans,
+        component: band.trim()
+          ? { height: 1, render: ribbonRow(bands, i, pane, spans) }
+          : undefined,
         sourceRanges,
       });
     }

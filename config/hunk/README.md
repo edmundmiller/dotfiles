@@ -7,8 +7,8 @@ within each hunk. `…` means the line continues in the normal view. Hunk keeps
 the raw diff for narrow panes, unsupported patches and unavailable source mappings.
 
 The connector gutter follows [Corey Kaylor’s DiffBandit](https://github.com/CoreyKaylor/diffbandit)
-(Apache-2.0). This independent implementation uses Unicode blocks, not a graphics
-overlay or a second Git client.
+(Apache-2.0). Hunk draws smooth curves when OpenTUI detects Kitty graphics and
+uses Unicode blocks elsewhere. Both renderers use the same shortcut and line ranges.
 
 ## Jev review ordering
 
