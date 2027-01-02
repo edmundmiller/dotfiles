@@ -24,6 +24,7 @@ let
     # Guide's entry imports ../src relative to its manifest directory.
     cp -R ${guide}/hunk-guide ${guide}/src $out/
     cp ${../../config/hunk/jev-priority.ts} $out/jev-priority.ts
+    cp ${../../config/hunk/ribbons.ts} $out/ribbons.ts
   '';
 in
 inputs.hunk.packages.${pkgs.stdenv.hostPlatform.system}.default.overrideAttrs (

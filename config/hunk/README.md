@@ -1,4 +1,16 @@
-# Jev review ordering
+# Hunk review extensions
+
+In Rex, run `hunk diff`, select a text file and press `Alt+B` (Option+B on a Mac
+configured to send Alt) or choose **Extensions → Toggle diff ribbons**. Press
+it again for the normal diff. Each side keeps its own line numbers and spacing
+within each hunk. `…` means the line continues in the normal view. Hunk keeps
+the raw diff for narrow panes, unsupported patches and unavailable source mappings.
+
+The connector gutter follows [Corey Kaylor’s DiffBandit](https://github.com/CoreyKaylor/diffbandit)
+(Apache-2.0). This independent implementation uses Unicode blocks, not a graphics
+overlay or a second Git client.
+
+## Jev review ordering
 
 The `jev-priority.ts` Hunk extension uses TypeSafe's Jev model to score changed
 files for review priority. It orders consequential behavior changes first,
@@ -22,7 +34,7 @@ The Nix wrapper loads an immutable extension directory through Hunk's documented
 do not load extensions, such as `skill`, `completion`, `extension`, and `session`,
 run without package-injected flags. Home Manager installs only the user config, not extension
 files. The `hunkdiff` alias uses the same wrapper, including respawned reviews.
-These remain user extensions, so `--no-extensions` disables all five and
+These remain user extensions, so `--no-extensions` disables all six and
 `--disable-extension jev-priority` disables only ranking. See the
 [Hunk extension documentation](https://www.hunk.dev/docs/extend/extensions/).
 
